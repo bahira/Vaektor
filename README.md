@@ -55,6 +55,12 @@ cc -std=c99 vaektor.c native_test.c -lm -o native_test && ./native_test
 
 At exactly θ = π the logarithm is not unique (`q` and `−q` are the same pose); JS and C may return different but pose-equivalent coordinates there.
 
+## Links
+
+- [Release v3.11.0](https://github.com/bahira/Vaektor/releases/tag/v3.11.0) – offline package
+- [Full motion video](media/vaektor-screw-motion.mp4) – 12 s, rendered with the engine
+- [Issues](https://github.com/bahira/Vaektor/issues) · [Milestones](https://github.com/bahira/Vaektor/milestones)
+
 ## Status
 
 Experimental, not production-certified. UNLICENSED – all rights reserved (see `LICENSE`). The benchmark numbers are single-machine and indicative only.
