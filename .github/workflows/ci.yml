@@ -60,3 +60,9 @@ jobs:
       - name: Rebuild and validate
         working-directory: release
         run: bash build.sh
+      - name: Upload rebuilt wasm
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vaektor-wasm
+          path: release/vaektor.wasm

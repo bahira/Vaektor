@@ -23,16 +23,16 @@ let maxJac=null,maxJacInv=null;
 if(typeof e.vaektor_se3_jacobian==='function'){
  const jp=logPtr,jip=logPtr+36*8;
  const J=new Float64Array(36),Ji=new Float64Array(36);
- maxJac=0;maxJacInv=0;
+ maxJac=0;maxJacInv=0;let worst=null,worstInv=null;
  for(let i=0;i<n;i++){
   jacobianInto(x,i*6,J,0);
   if(e.vaektor_se3_jacobian(inPtr+i*6*8,jp))throw Error('WASM jacobian error');
-  for(let k=0;k<36;k++)maxJac=Math.max(maxJac,Math.abs(J[k]-mem[jp/8+k]));
+  for(let k=0;k<36;k++){const dd=Math.abs(J[k]-mem[jp/8+k]);if(dd>maxJac){maxJac=dd;worst={i,k,js:J[k],wasm:mem[jp/8+k],twist:Array.from(x.slice(i*6,i*6+6))};}}
   jacobianInvInto(x,i*6,Ji,0);
   if(e.vaektor_se3_jacobian_inv(inPtr+i*6*8,jip))throw Error('WASM jacobian inverse error');
-  for(let k=0;k<36;k++)maxJacInv=Math.max(maxJacInv,Math.abs(Ji[k]-mem[jip/8+k]));
+  for(let k=0;k<36;k++){const dd=Math.abs(Ji[k]-mem[jip/8+k]);if(dd>maxJacInv){maxJacInv=dd;worstInv={i,k,js:Ji[k],wasm:mem[jip/8+k]};}}
  }
- if(!(maxJac<=1e-10 && maxJacInv<=1e-8))throw Error('jacobian mismatch '+maxJac+' '+maxJacInv);
+ if(!(maxJac<=1e-10 && maxJacInv<=1e-8))throw Error('jacobian mismatch '+maxJac+' '+maxJacInv+' worst '+JSON.stringify(worst)+' worstInv '+JSON.stringify(worstInv));
 }
 const JSE=()=>{for(let i=0;i<n;i++)expInto(x,i*6,poses,i*7)};
 const JSL=()=>{for(let i=0;i<n;i++)logInto(poses,i*7,logs,i*6)};
