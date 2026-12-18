@@ -8,7 +8,7 @@
 
 VAEKTOR converts between twists `[rho, phi]` (6 doubles) and poses `[qw, qx, qy, qz, t]` (7 doubles) for rigid body transforms in 3D. Experimental, no dependencies.
 
-![VAEKTOR screw motion](media/vaektor-screw-motion.gif)
+![VAEKTOR character animation](media/vaektor-character.gif)
 
 ## Quick start
 
@@ -58,7 +58,7 @@ At exactly θ = π the logarithm is not unique (`q` and `−q` are the same pose
 ## Links
 
 - [Release v3.11.0](https://github.com/bahira/Vaektor/releases/tag/v3.11.0) – offline package
-- [Full motion video](media/vaektor-screw-motion.mp4) – 12 s, rendered with the engine
+- [Full motion video](media/vaektor-character.mp4) – 4 s robot loop, rendered with the engine
 - [Issues](https://github.com/bahira/Vaektor/issues) · [Milestones](https://github.com/bahira/Vaektor/milestones)
 
 ## Status
