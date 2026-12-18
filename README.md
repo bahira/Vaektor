@@ -1,5 +1,7 @@
 # VÆKTOR
 
+<p align="center"><img src="media/logos/vaektor-logo.png" alt="VAEKTOR" width="240"></p>
+
 [![CI](https://github.com/bahira/Vaektor/actions/workflows/ci.yml/badge.svg)](https://github.com/bahira/Vaektor/actions/workflows/ci.yml)
 
 **SE(3) exponential and logarithm maps in Float64** – JavaScript, C99 and freestanding WebAssembly.

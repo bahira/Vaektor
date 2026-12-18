@@ -10,6 +10,12 @@ Assets for the README and demos.
 | `render_screw.mjs` | software rasterizer; every frame pose is `exp()` from `release/index.cjs` |
 | `filters.txt` | ffmpeg drawtext overlay chain used for the titles |
 | `logo.gif` | original VÆKTOR orbit logo |
+| `vaektor-animation.gif` | compact 240×80 logo animation |
+| `logos/vaektor-logo.png` / `.webp` | 240×80 wordmark, PNG and WebP |
+
+Benchmark charts are kept with the code they belong to, not duplicated here:
+`originals/VAEKTOR/benchmark-v3.1…v3.4.png` and `release/benchmark-v3.7.png`.
+The full asset history lives in `originals/`.
 
 Regenerate:
 
