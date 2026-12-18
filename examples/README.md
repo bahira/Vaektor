@@ -10,6 +10,8 @@ the checked API from `release/index.mjs`.
 | `pose-codec.test.mjs` | Round-trip, error bounds, compression ratio, invalid input | – |
 | `quaternion-filter.mjs` | Geodesic S³ attitude filter (predict/correct on the manifold, outlier healing, double cover) | XENO-2765 `usecases/xeno_wild/wild3.c` (drone IMU S³ AR(2)) |
 | `quaternion-filter.test.mjs` | Accuracy vs raw measurements, spike healing, unit norm, `q / −q`, determinism | – |
+| `ik-elbow.mjs` | Two-link arm IK: shoulder orientation from `exp`, elbow from the recovered SPEAR kernel | superspear `integrations/3dspear-kit/js/ikElbow.js` (MIT) |
+| `ik-elbow.test.mjs` | Kernel vs `acos`, forward kinematics, clamping, pole degeneracy, shoulder aiming | – |
 
 Run:
 
@@ -25,6 +27,8 @@ node --test "examples/*.test.mjs"    # or: npm test at the repository root
   **7.0×** with delta coding; max error **0.0042°** rotation, **0.0008** translation.
 - S³ filter, 2000 noisy IMU samples (3 Hz wobble, σ = 0.03 rad, 8 injected spikes):
   RMS error **9.01° → 1.87°** (4.8×), all 8 spikes healed.
+- Two-link IK, 1000 random reachable targets: max forward-kinematics error
+  **3.9e-17**; the SPEAR elbow kernel matches `acos` to 1e-12 over z ∈ (−1, 1).
 
 ## Honest limits
 

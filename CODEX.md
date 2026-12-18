@@ -256,6 +256,7 @@ math to reuse).
 |---|---|---|
 | `pose-codec.mjs` | Compact SE(3) pose codec: `log` → quantized twist → ZigZag varint, delta across poses, `exp` on decode | XENO compression work (Top-7 exponent coding, varint codecs) |
 | `quaternion-filter.mjs` | Geodesic S³ attitude filter: predict with `exp`, correct with `log`, spike healing, double cover | XENO-2765 `usecases/xeno_wild/wild3.c` (drone IMU S³ AR(2)) |
+| `ik-elbow.mjs` | Two-link arm IK: shoulder orientation from `exp`, elbow from the recovered SPEAR kernel | superspear `integrations/3dspear-kit/js/ikElbow.js` (MIT) |
 
 Measured on this machine (2026-12-18):
 
