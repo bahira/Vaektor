@@ -4,5 +4,7 @@ export function expBatch(input: Float64Array, offset: number, output: Float64Arr
 export const logBatch: typeof expBatch;
 export function expInto(input: ArrayLike<number>, offset: number, output: Float64Array | number[], start: number): void;
 export const logInto: typeof expInto;
-declare const api: {exp: typeof exp, log: typeof log, expBatch: typeof expBatch, logBatch: typeof logBatch, expInto: typeof expInto, logInto: typeof logInto};
+export function jacobian(input: Float64Array): Float64Array;
+export function jacobianInverse(input: Float64Array): Float64Array;
+declare const api: {exp: typeof exp, log: typeof log, expBatch: typeof expBatch, logBatch: typeof logBatch, expInto: typeof expInto, logInto: typeof logInto, jacobian: typeof jacobian, jacobianInverse: typeof jacobianInverse};
 export default api;

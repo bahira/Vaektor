@@ -1,6 +1,6 @@
 
 'use strict';
-const fs=require('fs'),{performance}=require('perf_hooks'),{expInto,logInto}=require('./vaektor_noalloc.cjs');
+const fs=require('fs'),{performance}=require('perf_hooks'),{expInto,logInto,jacobianInto,jacobianInvInto}=require('./vaektor_noalloc.cjs');
 const bytes=fs.readFileSync('inputs.bin'),n=bytes.length/48;
 const wasmModule=new WebAssembly.Module(fs.readFileSync('vaektor.wasm'));
 const imports={env:{sin:Math.sin,cos:Math.cos,atan2:Math.atan2,hypot:Math.hypot}};
@@ -19,10 +19,25 @@ for(let i=0;i<poses.length;i++)maxExp=Math.max(maxExp,Math.abs(poses[i]-mem[pose
 for(let i=0;i<n;i++)logInto(poses,i*7,logs,i*6);
 for(let i=0;i<logs.length;i++)maxLog=Math.max(maxLog,Math.abs(logs[i]-mem[logPtr/8+i]));
 if(!(maxExp<=1e-10 && maxLog<=1e-9))throw Error('numeric mismatch '+maxExp+' '+maxLog);
+let maxJac=null,maxJacInv=null;
+if(typeof e.vaektor_se3_jacobian==='function'){
+ const jp=logPtr,jip=logPtr+36*8;
+ const J=new Float64Array(36),Ji=new Float64Array(36);
+ maxJac=0;maxJacInv=0;
+ for(let i=0;i<n;i++){
+  jacobianInto(x,i*6,J,0);
+  if(e.vaektor_se3_jacobian(inPtr+i*6*8,jp))throw Error('WASM jacobian error');
+  for(let k=0;k<36;k++)maxJac=Math.max(maxJac,Math.abs(J[k]-mem[jp/8+k]));
+  jacobianInvInto(x,i*6,Ji,0);
+  if(e.vaektor_se3_jacobian_inv(inPtr+i*6*8,jip))throw Error('WASM jacobian inverse error');
+  for(let k=0;k<36;k++)maxJacInv=Math.max(maxJacInv,Math.abs(Ji[k]-mem[jip/8+k]));
+ }
+ if(!(maxJac<=1e-10 && maxJacInv<=1e-8))throw Error('jacobian mismatch '+maxJac+' '+maxJacInv);
+}
 const JSE=()=>{for(let i=0;i<n;i++)expInto(x,i*6,poses,i*7)};
 const JSL=()=>{for(let i=0;i<n;i++)logInto(poses,i*7,logs,i*6)};
 function measure(fn){for(let i=0;i<25;i++)fn();let a=[];for(let i=0;i<15;i++){let t=performance.now();fn();a.push((performance.now()-t)*1e6/n)}return a.sort((a,b)=>a-b)[7]}
-const result={n,maxExp,maxLog,wasmImports:WebAssembly.Module.imports(wasmModule),nsPerOp:{
+const result={n,maxExp,maxLog,maxJac,maxJacInv,wasmImports:WebAssembly.Module.imports(wasmModule),nsPerOp:{
 wasmExp:measure(E),wasmLog:measure(L),jsExp:measure(JSE),jsLog:measure(JSL)}};
 const t=performance.now();mem.set(x,inPtr/8);result.copyInputNs=(performance.now()-t)*1e6/n;
 const t2=performance.now();const copy=new Float64Array(n*7);copy.set(mem.subarray(posePtr/8,posePtr/8+n*7));result.copyOutputNs=(performance.now()-t2)*1e6/n;

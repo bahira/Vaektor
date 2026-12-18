@@ -13,7 +13,7 @@
     }
   },
   "scripts": {
-    "test": "node test_edge.cjs && node test_invalid.cjs && node test_pi_pose.cjs && node test_contract.mjs && node test_stress.cjs",
+    "test": "node test_edge.cjs && node test_invalid.cjs && node test_pi_pose.cjs && node test_contract.mjs && node test_stress.cjs && node test_jacobian.mjs",
     "benchmark": "node fair_bench.cjs",
     "build:wasm": "bash build.sh"
   },

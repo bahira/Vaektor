@@ -13,11 +13,12 @@ VAEKTOR converts between twists `[rho, phi]` (6 doubles) and poses `[qw, qx, qy,
 ## Quick start
 
 ```js
-import {exp, log} from 'vaektor';
+import {exp, log, jacobian} from 'vaektor';
 
 const pose = exp(Float64Array.of(1, 0, 0, 0, 0, Math.PI / 2));
 console.log(pose);      // [qw, qx, qy, qz, tx, ty, tz]
 console.log(log(pose));  // back to the twist
+const J = jacobian(Float64Array.of(1, 0, 0, 0, 0, Math.PI / 2)); // 6x6 left Jacobian
 ```
 
 Native C:

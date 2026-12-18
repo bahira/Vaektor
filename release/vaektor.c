@@ -29,3 +29,78 @@ int vaektor_se3_log(const double in[7],double out[6]){
 }
 int vaektor_se3_exp_batch(const double *a,double *b,unsigned long n){if(!a||!b)return -1;for(unsigned long i=0;i<n;i++){int r=vaektor_se3_exp(a+6*i,b+7*i);if(r)return r;}return 0;}
 int vaektor_se3_log_batch(const double *a,double *b,unsigned long n){if(!a||!b)return -1;for(unsigned long i=0;i<n;i++){int r=vaektor_se3_log(a+7*i,b+6*i);if(r)return r;}return 0;}
+static void jac_blocks(const double in[6],double J3[9],double Q[9]){
+ const double *r=in,*p=in+3;
+ const double th=hypot(hypot(p[0],p[1]),p[2]),s=th*th;
+ double B,c,e,d,f,g;
+ if(th<0.1){
+  const double s2=s*s,s3=s2*s,s4=s2*s2;
+  B=0.5-s/24+s2/720-s3/40320+s4/3628800;
+  c=1./6-s/120+s2/5040-s3/362880+s4/39916800;
+  e=1./24-s/720+s2/40320-s3/3628800+s4/479001600;
+  d=1./24-s/360+s2/13440-s3/907200+s4/95800320;
+  f=1./120-s/2520+s2/120960-s3/9979200+s4/1245404160;
+  g=1./720-s/20160+s2/1209600-s3/119750400+s4/17435658240;
+ }else{
+  const double cs=cos(th),sn=sin(th);
+  B=(1-cs)/s;
+  c=(th-sn)/(s*th);
+  e=(s/2+cs-1)/(s*s);
+  d=(1-cs-0.5*th*sn)/(s*s);
+  f=(th*cs+2*th-3*sn)/(2*s*s*th);
+  g=(s+th*sn+4*cs-4)/(2*s*s*s);
+ }
+ const double A[9]={0,-p[2],p[1],p[2],0,-p[0],-p[1],p[0],0},C[9]={0,-r[2],r[1],r[2],0,-r[0],-r[1],r[0],0};
+ const double dot=p[0]*r[0]+p[1]*r[1]+p[2]*r[2];
+ const double wx=-s*r[0]-dot*p[0],wy=-s*r[1]-dot*p[1],wz=-s*r[2]-dot*p[2];
+ const double H[9]={0,-wz,wy,wz,0,-wx,-wy,wx,0};
+ const double inv=0.5-g*s*s,eQ=e-g*s;
+ for(int i=0;i<3;i++)for(int j=0;j<3;j++){
+  const int o=3*i+j;const double di=(i==j)?1.:0.,pp=p[i]*p[j],pr=p[i]*r[j]+r[i]*p[j];
+  J3[o]=di+B*A[o]+c*(pp-s*di);
+  Q[o]=inv*C[o]+c*(pr-2*dot*di)+eQ*H[o]-d*dot*A[o]-2*f*dot*(pp-s*di);
+ }
+}
+static void jac_write(double out[36],const double J3[9],const double Q[9]){
+ for(int r=0;r<3;r++)for(int c=0;c<3;c++){
+  out[6*r+c]=J3[3*r+c];out[6*r+3+c]=Q[3*r+c];
+  out[6*(r+3)+c]=0.;out[6*(r+3)+3+c]=J3[3*r+c];
+ }
+}
+int vaektor_se3_jacobian(const double in[6],double out[36]){
+ if(!in||!out||!finite_n(in,6))return -1;
+ double J3[9],Q[9];jac_blocks(in,J3,Q);
+ for(int i=0;i<9;i++)if(!isfinite(J3[i])||!isfinite(Q[i]))return -2;
+ jac_write(out,J3,Q);
+ return 0;
+}
+int vaektor_se3_jacobian_inv(const double in[6],double out[36]){
+ if(!in||!out||!finite_n(in,6))return -1;
+ double J3[9],Q[9];jac_blocks(in,J3,Q);
+ const double *p=in+3,th=hypot(hypot(p[0],p[1]),p[2]),s=th*th;
+ double D;
+ if(th<0.1){
+  const double s2=s*s,s3=s2*s,s4=s2*s2;
+  D=1./12+s/720+s2/30240+s3/1209600+s4/47900160;
+ }else{
+  D=(1-th*sin(th)/(2*(1-cos(th))))/s;
+ }
+ const double A[9]={0,-p[2],p[1],p[2],0,-p[0],-p[1],p[0],0};
+ double Ji[9],M[9],T[9];
+ for(int i=0;i<3;i++)for(int j=0;j<3;j++){
+  const double di=(i==j)?1.:0.;
+  Ji[3*i+j]=di-0.5*A[3*i+j]+D*(p[i]*p[j]-s*di);
+ }
+ for(int i=0;i<3;i++)for(int j=0;j<3;j++){
+  double sum=0;for(int k=0;k<3;k++)sum+=Ji[3*i+k]*Q[3*k+j];M[3*i+j]=sum;
+ }
+ for(int i=0;i<3;i++)for(int j=0;j<3;j++){
+  double sum=0;for(int k=0;k<3;k++)sum+=M[3*i+k]*Ji[3*k+j];T[3*i+j]=-sum;
+ }
+ for(int i=0;i<9;i++)if(!isfinite(Ji[i])||!isfinite(T[i]))return -2;
+ for(int r=0;r<3;r++)for(int c=0;c<3;c++){
+  out[6*r+c]=Ji[3*r+c];out[6*r+3+c]=T[3*r+c];
+  out[6*(r+3)+c]=0.;out[6*(r+3)+3+c]=Ji[3*r+c];
+ }
+ return 0;
+}

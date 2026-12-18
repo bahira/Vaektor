@@ -51,6 +51,36 @@ rho   = t - 1/2 (p x t) + D * (p x (p x t))
 D     = (1 - theta sin theta / (2 (1 - cos theta))) / theta^2
 ```
 
+**Left Jacobian (6×6, twist-space)**
+
+```
+J_l(xi) = sum_{n>=0} ad(xi)^n / (n+1)!  =  [[ J,  Q ],
+                                          [ 0,  J ]]
+J = I + B [phi]x + C [phi]x^2                       (same B, C as exp)
+Q = 1/2 [rho]x
+  + c ( [phi]x[rho]x + [rho]x[phi]x + [phi]x[rho]x[phi]x )
+  + e ( [phi]x^2[rho]x + [rho]x[phi]x^2 )
+  + d   [phi]x[rho]x[phi]x
+  + f ( [phi]x^2[rho]x[phi]x + [phi]x[rho]x[phi]x^2 )
+  + g   [phi]x^2[rho]x[phi]x^2
+```
+
+with `[v]x` the skew matrix and, for `theta = |phi|`, `s = theta^2`:
+
+| Coefficient | Closed form |
+|---|---|
+| `c` | `(theta − sin theta) / theta^3` |
+| `e` | `(s/2 + cos theta − 1) / s^2` |
+| `d` | `(1 − cos theta − theta sin theta / 2) / s^2` |
+| `f` | `(theta cos theta + 2 theta − 3 sin theta) / (2 theta^5)` |
+| `g` | `(s + theta sin theta + 4 cos theta − 4) / (2 theta^6)` |
+
+`J_l(0) = I`. The inverse is the same block structure with
+`J^-1 = I − 1/2 [phi]x + D [phi]x^2` (`D` as in the logarithm) and
+`Q^-1 = −J^-1 Q J^-1`. `J_l` is singular at `theta = 2 pi k` (k ≠ 0), where the
+inverse is refused. First-order identity used by the tests:
+`exp(xi + delta) = exp(xi) exp(J_l(−xi) delta) + O(delta^2)`.
+
 **Series used near the singular angles** (identical constants in JS and C):
 
 | Coefficient | Cutoff | Series |
@@ -80,6 +110,8 @@ import {exp, log, expBatch, logBatch, expInto, logInto} from 'vaektor';
 | `expBatch` | `(input, offset, output, start, count) → output` | `count` twists → poses |
 | `logBatch` | same shape | `count` poses → twists |
 | `expInto` / `logInto` | `(input, offset, output, start) → void` | historical fast entry point, no dimension checks |
+| `jacobian` | `(Float64Array[6]) → Float64Array[36]` | left Jacobian `J_l(xi)`, row-major 6×6 |
+| `jacobianInverse` | `(Float64Array[6]) → Float64Array[36]` | `J_l(xi)^-1`; `RangeError` where `J_l` is singular (θ = 2πk, k ≠ 0) |
 
 Checked behaviour:
 
@@ -93,9 +125,11 @@ TypeScript declarations: `release/index.d.ts` (strict-mode compiled and executed
 ### 3.2 JS fast kernel (`vaektor_noalloc.cjs`)
 
 ```js
-const {expInto, logInto} = require('./vaektor_noalloc.cjs');
+const {expInto, logInto, jacobianInto, jacobianInvInto} = require('./vaektor_noalloc.cjs');
 expInto(input, i, output, o);   // no validation, no allocation
 logInto(input, i, output, o);   // throws RangeError on a zero quaternion
+jacobianInto(input, i, output, o);    // 36 doubles per twist
+jacobianInvInto(input, i, output, o); // inverse, same layout
 ```
 
 ### 3.3 C ABI (`vaektor.h`)
@@ -105,13 +139,17 @@ int vaektor_se3_exp(const double twist[6], double pose[7]);
 int vaektor_se3_log(const double pose[7], double twist[6]);
 int vaektor_se3_exp_batch(const double *twists, double *poses, unsigned long count);
 int vaektor_se3_log_batch(const double *poses, double *twists, unsigned long count);
+int vaektor_se3_jacobian(const double twist[6], double jacobian[36]);
+int vaektor_se3_jacobian_inv(const double twist[6], double inverse[36]);
 ```
+
+The Jacobian functions write a row-major 6×6 matrix over `(rho, phi)`.
 
 Return codes: `0` success, `-1` invalid input (null pointer or non-finite value), `-2` non-representable result (overflow) or zero quaternion. The batch functions stop at the first failing element, so a partial prefix may already be written.
 
 ### 3.4 WASM module (`vaektor.wasm`)
 
-Exports the same four C functions plus `memory`. **Zero imports** – it is fully freestanding and needs no JS math functions. Callers pass byte offsets into linear memory (8 bytes per double).
+Exports the same C functions plus `memory`. **Zero imports** – it is fully freestanding and needs no JS math functions. Callers pass byte offsets into linear memory (8 bytes per double). The shipped `vaektor.wasm` predates the Jacobian exports; the WASM CI job rebuilds it from source with `build.sh` and then cross-checks the Jacobian against the JS kernel on the full corpus.
 
 ## 4. Repository map
 
@@ -158,7 +196,7 @@ VAEKTOR/
 Run from `release/` with Node ≥ 20 (no dependencies):
 
 ```
-npm test            # test_edge, test_invalid, test_pi_pose, test_contract, test_stress
+npm test            # test_edge, test_invalid, test_pi_pose, test_contract, test_stress, test_jacobian
 npm run benchmark   # fair_bench.cjs
 node validate_bench.cjs
 cc -std=c99 vaektor.c native_test.c -lm -o native_test && ./native_test
@@ -171,6 +209,7 @@ cc -std=c99 vaektor.c native_test.c -lm -o native_test && ./native_test
 | `test_pi_pose.cjs` | at exactly π, JS and WASM logs reconstruct the same pose | 12 cases, max quat 4.44e-16, max translation 1.42e-14 |
 | `test_contract.mjs` | API contract, analytic screw motion, 2048 seeded near-π poses | pass |
 | `test_stress.cjs` | JS vs WASM kernel agreement over 204 angle/axis/scale cases | 204 cases, 0 failures, max exp diff 2.22e-10 |
+| `test_jacobian.mjs` | Left Jacobian vs its 6×6 series over 52 twists (θ up to 2π−0.01), `J J^-1 = I`, first-order derivative identity, C-free input validation | pass, series diff < 1e-11 |
 
 At exactly θ = π the raw `log` coordinates can differ between JS and WASM by up to 146 in one component (recorded in `stress-results.json`); both representations reconstruct the same pose within tolerance. Raw-coordinate comparison at π is meaningless by construction.
 
@@ -238,6 +277,7 @@ Every version's zip (v0.6 → v3.10), WASM binaries, benchmark PNGs, dashboards 
 ## 10. Known limits
 
 - **At exactly θ = π** the log is non-unique; JS and C coordinates may differ. Compare poses, not components.
+- **The Jacobian is singular at θ = 2πk** (k ≠ 0): the inverse refuses those twists, and near them `J J^-1` loses accuracy (≈ 1e-11 at θ = 2π − 0.01).
 - The WASM C batch API can leave a partial prefix on error (no staging); the JS checked API is transactional.
 - Very large rotation angles rely on the freestanding argument reduction, which is documented as experimental (`standalone_math.c`).
 - The package is **UNLICENSED** (all rights reserved) – see `LICENSE`. Visible source ≠ open-source license.
