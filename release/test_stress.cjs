@@ -4,7 +4,8 @@ const {expInto,logInto}=require('./vaektor_noalloc.cjs');
 const m=new WebAssembly.Module(fs.readFileSync('vaektor.wasm'));
 assert.deepStrictEqual(WebAssembly.Module.imports(m),[]);
 const e=new WebAssembly.Instance(m,{}).exports, mem=new Float64Array(e.memory.buffer);
-const ip=8192,pp=8200,lp=8216;
+// Above the wasm stack ([1024, 66560) in the shipped build).
+const ip=131072,pp=131080,lp=131096;
 const x=new Float64Array(6),jpose=new Float64Array(7),jlog=new Float64Array(6);
 let maxExp=0,maxLog=0,failures=[],cases=0;
 const angles=[0,1e-15,1e-12,1e-9,1e-6,1e-4,0.01,0.1,1,2,Math.PI-1e-8,Math.PI-1e-12,Math.PI,10,100,1000,1e6];

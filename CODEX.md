@@ -149,7 +149,7 @@ Return codes: `0` success, `-1` invalid input (null pointer or non-finite value)
 
 ### 3.4 WASM module (`vaektor.wasm`)
 
-Exports the same C functions plus `memory`. **Zero imports** – it is fully freestanding and needs no JS math functions. Callers pass byte offsets into linear memory (8 bytes per double). The shipped `vaektor.wasm` predates the Jacobian exports; the WASM CI job rebuilds it from source with `build.sh` and then cross-checks the Jacobian against the JS kernel on the full corpus.
+Exports the same C functions plus `memory`. **Zero imports** – it is fully freestanding and needs no JS math functions. Callers pass byte offsets into linear memory (8 bytes per double). The shipped `vaektor.wasm` was rebuilt from source with `build.sh` (Clang, 2026-12-19) and exports the Jacobian functions; the WASM CI job rebuilds it on every push and cross-checks exp/log/Jacobian against the JS kernel on the full 16 384-twist corpus. The wasm stack occupies `[1024, 66560)`, so caller buffers must live above 66560 (all tests now do).
 
 ## 4. Repository map
 
@@ -232,6 +232,7 @@ Two different protocols, both machine-dependent – do not compare across machin
 |---|---:|
 | max exp difference JS/WASM | 2.57e-15 |
 | max log difference JS/WASM | 3.94e-13 |
+| max Jacobian / inverse difference JS/WASM | 1.60e-14 / 4.30e-14 |
 | WASM imports | none |
 | end-to-end exp / log (ns/op) | 146.1 / 196.3 |
 
@@ -316,7 +317,7 @@ filter has no gyro-bias model and its gains were tuned on synthetic data.
 ## 12. Reproducibility
 
 - Node 24.13 (tested), Node ≥ 20 expected; zero npm dependencies.
-- WASM rebuild: `bash release/build.sh` with Clang (wasm32 target) and wasm-ld. The shipped binary was rebuilt 2026-11-26 with Clang 24 / wasm-ld and passed all 16 384 corpus comparisons plus the regression suites.
+- WASM rebuild: `bash release/build.sh` with Clang (wasm32 target) and wasm-ld. The shipped binary was rebuilt from source in CI on 2026-12-19 and passed all 16 384 corpus comparisons (exp, log, Jacobian) plus the regression suites.
 - Native: `cc -std=c99 vaektor.c native_test.c -lm`.
 - Integrity: `sha256sum -c SHA256SUMS` → all 293 files OK (verified 2026-12-18).
 - CI: `.github/workflows/ci.yml` runs the JS matrix (Node 20/22/24), the native C test with `-Werror`, and a WASM rebuild from source on every push.

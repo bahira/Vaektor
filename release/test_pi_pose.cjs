@@ -5,7 +5,8 @@ const mod=new WebAssembly.Module(fs.readFileSync('./vaektor.wasm'));
 assert.deepStrictEqual(WebAssembly.Module.imports(mod),[]);
 const wasm=new WebAssembly.Instance(mod,{}).exports;
 const m=new Float64Array(wasm.memory.buffer);
-const ip=8192, pp=8200, lp=8216;
+// Above the wasm stack ([1024, 66560) in the shipped build).
+const ip=131072, pp=131080, lp=131096;
 const input=new Float64Array(6),pose=new Float64Array(7),jslog=new Float64Array(6),jpose=new Float64Array(7),wpose=new Float64Array(7);
 let count=0,maxTranslation=0,maxQuaternion=0,failures=[];
 for(const axis of [[1,0,0],[0,1,0],[0,0,1],[Math.SQRT1_2,Math.SQRT1_2,0]])

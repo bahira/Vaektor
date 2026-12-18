@@ -7,7 +7,8 @@ const imports={env:{sin:Math.sin,cos:Math.cos,atan2:Math.atan2,hypot:Math.hypot}
 const {exports:e}=new WebAssembly.Instance(wasmModule,{});
 const x=new Float64Array(n*6),poses=new Float64Array(n*7),logs=new Float64Array(n*6);
 for(let i=0;i<x.length;i++)x[i]=bytes.readDoubleLE(i*8);
-const inPtr=65536,posePtr=inPtr+bytes.length,logPtr=posePtr+n*7*8;
+// Above the wasm stack ([1024, 66560) in the shipped build): the Jacobian spills a frame there.
+const inPtr=131072,posePtr=inPtr+bytes.length,logPtr=posePtr+n*7*8;
 const mem=new Float64Array(e.memory.buffer);
 mem.set(x,inPtr/8);
 const E=()=>e.vaektor_se3_exp_batch(inPtr,posePtr,n);
