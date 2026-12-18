@@ -1,0 +1,8 @@
+renorm=0 scale=1e+00 steps=100000 norm_drift=0.000849080228 max_norm_drift=0.000849196578 pos_error=0.0507447114 rel_pos_error=0.00064480416 peak_pos_error=0.0508816955 ref_q_norm=0.999999999997
+renorm=0 scale=1e+03 steps=100000 norm_drift=0.000849080228 max_norm_drift=0.000849196578 pos_error=50.512441 rel_pos_error=0.000641852741 peak_pos_error=50.6276647 ref_q_norm=0.999999999997
+renorm=0 scale=1e+06 steps=100000 norm_drift=0.000849080228 max_norm_drift=0.000849196578 pos_error=51779.9866 rel_pos_error=0.000657959221 peak_pos_error=51784.7149 ref_q_norm=0.999999999997
+renorm=0 scale=1e+09 steps=100000 norm_drift=0.000849080228 max_norm_drift=0.000849196578 pos_error=52072640.2 rel_pos_error=0.000661677919 peak_pos_error=52093023.2 ref_q_norm=0.999999999997
+renorm=1 scale=1e+00 steps=100000 norm_drift=8.15572176e-09 max_norm_drift=9.71083021e-07 pos_error=0.00215925286 rel_pos_error=2.74372479e-05 peak_pos_error=0.00219707315 ref_q_norm=0.999999999997
+renorm=1 scale=1e+03 steps=100000 norm_drift=8.15572176e-09 max_norm_drift=9.71083021e-07 pos_error=1.1410047 rel_pos_error=1.44985469e-05 peak_pos_error=1.40228168 ref_q_norm=0.999999999997
+renorm=1 scale=1e+06 steps=100000 norm_drift=8.15572176e-09 max_norm_drift=9.71083021e-07 pos_error=2347.2582 rel_pos_error=2.98261988e-05 peak_pos_error=2357.20762 ref_q_norm=0.999999999997
+renorm=1 scale=1e+09 steps=100000 norm_drift=8.15572176e-09 max_norm_drift=9.71083021e-07 pos_error=1078875.41 rel_pos_error=1.37090809e-05 peak_pos_error=1578756.78 ref_q_norm=0.999999999997

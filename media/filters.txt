@@ -1,0 +1,4 @@
+drawtext=fontfile=fonts_tmp/segoeuib.ttf:text='VAEKTOR':fontsize=86:fontcolor=white:x=(w-text_w)/2:y=h*0.36:alpha='min(1,max(0,min((t-0.6)/0.8,(4.4-t)/0.8)))':enable='between(t,0.6,4.4)',
+drawtext=fontfile=fonts_tmp/segoeui.ttf:text='SE(3) exp / log  ·  Float64':fontsize=28:fontcolor=0xC9D4EA:x=(w-text_w)/2:y=h*0.36+106:alpha='min(1,max(0,min((t-1.0)/0.8,(4.4-t)/0.8)))':enable='between(t,1.0,4.4)',
+drawtext=fontfile=fonts_tmp/consola.ttf:text='theta = pi  ·  principal logarithm':fontsize=26:fontcolor=0x7FE8FF:x=w*0.055:y=h*0.865:alpha='min(1,max(0,min((t-5.2)/0.5,(7.0-t)/0.5)))':enable='between(t,5.2,7.0)',
+drawtext=fontfile=fonts_tmp/segoeui.ttf:text='vaektor 3.11.0  ·  github.com/bahira/Vaektor':fontsize=24:fontcolor=0x93A4C4:x=w*0.055:y=h*0.865:alpha='min(1,max(0,min((t-9.6)/0.7,(11.9-t)/0.7)))':enable='between(t,9.6,11.9)'

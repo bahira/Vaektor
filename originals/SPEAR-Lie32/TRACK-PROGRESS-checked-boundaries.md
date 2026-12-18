@@ -1,0 +1,58 @@
+# SPEAR-Lie32 — Track Progress
+
+Dernière mise à jour : 2026-11-21
+
+## Objectif
+Livrer une bibliothèque SO(3)/SE(3) C99 + WASM vérifiée, mesurée et intégrable dans Splat Forge. Le statut « terminé » signifie **test exécuté et preuve conservée**, pas seulement code rédigé.
+
+## Tableau de bord
+| ID | Priorité | Travail | Statut | Preuve / blocage |
+|---|---|---|---|---|
+| P0-01 | P0 | Compilation C99 Clang/GCC | Validé localement | `results_clang.txt`, `results_gcc.txt` |
+| P0-02 | P0 | Tests numériques de base | Validé localement | `P0-validation-report.md`; suite reconstituée |
+| P0-03 | P0 | Tests adversariaux et API checked | Partiel | `P0-adversarial-report.md`, `checked_tests.c`; domaines à formaliser |
+| P0-04 | P0 | Audit du WASM embarqué | Bloqué | Base64 original non matérialisé; exports et taille non vérifiés |
+| P0-05 | P0 | Parité 100 000 vecteurs C99/WASM | Bloqué | Nécessite le binaire WASM réel |
+| P0-06 | P0 | Benchmarks 30 répétitions Clang/GCC | Partiel | `P0-statistical-benchmarks.json`; anti-DCE/équité à renforcer |
+| P0-07 | P0 | Corriger le Studio HTML original | Bloqué | Seul un studio de diagnostic distinct est sauvegardé |
+| P1-01 | P1 | API publique C99/WASM v0.1 | À faire | ABI, tests et documentation |
+| P1-02 | P1 | Intégrateur et simulations longues | À faire | Stabilité et dérive à mesurer |
+| P1-03 | P1 | SIMD, SoA et performances multi-plateformes | À faire | Tests sur matériel représentatif |
+| P1-04 | P1 | Intégration Splat Forge | À faire | Adaptateur et fallback |
+| P1-05 | P1 | CI, release et paper révisé | À faire | Tests reproductibles et limites |
+
+## Derniers résultats vérifiés
+- Tests C99 de base : réussite sous Clang et GCC dans l'environnement local (voir rapports).
+- Tests adversariaux : non-normalisation pour des entrées au-delà de pi; traitement silencieux des NaN; ambiguïté de représentation à pi.
+- 30 répétitions par compilateur effectuées; accélérations médianes Clang (Log 37,45×, Exp 12,155×, Jl⁻¹ 33,38×), GCC (1,035×, 1,43×, 1,93×). Ces gains **ne sont pas des garanties générales**.
+- WASM : aucune validation du binaire original ni comparaison sur 100 000 vecteurs à ce stade.
+
+## Prochaines actions ordonnées
+1. Obtenir le Studio HTML original avec `WASM_B64` ou le fichier `.wasm`, et vérifier taille/exports/exécution.
+2. Exécuter une parité déterministe C99/WASM sur 100 000 cas et archiver les écarts.
+3. Renforcer les benchmarks contre l'élimination de code mort et inspecter la vectorisation.
+4. Modifier puis tester visuellement le **Studio original**, pas seulement l'outil d'audit séparé.
+5. Préparer API v0.1, CI et tests de stabilité.
+
+## Règles de mise à jour
+- Ajouter à chaque itération : date, changement, commande de test, résultat, fichiers produits et prochain blocage.
+- N'indiquer « Validé » que si l'exécution a été observée.
+- Conserver les preuves brutes et ne pas remplacer des mesures historiques sans les versionner.
+
+## Journal
+- 2026-11-21 : tableau de suivi initial créé à partir des rapports et fichiers existants. Aucun nouveau test numérique exécuté lors de cette mise à jour.
+
+## Journal — 2026-11-21, itération supplémentaire
+- Ajout de `checked_property_tests.c`, générateur pseudo-aléatoire déterministe (graine `0x9e3779b9`).
+- Commandes : `clang -O2 -std=c99 -Wall -Wextra -Werror checked_property_tests.c -lm -o /tmp/spear_props_clang && /tmp/spear_props_clang` ; même commande avec `gcc`.
+- Résultats : les deux compilateurs passent 100 000 cas vectoriels aléatoires, 74 434 rejets hors domaine parmi les vecteurs mis à l'échelle, 100 000 vérifications unitaires et 100 000 rejets non unitaires, six contrôles non finis.
+- Limite : les vecteurs aléatoires de base sont tous dans le domaine ; la distribution des frontières n'est pas uniforme et aucune parité WASM n'est établie.
+- P0-03 progresse, reste PARTIEL tant que les contrats et seuils d'API ne sont pas stabilisés.
+
+## Journal — 2026-11-21, frontières numériques et opérations checked
+- Ajout de `spear_lie32_checked_ops.h` (exp/log sécurisés à référence double précision) et `checked_boundary_tests.c`.
+- Compilation : `clang` et `gcc` avec `-O2 -std=c99 -Wall -Wextra -Werror -lm`.
+- Exécution : 100 000 échantillons angulaires, erreurs max norme `4.50277066e-08`, round-trip `1.78813934e-07` pour les deux compilateurs.
+- Vérifications explicites : 0, nextafter(pi,0), nextafter(pi,+inf), NaN, infini, quaternion non unitaire et pointeurs de sortie nuls.
+- P0-03 : API checked enrichie ; encore PARTIEL car contrats d'erreurs et tolérances à finaliser. Ces wrappers utilisent sin/cos/atan2/sqrt et ne sont PAS le noyau rapide SPEAR.
+- Bloqueurs inchangés : binaire WASM original non présent, parité C99/WASM non exécutée, Studio HTML original indisponible.

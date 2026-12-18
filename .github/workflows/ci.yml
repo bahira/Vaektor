@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  js:
+    name: JS tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    defaults:
+      run:
+        working-directory: release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Test suite
+        run: npm test
+      - name: Fair benchmark
+        run: npm run benchmark
+      - name: Kernel cross-check
+        run: node validate_bench.cjs
+
+  native:
+    name: Native C99
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run
+        working-directory: release
+        run: |
+          cc -std=c99 -Wall -Wextra -Werror vaektor.c native_test.c -lm -o native_test
+          ./native_test
+
+  wasm:
+    name: WASM rebuild from source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install clang and wasm-ld
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+      - name: Rebuild and validate
+        working-directory: release
+        run: bash build.sh

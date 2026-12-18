@@ -1,0 +1,12 @@
+{
+  "n": 16384,
+  "runs": 31,
+  "protocol": "JS preallocated arrays; WASM includes input/output memory copies; not boundary-equivalent",
+  "medianNs": {
+    "jsExp": 54.40319824218803,
+    "wasmExp": 103.08862304687568,
+    "jsLog": 105.13635253906264,
+    "wasmLog": 141.2645874023441
+  },
+  "wasmImports": []
+}

@@ -1,0 +1,2 @@
+PASS 300000 deterministic fuzz operations; rejected operations preserved state
+accepted=151162 rejected=127285 switches=21553

@@ -1,0 +1,10 @@
+max_phi_rel 1.55087329e-07
+max_exp_norm 1.31459898e-07
+max_roundtrip 6.72037481e-07
+max_jac_identity 2.17465362e-07
+ACCURACY PASS
+BENCHMARK 1024 x 5000 ops
+Log SPEAR 0.247 ns/op STD 7.101 ns/op SPEEDUP 28.75x
+Exp SPEAR 0.296 ns/op STD 3.538 ns/op SPEEDUP 11.94x
+Jl_inv_D SPEAR 0.197 ns/op STD 6.885 ns/op SPEEDUP 34.87x
+checksum 37497.055

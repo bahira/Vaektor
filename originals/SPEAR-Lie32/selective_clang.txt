@@ -1,0 +1,4 @@
+accuracy fast=0.232338428 precise=0
+mode=fast reps=15 ops_per_rep=250000 median_ns=4.693 min_ns=4.648 max_ns=5.152
+mode=precise reps=15 ops_per_rep=250000 median_ns=7.928 min_ns=7.855 max_ns=8.568
+PASS checksum=30000077623.08236694

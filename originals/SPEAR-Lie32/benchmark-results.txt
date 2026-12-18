@@ -1,0 +1,14 @@
+Résultats communiqués par l'utilisateur — non réexécutés ici.
+
+=== 1. ACCURACY & SINGULARITY VERIFICATION ===
+  max |Phi_err|/Phi  = 1.551e-07 (PASS < 2e-7)
+  max | ||Exp|| - 1| = 1.286e-07 (PASS < 2e-7)
+  max ||Log(Exp)-p|| = 6.720e-07 (PASS < 1e-6)
+  max ||Jl*Jli - I|| = 2.175e-07 (PASS < 3e-7)
+
+=== 2. SOA SIMD BATCH BENCHMARK (1024 x 50000 = 51.2M ops) ===
+  SO(3) Log  : SPEAR = 0.762 ns/op | Std = 13.053 ns/op (17.14x)
+  SO(3) Exp  : SPEAR = 0.668 ns/op | Std = 6.445 ns/op (9.65x)
+  SE(3) Jl^-1: SPEAR = 0.559 ns/op | Std = 18.256 ns/op (32.69x)
+
+ALL TESTS PASSED (checksum=375138.2).

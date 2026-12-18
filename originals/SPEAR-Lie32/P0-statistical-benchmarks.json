@@ -1,0 +1,165 @@
+{
+  "date_utc": "2026-11-21T03:16:10.880973+00:00",
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "note": "30 independent process runs per compiler; 1024x5000 operations per measured kernel; no WASM parity established",
+  "compilers": {
+    "clang": {
+      "version": "clang version 17.0.0 (https://github.com/swiftlang/llvm-project.git 10999b6d034fe318f3d56c83bddb6572593a8bb0)",
+      "build_command": "clang -O3 -march=native -fno-math-errno -ffp-contract=fast -std=c99 -Wall -Wextra -Werror /mnt/data/SPEAR-Lie32/spear_lie32_test_suite.c -lm -o /mnt/data/SPEAR-Lie32/bench_clang",
+      "checksum_range": [
+        37497.055,
+        37497.055
+      ],
+      "operators": {
+        "Log": {
+          "spear_ns": {
+            "median": 0.185,
+            "p95_nearest_rank": 0.323,
+            "variance_sample": 0.006686695402298851,
+            "min": 0.174,
+            "max": 0.611
+          },
+          "reference_ns": {
+            "median": 6.946,
+            "p95_nearest_rank": 7.727,
+            "variance_sample": 0.5106450298850577,
+            "min": 6.539,
+            "max": 10.483
+          },
+          "speedup": {
+            "median": 37.45,
+            "p95_nearest_rank": 41.6,
+            "variance_sample": 26.776075862068964,
+            "min": 12.64,
+            "max": 41.93
+          }
+        },
+        "Exp": {
+          "spear_ns": {
+            "median": 0.2785,
+            "p95_nearest_rank": 0.331,
+            "variance_sample": 0.00042097126436781574,
+            "min": 0.27,
+            "max": 0.347
+          },
+          "reference_ns": {
+            "median": 3.398,
+            "p95_nearest_rank": 3.966,
+            "variance_sample": 0.047290000000000006,
+            "min": 3.247,
+            "max": 3.993
+          },
+          "speedup": {
+            "median": 12.155000000000001,
+            "p95_nearest_rank": 14.33,
+            "variance_sample": 0.9839136781609196,
+            "min": 9.63,
+            "max": 14.48
+          }
+        },
+        "Jl_inv_D": {
+          "spear_ns": {
+            "median": 0.201,
+            "p95_nearest_rank": 0.23,
+            "variance_sample": 0.0003627689655172412,
+            "min": 0.195,
+            "max": 0.294
+          },
+          "reference_ns": {
+            "median": 6.7535,
+            "p95_nearest_rank": 7.53,
+            "variance_sample": 0.11661956436781606,
+            "min": 6.354,
+            "max": 7.802
+          },
+          "speedup": {
+            "median": 33.38,
+            "p95_nearest_rank": 38.13,
+            "variance_sample": 9.88245988505747,
+            "min": 22.26,
+            "max": 39.47
+          }
+        }
+      }
+    },
+    "gcc": {
+      "version": "gcc (Debian 14.2.0-19) 14.2.0",
+      "build_command": "gcc -O3 -march=native -fno-math-errno -ffp-contract=fast -std=c99 -Wall -Wextra -Werror /mnt/data/SPEAR-Lie32/spear_lie32_test_suite.c -lm -o /mnt/data/SPEAR-Lie32/bench_gcc",
+      "checksum_range": [
+        37497.055,
+        37497.055
+      ],
+      "operators": {
+        "Log": {
+          "spear_ns": {
+            "median": 6.4635,
+            "p95_nearest_rank": 7.327,
+            "variance_sample": 0.10915613333333335,
+            "min": 5.708,
+            "max": 7.607
+          },
+          "reference_ns": {
+            "median": 6.725,
+            "p95_nearest_rank": 7.544,
+            "variance_sample": 2.2926212919540228,
+            "min": 6.488,
+            "max": 14.946
+          },
+          "speedup": {
+            "median": 1.0350000000000001,
+            "p95_nearest_rank": 1.18,
+            "variance_sample": 0.055128850574712646,
+            "min": 0.97,
+            "max": 2.31
+          }
+        },
+        "Exp": {
+          "spear_ns": {
+            "median": 3.4645,
+            "p95_nearest_rank": 4.103,
+            "variance_sample": 0.03996494367816091,
+            "min": 3.311,
+            "max": 4.194
+          },
+          "reference_ns": {
+            "median": 4.949,
+            "p95_nearest_rank": 5.594,
+            "variance_sample": 0.07474955862068965,
+            "min": 4.772,
+            "max": 5.969
+          },
+          "speedup": {
+            "median": 1.43,
+            "p95_nearest_rank": 1.64,
+            "variance_sample": 0.009066781609195398,
+            "min": 1.2,
+            "max": 1.7
+          }
+        },
+        "Jl_inv_D": {
+          "spear_ns": {
+            "median": 5.493499999999999,
+            "p95_nearest_rank": 6.118,
+            "variance_sample": 0.11250301264367817,
+            "min": 5.269,
+            "max": 6.912
+          },
+          "reference_ns": {
+            "median": 10.5765,
+            "p95_nearest_rank": 11.234,
+            "variance_sample": 0.13543074022988508,
+            "min": 10.198,
+            "max": 11.542
+          },
+          "speedup": {
+            "median": 1.93,
+            "p95_nearest_rank": 2.07,
+            "variance_sample": 0.01378850574712643,
+            "min": 1.5,
+            "max": 2.11
+          }
+        }
+      }
+    }
+  }
+}

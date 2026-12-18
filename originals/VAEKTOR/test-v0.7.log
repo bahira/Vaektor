@@ -1,0 +1,8 @@
+node test_transactional_v06.js
+{"transactionalInvalidCases":6,"passed":true,"wasmBytes":3662}
+node test_wasm_se3.js
+{"cases":100000,"passed":100000,"fail":0,"maxRelativeTranslationError":5.183273304608279e-7,"maxQuaternionDifference":4.927673419305804e-7,"maxQuaternionNormError":4.0747108753791395e-7}
+node test_differential.js ./native_runner_clang
+{"cases":20000,"compiler":"native_runner_clang","statusMismatch":0,"valueMismatch":0,"maxAbs":5.000000058430487e-8,"maxRel":4.925542947246677e-9,"first":null}
+node test_differential.js ./native_runner_gcc
+{"cases":20000,"compiler":"native_runner_gcc","statusMismatch":0,"valueMismatch":0,"maxAbs":5.000000058430487e-8,"maxRel":4.925542947246677e-9,"first":null}

@@ -1,0 +1,18 @@
+{
+  "n": 16384,
+  "maxExp": 2.5673907444456745e-15,
+  "maxLog": 3.9440672949808686e-13,
+  "wasmImports": [],
+  "nsPerOp": {
+    "wasmExp": 143.27770996093795,
+    "wasmLog": 197.68658447265676,
+    "jsExp": 73.39868164062472,
+    "jsLog": 137.57696533202994
+  },
+  "copyInputNs": 4.884094238280512,
+  "copyOutputNs": 16.96099853515723,
+  "medianCopyInputNs": 1.0422363281269165,
+  "medianCopyOutputNs": 1.2053833007806547,
+  "endToEndExpNs": 146.14941406249775,
+  "endToEndLogNs": 196.3191528320321
+}

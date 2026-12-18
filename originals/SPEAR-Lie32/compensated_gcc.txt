@@ -1,0 +1,12 @@
+mode=0 threshold=1 steps=1000000 max_base=0.00577247143 max_comp=0.000381053425 rebases_base=9900 rebases_comp=9943
+mode=0 threshold=16 steps=1000000 max_base=0.169500709 max_comp=8.89413059e-08 rebases_base=625 rebases_comp=624
+mode=0 threshold=256 steps=1000000 max_base=2.39533789 max_comp=8.80099833e-08 rebases_base=39 rebases_comp=39
+mode=1 threshold=1 steps=1000000 max_base=2.20761867e-05 max_comp=2.21247319e-06 rebases_base=11959 rebases_comp=11959
+mode=1 threshold=16 steps=1000000 max_base=0.000338322483 max_comp=3.91039066e-07 rebases_base=751 rebases_comp=751
+mode=1 threshold=256 steps=1000000 max_base=0.0153237113 max_comp=8.92905518e-08 rebases_base=43 rebases_comp=43
+mode=2 threshold=1 steps=1000000 max_base=1.49971456e-05 max_comp=1.52480789e-06 rebases_base=3478 rebases_comp=3478
+mode=2 threshold=16 steps=1000000 max_base=0.000206519559 max_comp=9.0629328e-08 rebases_base=13 rebases_comp=13
+mode=2 threshold=256 steps=1000000 max_base=0.00228062015 max_comp=9.04547051e-08 rebases_base=0 rebases_comp=0
+bench_mode=baseline ops=3000000 ns_per_op=2.0188
+bench_mode=compensated ops=3000000 ns_per_op=6.4282
+checksum=62100.0151569

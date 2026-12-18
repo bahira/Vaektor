@@ -1,0 +1,8 @@
+renorm_mode=0 calls=0 final_drift=0.000849080228 peak_drift=0.000849196578
+renorm_mode=1 calls=3125 final_drift=3.18616953e-08 peak_drift=1.02919398e-06
+renorm_mode=2 calls=390 final_drift=1.36397618e-06 peak_drift=6.62415659e-06
+renorm_mode=3 calls=170 final_drift=2.19956399e-06 peak_drift=4.98561372e-06
+base=1e+03 abs_error=0.976584852 rebase_error=0.0198587775 rebases=31
+base=1e+06 abs_error=999.999978 rebase_error=0.0198587775 rebases=31
+base=1e+09 abs_error=999.999046 rebase_error=0.0207901001 rebases=31
+ALL WORLD STABILITY TESTS PASSED

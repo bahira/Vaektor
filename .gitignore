@@ -1,0 +1,4 @@
+node_modules/
+*.ppm
+frames/
+still_*.ppm

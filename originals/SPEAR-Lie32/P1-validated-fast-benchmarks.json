@@ -1,0 +1,98 @@
+{
+  "method": "30 independent process runs, each 131072 operations per mode; six modes, checksum and error counters; not a complete anti-DCE proof",
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "compilers": {
+    "clang": {
+      "fast_exp": {
+        "median_ns": 2.636242,
+        "p95_ns": 3.702499,
+        "variance_ns2": 0.11981687749729196,
+        "min_ns": 2.481827,
+        "max_ns": 3.747192
+      },
+      "validated_exp": {
+        "median_ns": 3.527069,
+        "p95_ns": 4.234436,
+        "variance_ns2": 0.14328525536868508,
+        "min_ns": 3.356064,
+        "max_ns": 5.254539
+      },
+      "reference_exp": {
+        "median_ns": 20.5199735,
+        "p95_ns": 40.659981,
+        "variance_ns2": 173.66995422233953,
+        "min_ns": 18.808167,
+        "max_ns": 89.640594
+      },
+      "fast_log": {
+        "median_ns": 2.196144,
+        "p95_ns": 2.735497,
+        "variance_ns2": 0.029754293906998866,
+        "min_ns": 2.166496,
+        "max_ns": 2.744133
+      },
+      "validated_log": {
+        "median_ns": 4.2234345,
+        "p95_ns": 5.802673,
+        "variance_ns2": 0.7581568502652056,
+        "min_ns": 4.103859,
+        "max_ns": 8.736137
+      },
+      "reference_log": {
+        "median_ns": 20.486088000000002,
+        "p95_ns": 31.13472,
+        "variance_ns2": 18.25267502839965,
+        "min_ns": 19.295944,
+        "max_ns": 39.513733
+      },
+      "exp_validated_overhead_ratio": 1.3379154872731713,
+      "log_validated_overhead_ratio": 1.9231136482853584
+    },
+    "gcc": {
+      "fast_exp": {
+        "median_ns": 3.4551695000000002,
+        "p95_ns": 4.357681,
+        "variance_ns2": 0.1366606142428609,
+        "min_ns": 3.262627,
+        "max_ns": 4.532951
+      },
+      "validated_exp": {
+        "median_ns": 4.842396000000001,
+        "p95_ns": 6.522499,
+        "variance_ns2": 0.3772963536674023,
+        "min_ns": 4.452423,
+        "max_ns": 6.785255
+      },
+      "reference_exp": {
+        "median_ns": 20.8973425,
+        "p95_ns": 23.621834,
+        "variance_ns2": 2.1080312697331505,
+        "min_ns": 19.665215,
+        "max_ns": 25.138039
+      },
+      "fast_log": {
+        "median_ns": 5.8658635,
+        "p95_ns": 7.28595,
+        "variance_ns2": 0.26224101295411945,
+        "min_ns": 5.462662,
+        "max_ns": 7.449768
+      },
+      "validated_log": {
+        "median_ns": 6.9288595,
+        "p95_ns": 7.82637,
+        "variance_ns2": 0.3467950822317022,
+        "min_ns": 6.407051,
+        "max_ns": 9.458946
+      },
+      "reference_log": {
+        "median_ns": 19.9567415,
+        "p95_ns": 21.803978,
+        "variance_ns2": 1.2195350229373059,
+        "min_ns": 19.053131,
+        "max_ns": 24.302467
+      },
+      "exp_validated_overhead_ratio": 1.4014930381852468,
+      "log_validated_overhead_ratio": 1.181217309267425
+    }
+  }
+}

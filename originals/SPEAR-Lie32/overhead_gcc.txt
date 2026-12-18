@@ -1,0 +1,5 @@
+fast_exp 4.7219 ns/op failures=0 checksum=544562.888
+checked_exp 21.8619 ns/op failures=0 checksum=544562.893
+fast_log 5.8859 ns/op failures=0 checksum=-30386.5889
+checked_log 20.7262 ns/op failures=0 checksum=-30386.5943
+sink 1028352.6

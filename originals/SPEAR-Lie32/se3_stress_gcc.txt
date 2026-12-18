@@ -1,0 +1,1 @@
+samples=100000 failures=0 max_rel_J=2.7726244e-07 max_rel_Jinv=2.60055035e-07 max_rel_roundtrip=4.44235927e-07 max_abs_J=0.296490671 max_abs_roundtrip=0.515388203

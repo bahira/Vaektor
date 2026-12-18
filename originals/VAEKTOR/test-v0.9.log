@@ -1,0 +1,4 @@
+Clang differential: 30000 cases, statuses=0, values=0, maxRel=4.93273530165126e-9
+GCC differential: 30000 cases, statuses=0, values=0, maxRel=4.93273530165126e-9
+Clang ASan/UBSan differential: 30000 cases, statuses=0, values=0, maxRel=4.93273530165126e-9
+Reentrant regression: PASS reentrant cases=100000 max_delta_vs_v0.7=0 independent_slots=3 null_guard=PASS

@@ -1,0 +1,26 @@
+{
+  "runtime": "v22.16.0",
+  "platform": "linux",
+  "arch": "x64",
+  "method": "5 repetitions, median; JS API end-to-end, includes allocations and copying; warmed by prior iterations",
+  "results": [
+    {
+      "n": 1000,
+      "scalarMs": 2.0664219999999993,
+      "batchMs": 1.6413040000000052,
+      "speedup": 1.2590123462807576
+    },
+    {
+      "n": 10000,
+      "scalarMs": 12.294574999999995,
+      "batchMs": 7.289513999999997,
+      "speedup": 1.6866110689958205
+    },
+    {
+      "n": 100000,
+      "scalarMs": 122.70910499999997,
+      "batchMs": 98.83774799999992,
+      "speedup": 1.2415206485683998
+    }
+  ]
+}

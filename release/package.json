@@ -1,0 +1,37 @@
+{
+  "name": "vaektor",
+  "version": "3.11.0",
+  "private": true,
+  "description": "Experimental SE(3) exponential and logarithm, Float64",
+  "type": "commonjs",
+  "main": "./index.cjs",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "require": "./index.cjs"
+    }
+  },
+  "scripts": {
+    "test": "node test_edge.cjs && node test_invalid.cjs && node test_pi_pose.cjs && node test_contract.mjs && node test_stress.cjs",
+    "benchmark": "node fair_bench.cjs",
+    "build:wasm": "bash build.sh"
+  },
+  "files": [
+    "vaektor_noalloc.cjs",
+    "vaektor.wasm",
+    "vaektor.h",
+    "vaektor.c",
+    "README.md",
+    "index.cjs",
+    "index.mjs",
+    "index.d.ts",
+    "build.sh",
+    "standalone_math.c",
+    "math.h",
+    "validate_bench.cjs",
+    "inputs.bin"
+  ],
+  "license": "UNLICENSED",
+  "types": "./index.d.ts"
+}

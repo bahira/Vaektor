@@ -1,0 +1,34 @@
+{
+  "node": "v22.16.0",
+  "platform": "linux",
+  "arch": "x64",
+  "N": 10000,
+  "rounds": 9,
+  "results": {
+    "exp WASM scalar": {
+      "median_ms": 11.815,
+      "ops_per_sec": 846363,
+      "min_ms": 11.626,
+      "max_ms": 12.168
+    },
+    "exp WASM batch": {
+      "median_ms": 6.46,
+      "ops_per_sec": 1548009,
+      "min_ms": 5.767,
+      "max_ms": 8.299
+    },
+    "log WASM scalar": {
+      "median_ms": 12.593,
+      "ops_per_sec": 794072,
+      "min_ms": 12.147,
+      "max_ms": 15.158
+    },
+    "log WASM batch": {
+      "median_ms": 6.492,
+      "ops_per_sec": 1540379,
+      "min_ms": 5.946,
+      "max_ms": 19.009
+    }
+  },
+  "scope": "WASM scalar vs WASM batch including JS marshaling; same math per operation, different API and allocation patterns; no Three.js."
+}
