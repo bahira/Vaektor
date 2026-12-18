@@ -125,6 +125,12 @@ VAEKTOR/
 ├── consumer/                  TypeScript consumer examples (ESM + CJS)
 │   ├── example.mts
 │   └── example.cts
+├── examples/                  standalone uses of the engine (see §11)
+│   ├── pose-codec.mjs         SE(3) pose codec (log -> quantized twist -> varint -> exp)
+│   ├── pose-codec.test.mjs
+│   ├── quaternion-filter.mjs  geodesic S^3 attitude filter
+│   └── quaternion-filter.test.mjs
+├── package.json               root scripts for the examples tests
 ├── release/                   active development tree (source of the tgz)
 │   ├── vaektor.c / vaektor.h  C99 kernel + ABI
 │   ├── standalone_math.c      freestanding sin/cos/atan2/hypot for WASM
@@ -239,7 +245,34 @@ Every version's zip (v0.6 → v3.10), WASM binaries, benchmark PNGs, dashboards 
 - Benchmarks are single-machine numbers; treat them as indicative only.
 - The original legacy WASM binary from the SPEAR era is unavailable, so byte-level parity with it can never be claimed.
 
-## 11. Reproducibility
+## 11. Examples and integrations
+
+`examples/` contains standalone scripts that use the checked API
+(`release/index.mjs`) for real tasks. They are adapted from ideas found in the
+XENO ecosystem; no XENO code was copied (those repositories contain no SE(3)
+math to reuse).
+
+| Script | What | Provenance |
+|---|---|---|
+| `pose-codec.mjs` | Compact SE(3) pose codec: `log` → quantized twist → ZigZag varint, delta across poses, `exp` on decode | XENO compression work (Top-7 exponent coding, varint codecs) |
+| `quaternion-filter.mjs` | Geodesic S³ attitude filter: predict with `exp`, correct with `log`, spike healing, double cover | XENO-2765 `usecases/xeno_wild/wild3.c` (drone IMU S³ AR(2)) |
+
+Measured on this machine (2026-12-18):
+
+| Metric | Result |
+|---|---|
+| Pose codec, 1000-pose screw trajectory, absolute | 11.17 bytes/pose vs 56 raw = 5.0× |
+| Pose codec, delta coding | 8.03 bytes/pose = 7.0×, max error 0.0042° / 0.0008 |
+| S³ filter, 2000 samples (σ = 0.03 rad, 8 spikes) | RMS 9.01° → 1.87° (4.8×), 8/8 spikes healed |
+
+Tests: `node --test "examples/*.test.mjs"` (12 tests) or `npm test` at the
+repository root. CI runs them on every push.
+
+Known limits: the codec is lossy and twist-space rounding couples rotation into
+translation (≈ `stepRotation × |rho|`); near θ = π the angle error doubles. The
+filter has no gyro-bias model and its gains were tuned on synthetic data.
+
+## 12. Reproducibility
 
 - Node 24.13 (tested), Node ≥ 20 expected; zero npm dependencies.
 - WASM rebuild: `bash release/build.sh` with Clang (wasm32 target) and wasm-ld. The shipped binary was rebuilt 2026-11-26 with Clang 24 / wasm-ld and passed all 16 384 corpus comparisons plus the regression suites.

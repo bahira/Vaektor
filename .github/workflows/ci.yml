@@ -30,6 +30,9 @@ jobs:
         run: npm run benchmark
       - name: Kernel cross-check
         run: node validate_bench.cjs
+      - name: Examples (pose codec, S^3 filter)
+        working-directory: .
+        run: node --test "examples/*.test.mjs"
 
   native:
     name: Native C99

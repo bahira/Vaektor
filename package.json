@@ -1,0 +1,11 @@
+{
+  "name": "vaektor-examples",
+  "private": true,
+  "type": "module",
+  "description": "Examples and tests for the VAEKTOR SE(3) engine",
+  "scripts": {
+    "test": "node --test \"examples/*.test.mjs\"",
+    "demo:codec": "node examples/pose-codec.mjs",
+    "demo:filter": "node examples/quaternion-filter.mjs"
+  }
+}

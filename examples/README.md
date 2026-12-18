@@ -1,0 +1,43 @@
+# Examples
+
+Real use cases for VAEKTOR's `exp` / `log`, adapted from ideas found across the
+XENO ecosystem. They are standalone Node scripts (no dependencies) that import
+the checked API from `release/index.mjs`.
+
+| File | What | Provenance |
+|---|---|---|
+| `pose-codec.mjs` | Compact SE(3) pose codec: `log` → quantized twist → ZigZag varint (delta across poses) → `exp` | XENO compression work (Top-7 exponent coding, varint codecs) |
+| `pose-codec.test.mjs` | Round-trip, error bounds, compression ratio, invalid input | – |
+| `quaternion-filter.mjs` | Geodesic S³ attitude filter (predict/correct on the manifold, outlier healing, double cover) | XENO-2765 `usecases/xeno_wild/wild3.c` (drone IMU S³ AR(2)) |
+| `quaternion-filter.test.mjs` | Accuracy vs raw measurements, spike healing, unit norm, `q / −q`, determinism | – |
+
+Run:
+
+```bash
+node examples/pose-codec.mjs        # prints the compression table
+node examples/quaternion-filter.mjs # prints the filter summary
+node --test "examples/*.test.mjs"    # or: npm test at the repository root
+```
+
+## Numbers (measured, not committed)
+
+- Pose codec, 1000-pose screw trajectory: **5.0× smaller** than 56 raw bytes/pose,
+  **7.0×** with delta coding; max error **0.0042°** rotation, **0.0008** translation.
+- S³ filter, 2000 noisy IMU samples (3 Hz wobble, σ = 0.03 rad, 8 injected spikes):
+  RMS error **9.01° → 1.87°** (4.8×), all 8 spikes healed.
+
+## Honest limits
+
+- The codec is lossy by design: quantization steps are `1e-4` rad and `1e-3`
+  (translation units). Twist-space rounding couples the two: translation error is
+  about `stepRotation × |rho|`, and near θ = π the reconstruction can flip to the
+  equivalent orientation on the other side (angle error doubles). Both effects
+  are covered by the tests.
+- Quantized components must fit in int32 (e.g. translations up to ~2·10⁶ with
+  1 mm steps); out-of-range poses throw a `RangeError` instead of wrapping.
+- The filter is a first-order predictor with no gyro-bias model; the gains
+  (`kp = 0.4`, `ki = 0.2`) were tuned on the synthetic stream in this folder, not
+  on real hardware.
+- Nothing here was copied from XENO repositories: only the ideas were adapted,
+  and the implementations are VAEKTOR-based (the XENO code has no SE(3) math to
+  reuse).

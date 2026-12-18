@@ -53,6 +53,16 @@ node validate_bench.cjs
 cc -std=c99 vaektor.c native_test.c -lm -o native_test && ./native_test
 ```
 
+## Examples
+
+Standalone uses of the engine, adapted from ideas in the XENO ecosystem:
+
+```bash
+npm test                          # pose codec + S^3 filter tests (12)
+node examples/pose-codec.mjs      # SE(3) pose codec: 7x smaller, 0.0042 deg max error
+node examples/quaternion-filter.mjs # geodesic S^3 filter: 9.01 deg -> 1.87 deg RMS
+```
+
 At exactly θ = π the logarithm is not unique (`q` and `−q` are the same pose); JS and C may return different but pose-equivalent coordinates there.
 
 ## Links
