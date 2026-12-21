@@ -1,79 +1,78 @@
-# VÆKTOR
+<div align="center">
 
-<p align="center"><img src="media/logos/vaektor-logo.png" alt="VAEKTOR" width="240"></p>
+<img src="media/logos/vaektor-logo.png" alt="VAEKTOR" width="240"/>
+
+# VÆKTOR v3.11.0
+
+**Float64 SE(3) `exp` / `log` / 6×6 Left Jacobian (JS, C99, Freestanding WASM) + `S2` Certified Pose Search**
 
 [![CI](https://github.com/bahira/Vaektor/actions/workflows/ci.yml/badge.svg)](https://github.com/bahira/Vaektor/actions/workflows/ci.yml)
+[![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Interactive%203D%20Lab-1f6feb?logo=github)](https://bahira.github.io/Vaektor/)
+[![Examples](https://img.shields.io/badge/examples-20%2F20%20PASS-3fb950.svg)](#s2-vaektor-omega--examples)
+[![License](https://img.shields.io/badge/license-UNLICENSED-fbbf24.svg)](LICENSE)
 
-**SE(3) exponential and logarithm maps in Float64** – JavaScript, C99 and freestanding WebAssembly.
+**[Interactive 3D SE(3) Lab](https://bahira.github.io/Vaektor/)** · **[Release v3.11.0](https://github.com/bahira/Vaektor/releases/tag/v3.11.0)** · **[CODEX.md](CODEX.md)** · **[AUDIT.md](AUDIT.md)**
 
-VAEKTOR converts between twists `[rho, phi]` (6 doubles) and poses `[qw, qx, qy, qz, t]` (7 doubles) for rigid body transforms in 3D. Experimental, no dependencies.
+</div>
 
 ![VAEKTOR character animation](media/vaektor-character.gif)
 
-## Quick start
-
-```js
-import {exp, log, jacobian} from 'vaektor';
-
-const pose = exp(Float64Array.of(1, 0, 0, 0, 0, Math.PI / 2));
-console.log(pose);      // [qw, qx, qy, qz, tx, ty, tz]
-console.log(log(pose));  // back to the twist
-const J = jacobian(Float64Array.of(1, 0, 0, 0, 0, Math.PI / 2)); // 6x6 left Jacobian
+```mermaid
+flowchart LR
+  Twist["Twist [rho, phi] (6x f64)"] --> Exp["vaektor exp / Rodrigues"]
+  Exp --> Pose["Pose [qw, qx, qy, qz, t] (7x f64)"]
+  Pose --> Log["vaektor log + 6x6 Jacobian"]
+  Pose --> S2["S2 VAEKTOR-OMEGA<br/>AABB + S^3 Cone (96.9% pruned)"]
 ```
 
-Native C:
-
-```c
-#include "vaektor.h"
-double twist[6] = {0,0,0,0,0,1.5707963267948966};
-double pose[7];
-vaektor_se3_exp(twist, pose);   // 0 on success
-```
-
-## What is in here
-
-| Path | Contents |
-|---|---|
-| `vaektor-3.11.0.tgz` | installable offline package |
-| `release/` | active source, WASM, tests, benchmarks |
-| `originals/` | complete history v0.6 → v3.10 + SPEAR-Lie32 + PRIMEBORNE |
-| `consumer/` | TypeScript ESM/CJS usage examples |
-| `media/` | demo video rendered with the engine |
-| `CODEX.md` | full documentation: math, API, tests, lineage |
-| `AUDIT.md` | 3.11.0 audit report |
-| `SHA256SUMS` | checksums of all 293 archived files |
-
-## Validation
-
-From `release/` (Node ≥ 20, no install step):
+## Quick Start
 
 ```bash
-npm test          # edges, invalid inputs, π poses, contract, JS/WASM stress
-npm run benchmark # fair JS/WASM benchmark
-node validate_bench.cjs
-cc -std=c99 vaektor.c native_test.c -lm -o native_test && ./native_test
+cd release && npm test && npm run benchmark && node validate_bench.cjs
+cc -std=c99 -O2 -Wall -Wextra -Werror vaektor.c native_test.c -lm -o /tmp/vaektor_native && /tmp/vaektor_native
+cd .. && node --test "examples/*.test.mjs"   # 20/20 PASS
 ```
 
-## Examples
+## Measured Benchmarks (`release/fair-results.json`, `N = 16 384`, 31 runs)
 
-Standalone uses of the engine, adapted from ideas in the XENO ecosystem:
+| Operation | JS Preallocated | Freestanding WASM (incl. copies) |
+| :--- | ---: | ---: |
+| `SE(3) exp` | **`54.40 ns`** | `103.09 ns` |
+| `SE(3) log` | **`105.14 ns`** | `141.26 ns` |
 
-```bash
-npm test                          # pose codec + S^3 filter tests (12)
-node examples/pose-codec.mjs      # SE(3) pose codec: 7x smaller, 0.0042 deg max error
-node examples/quaternion-filter.mjs # geodesic S^3 filter: 9.01 deg -> 1.87 deg RMS
-```
+## `S2` `VAEKTOR-OMEGA` & Examples (`20/20` PASS)
 
-At exactly θ = π the logarithm is not unique (`q` and `−q` are the same pose); JS and C may return different but pose-equivalent coordinates there.
+| Example | Measured Result |
+| :--- | :--- |
+| **[`examples/certified-se3-argmax.mjs`](examples/certified-se3-argmax.mjs) (`S2`)** | Clustered `1 024` poses: **`32/1 024` `log()` calls (`96.9%` saved, `31/32` pages pruned, 0 misses)**; Uniform `1 024`: `1 024/1 024` (`0.0%` saved, exact) |
+| **[`examples/pose-codec.mjs`](examples/pose-codec.mjs)** | SE(3) twist delta codec: **`7×` smaller**, `0.0042°` max error |
+| **[`examples/quaternion-filter.mjs`](examples/quaternion-filter.mjs)** | Geodesic $S^3$ filter: **`9.01° → 1.87°` RMS** |
+| **[`examples/ik-elbow.mjs`](examples/ik-elbow.mjs)** | Two-link IK composing `VAEKTOR exp` + recovered `SPEAR` elbow kernel |
 
-## Links
+Small-angle scalar polynomials are certified via exact rational Bernstein hulls in **[`bahira/kernel-forge` (`S1`)](https://github.com/bahira/kernel-forge)**.
 
-- [Release v3.11.0](https://github.com/bahira/Vaektor/releases/tag/v3.11.0) – offline package
-- [Full motion video](media/vaektor-character.mp4) – 4 s robot loop, rendered with the engine
-- [Issues](https://github.com/bahira/Vaektor/issues) · [Milestones](https://github.com/bahira/Vaektor/milestones)
+## Honest Limits
 
-## Status
+- **License:** Currently `UNLICENSED – all rights reserved` (see `LICENSE`), unlike MIT/Apache-2.0 sibling repos.
+- At exact $	heta = \pi$, `q` and `-q` are pose-equivalent; JS and C may return opposite signs.
+- `S2` yields no speedup on unstructured uniform pose clouds (`0.0%` pruned), matching brute force exactly.
+- WASM benchmark timings include JS↔WASM memory copies (not boundary-equivalent to preallocated JS arrays).
 
-Experimental, not production-certified. UNLICENSED – all rights reserved (see `LICENSE`). The benchmark numbers are single-machine and indicative only.
+## XENO 13-Site Ecosystem Observatory
 
-Full details: **[CODEX.md](CODEX.md)**.
+| Repository | Layer | Live GitHub Pages |
+| :--- | :--- | :--- |
+| **[`bahira/bahira.github.io`](https://github.com/bahira/bahira.github.io)** | Central Hub (`M1`–`M10` & `S1`–`S10` + Fanfare) | **[bahira.github.io](https://bahira.github.io/)** |
+| **[`bahira/xeno`](https://github.com/bahira/xeno)** | Lossless `BF16`, `XENO-PTE`, `XENO-LAZARUS`, `XPv4-ADAPTIVE`, CUDA | **[bahira.github.io/xeno](https://bahira.github.io/xeno/)** |
+| **[`bahira/xeno-lang`](https://github.com/bahira/xeno-lang)** | `XL` v1.4.2 compiler (C99 / AVX-512 `vpternlogd` / CUDA `lop3` / WGSL) | **[bahira.github.io/xeno-lang](https://bahira.github.io/xeno-lang/)** |
+| **[`bahira/xeno-osfs`](https://github.com/bahira/xeno-osfs)** | Transparent compressed VFS (`LD_PRELOAD` / Win32 IAT) & `XVM` | **[bahira.github.io/xeno-osfs](https://bahira.github.io/xeno-osfs/)** |
+| **[`bahira/SpearVM`](https://github.com/bahira/SpearVM)** | CPU SIMD math, `SPUR-TERNLOG` W^X JIT (`299.38 GG/s`), `SPUR-KAN` | **[bahira.github.io/SpearVM](https://bahira.github.io/SpearVM/)** |
+| **[`bahira/xeno-browser`](https://github.com/bahira/xeno-browser)** | Auto-hybrid browser, `PDF-SHIELD`, `GSUB-SHIELD`, `XMVP`, `H264-CNN` | **[bahira.github.io/xeno-browser](https://bahira.github.io/xeno-browser/)** |
+| **[`bahira/kernel-forge`](https://github.com/bahira/kernel-forge)** | Exact Bernstein minimax proofs, `KILO-PDF`, `S1 VAEKTOR-CERTIFIED` | **[bahira.github.io/kernel-forge](https://bahira.github.io/kernel-forge/)** |
+| **[`bahira/xeno-kernel`](https://github.com/bahira/xeno-kernel)** | Bare-metal UEFI x86-64 microkernel (QEMU/OVMF CI boot) | **[bahira.github.io/xeno-kernel](https://bahira.github.io/xeno-kernel/)** |
+| **[`bahira/Vaektor`](https://github.com/bahira/Vaektor)** | SE(3) `exp`/`log`/6×6 Jacobian (JS/C99/WASM) + `S2` branch-and-bound | **[bahira.github.io/Vaektor](https://bahira.github.io/Vaektor/)** |
+| **[`bahira/omega-inference`](https://github.com/bahira/omega-inference)** | Exact integer decision certificates + `S3` super-page router | **[bahira.github.io/omega-inference](https://bahira.github.io/omega-inference/)** |
+| **[`bahira/xeno-jepa`](https://github.com/bahira/xeno-jepa)** | BF16 JEPA + `S4` block-SO(3) Lie transport + `S5` certified rollouts | **[bahira.github.io/xeno-jepa](https://bahira.github.io/xeno-jepa/)** |
+| **[`bahira/xeno-video`](https://github.com/bahira/xeno-video)** | Lossless screen-capture codec + `S6` CRC32C GF(2) tile self-healing | **[bahira.github.io/xeno-video](https://bahira.github.io/xeno-video/)** |
+| **[`bahira/xeno-db`](https://github.com/bahira/xeno-db)** | Compressed columnar OLAP + `S7` certified exact `TOP-K` + CRC32C | **[bahira.github.io/xeno-db](https://bahira.github.io/xeno-db/)** |
+
