@@ -65,7 +65,7 @@ Small-angle scalar polynomials are certified via exact rational Bernstein hulls 
 | **Open Source (`AGPL-3.0-only`)** | Academic research, evaluation, AGPLv3-compatible open-source | Free under full GNU AGPLv3 (incl. §13 network disclosure) — see [`LICENSE`](LICENSE) |
 | **Commercial License** | Closed-source products, robotics/SLAM firmware, AR/VR, game engines, proprietary SaaS | Express Audit `€99` · Startup `$499/yr` · Growth `$2,490/yr` · Enterprise/Big Tech custom from `$9,900/yr` — see [`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md) |
 
-Contact: **`romain@xaartaz.com`** · Portal: **[ko-fi.com/bahira](https://ko-fi.com/bahira)**
+Contact: **`romain@levier-ia.fr`** · Portal: **[ko-fi.com/bahira](https://ko-fi.com/bahira)**
 
 ## XENO 13-Site Ecosystem Observatory
 

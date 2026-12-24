@@ -42,6 +42,6 @@ External contributions submitted to `bahira/Vaektor` must be compatible with dua
 
 ## Contact & Licensing Portal
 
-- **Email:** `romain@xaartaz.com`
+- **Email:** `romain@levier-ia.fr`
 - **Portal / Express Audit:** https://ko-fi.com/bahira
 - **Repository:** https://github.com/bahira/Vaektor
