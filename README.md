@@ -85,3 +85,13 @@ Contact: **`romain@levier-ia.fr`** · Portal: **[ko-fi.com/bahira](https://ko-fi
 | **[`bahira/xeno-video`](https://github.com/bahira/xeno-video)** | Lossless screen-capture codec + `S6` CRC32C GF(2) tile self-healing | **[bahira.github.io/xeno-video](https://bahira.github.io/xeno-video/)** |
 | **[`bahira/xeno-db`](https://github.com/bahira/xeno-db)** | Compressed columnar OLAP + `S7` certified exact `TOP-K` + `S8 PLATO-DB` + CRC32C | **[bahira.github.io/xeno-db](https://bahira.github.io/xeno-db/)** |
 
+## DGX Spark CUDA (`SE(3)` FP64 on `GB10 sm_121`)
+
+Zero-dependency CUDA C++17 FP64 `SE(3)` `exp` + `log` + Left-Jacobian round-trip kernel (`cuda/vaektor_se3_cuda.cu`, `1M` transforms, verifying `max_err < 1e-11`, orthogonality `< 1e-13`, `det_err < 1e-13`):
+
+```bash
+git pull && bash cuda/dgx_spark_bench.sh
+```
+
+CI compiles with real `nvcc` (`nvidia/cuda:12.4.0-devel-ubuntu22.04`) across `sm_80`, `sm_90`, and PTX `compute_90` (`.github/workflows/cuda-compile.yml`).
+
