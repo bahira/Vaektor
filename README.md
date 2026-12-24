@@ -9,9 +9,9 @@
 [![CI](https://github.com/bahira/Vaektor/actions/workflows/ci.yml/badge.svg)](https://github.com/bahira/Vaektor/actions/workflows/ci.yml)
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Interactive%203D%20Lab-1f6feb?logo=github)](https://bahira.github.io/Vaektor/)
 [![Examples](https://img.shields.io/badge/examples-20%2F20%20PASS-3fb950.svg)](#s2-vaektor-omega--examples)
-[![License](https://img.shields.io/badge/license-UNLICENSED-fbbf24.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-AGPL--3.0%20%7C%20Commercial-1f6feb.svg)](LICENSE-COMMERCIAL.md)
 
-**[Interactive 3D SE(3) Lab](https://bahira.github.io/Vaektor/)** · **[Release v3.11.0](https://github.com/bahira/Vaektor/releases/tag/v3.11.0)** · **[CODEX.md](CODEX.md)** · **[AUDIT.md](AUDIT.md)**
+**[Interactive 3D SE(3) Lab](https://bahira.github.io/Vaektor/)** · **[Release v3.11.0](https://github.com/bahira/Vaektor/releases/tag/v3.11.0)** · **[Commercial License](LICENSE-COMMERCIAL.md)** · **[CODEX.md](CODEX.md)** · **[AUDIT.md](AUDIT.md)**
 
 </div>
 
@@ -53,10 +53,19 @@ Small-angle scalar polynomials are certified via exact rational Bernstein hulls 
 
 ## Honest Limits
 
-- **License:** Currently `UNLICENSED – all rights reserved` (see `LICENSE`), unlike MIT/Apache-2.0 sibling repos.
-- At exact $	heta = \pi$, `q` and `-q` are pose-equivalent; JS and C may return opposite signs.
+- **Dual License:** Open-source under **GNU AGPL-3.0-only** ([`LICENSE`](LICENSE)); proprietary, closed-source, OEM, or SaaS deployment without AGPLv3 copyleft obligations requires a **Commercial License** ([`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md)).
+- At exact $\theta = \pi$, `q` and `-q` are pose-equivalent; JS and C may return opposite signs.
 - `S2` yields no speedup on unstructured uniform pose clouds (`0.0%` pruned), matching brute force exactly.
 - WASM benchmark timings include JS↔WASM memory copies (not boundary-equivalent to preallocated JS arrays).
+
+## Dual Licensing (`AGPL-3.0-only` / Commercial)
+
+| Option | Use Case | Terms |
+| :--- | :--- | :--- |
+| **Open Source (`AGPL-3.0-only`)** | Academic research, evaluation, AGPLv3-compatible open-source | Free under full GNU AGPLv3 (incl. §13 network disclosure) — see [`LICENSE`](LICENSE) |
+| **Commercial License** | Closed-source products, robotics/SLAM firmware, AR/VR, game engines, proprietary SaaS | Express Audit `€99` · Startup `$499/yr` · Growth `$2,490/yr` · Enterprise/Big Tech custom from `$9,900/yr` — see [`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md) |
+
+Contact: **`romain@xaartaz.com`** · Portal: **[ko-fi.com/bahira](https://ko-fi.com/bahira)**
 
 ## XENO 13-Site Ecosystem Observatory
 

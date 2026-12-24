@@ -281,7 +281,7 @@ Every version's zip (v0.6 → v3.10), WASM binaries, benchmark PNGs, dashboards 
 - **The Jacobian is singular at θ = 2πk** (k ≠ 0): the inverse refuses those twists, and near them `J J^-1` loses accuracy (≈ 1e-11 at θ = 2π − 0.01).
 - The WASM C batch API can leave a partial prefix on error (no staging); the JS checked API is transactional.
 - Very large rotation angles rely on the freestanding argument reduction, which is documented as experimental (`standalone_math.c`).
-- The package is **UNLICENSED** (all rights reserved) – see `LICENSE`. Visible source ≠ open-source license.
+- Dual-licensed: **GNU AGPL-3.0-only** ([`LICENSE`](LICENSE)) for open-source/academic use, or **Commercial License** ([`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md)) for proprietary, closed-source, OEM, or SaaS deployment.
 - Not production-certified: the release criteria in the historical roadmap require ABI stability, browser coverage, reproducibility and provenance documentation.
 - Benchmarks are single-machine numbers; treat them as indicative only.
 - The original legacy WASM binary from the SPEAR era is unavailable, so byte-level parity with it can never be claimed.

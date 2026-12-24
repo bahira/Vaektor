@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "description": "Examples and tests for the VAEKTOR SE(3) engine",
+  "license": "AGPL-3.0-only",
   "scripts": {
     "test": "node --test \"examples/*.test.mjs\"",
     "demo:codec": "node examples/pose-codec.mjs",

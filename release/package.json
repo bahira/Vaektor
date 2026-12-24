@@ -32,6 +32,6 @@
     "validate_bench.cjs",
     "inputs.bin"
   ],
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "types": "./index.d.ts"
 }
