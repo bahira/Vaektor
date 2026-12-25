@@ -32,6 +32,6 @@
     "validate_bench.cjs",
     "inputs.bin"
   ],
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "types": "./index.d.ts"
 }
