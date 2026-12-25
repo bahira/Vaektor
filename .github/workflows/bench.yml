@@ -1,0 +1,58 @@
+name: bench
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run C99 S1 synergy & latency benchmark
+        working-directory: release
+        run: |
+          cc -std=c99 -O3 -Wall -Wextra -Werror vaektor.c test_s1_synergy.c -lm -o /tmp/vaektor_s1
+          /tmp/vaektor_s1 > /tmp/vaektor_c99_bench.json
+          cat /tmp/vaektor_c99_bench.json
+      - name: Run JS/WASM fair benchmark and S2 certified pose search
+        run: |
+          (cd release && node fair_bench.cjs)
+          node examples/certified-se3-argmax.mjs > /tmp/vaektor_s2.txt
+          cat /tmp/vaektor_s2.txt
+      - name: Build unified benchmark JSON & summary
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          c99 = json.loads(Path("/tmp/vaektor_c99_bench.json").read_text())
+          fair = json.loads(Path("release/fair-results.json").read_text()) if Path("release/fair-results.json").exists() else {}
+          s2 = Path("/tmp/vaektor_s2.txt").read_text().strip()
+          out = {"c99_s1": c99, "fair_js_wasm": fair, "s2_argmax_stdout": s2}
+          Path("vaektor-bench.json").write_text(json.dumps(out, indent=2) + "\n")
+          md = [
+              "### `Vaektor` CI Benchmark (C99 × `kernel-forge` S1 + S2)",
+              "",
+              "| Metric | Value |",
+              "| :--- | ---: |",
+              f"| S1 twists tested / violations | `{c99['twists']}` / `{c99['violations']}` |",
+              f"| Max SE(3) exp→log round-trip error | `{c99['max_exp_log_err']:.3e}` |",
+              f"| C99 `se3_exp` | `{c99['c99_exp_ns']:.2f} ns` |",
+              f"| C99 `se3_log` | `{c99['c99_log_ns']:.2f} ns` |",
+              f"| C99 `se3_jacobian` (6×6) | `{c99['c99_jac_ns']:.2f} ns` |",
+              f"| S1 cert SHA-256 | `{c99['s1_sha256'][:16]}...` |",
+          ]
+          with open(Path("/dev/null") if "GITHUB_STEP_SUMMARY" not in __import__("os").environ else __import__("os").environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("\n".join(md) + "\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vaektor-bench
+          path: vaektor-bench.json
