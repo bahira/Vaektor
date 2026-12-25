@@ -11,7 +11,7 @@
 [![Examples](https://img.shields.io/badge/examples-20%2F20%20PASS-3fb950.svg)](#s2-vaektor-omega--examples)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**[Interactive 3D SE(3) Lab](https://bahira.github.io/Vaektor/)** · **[Release v3.11.0](https://github.com/bahira/Vaektor/releases/tag/v3.11.0)** · **[Commercial Services](LICENSE-COMMERCIAL.md)** · **[CODEX.md](CODEX.md)** · **[AUDIT.md](AUDIT.md)**
+**[Son Goku SS4 · Kamehameha 3D Demo](https://bahira.github.io/Vaektor/goku-ss4.html)** · **[Interactive 3D SE(3) Lab](https://bahira.github.io/Vaektor/)** · **[Release v3.11.0](https://github.com/bahira/Vaektor/releases/tag/v3.11.0)** · **[Commercial Services](LICENSE-COMMERCIAL.md)** · **[CODEX.md](CODEX.md)** · **[AUDIT.md](AUDIT.md)**
 
 </div>
 

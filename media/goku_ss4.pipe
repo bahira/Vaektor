@@ -1,0 +1,139 @@
+# Son Goku Super Saiyan 4 — Kamehameha charge stance
+# Bob (Z-up, faces -Y, character's left = +X)
+# Every rigid part is watertight and pivoted at its anatomical joint so Three.js
+# can drive it with VAEKTOR SE(3) exp() twists.
+
+def ring(r, n=12) = [(r*cos(radians(360*i/n)), r*sin(radians(360*i/n))) for i in range(n)]
+def hmat(m) = m | mat("rubber", color=(0.014, 0.014, 0.020), roughness=0.26, clearcoat=0.72, wear=0.12)
+def fur(m) = m | mat("fabric", color=(0.58, 0.042, 0.036), roughness=0.72, sheen=0.5, wear=0.2)
+def fur2(m) = m | mat("fabric", color=(0.64, 0.048, 0.040), roughness=0.70, sheen=0.55, wear=0.15)
+def navy(m) = m | mat("fabric", color=(0.032, 0.046, 0.115), roughness=0.74, wear=0.22)
+def goldmat(m) = m | mat("gold", color=(0.95, 0.72, 0.12), metallic=0.58, roughness=0.30)
+def skinmat(m) = m | mat("skin", color=(0.83, 0.57, 0.41), roughness=0.48)
+def darkred(m) = m | mat("rubber", color=(0.34, 0.025, 0.022), roughness=0.52)
+
+# ---------------- HIPS / PELVIS ----------------
+H = (0, 0, 0.98)
+hips = sphere(0.19) | scale(1.12, 0.92, 0.85) | move(0, 0, 0.99) | navy() | pivot(H)
+
+# gold sash wrapped at waist + hanging tails
+sash = torus(0.185, 0.042) | scale(1.05, 0.92, 1.0) | move(0, 0, 1.06) | goldmat() | pivot(H)
+sash_knot = sphere(0.065) | scale(1.2, 0.8, 1.1) | move(0.09, -0.17, 1.05) | goldmat() | pivot((0.09, -0.17, 1.05))
+sash_tail0 = sweep(ring(0.05), spline([(0.11, -0.17, 1.03), (0.15, -0.21, 0.86), (0.13, -0.19, 0.69)], n=12), scale=[1.0, 0.85, 0.52]) | goldmat() | pivot((0.11, -0.17, 1.03))
+sash_tail1 = sweep(ring(0.045), spline([(0.06, -0.19, 1.02), (0.03, -0.22, 0.87), (0.06, -0.20, 0.74)], n=12), scale=[1.0, 0.8, 0.5]) | goldmat() | pivot((0.06, -0.19, 1.02))
+
+# ---------------- SPINE / ABS (red fur) ----------------
+S = (0, 0, 1.08)
+spine = sweep(ring(0.185), spline([(0, 0, 1.02), (0, 0.01, 1.15), (0, 0.02, 1.27)], n=14), scale=[0.95, 1.0, 1.10]) | fur() | pivot(S)
+abs_ridge = sweep(ring(0.07), spline([(0, -0.15, 1.04), (0, -0.18, 1.15), (0, -0.18, 1.25)], n=8), scale=[0.7, 1.0, 1.15]) | fur2() | pivot(S)
+
+# ---------------- CHEST / UPPER TORSO (red fur) ----------------
+C = (0, 0, 1.26)
+chest = sphere(0.25) | scale(1.18, 0.84, 0.95) | move(0, 0.01, 1.36) | fur() | pivot(C)
+pec_l = sphere(0.105) | scale(1.18, 0.66, 0.86) | move(0.11, -0.185, 1.36) | fur2() | pivot(C)
+pec_r = sphere(0.105) | scale(1.18, 0.66, 0.86) | move(-0.11, -0.185, 1.36) | fur2() | pivot(C)
+collar = torus(0.15, 0.048) | scale(1.08, 1.0, 1.0) | move(0, 0.0, 1.49) | fur() | pivot(C)
+
+# ---------------- NECK & HEAD ----------------
+N = (0, 0.0, 1.52)
+neck = sweep(ring(0.072), spline([(0, 0.0, 1.46), (0, -0.01, 1.55), (0, -0.02, 1.61)], n=10), scale=[1.0, 0.95, 0.9]) | skinmat() | pivot(N)
+HD = (0, -0.02, 1.66)
+head = sphere(0.135) | scale(0.95, 1.02, 1.18) | move(0, -0.02, 1.66) | skinmat() | pivot(HD)
+jaw = sphere(0.095) | scale(0.92, 0.95, 1.0) | move(0, -0.06, 1.59) | skinmat() | pivot(HD)
+ear_l = sphere(0.042) | scale(0.45, 0.75, 1.25) | move(0.126, -0.01, 1.65) | skinmat() | pivot(HD)
+ear_r = sphere(0.042) | scale(0.45, 0.75, 1.25) | move(-0.126, -0.01, 1.65) | skinmat() | pivot(HD)
+
+# SS4 yellow eyes + red eyeliner frames
+eye_l = sphere(0.030) | scale(1.15, 0.55, 0.72) | move(0.058, -0.132, 1.675) | mat("neon", color=(1.0, 0.88, 0.12), emissive=(1.0, 0.84, 0.06), emission=2.6) | pivot(HD)
+eye_r = sphere(0.030) | scale(1.15, 0.55, 0.72) | move(-0.058, -0.132, 1.675) | mat("neon", color=(1.0, 0.88, 0.12), emissive=(1.0, 0.84, 0.06), emission=2.6) | pivot(HD)
+liner_l = torus(0.041, 0.011) | scale(1.25, 0.75, 0.85) | rot(80, 0, 0) | move(0.058, -0.135, 1.675) | darkred() | pivot(HD)
+liner_r = torus(0.041, 0.011) | scale(1.25, 0.75, 0.85) | rot(80, 0, 0) | move(-0.058, -0.135, 1.675) | darkred() | pivot(HD)
+brow_l = box(0.070, 0.028, 0.020) | rot(0, 0, -18) | move(0.060, -0.145, 1.720) | hmat() | pivot(HD)
+brow_r = box(0.070, 0.028, 0.020) | rot(0, 0, 18) | move(-0.060, -0.145, 1.720) | hmat() | pivot(HD)
+mouth = box(0.055, 0.018, 0.014) | move(0, -0.155, 1.575) | darkred() | pivot(HD)
+
+# ---------------- SS4 HAIR: long spiky black mane ----------------
+hair_c0 = sweep(ring(0.060), spline([(0, 0.02, 1.77), (0.02, 0.08, 1.93), (0.05, 0.16, 2.02)], n=8), scale=[1.0, 0.55, 0.06]) | hmat() | pivot((0, 0.02, 1.77))
+hair_c1 = sweep(ring(0.055), spline([(0.08, 0.02, 1.75), (0.16, 0.09, 1.88), (0.22, 0.16, 1.92)], n=8), scale=[1.0, 0.5, 0.06]) | hmat() | pivot((0.08, 0.02, 1.75))
+hair_c2 = sweep(ring(0.055), spline([(-0.08, 0.02, 1.75), (-0.17, 0.09, 1.88), (-0.23, 0.15, 1.90)], n=8), scale=[1.0, 0.5, 0.06]) | hmat() | pivot((-0.08, 0.02, 1.75))
+hair_c3 = sweep(ring(0.050), spline([(0, 0.10, 1.75), (0.01, 0.22, 1.86), (0.04, 0.34, 1.88)], n=8), scale=[1.0, 0.55, 0.07]) | hmat() | pivot((0, 0.10, 1.75))
+hair_f0 = sweep(ring(0.046), spline([(0, -0.09, 1.78), (0.02, -0.15, 1.84), (0.04, -0.18, 1.80)], n=8), scale=[1.0, 0.5, 0.05]) | hmat() | pivot((0, -0.09, 1.78))
+hair_f1 = sweep(ring(0.042), spline([(0.085, -0.08, 1.76), (0.12, -0.15, 1.83), (0.15, -0.19, 1.79)], n=8), scale=[1.0, 0.5, 0.05]) | hmat() | pivot((0.085, -0.08, 1.76))
+hair_f2 = sweep(ring(0.042), spline([(-0.085, -0.08, 1.76), (-0.12, -0.15, 1.83), (-0.15, -0.19, 1.79)], n=8), scale=[1.0, 0.5, 0.05]) | hmat() | pivot((-0.085, -0.08, 1.76))
+
+# long mane locks down the back and over shoulders (SS4 iconic silhouette)
+hair_b0 = sweep(ring(0.080), spline([(0, 0.12, 1.77), (0.02, 0.24, 1.54), (0.04, 0.28, 1.24), (0.06, 0.25, 0.98)], n=14), scale=[1.0, 0.95, 0.75, 0.18]) | hmat() | pivot((0, 0.12, 1.77))
+hair_b1 = sweep(ring(0.075), spline([(0.10, 0.10, 1.74), (0.17, 0.22, 1.51), (0.21, 0.26, 1.21), (0.24, 0.22, 0.96)], n=14), scale=[1.0, 0.9, 0.7, 0.15]) | hmat() | pivot((0.10, 0.10, 1.74))
+hair_b2 = sweep(ring(0.075), spline([(-0.10, 0.10, 1.74), (-0.17, 0.22, 1.51), (-0.21, 0.26, 1.21), (-0.24, 0.22, 0.96)], n=14), scale=[1.0, 0.9, 0.7, 0.15]) | hmat() | pivot((-0.10, 0.10, 1.74))
+hair_s_l = sweep(ring(0.070), spline([(0.14, 0.04, 1.71), (0.23, 0.08, 1.49), (0.26, 0.06, 1.24), (0.24, 0.02, 1.02)], n=14), scale=[1.0, 0.9, 0.7, 0.14]) | hmat() | pivot((0.14, 0.04, 1.71))
+hair_s_r = sweep(ring(0.070), spline([(-0.14, 0.04, 1.71), (-0.23, 0.08, 1.49), (-0.26, 0.06, 1.24), (-0.24, 0.02, 1.02)], n=14), scale=[1.0, 0.9, 0.7, 0.14]) | hmat() | pivot((-0.14, 0.04, 1.71))
+hair_b3 = sweep(ring(0.065), spline([(0.05, 0.14, 1.79), (0.12, 0.32, 1.61), (0.16, 0.40, 1.34), (0.12, 0.38, 1.10)], n=14), scale=[1.0, 0.85, 0.65, 0.12]) | hmat() | pivot((0.05, 0.14, 1.79))
+hair_b4 = sweep(ring(0.065), spline([(-0.05, 0.14, 1.79), (-0.12, 0.32, 1.61), (-0.16, 0.40, 1.34), (-0.12, 0.38, 1.10)], n=14), scale=[1.0, 0.85, 0.65, 0.12]) | hmat() | pivot((-0.05, 0.14, 1.79))
+
+# ---------------- ARMS: KAMEHAMEHA CHARGE IN FRONT OF RIGHT HIP ----------------
+SL = (0.26, 0.0, 1.42)
+EL = (0.06, -0.10, 1.26)
+WL = (-0.36, -0.22, 1.14)
+SR = (-0.26, 0.0, 1.42)
+ER = (-0.44, -0.04, 1.26)
+WR = (-0.46, -0.18, 1.14)
+ORB = (-0.42, -0.24, 1.14)
+
+uarm_l = sweep(ring(0.090), spline([SL, (0.17, -0.04, 1.34), EL], n=10), scale=[1.15, 1.05, 0.85]) | fur() | pivot(SL)
+farm_l = sweep(ring(0.070), spline([EL, (-0.14, -0.16, 1.20), WL], n=12), scale=[0.95, 0.9, 0.72]) | fur() | pivot(EL)
+wrist_l = torus(0.062, 0.026) | rot(0, 90, 0) | move(-0.32, -0.215, 1.145) | mat("fabric", color=(0.04, 0.08, 0.22), roughness=0.6) | pivot(WL)
+hand_l = sphere(0.062) | scale(1.1, 0.85, 0.95) | move(-0.385, -0.225, 1.14) | skinmat() | pivot(WL)
+finger_l1 = sweep(ring(0.024), spline([(-0.37, -0.24, 1.17), (-0.42, -0.28, 1.21), (-0.47, -0.26, 1.18)], n=8), scale=[1.0, 0.8, 0.55]) | skinmat() | pivot(WL)
+finger_l2 = sweep(ring(0.024), spline([(-0.39, -0.25, 1.12), (-0.44, -0.29, 1.09), (-0.49, -0.26, 1.10)], n=8), scale=[1.0, 0.8, 0.55]) | skinmat() | pivot(WL)
+thumb_l = sweep(ring(0.028), spline([(-0.36, -0.20, 1.17), (-0.40, -0.16, 1.21), (-0.44, -0.16, 1.20)], n=8), scale=[1.0, 0.8, 0.5]) | skinmat() | pivot(WL)
+
+uarm_r = sweep(ring(0.095), spline([SR, (-0.38, -0.02, 1.34), ER], n=10), scale=[1.18, 1.08, 0.88]) | fur() | pivot(SR)
+farm_r = sweep(ring(0.074), spline([ER, (-0.46, -0.12, 1.20), WR], n=12), scale=[0.98, 0.92, 0.74]) | fur() | pivot(ER)
+wrist_r = torus(0.062, 0.026) | rot(0, 90, 0) | move(-0.46, -0.18, 1.14) | mat("fabric", color=(0.04, 0.08, 0.22), roughness=0.6) | pivot(WR)
+hand_r = sphere(0.062) | scale(1.1, 0.85, 0.95) | move(-0.42, -0.19, 1.13) | skinmat() | pivot(WR)
+finger_r1 = sweep(ring(0.024), spline([(-0.40, -0.21, 1.18), (-0.44, -0.25, 1.20), (-0.49, -0.23, 1.18)], n=8), scale=[1.0, 0.8, 0.55]) | skinmat() | pivot(WR)
+finger_r2 = sweep(ring(0.024), spline([(-0.42, -0.22, 1.12), (-0.47, -0.25, 1.09), (-0.51, -0.23, 1.09)], n=8), scale=[1.0, 0.8, 0.55]) | skinmat() | pivot(WR)
+thumb_r = sweep(ring(0.028), spline([(-0.39, -0.17, 1.17), (-0.42, -0.14, 1.13), (-0.46, -0.14, 1.11)], n=8), scale=[1.0, 0.8, 0.5]) | skinmat() | pivot(WR)
+
+# ---------------- KAMEHAMEHA ENERGY CORE ----------------
+energy_orb = sphere(0.095) | move(ORB) | mat("neon", color=(0.45, 0.92, 1.0), emissive=(0.35, 0.88, 1.0), emission=6.0) | pivot(ORB)
+
+# ---------------- LEGS: WIDE KAMEHAMEHA STANCE ----------------
+HL = (0.15, 0.0, 0.94)
+KL = (0.30, -0.14, 0.50)
+AL = (0.36, -0.24, 0.12)
+HR = (-0.15, 0.0, 0.94)
+KR = (-0.30, 0.14, 0.50)
+AR = (-0.38, 0.26, 0.12)
+
+thigh_l = sweep(ring(0.125), spline([HL, (0.23, -0.07, 0.72), KL], n=10), scale=[1.1, 1.0, 0.78]) | navy() | pivot(HL)
+shin_l = sweep(ring(0.095), spline([KL, (0.33, -0.19, 0.32), AL], n=10), scale=[0.9, 0.85, 0.72]) | navy() | pivot(KL)
+boot_l = sphere(0.095) | scale(0.85, 1.45, 0.7) | move(0.37, -0.28, 0.075) | mat("leather", color=(0.035, 0.035, 0.05), roughness=0.40) | pivot(AL)
+boot_trim_l = torus(0.09, 0.022) | move(0.36, -0.24, 0.15) | goldmat() | pivot(AL)
+
+thigh_r = sweep(ring(0.125), spline([HR, (-0.23, 0.07, 0.72), KR], n=10), scale=[1.1, 1.0, 0.78]) | navy() | pivot(HR)
+shin_r = sweep(ring(0.095), spline([KR, (-0.35, 0.20, 0.32), AR], n=10), scale=[0.9, 0.85, 0.72]) | navy() | pivot(KR)
+boot_r = sphere(0.095) | scale(0.85, 1.45, 0.7) | move(-0.39, 0.30, 0.075) | mat("leather", color=(0.035, 0.035, 0.05), roughness=0.40) | pivot(AR)
+boot_trim_r = torus(0.09, 0.022) | move(-0.38, 0.26, 0.15) | goldmat() | pivot(AR)
+
+# ---------------- SS4 RED FUR TAIL (segmented, curls up behind) ----------------
+T0 = (0.0, 0.16, 0.98)
+T1 = (0.16, 0.27, 0.92)
+T2 = (0.34, 0.33, 0.98)
+T3 = (0.46, 0.29, 1.14)
+T4 = (0.50, 0.19, 1.34)
+T5 = (0.44, 0.09, 1.52)
+tail_0 = sweep(ring(0.055), spline([T0, (0.08, 0.22, 0.95), T1], n=8), scale=[1.0, 0.95, 0.9]) | fur() | pivot(T0)
+tail_1 = sweep(ring(0.050), spline([T1, (0.25, 0.31, 0.94), T2], n=8), scale=[0.95, 0.92, 0.86]) | fur() | pivot(T1)
+tail_2 = sweep(ring(0.045), spline([T2, (0.41, 0.32, 1.04), T3], n=8), scale=[0.9, 0.86, 0.8]) | fur() | pivot(T2)
+tail_3 = sweep(ring(0.040), spline([T3, (0.49, 0.25, 1.24), T4], n=8), scale=[0.85, 0.8, 0.72]) | fur() | pivot(T3)
+tail_4 = sweep(ring(0.035), spline([T4, (0.48, 0.14, 1.44), T5], n=8), scale=[0.8, 0.72, 0.55]) | fur() | pivot(T4)
+tail_5 = sweep(ring(0.030), spline([T5, (0.39, 0.02, 1.66), (0.32, -0.04, 1.78)], n=8), scale=[0.75, 0.5, 0.08]) | fur() | pivot(T5)
+
+# ---------------- PREVIEW CAMERA & LIGHTS ----------------
+world(top=(0.008, 0.014, 0.045), horizon=(0.05, 0.07, 0.14), bottom=(0.008, 0.008, 0.014), sun=(-0.35, -0.6, 0.55), sun_strength=0.55, glow=(0.04, 0.10, 0.20))
+light("area", at=(2.0, -3.0, 2.6), look=(0, 0, 1.1), power=520, size=2.0, color=(1.0, 0.90, 0.82))
+light("area", at=(-2.4, -1.2, 2.0), look=(-0.3, 0, 1.15), power=360, size=1.6, color=(0.40, 0.82, 1.0))
+light("area", at=(0.6, 2.6, 2.2), look=(0, 0, 1.15), power=420, size=1.8, color=(1.0, 0.32, 0.22))
+camera((1.65, -3.85, 1.62), (-0.05, 0.02, 0.96), fov=35, aperture=0)
+render(size=(640, 480), spp=32, ground=true, tonemap="aces", bloom=0.32)
