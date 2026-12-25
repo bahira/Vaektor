@@ -60,3 +60,46 @@ jobs:
       - name: Rebuild and validate
         working-directory: release
         run: bash build.sh
+
+  native-sanitizers:
+    name: Native C99 ASan/UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run with ASan + UBSan
+        working-directory: release
+        run: |
+          cc -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer vaektor.c native_test.c -lm -o /tmp/vaektor_native_san
+          /tmp/vaektor_native_san
+          cc -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer vaektor.c test_s1_synergy.c -lm -o /tmp/vaektor_s1_san
+          /tmp/vaektor_s1_san
+
+  non-node-and-cert:
+    name: Non-Node Python & Production Cert (#10, #12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Non-Node Python ctypes + WASM zero-import audit
+        run: python3 release/test_wasm_python.py
+      - name: Production certification 5-gate verifier
+        run: node release/verify_production_cert.mjs
+
+  browser-wasm:
+    name: Headless Chromium Browser WASM (#10)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright Chromium & run browser WASM test
+        run: |
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm install --no-save playwright && npx playwright install chromium
+          NODE_PATH=/tmp/pw/node_modules node "${GITHUB_WORKSPACE}/release/test_browser_wasm.mjs"
+
