@@ -12,9 +12,20 @@ function expJS(rho, phi) {
   const [x, y, z] = phi;
   const theta = Math.hypot(x, y, z);
   const s = theta * theta;
-  const B = theta < 1e-4 ? 0.5 - s / 24 + s * s / 720 : (1 - Math.cos(theta)) / s;
-  const C = theta < 1e-4 ? 1 / 6 - s / 120 + s * s / 5040 : (theta - Math.sin(theta)) / (s * theta);
-  const k = theta < 1e-4 ? 0.5 - s / 48 + s * s / 3840 : Math.sin(theta / 2) / theta;
+  let B, C, k, ch;
+  if (theta < 1e-4) {
+    B = 0.5 - s / 24 + s * s / 720;
+    C = 1 / 6 - s / 120 + s * s / 5040;
+    k = 0.5 - s / 48 + s * s / 3840;
+    ch = 1 - 0.125 * s;
+  } else {
+    const half = 0.5 * theta;
+    const sh = Math.sin(half);
+    ch = Math.cos(half);
+    B = (2 * sh * sh) / s;
+    C = (theta - 2 * sh * ch) / (s * theta);
+    k = sh / theta;
+  }
   const ax = y * rz - z * ry;
   const ay = z * rx - x * rz;
   const az = x * ry - y * rx;
@@ -22,24 +33,29 @@ function expJS(rho, phi) {
   const by = z * ax - x * az;
   const bz = x * ay - y * ax;
   return [
-    Math.cos(theta / 2), x * k, y * k, z * k,
+    ch, x * k, y * k, z * k,
     rx + B * ax + C * bx, ry + B * ay + C * by, rz + B * az + C * bz,
   ];
 }
 
 function logJS(pose) {
   const [qw, qx, qy, qz, tx, ty, tz] = pose;
-  const n = Math.hypot(qw, qx, qy, qz);
+  const mag = Math.max(Math.abs(qw), Math.abs(qx), Math.abs(qy), Math.abs(qz));
+  if (!(mag > 0)) throw new RangeError('zero quaternion');
+  let w = qw / mag, x = qx / mag, y = qy / mag, z = qz / mag;
+  const n = Math.hypot(w, x, y, z);
   if (!(n > 0)) throw new RangeError('zero quaternion');
-  let w = qw / n, x = qx / n, y = qy / n, z = qz / n;
-  if (w < 0) { w = -w; x = -x; y = -y; z = -z; }
+  w /= n; x /= n; y /= n; z /= n;
+  // Canonical half-turn sign matching release/vaektor.c and vaektor_noalloc.cjs
+  if (w < 0 || (w === 0 && (x < 0 || (x === 0 && (y < 0 || (y === 0 && z < 0)))))) {
+    w = -w; x = -x; y = -y; z = -z;
+  }
   const v = Math.hypot(x, y, z);
   const theta = 2 * Math.atan2(v, w);
   const s = theta * theta;
   const f = v < 1e-8 ? 2 : theta / v;
   const px = x * f, py = y * f, pz = z * f;
-  const D = theta < 1e-2 ? 1 / 12 + s / 720 + s * s / 30240
-    : (1 - theta * Math.sin(theta) / (2 * (1 - Math.cos(theta)))) / s;
+  const D = theta < 1e-2 ? 1 / 12 + s / 720 + s * s / 30240 : (1 - 0.5 * f * w) / s;
   const ax = py * tz - pz * ty;
   const ay = pz * tx - px * tz;
   const az = px * ty - py * tx;
@@ -92,11 +108,16 @@ export async function createVaektor(wasmUrl = './vaektor.wasm') {
 }
 
 export function quatToTwist(q) {
-  // Three.js Quaternion -> SE(3) rotation vector phi (axis * angle).
-  const w = Math.max(-1, Math.min(1, q.w));
-  const angle = 2 * Math.acos(w);
-  const s = Math.sqrt(Math.max(0, 1 - w * w));
-  if (s < 1e-7) return [0, 0, 0];
-  const k = angle / s;
-  return [q.x * k, q.y * k, q.z * k];
+  // Three.js Quaternion -> shortest-arc SE(3) rotation vector phi (axis * angle).
+  const mag = Math.max(Math.abs(q.w), Math.abs(q.x), Math.abs(q.y), Math.abs(q.z));
+  if (!(mag > 0)) return [0, 0, 0];
+  let w = q.w / mag, x = q.x / mag, y = q.y / mag, z = q.z / mag;
+  const n = Math.hypot(w, x, y, z);
+  w /= n; x /= n; y /= n; z /= n;
+  if (w < 0) { w = -w; x = -x; y = -y; z = -z; }
+  const v = Math.hypot(x, y, z);
+  if (v < 1e-12) return [0, 0, 0];
+  const angle = 2 * Math.atan2(v, w);
+  const k = angle / v;
+  return [x * k, y * k, z * k];
 }

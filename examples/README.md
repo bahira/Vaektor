@@ -12,13 +12,16 @@ the checked API from `release/index.mjs`.
 | `quaternion-filter.test.mjs` | Accuracy vs raw measurements, spike healing, unit norm, `q / −q`, determinism | – |
 | `ik-elbow.mjs` | Two-link arm IK: shoulder orientation from `exp`, elbow from the recovered SPEAR kernel | superspear `integrations/3dspear-kit/js/ikElbow.js` (MIT) |
 | `ik-elbow.test.mjs` | Kernel vs `acos`, forward kinematics, clamping, pole degeneracy, shoulder aiming | – |
+| `certified-se3-argmax.mjs` | `S2` `VAEKTOR-OMEGA`: exact SE(3) nearest-pose B&B (AABB + S³ cone) + `XPv4-ADAPTIVE` `< 12.5%` probe guard & CLI JSON runner | `omega-inference` / `XPv4-ADAPTIVE` |
+| `certified-se3-argmax.test.mjs` | Clustered pruning (`>= 85%`), uniform 16-query exactness, and adaptive fallback parity | – |
 
 Run:
 
 ```bash
-node examples/pose-codec.mjs        # prints the compression table
-node examples/quaternion-filter.mjs # prints the filter summary
-node --test "examples/*.test.mjs"    # or: npm test at the repository root
+node examples/pose-codec.mjs           # prints the compression table
+node examples/quaternion-filter.mjs    # prints the filter summary
+node examples/certified-se3-argmax.mjs # prints S2 clustered/uniform JSON stats
+node --test "examples/*.test.mjs"      # or: npm test at the repository root (21/21 PASS)
 ```
 
 ## Numbers (measured, not committed)

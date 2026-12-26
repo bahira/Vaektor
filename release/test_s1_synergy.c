@@ -61,13 +61,21 @@ int main(void) {
             double e_sinc = fabs(sinc_v - kf_s1_sinc_half_1e2(theta));
             if (e_sinc > max_sinc_err) max_sinc_err = e_sinc;
             if (e_sinc > KF_S1_SINC_HALF_1E2_BOUND + 1e-10) violations++;
+            double s = theta * theta;
+            double d_ref = 1.0 / 12.0 + s / 720.0 + (s * s) / 30240.0 + (s * s * s) / 1209600.0;
+            double e_d = fabs(kf_s1_inv_j_coef_1e2(theta) - d_ref);
+            if (e_d > KF_S1_INV_J_COEF_1E2_BOUND + 1e-12) violations++;
         } else {
             double e_b = fabs(kf_s1_se3_B_05(theta) - (1.0 - cos(theta)) / (theta * theta));
             double e_c = fabs(kf_s1_se3_C_05(theta) - (theta - sin(theta)) / (theta * theta * theta));
+            double half = 0.5 * theta;
+            double d_ref = (1.0 - (half * cos(half)) / sin(half)) / (theta * theta);
+            double e_d = fabs(kf_s1_inv_j_coef_05(theta) - d_ref);
             if (e_b > max_b_err) max_b_err = e_b;
             if (e_c > max_c_err) max_c_err = e_c;
             if (e_b > KF_S1_SE3_B_05_BOUND + 1e-10) violations++;
             if (e_c > KF_S1_SE3_C_05_BOUND + 1e-9) violations++;
+            if (e_d > KF_S1_INV_J_COEF_05_BOUND + 1e-9) violations++;
         }
     }
 

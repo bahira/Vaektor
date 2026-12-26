@@ -91,3 +91,26 @@ test('certifiedNearestPose matches brute force on 16 random queries over uniform
     assert.ok(Math.abs(fast.distance - exact.distance) < 1e-12);
   }
 });
+
+test('certifiedNearestPose adaptive mode (<12.5% prune guard) preserves exactness on clustered and uniform clouds', () => {
+  const clustered = makeClusteredPoses(32, 32, 23);
+  const cPages = buildPoseSuperPages(clustered, 32);
+  const cQuery = clustered.subarray(5 * 7 * 32, 5 * 7 * 32 + 7).slice();
+  cQuery[4] += 0.02;
+  const cExact = bruteForceNearestPose(clustered, cQuery, 1.0);
+  const cFast = certifiedNearestPose(clustered, cPages, cQuery, 1.0, {adaptive: true});
+  assert.equal(cFast.index, cExact.index);
+  assert.ok(Math.abs(cFast.distance - cExact.distance) < 1e-12);
+  assert.equal(cFast.usedFlatFallback, false);
+  assert.ok(cFast.pagesPruned >= 28);
+
+  const uniform = makeUniformPoses(256, 37);
+  const uPages = buildPoseSuperPages(uniform, 16);
+  const uQuery = uniform.subarray(0, 7).slice();
+  uQuery[4] += 0.1;
+  const uExact = bruteForceNearestPose(uniform, uQuery, 1.0);
+  const uFast = certifiedNearestPose(uniform, uPages, uQuery, 1.0, {adaptive: true});
+  assert.equal(uFast.index, uExact.index);
+  assert.ok(Math.abs(uFast.distance - uExact.distance) < 1e-12);
+});
+

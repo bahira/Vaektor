@@ -1,0 +1,27 @@
+// Vaektor XL v1.8.0 batch SE(3) coefficients kernel (CSE mono-pass, FP64).
+// Computes small-angle (B, C, D) over |theta| <= 0.5 rad with zero heap allocation:
+//   B(th) = (1 - cos(th)) / th^2      ~= 1/2  - th^2/24  + th^4/720
+//   C(th) = (th - sin(th)) / th^3     ~= 1/6  - th^2/120 + th^4/5040
+//   D(th) = (1 - th*cot(th/2)/2)/th^2 ~= 1/12 + th^2/720 + th^4/30240
+//
+// Compile to C99:
+//   python3 ../xeno-lang/xlc.py xl/vaektor_se3_batch.xl --target c -o /tmp/vaektor_xl.c
+
+const N: usize = 256
+
+@export
+fn vaektor_xl_se3_coeffs_f64(
+  theta: f64[N],
+  out_b: f64[N],
+  out_c: f64[N],
+  out_d: f64[N]
+) -> void {
+  for i in 0..N {
+    let t: f64 = theta[i]
+    let t2: f64 = t * t
+    let t4: f64 = t2 * t2
+    out_b[i] = 0.5 - t2 * 0.041666666666666664 + t4 * 0.001388888888888889
+    out_c[i] = 0.16666666666666666 - t2 * 0.008333333333333333 + t4 * 0.0001984126984126984
+    out_d[i] = 0.08333333333333333 + t2 * 0.001388888888888889 + t4 * 0.00003306878306878307
+  }
+}

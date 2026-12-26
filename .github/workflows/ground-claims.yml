@@ -1,0 +1,28 @@
+name: Ground Claims
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'release/claims.json'
+      - 'release/vaektor_receipt.json'
+      - 'release/verify_production_cert.mjs'
+      - '.github/workflows/ground-claims.yml'
+  pull_request:
+    paths:
+      - 'release/claims.json'
+      - 'release/vaektor_receipt.json'
+      - 'release/verify_production_cert.mjs'
+      - '.github/workflows/ground-claims.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ground-claims:
+    uses: bahira/.github/.github/workflows/ground-claims.yml@main
+    with:
+      claims_json: release/claims.json
+      receipts: release/vaektor_receipt.json
+      tol: "1e-6"

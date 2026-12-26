@@ -1,20 +1,20 @@
 {
   "n": 16384,
-  "maxExp": 2.5673907444456745e-15,
-  "maxLog": 3.9440672949808686e-13,
-  "maxJac": 1.6014967130217883e-14,
-  "maxJacInv": 4.296563105299356e-14,
+  "maxExp": 1.1102230246251565e-16,
+  "maxLog": 1.6653345369377348e-16,
+  "maxJac": 1.268082860939046e-15,
+  "maxJacInv": 1.2628786905111156e-15,
   "wasmImports": [],
   "nsPerOp": {
-    "wasmExp": 209.60083007812506,
-    "wasmLog": 267.30346679687545,
-    "jsExp": 230.04150390625034,
-    "jsLog": 283.3923339843752
+    "wasmExp": 73.62103271484413,
+    "wasmLog": 132.74066162109398,
+    "jsExp": 94.05303955078298,
+    "jsLog": 167.64715576171596
   },
-  "copyInputNs": 5.810546874998601,
-  "copyOutputNs": 34.93041992187057,
-  "medianCopyInputNs": 2.3620605468718803,
-  "medianCopyOutputNs": 2.8930664062523648,
-  "endToEndExpNs": 214.44091796874594,
-  "endToEndLogNs": 415.38696289063205
+  "copyInputNs": 9.654663085938154,
+  "copyOutputNs": 47.42755126952922,
+  "medianCopyInputNs": 1.3497924804678485,
+  "medianCopyOutputNs": 1.8876953124975782,
+  "endToEndExpNs": 82.6735839843766,
+  "endToEndLogNs": 143.71038818359466
 }

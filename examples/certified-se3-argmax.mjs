@@ -18,7 +18,7 @@
 // Any super-page whose lb > bestDist is provably unable to improve the optimum,
 // so NONE of its poses ever call log(). Zero recall misses vs brute force.
 
-import {log} from '../release/index.mjs';
+import {exp, log} from '../release/index.mjs';
 
 function quatAngle(q, p) {
   let dot = q[0] * p[0] + q[1] * p[1] + q[2] * p[2] + q[3] * p[3];
@@ -101,7 +101,8 @@ function pageLowerBound(page, queryPose, rotWeight) {
   return dTransLb + rotWeight * dRotLb;
 }
 
-export function certifiedNearestPose(poses, pages, queryPose, rotWeight = 1.0) {
+export function certifiedNearestPose(poses, pages, queryPose, rotWeight = 1.0, options = {}) {
+  const adaptive = Boolean(options && options.adaptive);
   // Sort pages by lower bound ascending so we find a tight incumbent immediately
   const scored = pages.map(p => ({p, lb: pageLowerBound(p, queryPose, rotWeight)}));
   scored.sort((a, b) => a.lb - b.lb);
@@ -110,8 +111,11 @@ export function certifiedNearestPose(poses, pages, queryPose, rotWeight = 1.0) {
   let bestDist = Infinity;
   let logCalls = 0;
   let pagesPruned = 0;
+  let usedFlatFallback = false;
+  const probeAt = Math.max(4, Math.floor(scored.length / 2));
 
-  for (const {p, lb} of scored) {
+  for (let s = 0; s < scored.length; s++) {
+    const {p, lb} = scored[s];
     // Allow tiny floating-point slack (1e-12) so exact boundary ties are never missed
     if (lb > bestDist + 1e-12) {
       pagesPruned++;
@@ -126,8 +130,25 @@ export function certifiedNearestPose(poses, pages, queryPose, rotWeight = 1.0) {
         bestIdx = i;
       }
     }
+    // XPv4-ADAPTIVE guard: fall back to direct flat scan if pruning stays < 12.5%
+    if (adaptive && s + 1 === probeAt && scored.length >= 8 && pagesPruned < 0.125 * (s + 1)) {
+      usedFlatFallback = true;
+      for (let r = s + 1; r < scored.length; r++) {
+        const rp = scored[r].p;
+        for (let i = rp.start; i < rp.end; i++) {
+          const target = poses.subarray(i * 7, i * 7 + 7);
+          const d = geodesicDistViaLog(queryPose, target, rotWeight);
+          logCalls++;
+          if (d < bestDist || (d === bestDist && i < bestIdx)) {
+            bestDist = d;
+            bestIdx = i;
+          }
+        }
+      }
+      break;
+    }
   }
-  return {index: bestIdx, distance: bestDist, logCalls, pagesPruned, totalPages: pages.length};
+  return {index: bestIdx, distance: bestDist, logCalls, pagesPruned, totalPages: pages.length, usedFlatFallback};
 }
 
 export function bruteForceNearestPose(poses, queryPose, rotWeight = 1.0) {
@@ -143,3 +164,66 @@ export function bruteForceNearestPose(poses, queryPose, rotWeight = 1.0) {
   }
   return {index: bestIdx, distance: bestDist, logCalls: count};
 }
+
+if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {
+  const makeRng = (seed) => {
+    let s = seed >>> 0;
+    return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 2 ** 32; };
+  };
+  const randC = makeRng(11);
+  const clustered = new Float64Array(1024 * 7);
+  for (let c = 0; c < 32; c++) {
+    const cx = (c % 8) * 12.0, cy = Math.floor(c / 8) * 12.0, cz = (c % 4) * 8.0;
+    const rx = (randC() - 0.5) * 2.4, ry = (randC() - 0.5) * 2.4, rz = (randC() - 0.5) * 2.4;
+    for (let i = 0; i < 32; i++) {
+      clustered.set(exp(Float64Array.of(
+        cx + (randC() - 0.5) * 0.4, cy + (randC() - 0.5) * 0.4, cz + (randC() - 0.5) * 0.4,
+        rx + (randC() - 0.5) * 0.05, ry + (randC() - 0.5) * 0.05, rz + (randC() - 0.5) * 0.05,
+      )), (c * 32 + i) * 7);
+    }
+  }
+  const cPages = buildPoseSuperPages(clustered, 32);
+  const cQuery = clustered.subarray(17 * 7 + 5 * 7, 17 * 7 + 6 * 7).slice();
+  cQuery[4] += 0.03;
+  const cExact = bruteForceNearestPose(clustered, cQuery, 1.0);
+  const cFast = certifiedNearestPose(clustered, cPages, cQuery, 1.0, {adaptive: true});
+
+  const randU = makeRng(19);
+  const uniform = new Float64Array(1024 * 7);
+  for (let i = 0; i < 1024; i++) {
+    uniform.set(exp(Float64Array.of(
+      (randU() - 0.5) * 20, (randU() - 0.5) * 20, (randU() - 0.5) * 20,
+      (randU() - 0.5) * 3.0, (randU() - 0.5) * 3.0, (randU() - 0.5) * 3.0,
+    )), i * 7);
+  }
+  const uPages = buildPoseSuperPages(uniform, 32);
+  const uQuery = uniform.subarray(0, 7).slice();
+  uQuery[4] += 0.1;
+  const uExact = bruteForceNearestPose(uniform, uQuery, 1.0);
+  const uFast = certifiedNearestPose(uniform, uPages, uQuery, 1.0, {adaptive: true});
+
+  const misses = (cFast.index !== cExact.index ? 1 : 0) + (uFast.index !== uExact.index ? 1 : 0);
+  console.log(JSON.stringify({
+    clustered: {
+      poses: 1024,
+      logCalls: cFast.logCalls,
+      pagesPruned: cFast.pagesPruned,
+      totalPages: cFast.totalPages,
+      savedPct: Number((100 * (1 - cFast.logCalls / 1024)).toFixed(1)),
+      usedFlatFallback: cFast.usedFlatFallback,
+      exactMatch: cFast.index === cExact.index,
+    },
+    uniform: {
+      poses: 1024,
+      logCalls: uFast.logCalls,
+      pagesPruned: uFast.pagesPruned,
+      totalPages: uFast.totalPages,
+      savedPct: Number((100 * (1 - uFast.logCalls / 1024)).toFixed(1)),
+      usedFlatFallback: uFast.usedFlatFallback,
+      exactMatch: uFast.index === uExact.index,
+    },
+    misses,
+  }));
+  if (misses !== 0) process.exit(1);
+}
+

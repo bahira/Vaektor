@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -5,6 +6,51 @@ import { fileURLToPath } from "node:url";
 
 const relDir = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(relDir, "..");
+
+function canonicalStringify(value) {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return "[" + value.map(canonicalStringify).join(",") + "]";
+  }
+  const keys = Object.keys(value).sort();
+  return "{" + keys.map((k) => JSON.stringify(k) + ":" + canonicalStringify(value[k])).join(",") + "}";
+}
+
+function sha256File(filePath) {
+  const hash = crypto.createHash("sha256");
+  hash.update(fs.readFileSync(filePath));
+  return hash.digest("hex");
+}
+
+function verifyChecksums(sumsPath, baseDir) {
+  if (!fs.existsSync(sumsPath)) {
+    return { ok: false, checked: 0, failures: ["SHA256SUMS missing"] };
+  }
+  const lines = fs.readFileSync(sumsPath, "utf8").split(/\r?\n/).filter((l) => l.trim().length > 0);
+  let checked = 0;
+  const failures = [];
+  for (const line of lines) {
+    const m = line.match(/^([0-9a-f]{64})\s+\*?(.+)$/);
+    if (!m) {
+      failures.push(`Malformed line: ${line}`);
+      continue;
+    }
+    const [, expected, relPath] = m;
+    const full = path.join(baseDir, relPath);
+    if (!fs.existsSync(full)) {
+      failures.push(`Missing: ${relPath}`);
+      continue;
+    }
+    const actual = sha256File(full);
+    checked++;
+    if (actual !== expected) {
+      failures.push(`Mismatch: ${relPath}`);
+    }
+  }
+  return { ok: checked > 0 && failures.length === 0, checked, failures };
+}
 
 const gates = {};
 
@@ -15,9 +61,10 @@ gates.G1_frozen_abi =
   vh.includes("vaektor_se3_exp") &&
   vh.includes("vaektor_se3_log") &&
   vh.includes("vaektor_se3_jacobian") &&
+  vh.includes("vaektor_se3_jacobian_inv") &&
   dts.length > 100;
 
-// G2: WASM binary zero-import + compiles in WebAssembly engine
+// G5: WASM binary zero-import + compiles in WebAssembly engine
 const wasmBytes = fs.readFileSync(path.join(relDir, "vaektor.wasm"));
 const wasmMod = new WebAssembly.Module(wasmBytes);
 const imports = WebAssembly.Module.imports(wasmMod);
@@ -44,15 +91,21 @@ gates.G3_metrics = {
   max_exp_log_err: s1Out.max_exp_log_err,
 };
 
-// G4: SHA256SUMS + MIT LICENSE
+// G4: Real SHA256SUMS verification + MIT LICENSE
 const lic = fs.readFileSync(path.join(rootDir, "LICENSE"), "utf8");
-gates.G4_checksums_and_mit =
-  fs.existsSync(path.join(rootDir, "SHA256SUMS")) && lic.includes("MIT License");
+const sumsCheck = verifyChecksums(path.join(rootDir, "SHA256SUMS"), rootDir);
+gates.G4_checksums_checked = sumsCheck.checked;
+gates.G4_checksums_failures = sumsCheck.failures.length;
+gates.G4_checksums_and_mit = sumsCheck.ok && lic.includes("MIT License");
+if (!sumsCheck.ok) {
+  gates.G4_failure_sample = sumsCheck.failures.slice(0, 10);
+}
 
 // G2: Multi-runtime presence check (tests committed)
 gates.G2_multiruntime_suites =
   fs.existsSync(path.join(relDir, "test_browser_wasm.mjs")) &&
-  fs.existsSync(path.join(relDir, "test_wasm_python.py"));
+  fs.existsSync(path.join(relDir, "test_wasm_python.py")) &&
+  fs.existsSync(path.join(relDir, "test_ecosystem_synergy.c"));
 
 const allPass =
   gates.G1_frozen_abi &&
@@ -61,6 +114,15 @@ const allPass =
   gates.G4_checksums_and_mit &&
   gates.G5_zero_import_wasm;
 
-const receipt = { repo: "Vaektor", status: allPass ? "PASS" : "FAIL", gates };
+const body = { repo: "Vaektor", version: "3.12.0", status: allPass ? "PASS" : "FAIL", gates };
+const receiptSha256 = crypto.createHash("sha256").update(canonicalStringify(body)).digest("hex");
+const receipt = { ...body, receipt_sha256: receiptSha256 };
+
+const writeIdx = process.argv.indexOf("--write-receipt");
+if (writeIdx !== -1) {
+  const outPath = process.argv[writeIdx + 1] || path.join(relDir, "vaektor_receipt.json");
+  fs.writeFileSync(outPath, JSON.stringify(receipt, null, 2) + "\n", "utf8");
+}
+
 console.log(JSON.stringify(receipt, null, 2));
 if (!allPass) process.exit(1);

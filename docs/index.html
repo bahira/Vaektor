@@ -162,23 +162,23 @@ footer a { color: var(--text-muted); }
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="#top"><span class="brand-dot"></span><span>VÆKTOR</span></a>
-      <nav class="eco-switcher" aria-label="XENO 13-Site Ecosystem"><a class="eco-link" href="https://bahira.github.io/">Hub</a><a class="eco-link" href="https://bahira.github.io/xeno/">XENO</a><a class="eco-link" href="https://bahira.github.io/xeno-lang/">XL</a><a class="eco-link" href="https://bahira.github.io/xeno-osfs/">OSFS</a><a class="eco-link" href="https://bahira.github.io/SpearVM/">SpearVM</a><a class="eco-link" href="https://bahira.github.io/xeno-browser/">Browser</a><a class="eco-link" href="https://bahira.github.io/kernel-forge/">k-forge</a><a class="eco-link" href="https://bahira.github.io/xeno-kernel/">x-kernel</a><a class="eco-link active" href="https://bahira.github.io/Vaektor/">Vaektor</a><a class="eco-link" href="https://bahira.github.io/omega-inference/">omega</a><a class="eco-link" href="https://bahira.github.io/xeno-jepa/">JEPA</a><a class="eco-link" href="https://bahira.github.io/xeno-video/">Video</a><a class="eco-link" href="https://bahira.github.io/xeno-db/">DB</a></nav>
+      <nav class="eco-switcher" aria-label="XENO 20-Site Ecosystem"><a class="eco-link" href="https://bahira.github.io/">Hub</a><a class="eco-link" href="https://bahira.github.io/xeno/">XENO</a><a class="eco-link" href="https://bahira.github.io/xeno-lang/">XL</a><a class="eco-link" href="https://bahira.github.io/xeno-osfs/">OSFS</a><a class="eco-link" href="https://bahira.github.io/SpearVM/">SpearVM</a><a class="eco-link" href="https://bahira.github.io/xeno-browser/">Browser</a><a class="eco-link" href="https://bahira.github.io/kernel-forge/">k-forge</a><a class="eco-link" href="https://bahira.github.io/xeno-kernel/">x-kernel</a><a class="eco-link active" href="https://bahira.github.io/Vaektor/">Vaektor</a><a class="eco-link" href="https://bahira.github.io/omega-inference/">omega</a><a class="eco-link" href="https://bahira.github.io/xeno-jepa/">JEPA</a><a class="eco-link" href="https://bahira.github.io/xeno-video/">Video</a><a class="eco-link" href="https://bahira.github.io/xeno-db/">DB</a><a class="eco-link" href="https://bahira.github.io/superspear/">SPEAR</a><a class="eco-link" href="https://bahira.github.io/experiments/">Exps</a><a class="eco-link" href="https://bahira.github.io/xeno-showcase/">Showcase</a><a class="eco-link" href="https://bahira.github.io/xeno-audit-cli/">Audit</a><a class="eco-link" href="https://bahira.github.io/xeno-arch/">Arch</a><a class="eco-link" href="https://bahira.github.io/xeno-olap-wasm/">OLAP</a><a class="eco-link" href="https://bahira.github.io/xpv4-quantum-d128/">XPv4-Q</a></nav>
       <button class="theme-btn" id="themeToggle" type="button" aria-label="Toggle color theme">Light</button>
     </div>
   </header>
   <main class="wrap" id="top">
     
 <section class="hero" style="margin-top:0">
-  <div class="eyebrow">V&AElig;KTOR v3.11.0 &middot; SE(3) Float64 &middot; JS / C99 / Freestanding WASM &middot; S2 VAEKTOR-OMEGA</div>
+  <div class="eyebrow">V&AElig;KTOR v3.12.0 &middot; SE(3) Float64 &middot; JS / C99 / Freestanding WASM / XL v1.8.0 &middot; S1+S2 Certified</div>
   <h1>Rigid-Body <span class="grad">SE(3) Lie Algebra</span> &amp; Certified Pose Search</h1>
   <p class="hero-sub">
-    Exact <code>exp</code>, <code>log</code>, and full <strong>6&times;6 left Jacobian</strong> (plus inverse) in JavaScript, C99, and zero-import freestanding WebAssembly.
-    Now paired with <strong>S2 VAEKTOR-OMEGA</strong> branch-and-bound pruning <strong>96.9%</strong> of <code>log()</code> calls on clustered pose clouds with <strong>0 recall misses</strong>.
+    Exact <code>exp</code>, <code>log</code>, and full <strong>6&times;6 left Jacobian</strong> (plus inverse) in JavaScript, C99, and zero-import freestanding WebAssembly (<code>11 054 B</code>, <code>1.97&times;</code> faster <code>exp</code>).
+    Paired with <strong>S1 <code>kernel-forge</code></strong> Bernstein polynomials and <strong>S2 <code>VAEKTOR-OMEGA</code></strong> adaptive branch-and-bound pruning <strong>96.9%</strong> of <code>log()</code> calls with <strong>0 recall misses</strong>.
   </p>
   <div class="cta-row">
     <a class="btn btn-primary" href="goku-ss4.html">Son Goku SS4 · Kamehameha 3D Demo</a>
     <a class="btn" href="https://github.com/bahira/Vaektor">GitHub Repository</a>
-    <a class="btn" href="https://github.com/bahira/Vaektor/releases/tag/v3.11.0">Release v3.11.0</a>
+    <a class="btn" href="https://github.com/bahira/Vaektor/blob/main/docs/CAVEATS_AND_ROADMAP.md">Caveats &amp; Top 25</a>
     <a class="btn" href="https://bahira.github.io/kernel-forge/">S1 Rational Proofs</a>
   </div>
   <div class="cmd-bar">
@@ -187,9 +187,9 @@ footer a { color: var(--text-muted); }
   </div>
   <div class="kpi-grid">
     <div class="kpi">
-      <div class="kpi-label">JS exp / log (fair-results)</div>
-      <div class="kpi-val c2">54.4 / 105.1 ns</div>
-      <div class="kpi-note">N=16 384, 31 runs (WASM: 103.1 / 141.3 ns w/ copy)</div>
+      <div class="kpi-label">WASM exp / log (kernel)</div>
+      <div class="kpi-val c2">73.6 / 132.7 ns</div>
+      <div class="kpi-note">N=16 384 (1.97&times; / 1.54&times; vs v3.11.0; max err 1.11e-16)</div>
     </div>
     <div class="kpi">
       <div class="kpi-label">S2 Pose Pruning (1 024)</div>
@@ -203,8 +203,8 @@ footer a { color: var(--text-muted); }
     </div>
     <div class="kpi">
       <div class="kpi-label">Example Tests</div>
-      <div class="kpi-val cw">20 / 20 PASS</div>
-      <div class="kpi-note">IK elbow + codec + S&sup3; filter + S2 branch-and-bound</div>
+      <div class="kpi-val cw">21 / 21 PASS</div>
+      <div class="kpi-note">IK elbow + codec + S&sup3; filter + S2 adaptive B&amp;B</div>
     </div>
   </div>
 </section>
@@ -256,18 +256,18 @@ footer a { color: var(--text-muted); }
     <h3>Honest Limits</h3>
     <ul>
       <li><strong>License:</strong> Open-source under the <code>MIT</code> License (<a href="https://github.com/bahira/Vaektor/blob/main/LICENSE">LICENSE</a>). Optional audits and custom engineering: <a href="https://github.com/bahira/Vaektor/blob/main/LICENSE-COMMERCIAL.md">LICENSE-COMMERCIAL.md</a>.</li>
-      <li><strong>Antipodal ambiguity at &theta; = &pi;:</strong> <code>q</code> and <code>-q</code> represent the same rotation; JS and C may return different pose-equivalent signs.</li>
-      <li><strong>Uniform clouds:</strong> On unstructured uniform 1 024-pose clouds, <code>S2</code> visits <code>1 024/1 024</code> poses (<code>0.0%</code> pruned), matching brute force exactly without speedup.</li>
-      <li><strong>Fair benchmark caveat:</strong> WASM timings include JS&harr;WASM input/output memory copies (not boundary-equivalent to preallocated JS arrays).</li>
+      <li><strong>Antipodal ambiguity at &theta; = &pi;:</strong> <code>q</code> and <code>-q</code> represent the same rotation; both C and JS enforce canonical half-turn sign.</li>
+      <li><strong>Uniform clouds:</strong> On unstructured uniform 1 024-pose clouds, <code>S2</code> switches to a flat scan via <code>XPv4-ADAPTIVE</code> (<code>0</code> misses, no speedup).</li>
+      <li><strong>Fair benchmark caveat:</strong> <code>fair-results.json</code> WASM timings include JS&harr;WASM memory copies yet still beat preallocated JS arrays in <code>v3.12.0</code>.</li>
     </ul>
   </div>
 </section>
 
     <footer>
-      <div><strong>VÆKTOR</strong> &middot; Updated <code>2026-12-24</code> &middot; Zero-CDN Dark Silicon Observatory &middot; MIT License</div>
+      <div><strong>VÆKTOR</strong> &middot; Updated <code>2026-12-26</code> &middot; Zero-CDN Dark Silicon Observatory &middot; MIT License</div>
       <div>
         <a href="https://github.com/bahira/Vaektor">Source on GitHub</a>
-        &middot; <a href="https://bahira.github.io/">13-Site Hub</a>
+        &middot; <a href="https://bahira.github.io/">20-Site Hub</a>
         &middot; <a href="https://ko-fi.com/bahira">Ko-fi</a>
         &middot; Clean-room implementations (zero <code>MITNC-1.0</code> code copied)
       </div>

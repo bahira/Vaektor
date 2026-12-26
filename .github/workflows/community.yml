@@ -1,0 +1,14 @@
+name: Community
+
+on:
+  issues:
+    types: [opened, labeled]
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+
+jobs:
+  community:
+    uses: bahira/.github/.github/workflows/community.yml@main

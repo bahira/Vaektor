@@ -1,0 +1,14 @@
+{
+  "repo": "Vaektor",
+  "version": "3.12.0",
+  "status": "PASS",
+  "gates.G1_frozen_abi": true,
+  "gates.G2_multiruntime_suites": true,
+  "gates.G3_certified_numerics": true,
+  "gates.G3_s1_sha256": "c2ec14762da2900d61414769fd92b4aeb03ee812861487c1d848ecb20200e894",
+  "gates.G3_metrics.twists": 50000,
+  "gates.G3_metrics.violations": 0,
+  "gates.G4_checksums_and_mit": true,
+  "gates.G5_zero_import_wasm": true,
+  "gates.wasm_bytes": 11054
+}
