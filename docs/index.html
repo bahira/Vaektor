@@ -3,43 +3,44 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Float64 SE(3) exp/log and 6x6 left Jacobian in JS, C99, freestanding WASM, plus S2 certified pose search.">
-  <title>VÆKTOR v3.11.0 — SE(3) Lie Algebra &amp; Certified Pose Search</title>
-  
+  <meta name="description" content="VÆKTOR v3.12.0 — Certified Float64 SE(3) Lie algebra, 6x6 left Jacobian, 11 KB zero-import freestanding WASM, S1 Bernstein proofs, S2 adaptive pose search, XL v1.8.0 & CUDA.">
+  <title>VÆKTOR v3.12.0 — Certified Float64 SE(3) Silicon Observatory</title>
   <style>
 :root {
   color-scheme: dark;
-  --bg: #060913;
+  --bg: #050811;
   --bg-2: #0a1020;
-  --surface: rgba(14, 21, 38, 0.82);
-  --surface-solid: #0e1526;
-  --surface-hover: #141e36;
+  --surface: rgba(12, 19, 36, 0.84);
+  --surface-2: rgba(16, 26, 48, 0.9);
+  --surface-hover: #14203b;
   --border: rgba(148, 163, 184, 0.16);
-  --border-strong: rgba(56, 189, 248, 0.42);
-  --text: #e6edf7;
-  --text-muted: #93a4bd;
+  --border-strong: rgba(34, 211, 238, 0.44);
+  --text: #e8eef8;
+  --text-muted: #94a6c2;
   --text-dim: #64748b;
   --accent: #22d3ee;
   --accent-2: #34d399;
   --accent-3: #a78bfa;
   --accent-warn: #fbbf24;
   --accent-danger: #fb7185;
+  --grid-line: rgba(148, 163, 184, 0.06);
   --glow-a: rgba(34, 211, 238, 0.14);
   --glow-b: rgba(52, 211, 153, 0.11);
-  --glow-c: rgba(167, 139, 250, 0.11);
-  --shadow: 0 20px 60px rgba(2, 6, 23, 0.55);
+  --glow-c: rgba(167, 139, 250, 0.12);
+  --shadow: 0 24px 64px rgba(2, 6, 23, 0.58);
+  --canvas-bg: #04070f;
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 }
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f4f7fb;
-  --bg-2: #e9eff7;
-  --surface: rgba(255, 255, 255, 0.88);
-  --surface-solid: #ffffff;
-  --surface-hover: #f0f5fc;
+  --bg: #f3f7fc;
+  --bg-2: #e8eff8;
+  --surface: rgba(255, 255, 255, 0.9);
+  --surface-2: #f8fafd;
+  --surface-hover: #eef4fc;
   --border: rgba(15, 23, 42, 0.12);
-  --border-strong: rgba(2, 132, 199, 0.42);
+  --border-strong: rgba(2, 132, 199, 0.44);
   --text: #0f172a;
   --text-muted: #475569;
   --text-dim: #64748b;
@@ -48,10 +49,12 @@
   --accent-3: #7c3aed;
   --accent-warn: #d97706;
   --accent-danger: #e11d48;
-  --glow-a: rgba(2, 132, 199, 0.10);
-  --glow-b: rgba(5, 150, 105, 0.08);
+  --grid-line: rgba(15, 23, 42, 0.05);
+  --glow-a: rgba(2, 132, 199, 0.09);
+  --glow-b: rgba(5, 150, 105, 0.07);
   --glow-c: rgba(124, 58, 237, 0.08);
   --shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
+  --canvas-bg: #091120;
 }
 *, *::before, *::after { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
@@ -60,306 +63,1195 @@ body {
   font-family: var(--font-sans);
   color: var(--text);
   background:
-    radial-gradient(900px 460px at 8% -4%, var(--glow-a), transparent 60%),
-    radial-gradient(760px 440px at 94% 6%, var(--glow-c), transparent 60%),
-    radial-gradient(840px 520px at 52% 96%, var(--glow-b), transparent 62%),
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px),
+    radial-gradient(960px 500px at 8% -4%, var(--glow-a), transparent 60%),
+    radial-gradient(840px 480px at 94% 4%, var(--glow-c), transparent 60%),
+    radial-gradient(860px 540px at 50% 98%, var(--glow-b), transparent 62%),
     var(--bg);
+  background-size: 48px 48px, 48px 48px, auto, auto, auto, auto;
   background-attachment: fixed;
-  line-height: 1.6;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 code, pre, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-code { background: rgba(148, 163, 184, 0.14); padding: 0.12em 0.38em; border-radius: 5px; font-size: 0.88em; }
-pre { background: var(--bg-2); border: 1px solid var(--border); border-radius: 12px; padding: 1rem 1.15rem; overflow-x: auto; font-size: 0.82rem; line-height: 1.5; margin: 0.75rem 0 0; }
-.topbar { position: sticky; top: 0; z-index: 40; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); background: color-mix(in srgb, var(--bg) 78%, transparent); border-bottom: 1px solid var(--border); }
-.topbar-inner { max-width: 1240px; margin: 0 auto; padding: 0.56rem 1.05rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.8rem; }
-.brand { display: inline-flex; align-items: center; gap: 0.42rem; font-weight: 800; letter-spacing: -0.02em; color: var(--text); font-size: 0.92rem; white-space: nowrap; }
+code { background: rgba(148, 163, 184, 0.14); padding: 0.12em 0.38em; border-radius: 5px; font-size: 0.87em; }
+pre { background: var(--bg-2); border: 1px solid var(--border); border-radius: 12px; padding: 0.9rem 1.05rem; overflow-x: auto; font-size: 0.8rem; line-height: 1.5; margin: 0.65rem 0 0; }
+
+/* Topbar */
+.topbar { position: sticky; top: 0; z-index: 40; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); background: color-mix(in srgb, var(--bg) 80%, transparent); border-bottom: 1px solid var(--border); }
+.topbar-inner { max-width: 1280px; margin: 0 auto; padding: 0.52rem 1rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.75rem; }
+.brand { display: inline-flex; align-items: center; gap: 0.48rem; font-weight: 850; letter-spacing: -0.025em; color: var(--text); font-size: 0.96rem; white-space: nowrap; }
 .brand:hover { text-decoration: none; }
-.brand-dot { width: 9px; height: 9px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 0 12px var(--accent); }
-.eco-switcher { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem; margin-left: auto; }
-.eco-link { font-size: 0.70rem; font-weight: 600; padding: 0.22rem 0.44rem; border-radius: 999px; color: var(--text-muted); border: 1px solid transparent; transition: all 0.16s ease; white-space: nowrap; }
+.brand-dot { width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 0 14px var(--accent); }
+.engine-pill { font-family: var(--font-mono); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; padding: 0.2rem 0.56rem; border-radius: 999px; border: 1px solid rgba(251, 191, 36, 0.42); color: var(--accent-warn); background: rgba(251, 191, 36, 0.09); white-space: nowrap; }
+.engine-pill.live { border-color: rgba(52, 211, 153, 0.48); color: var(--accent-2); background: rgba(52, 211, 153, 0.1); }
+.eco-switcher { display: flex; align-items: center; gap: 0.16rem; margin-left: auto; overflow-x: auto; max-width: 100%; padding-bottom: 2px; scrollbar-width: none; }
+.eco-switcher::-webkit-scrollbar { display: none; }
+.eco-link { font-size: 0.68rem; font-weight: 600; padding: 0.2rem 0.42rem; border-radius: 999px; color: var(--text-muted); border: 1px solid transparent; transition: all 0.16s ease; white-space: nowrap; }
 .eco-link:hover { color: var(--text); background: var(--surface-hover); border-color: var(--border); text-decoration: none; }
-.eco-link.active { color: #060913; background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; }
+.eco-link.active { color: #041016; background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; }
 [data-theme="light"] .eco-link.active { color: #ffffff; }
-.theme-btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 0.26rem 0.56rem; font-size: 0.74rem; cursor: pointer; font-family: var(--font-sans); font-weight: 600; }
+.theme-btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 0.24rem 0.6rem; font-size: 0.72rem; cursor: pointer; font-family: var(--font-sans); font-weight: 650; }
 .theme-btn:hover { border-color: var(--border-strong); }
-.wrap { max-width: 1180px; margin: 0 auto; padding: 2.3rem 1.15rem 4rem; }
-.hero { padding: 1.7rem 0 2rem; border-bottom: 1px solid var(--border); }
-.eyebrow { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.73rem; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.11em; color: var(--accent); border: 1px solid var(--border-strong); background: rgba(34, 211, 238, 0.08); padding: 0.28rem 0.7rem; border-radius: 999px; margin-bottom: 1rem; }
-h1 { margin: 0; font-size: clamp(2rem, 4.3vw, 3.25rem); line-height: 1.08; letter-spacing: -0.03em; font-weight: 850; }
-.grad { background: linear-gradient(120deg, var(--accent) 0%, var(--accent-2) 48%, var(--accent-3) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.hero-sub { margin: 0.95rem 0 1.35rem; max-width: 68ch; color: var(--text-muted); font-size: 1.03rem; }
+
+.wrap { max-width: 1220px; margin: 0 auto; padding: 2rem 1.1rem 4rem; }
+
+/* Hero */
+.hero { padding: 1.4rem 0 2.2rem; border-bottom: 1px solid var(--border); position: relative; }
+.eyebrow { display: inline-flex; align-items: center; gap: 0.48rem; font-size: 0.72rem; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.11em; color: var(--accent); border: 1px solid var(--border-strong); background: rgba(34, 211, 238, 0.08); padding: 0.28rem 0.74rem; border-radius: 999px; margin-bottom: 1.05rem; }
+.pulse-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-2); box-shadow: 0 0 10px var(--accent-2); }
+h1 { margin: 0; font-size: clamp(2.15rem, 4.7vw, 3.65rem); line-height: 1.04; letter-spacing: -0.035em; font-weight: 850; }
+.grad { background: linear-gradient(118deg, var(--accent) 0%, var(--accent-2) 48%, var(--accent-3) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero-sub { margin: 1rem 0 1.4rem; max-width: 72ch; color: var(--text-muted); font-size: 1.04rem; }
 .cta-row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-bottom: 1.1rem; }
-.btn { display: inline-flex; align-items: center; gap: 0.42rem; padding: 0.54rem 0.98rem; border-radius: 10px; font-size: 0.85rem; font-weight: 650; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; transition: transform 0.14s ease, border-color 0.14s ease; }
+.btn { display: inline-flex; align-items: center; gap: 0.42rem; padding: 0.56rem 1.02rem; border-radius: 10px; font-size: 0.85rem; font-weight: 650; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease; }
 .btn:hover { transform: translateY(-1px); border-color: var(--border-strong); text-decoration: none; }
 .btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #041016; border-color: transparent; }
 [data-theme="light"] .btn-primary { color: #ffffff; }
-.cmd-bar { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px; padding: 0.48rem 0.52rem 0.48rem 0.82rem; max-width: 100%; font-family: var(--font-mono); font-size: 0.82rem; }
+.btn-sm { padding: 0.34rem 0.68rem; font-size: 0.76rem; border-radius: 8px; font-family: var(--font-mono); }
+.btn-sm.active { border-color: var(--border-strong); background: rgba(34, 211, 238, 0.16); color: var(--accent); }
+.cmd-bar { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px; padding: 0.46rem 0.5rem 0.46rem 0.82rem; max-width: 100%; font-family: var(--font-mono); font-size: 0.8rem; }
 .cmd-bar span { overflow-x: auto; white-space: nowrap; color: var(--accent-2); }
-.copy-btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 7px; padding: 0.26rem 0.58rem; font-size: 0.74rem; font-family: var(--font-mono); cursor: pointer; }
-.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.9rem; margin-top: 1.5rem; }
-.kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 1.05rem 1.15rem; box-shadow: var(--shadow); }
-.kpi-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-dim); font-family: var(--font-mono); }
-.kpi-val { margin-top: 0.3rem; font-size: 1.52rem; font-weight: 800; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); }
+.copy-btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 7px; padding: 0.24rem 0.58rem; font-size: 0.72rem; font-family: var(--font-mono); cursor: pointer; }
+.copy-btn:hover { border-color: var(--border-strong); }
+
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 0.85rem; margin-top: 1.55rem; }
+.kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 0.98rem 1.08rem; box-shadow: var(--shadow); transition: border-color 0.18s ease, transform 0.18s ease; }
+.kpi:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+.kpi-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-dim); font-family: var(--font-mono); }
+.kpi-val { margin-top: 0.26rem; font-size: 1.38rem; font-weight: 850; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); }
 .kpi-val.c1 { color: var(--accent); }
 .kpi-val.c2 { color: var(--accent-2); }
 .kpi-val.c3 { color: var(--accent-3); }
 .kpi-val.cw { color: var(--accent-warn); }
-.kpi-note { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.25rem; }
-section { margin-top: 2.6rem; }
-h2 { margin: 0 0 0.35rem; font-size: 1.46rem; letter-spacing: -0.02em; }
-.sec-lead { margin: 0 0 1.15rem; color: var(--text-muted); font-size: 0.95rem; max-width: 72ch; }
-.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 1rem; }
-.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 1.18rem 1.24rem; box-shadow: var(--shadow); }
-.card h3 { margin: 0 0 0.45rem; font-size: 1.02rem; }
-.card p { margin: 0 0 0.6rem; color: var(--text-muted); font-size: 0.9rem; }
-.pill-row { display: flex; flex-wrap: wrap; gap: 0.38rem; margin: 0.55rem 0; }
-.pill { font-family: var(--font-mono); font-size: 0.72rem; padding: 0.2rem 0.55rem; border-radius: 999px; border: 1px solid var(--border); color: var(--text-muted); background: rgba(148, 163, 184, 0.08); }
+.kpi-note { font-size: 0.76rem; color: var(--text-muted); margin-top: 0.22rem; }
+
+section { margin-top: 2.9rem; }
+.sec-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.6rem; margin-bottom: 0.35rem; }
+h2 { margin: 0; font-size: 1.52rem; letter-spacing: -0.025em; font-weight: 800; }
+.sec-tag { font-family: var(--font-mono); font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.sec-lead { margin: 0 0 1.15rem; color: var(--text-muted); font-size: 0.95rem; max-width: 76ch; }
+
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 1rem; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.95rem; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 15px; padding: 1.12rem 1.2rem; box-shadow: var(--shadow); min-width: 0; }
+.card h3 { margin: 0 0 0.48rem; font-size: 1rem; font-weight: 750; }
+.card p { margin: 0 0 0.55rem; color: var(--text-muted); font-size: 0.88rem; }
+
+.preset-row { display: flex; flex-wrap: wrap; gap: 0.42rem; margin-bottom: 0.85rem; }
+.canvas-shell { position: relative; border-radius: 12px; border: 1px solid var(--border); overflow: hidden; background: var(--canvas-bg); }
+.canvas-shell canvas { width: 100%; height: auto; display: block; touch-action: none; cursor: grab; }
+.canvas-shell canvas:active { cursor: grabbing; }
+.canvas-hud { position: absolute; top: 8px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; font-family: var(--font-mono); font-size: 0.68rem; color: #94a3b8; }
+.canvas-hud span { background: rgba(5, 8, 17, 0.72); border: 1px solid rgba(148, 163, 184, 0.22); padding: 0.16rem 0.46rem; border-radius: 6px; backdrop-filter: blur(6px); }
+
+.slider-row { display: grid; grid-template-columns: 74px 1fr 56px; gap: 0.58rem; align-items: center; margin: 0.34rem 0; font-family: var(--font-mono); font-size: 0.78rem; }
+.slider-row span:last-child { text-align: right; color: var(--text); }
+input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+
+.telemetry-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 0.5rem; margin-top: 0.78rem; }
+.t-cell { background: var(--bg-2); border: 1px solid var(--border); border-radius: 9px; padding: 0.46rem 0.62rem; }
+.t-k { font-family: var(--font-mono); font-size: 0.66rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em; }
+.t-v { font-family: var(--font-mono); font-size: 0.84rem; font-weight: 700; color: var(--accent-2); margin-top: 0.1rem; word-break: break-all; }
+.t-v.warn { color: var(--accent-warn); }
+.t-v.bad { color: var(--accent-danger); }
+
+/* 6x6 Jacobian Matrix Grid */
+.jac-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.7rem; }
+.jac-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.jac-cell { border-radius: 6px; padding: 0.38rem 0.22rem; text-align: center; font-size: 0.7rem; border: 1px solid var(--border); background: var(--bg-2); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jac-alert { margin-top: 0.6rem; font-family: var(--font-mono); font-size: 0.76rem; color: var(--accent-danger); padding: 0.45rem 0.65rem; border-radius: 8px; border: 1px solid rgba(251, 113, 133, 0.45); background: rgba(251, 113, 133, 0.08); display: none; }
+
+/* Benchmark bars */
+.bar-list { display: flex; flex-direction: column; gap: 0.68rem; margin-top: 0.9rem; }
+.bar-row { display: grid; grid-template-columns: minmax(150px, 210px) 1fr auto; gap: 0.7rem; align-items: center; }
+.bar-name { font-family: var(--font-mono); font-size: 0.78rem; color: var(--text); }
+.bar-track { height: 14px; background: rgba(148, 163, 184, 0.14); border-radius: 999px; overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 999px; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width 0.38s ease; }
+.bar-fill.js { background: linear-gradient(90deg, var(--accent-3), #60a5fa); }
+.bar-val { font-family: var(--font-mono); font-size: 0.78rem; color: var(--text-muted); white-space: nowrap; min-width: 118px; text-align: right; }
+
+.pill-row { display: flex; flex-wrap: wrap; gap: 0.36rem; margin: 0.5rem 0; }
+.pill { font-family: var(--font-mono); font-size: 0.7rem; padding: 0.18rem 0.52rem; border-radius: 999px; border: 1px solid var(--border); color: var(--text-muted); background: rgba(148, 163, 184, 0.08); }
 .pill.ok { color: var(--accent-2); border-color: rgba(52, 211, 153, 0.4); background: rgba(52, 211, 153, 0.09); }
 .pill.info { color: var(--accent); border-color: rgba(34, 211, 238, 0.4); background: rgba(34, 211, 238, 0.09); }
 .pill.purp { color: var(--accent-3); border-color: rgba(167, 139, 250, 0.4); background: rgba(167, 139, 250, 0.09); }
 .pill.warn { color: var(--accent-warn); border-color: rgba(251, 191, 36, 0.42); background: rgba(251, 191, 36, 0.09); }
-.pill.bad { color: var(--accent-danger); border-color: rgba(251, 113, 133, 0.42); background: rgba(251, 113, 133, 0.09); }
-.tab-row { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.95rem; }
-.tab { border: 1px solid var(--border); background: var(--bg-2); color: var(--text-muted); border-radius: 9px; padding: 0.4rem 0.78rem; font-size: 0.81rem; font-weight: 600; font-family: var(--font-mono); cursor: pointer; }
+
+.tab-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.75rem; }
+.tab { border: 1px solid var(--border); background: var(--bg-2); color: var(--text-muted); border-radius: 8px; padding: 0.36rem 0.74rem; font-size: 0.76rem; font-weight: 650; font-family: var(--font-mono); cursor: pointer; }
 .tab:hover { color: var(--text); border-color: var(--border-strong); }
 .tab.active { background: rgba(34, 211, 238, 0.16); color: var(--accent); border-color: var(--border-strong); }
-.bar-list { display: flex; flex-direction: column; gap: 0.65rem; }
-.bar-row { display: grid; grid-template-columns: minmax(140px, 210px) 1fr auto; gap: 0.7rem; align-items: center; }
-.bar-name { font-family: var(--font-mono); font-size: 0.8rem; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bar-track { height: 12px; background: rgba(148, 163, 184, 0.14); border-radius: 999px; overflow: hidden; }
-.bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width 0.35s ease; }
-.bar-fill.info { background: linear-gradient(90deg, var(--accent), #60a5fa); }
-.bar-fill.purp { background: linear-gradient(90deg, var(--accent-3), var(--accent)); }
-.bar-fill.warn { background: linear-gradient(90deg, var(--accent-warn), #fb923c); }
-.bar-fill.bad { background: linear-gradient(90deg, var(--accent-danger), #f43f5e); }
-.bar-val { font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-muted); white-space: nowrap; min-width: 90px; text-align: right; }
+.code-pane { display: none; }
+.code-pane.active { display: block; }
+
 .tbl-wrap { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-th, td { text-align: left; padding: 0.58rem 0.7rem; border-bottom: 1px solid var(--border); }
-th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); font-family: var(--font-mono); }
+table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
+th, td { text-align: left; padding: 0.56rem 0.68rem; border-bottom: 1px solid var(--border); }
+th { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); font-family: var(--font-mono); }
 td.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
-.limits { background: rgba(251, 191, 36, 0.06); border: 1px solid rgba(251, 191, 36, 0.32); border-radius: 14px; padding: 1.2rem 1.3rem; }
-.limits h3 { margin: 0 0 0.5rem; color: var(--accent-warn); font-size: 1rem; }
-.limits ul { margin: 0; padding-left: 1.2rem; color: var(--text-muted); font-size: 0.89rem; }
-.limits li { margin: 0.3rem 0; }
+
+.limits { background: rgba(251, 191, 36, 0.06); border: 1px solid rgba(251, 191, 36, 0.32); border-radius: 14px; padding: 1.15rem 1.25rem; }
+.limits h3 { margin: 0 0 0.48rem; color: var(--accent-warn); font-size: 0.98rem; }
+.limits ul { margin: 0; padding-left: 1.18rem; color: var(--text-muted); font-size: 0.87rem; }
+.limits li { margin: 0.28rem 0; }
 .asset-img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--border); display: block; background: var(--bg-2); }
-.slider-row { display: grid; grid-template-columns: 78px 1fr 56px; gap: 0.6rem; align-items: center; margin: 0.35rem 0; font-family: var(--font-mono); font-size: 0.8rem; }
-input[type="range"] { width: 100%; accent-color: var(--accent); }
-footer { margin-top: 3.4rem; padding-top: 1.4rem; border-top: 1px solid var(--border); color: var(--text-dim); font-size: 0.82rem; display: flex; flex-wrap: wrap; gap: 0.8rem 1.5rem; justify-content: space-between; }
+.svg-frame { border-radius: 14px; border: 1px solid var(--border); overflow: hidden; box-shadow: var(--shadow); background: var(--canvas-bg); }
+.svg-frame img { width: 100%; height: auto; display: block; }
+
+.pillar-num { font-family: var(--font-mono); font-size: 0.68rem; font-weight: 800; color: var(--accent); letter-spacing: 0.1em; margin-bottom: 0.3rem; }
+
+footer { margin-top: 3.4rem; padding-top: 1.35rem; border-top: 1px solid var(--border); color: var(--text-dim); font-size: 0.8rem; display: flex; flex-wrap: wrap; gap: 0.7rem 1.4rem; justify-content: space-between; }
 footer a { color: var(--text-muted); }
+
 @media (max-width: 720px) {
   .bar-row { grid-template-columns: 1fr auto; }
   .bar-track { grid-column: 1 / -1; order: 3; }
   .eco-switcher { margin-left: 0; }
+  .jac-cell { font-size: 0.62rem; padding: 0.3rem 0.1rem; }
 }
-</style>
+  </style>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="#top"><span class="brand-dot"></span><span>VÆKTOR</span></a>
+      <span id="wasmPill" class="engine-pill">INIT WASM…</span>
       <nav class="eco-switcher" aria-label="XENO 20-Site Ecosystem"><a class="eco-link" href="https://bahira.github.io/">Hub</a><a class="eco-link" href="https://bahira.github.io/xeno/">XENO</a><a class="eco-link" href="https://bahira.github.io/xeno-lang/">XL</a><a class="eco-link" href="https://bahira.github.io/xeno-osfs/">OSFS</a><a class="eco-link" href="https://bahira.github.io/SpearVM/">SpearVM</a><a class="eco-link" href="https://bahira.github.io/xeno-browser/">Browser</a><a class="eco-link" href="https://bahira.github.io/kernel-forge/">k-forge</a><a class="eco-link" href="https://bahira.github.io/xeno-kernel/">x-kernel</a><a class="eco-link active" href="https://bahira.github.io/Vaektor/">Vaektor</a><a class="eco-link" href="https://bahira.github.io/omega-inference/">omega</a><a class="eco-link" href="https://bahira.github.io/xeno-jepa/">JEPA</a><a class="eco-link" href="https://bahira.github.io/xeno-video/">Video</a><a class="eco-link" href="https://bahira.github.io/xeno-db/">DB</a><a class="eco-link" href="https://bahira.github.io/superspear/">SPEAR</a><a class="eco-link" href="https://bahira.github.io/experiments/">Exps</a><a class="eco-link" href="https://bahira.github.io/xeno-showcase/">Showcase</a><a class="eco-link" href="https://bahira.github.io/xeno-audit-cli/">Audit</a><a class="eco-link" href="https://bahira.github.io/xeno-arch/">Arch</a><a class="eco-link" href="https://bahira.github.io/xeno-olap-wasm/">OLAP</a><a class="eco-link" href="https://bahira.github.io/xpv4-quantum-d128/">XPv4-Q</a></nav>
       <button class="theme-btn" id="themeToggle" type="button" aria-label="Toggle color theme">Light</button>
     </div>
   </header>
+
   <main class="wrap" id="top">
-    
-<section class="hero" style="margin-top:0">
-  <div class="eyebrow">V&AElig;KTOR v3.12.0 &middot; SE(3) Float64 &middot; JS / C99 / Freestanding WASM / XL v1.8.0 &middot; S1+S2 Certified</div>
-  <h1>Rigid-Body <span class="grad">SE(3) Lie Algebra</span> &amp; Certified Pose Search</h1>
-  <p class="hero-sub">
-    Exact <code>exp</code>, <code>log</code>, and full <strong>6&times;6 left Jacobian</strong> (plus inverse) in JavaScript, C99, and zero-import freestanding WebAssembly (<code>11 054 B</code>, <code>1.97&times;</code> faster <code>exp</code>).
-    Paired with <strong>S1 <code>kernel-forge</code></strong> Bernstein polynomials and <strong>S2 <code>VAEKTOR-OMEGA</code></strong> adaptive branch-and-bound pruning <strong>96.9%</strong> of <code>log()</code> calls with <strong>0 recall misses</strong>.
-  </p>
-  <div class="cta-row">
-    <a class="btn btn-primary" href="goku-ss4.html">Son Goku SS4 · Kamehameha 3D Demo</a>
-    <a class="btn" href="https://github.com/bahira/Vaektor">GitHub Repository</a>
-    <a class="btn" href="https://github.com/bahira/Vaektor/blob/main/docs/CAVEATS_AND_ROADMAP.md">Caveats &amp; Top 25</a>
-    <a class="btn" href="https://bahira.github.io/kernel-forge/">S1 Rational Proofs</a>
-  </div>
-  <div class="cmd-bar">
-    <span>node --test "examples/*.test.mjs"</span>
-    <button class="copy-btn" type="button" data-copy='node --test "examples/*.test.mjs"'>Copy</button>
-  </div>
-  <div class="kpi-grid">
-    <div class="kpi">
-      <div class="kpi-label">WASM exp / log (kernel)</div>
-      <div class="kpi-val c2">73.6 / 132.7 ns</div>
-      <div class="kpi-note">N=16 384 (1.97&times; / 1.54&times; vs v3.11.0; max err 1.11e-16)</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-label">S2 Pose Pruning (1 024)</div>
-      <div class="kpi-val c1">96.9% saved</div>
-      <div class="kpi-note">32/1 024 <code>log()</code> calls (31/32 pages pruned, 0 misses)</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-label">Pose Codec (XENO ideas)</div>
-      <div class="kpi-val c3">7&times; smaller</div>
-      <div class="kpi-note">0.0042&deg; max error &middot; S&sup3; filter 9.01&deg; &rarr; 1.87&deg; RMS</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-label">Example Tests</div>
-      <div class="kpi-val cw">21 / 21 PASS</div>
-      <div class="kpi-note">IK elbow + codec + S&sup3; filter + S2 adaptive B&amp;B</div>
-    </div>
-  </div>
-</section>
-
-<section id="goku-ss4-demo">
-  <h2>Son Goku Super Saiyan 4 — <code>Kamehameha</code> (Bob + VAEKTOR + Three.js)</h2>
-  <p class="sec-lead">A Bob-sculpted watertight GLB driven by VAEKTOR's freestanding Float64 SE(3) <code>exp()</code> WASM kernel, rendered with Three.js bloom, energy shader and a full Kamehameha charge-to-fire loop.</p>
-  <div class="card" style="padding:0;overflow:hidden">
-    <a href="goku-ss4.html" style="display:block;position:relative">
-      <img class="asset-img" src="goku-ss4-preview.png" alt="Son Goku SS4 Kamehameha Three.js scene" style="border:0;border-radius:14px 14px 0 0">
-    </a>
-    <div style="padding:1rem 1.2rem 1.15rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.8rem">
-      <div>
-        <div class="pill-row" style="margin:0 0 .35rem">
-          <span class="pill info">Bob GLB</span>
-          <span class="pill ok">VAEKTOR WASM SE(3)</span>
-          <span class="pill purp">Three.js r170</span>
-          <span class="pill warn">Bloom + Shaders</span>
-        </div>
-        <span style="color:var(--text-muted);font-size:.88rem">Interactive orbit camera, Fire button, charge/fire timeline.</span>
+    <!-- HERO -->
+    <section class="hero" style="margin-top:0">
+      <div class="eyebrow"><span class="pulse-dot"></span>VÆKTOR v3.12.0 &middot; CERTIFIED FLOAT64 SE(3) &middot; 0-IMPORT WASM &middot; S1+S2+XL+CUDA</div>
+      <h1>Sub-100 ns <span class="grad">SE(3) Lie Algebra</span><br>at Machine Epsilon</h1>
+      <p class="hero-sub">
+        Freestanding <strong>11 054 B zero-import WebAssembly</strong> that outperforms preallocated V8 JavaScript <em>even including memory copies</em>, paired with C99, JS/TS, <code>XL v1.8.0</code>, and CUDA kernels. Exact <code>exp</code>, <code>log</code>, and full analytical <strong>6&times;6 left Jacobian</strong> armored across <code>&theta; = 0</code>, <code>&pi;</code>, <code>2&pi;k</code>, and <code>1e-300..1e300</code> quaternions.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#se3-lab">Launch Live WASM Lab</a>
+        <a class="btn" href="#live-bench">Run 16K Benchmark</a>
+        <a class="btn" href="goku-ss4.html">Son Goku SS4 3D</a>
+        <a class="btn" href="https://github.com/bahira/Vaektor">GitHub</a>
+        <a class="btn" href="https://github.com/bahira/Vaektor/blob/main/docs/DGX_SPARK_AGENT_BOOK.md">DGX Spark Book</a>
       </div>
-      <a class="btn btn-primary" href="goku-ss4.html">Open Interactive 3D Scene →</a>
-    </div>
-  </div>
-</section>
+      <div class="cmd-bar">
+        <span>cd release &amp;&amp; npm test &amp;&amp; node verify_production_cert.mjs</span>
+        <button class="copy-btn" type="button" data-copy="cd release &amp;&amp; npm test &amp;&amp; node verify_production_cert.mjs">Copy</button>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">C99 / WASM exp Latency</div>
+          <div class="kpi-val c2">42.7 / 73.6 ns</div>
+          <div class="kpi-note">WASM <strong>1.97&times;</strong> faster than v3.11.0 (145.4 ns)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">JS &harr; WASM Max Parity</div>
+          <div class="kpi-val c1">1.11e-16</div>
+          <div class="kpi-note"><code>maxLog</code> 1.67e-16 (<strong>2 368&times;</strong> tighter)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Freestanding WASM32</div>
+          <div class="kpi-val c3">11 054 B</div>
+          <div class="kpi-note"><strong>0 imports</strong> &middot; beats V8 JS w/ copies</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">S2 Exact Pose Pruning</div>
+          <div class="kpi-val cw">96.9% saved</div>
+          <div class="kpi-note">31/32 pages pruned &middot; <strong>0 misses</strong></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Verified Provenance</div>
+          <div class="kpi-val c2">6/6 CI GREEN</div>
+          <div class="kpi-note">301/301 SHA-256 &middot; 12/12 claims grounded</div>
+        </div>
+      </div>
+    </section>
 
-<section id="se3-lab">
-  <h2>Interactive 3D SE(3) <code>exp([&rho;, &phi;])</code> Frame Lab</h2>
-  <p class="sec-lead">Drag the rotation (<code>&phi;</code>) and translation (<code>&rho;</code>) sliders to watch Rodrigues&rsquo; exponential map transform a 3D rigid frame and unit quaternion <code>[qw, qx, qy, qz]</code> in real time.</p>
-  <div class="grid-2">
-    <div class="card">
-      <canvas id="vkCanvas" width="420" height="270" style="width:100%;height:auto;border-radius:12px;border:1px solid var(--border);display:block;background:#060913"></canvas>
-    </div>
-    <div class="card">
-      <h3>Twist Controls <code>[&rho;x, &rho;y, &rho;z, &phi;x, &phi;y, &phi;z]</code></h3>
-      <div class="slider-row"><span>&phi;x (rad)</span><input id="rx" type="range" min="-3.14" max="3.14" step="0.02" value="0.45"><span id="rxv">0.45</span></div>
-      <div class="slider-row"><span>&phi;y (rad)</span><input id="ry" type="range" min="-3.14" max="3.14" step="0.02" value="0.80"><span id="ryv">0.80</span></div>
-      <div class="slider-row"><span>&phi;z (rad)</span><input id="rz" type="range" min="-3.14" max="3.14" step="0.02" value="-0.30"><span id="rzv">-0.30</span></div>
-      <div class="slider-row"><span>&rho;x (m)</span><input id="tx" type="range" min="-1.2" max="1.2" step="0.05" value="0.20"><span id="txv">0.20</span></div>
-      <div class="slider-row"><span>&rho;y (m)</span><input id="ty" type="range" min="-1.2" max="1.2" step="0.05" value="0.00"><span id="tyv">0.00</span></div>
-      <div class="slider-row"><span>&rho;z (m)</span><input id="tz" type="range" min="-1.2" max="1.2" step="0.05" value="0.00"><span id="tzv">0.00</span></div>
-      <pre id="vkOut" style="margin-top:0.75rem"></pre>
-    </div>
-  </div>
-</section>
+    <!-- LIVE REAL-WASM 3D SE(3) & 6x6 JACOBIAN LAB -->
+    <section id="se3-lab">
+      <div class="sec-head">
+        <h2>Live 3D SE(3) Screw-Helix &amp; 6&times;6 Jacobian Workbench</h2>
+        <span class="sec-tag" id="labBackendTag">BACKEND: LOADING…</span>
+      </div>
+      <p class="sec-lead">
+        Drives the real <code>./vaektor.wasm</code> binary (<code>exp</code>, <code>log</code>, <code>jacobian</code>, <code>jacobian_inv</code>) on every frame. Drag the 3D viewport to orbit around the geodesic screw trajectory <code>exp(t&middot;&xi;)</code>.
+      </p>
 
-<section id="limits">
-  <div class="limits">
-    <h3>Honest Limits</h3>
-    <ul>
-      <li><strong>License:</strong> Open-source under the <code>MIT</code> License (<a href="https://github.com/bahira/Vaektor/blob/main/LICENSE">LICENSE</a>). Optional audits and custom engineering: <a href="https://github.com/bahira/Vaektor/blob/main/LICENSE-COMMERCIAL.md">LICENSE-COMMERCIAL.md</a>.</li>
-      <li><strong>Antipodal ambiguity at &theta; = &pi;:</strong> <code>q</code> and <code>-q</code> represent the same rotation; both C and JS enforce canonical half-turn sign.</li>
-      <li><strong>Uniform clouds:</strong> On unstructured uniform 1 024-pose clouds, <code>S2</code> switches to a flat scan via <code>XPv4-ADAPTIVE</code> (<code>0</code> misses, no speedup).</li>
-      <li><strong>Fair benchmark caveat:</strong> <code>fair-results.json</code> WASM timings include JS&harr;WASM memory copies yet still beat preallocated JS arrays in <code>v3.12.0</code>.</li>
-    </ul>
-  </div>
-</section>
+      <div class="preset-row">
+        <button class="btn btn-sm active" type="button" data-preset="screw">Quarter-Turn Screw</button>
+        <button class="btn btn-sm" type="button" data-preset="small">Small Angle 1e-5 (S1)</button>
+        <button class="btn btn-sm" type="button" data-preset="pi">Half-Turn &theta; = &pi;</button>
+        <button class="btn btn-sm" type="button" data-preset="sing">Near-Singular 2&pi;</button>
+        <button class="btn btn-sm" type="button" data-preset="id">Identity I₄</button>
+        <button class="btn btn-sm" type="button" id="orbitBtn">Auto-Orbit: ON</button>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="canvas-shell">
+            <canvas id="vkCanvas" width="560" height="360"></canvas>
+            <div class="canvas-hud">
+              <span id="hudAngle">&theta; = 0.000 rad</span>
+              <span id="hudBranch">BRANCH: —</span>
+            </div>
+          </div>
+          <div class="telemetry-grid">
+            <div class="t-cell"><div class="t-k">Round-Trip &Vert;&xi; &minus; log(exp(&xi;))&Vert;&infin;</div><div class="t-v" id="telRt">—</div></div>
+            <div class="t-cell"><div class="t-k">&Vert;J &middot; J&supmin;&sup1; &minus; I&Vert;&infin;</div><div class="t-v" id="telJac">—</div></div>
+            <div class="t-cell"><div class="t-k">|&Vert;q&Vert; &minus; 1| Unit Norm</div><div class="t-v" id="telQn">—</div></div>
+            <div class="t-cell"><div class="t-k">WASM Quaternion w</div><div class="t-v" id="telQw">—</div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Twist Vector <code>&xi; = [&rho;x, &rho;y, &rho;z, &phi;x, &phi;y, &phi;z]</code></h3>
+          <div class="slider-row"><span>&phi;x (rad)</span><input id="rx" type="range" min="-3.1416" max="3.1416" step="0.01" value="0.48"><span id="rxv">0.48</span></div>
+          <div class="slider-row"><span>&phi;y (rad)</span><input id="ry" type="range" min="-3.1416" max="3.1416" step="0.01" value="0.96"><span id="ryv">0.96</span></div>
+          <div class="slider-row"><span>&phi;z (rad)</span><input id="rz" type="range" min="-3.1416" max="3.1416" step="0.01" value="1.15"><span id="rzv">1.15</span></div>
+          <div class="slider-row"><span>&rho;x (m)</span><input id="tx" type="range" min="-1.4" max="1.4" step="0.02" value="0.45"><span id="txv">0.45</span></div>
+          <div class="slider-row"><span>&rho;y (m)</span><input id="ty" type="range" min="-1.4" max="1.4" step="0.02" value="-0.30"><span id="tyv">-0.30</span></div>
+          <div class="slider-row"><span>&rho;z (m)</span><input id="tz" type="range" min="-1.4" max="1.4" step="0.02" value="0.55"><span id="tzv">0.55</span></div>
+
+          <div class="jac-head" style="margin-top:0.95rem">
+            <h3 style="margin:0">Live 6&times;6 Left Jacobian</h3>
+            <div style="display:flex;gap:0.3rem;flex-wrap:wrap">
+              <button class="btn btn-sm active" type="button" data-jtab="J">J_l(&xi;)</button>
+              <button class="btn btn-sm" type="button" data-jtab="Ji">J_l(&xi;)&supmin;&sup1;</button>
+              <button class="btn btn-sm" type="button" data-jtab="Err">|J&middot;J&supmin;&sup1;&minus;I|</button>
+            </div>
+          </div>
+          <div id="jacGrid" class="jac-grid"></div>
+          <div id="jacAlert" class="jac-alert">Singularity guard triggered: |sin(&theta;/2)| &lt; 1e-12 (&theta; = 2&pi;k) &rarr; vaektor_se3_jacobian_inv returned -2.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIVE IN-BROWSER 16,384-POSE BENCHMARK -->
+    <section id="live-bench">
+      <div class="sec-head">
+        <h2>In-Browser 16,384-Pose Benchmark (WASM vs JS)</h2>
+        <span class="sec-tag">REAL EXECUTION &middot; ZERO SERVER</span>
+      </div>
+      <p class="sec-lead">
+        Runs <code>vaektor_se3_exp_batch</code> and <code>vaektor_se3_log_batch</code> directly inside your browser&rsquo;s WebAssembly engine against the pure JS kernel over 16,384 deterministic poses, plus verified CI baseline comparisons below.
+      </p>
+
+      <div class="card">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.75rem">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.65rem">
+            <button id="runBenchBtn" class="btn btn-primary" type="button">Run 16,384-Pose Benchmark</button>
+            <span id="benchStatus" class="mono" style="font-size:0.78rem;color:var(--text-muted)">Ready &mdash; click to measure on your CPU.</span>
+          </div>
+          <span class="pill ok" id="benchParityPill">Parity: pending</span>
+        </div>
+
+        <div class="bar-list">
+          <div class="bar-row">
+            <span class="bar-name">WASM exp (0-import)</span>
+            <div class="bar-track"><div id="barWasmExp" class="bar-fill"></div></div>
+            <span id="valWasmExp" class="bar-val">—</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-name">JS exp (preallocated)</span>
+            <div class="bar-track"><div id="barJsExp" class="bar-fill js"></div></div>
+            <span id="valJsExp" class="bar-val">—</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-name">WASM log (0-import)</span>
+            <div class="bar-track"><div id="barWasmLog" class="bar-fill"></div></div>
+            <span id="valWasmLog" class="bar-val">—</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-name">JS log (preallocated)</span>
+            <div class="bar-track"><div id="barJsLog" class="bar-fill js"></div></div>
+            <span id="valJsLog" class="bar-val">—</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="svg-frame" style="margin-top:1rem">
+        <img src="assets/vaektor-perf-chart.svg" alt="VÆKTOR v3.12.0 verified latency and machine-epsilon tightening chart">
+      </div>
+    </section>
+
+    <!-- INTERACTIVE S2 VAEKTOR-OMEGA PRUNER -->
+    <section id="s2-pruner">
+      <div class="sec-head">
+        <h2>Interactive <code>S2 VAEKTOR-OMEGA</code> &amp; <code>XPv4-ADAPTIVE</code> Pruner</h2>
+        <span class="sec-tag">1,024 POSES &middot; 32 SUPER-PAGES &middot; 0 MISSES</span>
+      </div>
+      <p class="sec-lead">
+        Click or drag anywhere in the 2D translation projection of a 1,024-pose SE(3) cloud. Certified AABB + quaternion-cone lower bounds prune every page guaranteed not to beat the incumbent exact geodesic nearest neighbor.
+      </p>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="preset-row">
+            <button class="btn btn-sm active" type="button" id="s2ClustBtn">Clustered (32 clusters)</button>
+            <button class="btn btn-sm" type="button" id="s2UnifBtn">Uniform (unstructured)</button>
+            <button class="btn btn-sm active" type="button" id="s2AdaptBtn">XPv4-ADAPTIVE: ON</button>
+          </div>
+          <div class="canvas-shell">
+            <canvas id="s2Canvas" width="560" height="320"></canvas>
+            <div class="canvas-hud">
+              <span>Click / drag to move query q</span>
+              <span id="s2HudMode">MODE: CLUSTERED</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Live Branch-and-Bound Proof Telemetry</h3>
+          <p>Green boxes are <strong>provably pruned</strong> without a single <code>log()</code> call. Cyan boxes are visited. The gold ring marks the exact nearest pose (verified against brute force).</p>
+          <div class="telemetry-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:0.8rem">
+            <div class="t-cell"><div class="t-k">log() Calls Saved</div><div class="t-v" id="s2Saved">—</div></div>
+            <div class="t-cell"><div class="t-k">Pages Pruned</div><div class="t-v" id="s2Pages">—</div></div>
+            <div class="t-cell"><div class="t-k">Recall Misses vs Brute</div><div class="t-v" id="s2Miss">0</div></div>
+            <div class="t-cell"><div class="t-k">XPv4-ADAPTIVE State</div><div class="t-v" id="s2Fallback">B&amp;B ACTIVE</div></div>
+          </div>
+          <div class="pill-row" style="margin-top:0.9rem">
+            <span class="pill ok">Pruned AABB + S&sup3; Cone</span>
+            <span class="pill info">Visited Super-Page</span>
+            <span class="pill warn">Exact Nearest Pose</span>
+          </div>
+          <p style="margin-top:0.7rem;font-size:0.82rem;color:var(--text-dim)">
+            C99 zero-heap implementation: <code>release/vaektor_s2_bnb.h</code> (verified 31/32 pages pruned on clustered, adaptive fallback on uniform, 0 misses under ASan/UBSan).
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6 BEYOND-SOTA PILLARS -->
+    <section id="strengths">
+      <div class="sec-head">
+        <h2>Six Engineering Pillars</h2>
+        <span class="sec-tag">WHY VÆKTOR v3.12.0</span>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <div class="pillar-num">01 &middot; ZERO-DIVISION WASM</div>
+          <h3>Beats V8 JS w/ Copies</h3>
+          <p>Cody-Waite <code>&pi;/2</code> reduction + deg-17/16 Horner <code>sin</code>/<code>cos</code> + 3-region deg-23 Horner <code>atan2</code> inside <code>11 054 B</code>, <code>0</code> imports.</p>
+          <span class="pill ok">87.5 ns vs 100.2 ns JS</span>
+        </div>
+        <div class="card">
+          <div class="pillar-num">02 &middot; S1 BERNSTEIN PROOFS</div>
+          <h3><code>kernel-forge</code> Integrated</h3>
+          <p>Exact rational Bernstein convex-hull coefficients are <code>#include</code>d directly in <code>vaektor.c</code> and <code>vaektor_se3_cuda.cu</code>.</p>
+          <span class="pill info">50k twists &middot; 0 violations</span>
+        </div>
+        <div class="card">
+          <div class="pillar-num">03 &middot; ANALYTICAL 6&times;6 J</div>
+          <h3>Full Left Jacobian &amp; Inverse</h3>
+          <p>Closed-form <code>[J&sub3; Q; 0 J&sub3;]</code> with cancellation-free half-angle <code>D</code> and explicit <code>|sin(&theta;/2)| &lt; 1e-12</code> guard at <code>2&pi;k</code>.</p>
+          <span class="pill purp">maxJac 1.27e-15</span>
+        </div>
+        <div class="card">
+          <div class="pillar-num">04 &middot; EXTREME-SCALE ARMOR</div>
+          <h3><code>1e-300..1e300</code> &amp; <code>&theta; = &pi;</code></h3>
+          <p>Component-max quaternion prescaling and canonical half-turn sign (<code>q == -q</code>) enforced identically in C99, JS, and CUDA.</p>
+          <span class="pill ok">maxLog 1.67e-16</span>
+        </div>
+        <div class="card">
+          <div class="pillar-num">05 &middot; MULTI-TARGET SILICON</div>
+          <h3>C99 &middot; WASM &middot; XL &middot; CUDA</h3>
+          <p>Unified stack spanning <code>vaektor.c</code>, <code>xl/vaektor_se3_batch.xl</code> (<code>XL v1.8.0</code>), opt-in <code>vaektor_fast_f32.h</code>, and DGX Spark GB10 CUDA.</p>
+          <span class="pill warn">nvcc sm_80/sm_90 green</span>
+        </div>
+        <div class="card">
+          <div class="pillar-num">06 &middot; CRYPTO PROVENANCE</div>
+          <h3>Signed Receipts G1&ndash;G5</h3>
+          <p>Real SHA-256 check across <code>301/301</code> files, canonical <code>receipt_sha256</code>, and <code>12/12</code> claims grounded by <code>xeno-audit-cli</code>.</p>
+          <span class="pill info">6/6 GitHub Actions green</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- GOKU SS4 3D SHOWCASE -->
+    <section id="goku-ss4-demo">
+      <div class="sec-head">
+        <h2>Son Goku Super Saiyan 4 &mdash; <code>Kamehameha</code> 3D Showcase</h2>
+        <span class="sec-tag">REAL WASM SE(3) &middot; THREE.JS R170</span>
+      </div>
+      <p class="sec-lead">Watertight Bob-sculpted GLB driven by VÆKTOR&rsquo;s freestanding Float64 SE(3) <code>exp()</code> WASM kernel, custom energy shader, bloom, and interactive charge-to-fire loop.</p>
+      <div class="card" style="padding:0;overflow:hidden">
+        <a href="goku-ss4.html" style="display:block">
+          <img class="asset-img" src="goku-ss4-preview.png" alt="Son Goku SS4 Kamehameha Three.js scene driven by VAEKTOR WASM" style="border:0;border-radius:14px 14px 0 0">
+        </a>
+        <div style="padding:0.95rem 1.2rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.8rem">
+          <div class="pill-row" style="margin:0">
+            <span class="pill info">Bob Watertight GLB</span>
+            <span class="pill ok">vaektor.wasm SE(3)</span>
+            <span class="pill purp">Three.js r170</span>
+            <span class="pill warn">Bloom + Custom Shaders</span>
+          </div>
+          <a class="btn btn-primary" href="goku-ss4.html">Open Interactive 3D Scene &rarr;</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- CODE SNIPPETS & PROVENANCE -->
+    <section id="code-and-cert">
+      <div class="sec-head">
+        <h2>Quick Integration &amp; Certification Gates</h2>
+        <span class="sec-tag">MIT &middot; FROZEN 6-FUNCTION ABI</span>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="tab-row">
+            <button class="tab active" type="button" data-ctab="js">JS / ESM</button>
+            <button class="tab" type="button" data-ctab="c99">C99 / S2</button>
+            <button class="tab" type="button" data-ctab="cuda">DGX Spark CUDA</button>
+            <button class="tab" type="button" data-ctab="xl">XL v1.8.0</button>
+          </div>
+          <div class="code-pane active" data-cpane="js">
+            <pre><code>import { exp, log, jacobian, jacobianInverse } from './release/index.mjs';
+
+const xi = Float64Array.of(0.45, -0.30, 0.55, 0.48, 0.96, 1.15);
+const pose = exp(xi);                 // [qw, qx, qy, qz, tx, ty, tz]
+const back = log(pose);               // round-trip &lt; 4.44e-16
+const J = jacobian(xi);               // 6x6 row-major Float64Array(36)
+const Ji = jacobianInverse(xi);       // throws RangeError at 2*pi*k</code></pre>
+          </div>
+          <div class="code-pane" data-cpane="c99">
+            <pre><code>#include "vaektor.h"
+#include "vaektor_s2_bnb.h"
+
+double pose[7], twist[6] = {1.0, 0.0, 0.0, 0.0, 0.0, 1.5707963267948966};
+vaektor_se3_exp(twist, pose);
+vaektor_se3_log(pose, twist);
+// Compile: cc -std=c99 -O3 -Wall -Wextra -Werror vaektor.c app.c -lm</code></pre>
+          </div>
+          <div class="code-pane" data-cpane="cuda">
+            <pre><code># Run full Grace ARM64 + Blackwell GB10 sm_121 runbook
+git pull &amp;&amp; bash cuda/dgx_spark_bench.sh
+# Tests: 1M SE(3) exp+log (theta=pi safe) + 64K 6x6 J*J^-1 + S2 B&amp;B
+# Guide: docs/DGX_SPARK_AGENT_BOOK.md</code></pre>
+          </div>
+          <div class="code-pane" data-cpane="xl">
+            <pre><code># Compile XL v1.8.0 batch SE(3) FP64 coefficients to C99
+python3 ../xeno-lang/xlc.py xl/vaektor_se3_batch.xl \
+  --target c -o /tmp/vaektor_xl.c
+cc -std=c99 -O3 -Wall -Wextra -I../xeno-lang/runtime \
+  -c /tmp/vaektor_xl.c -o /tmp/vaektor_xl.o</code></pre>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Production Certification Gates (<code>G1&ndash;G5</code>)</h3>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Gate</th><th>Verified Evidence</th><th style="text-align:right">Status</th></tr></thead>
+              <tbody>
+                <tr><td><code>G1</code> ABI</td><td>6 canonical FP64 exports frozen</td><td class="num" style="color:var(--accent-2)">PASS</td></tr>
+                <tr><td><code>G2</code> Runtimes</td><td>Node 22/24, Python, Chromium, ASan/UBSan</td><td class="num" style="color:var(--accent-2)">PASS</td></tr>
+                <tr><td><code>G3</code> S1 Cert</td><td>50 000 twists, 0 viol, err <code>4.44e-16</code></td><td class="num" style="color:var(--accent-2)">PASS</td></tr>
+                <tr><td><code>G4</code> Integrity</td><td><code>301/301</code> SHA-256 + MIT license</td><td class="num" style="color:var(--accent-2)">PASS</td></tr>
+                <tr><td><code>G5</code> WASM</td><td><code>11 054 B</code>, <strong>0 external imports</strong></td><td class="num" style="color:var(--accent-2)">PASS</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="mono" style="margin-top:0.7rem;font-size:0.71rem;color:var(--text-dim);word-break:break-all">
+            receipt_sha256: 6ccc25477ff75196982c5745bad2926ba6ce365aaf6af056cd67ed0c789d3c55
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- HONEST LIMITS -->
+    <section id="limits">
+      <div class="limits">
+        <h3>Honest Limits</h3>
+        <ul>
+          <li><strong>License:</strong> Open-source under the <code>MIT</code> License (<a href="https://github.com/bahira/Vaektor/blob/main/LICENSE">LICENSE</a>). Optional audits and custom engineering: <a href="https://github.com/bahira/Vaektor/blob/main/LICENSE-COMMERCIAL.md">LICENSE-COMMERCIAL.md</a>.</li>
+          <li><strong>Antipodal ambiguity at &theta; = &pi;:</strong> <code>q</code> and <code>-q</code> represent the same rotation; C99, JS, and CUDA enforce the same canonical half-turn sign.</li>
+          <li><strong>Uniform pose clouds:</strong> <code>S2</code> gives no speedup on unstructured uniform clouds; <code>XPv4-ADAPTIVE</code> falls back to a straight scan with <code>0</code> recall misses.</li>
+          <li><strong>CUDA hardware status:</strong> <code>cuda/vaektor_se3_cuda.cu</code> compiles with real <code>nvcc</code> in CI (<code>sm_80</code>/<code>sm_90</code>/<code>compute_90</code>); physical GB10 <code>sm_121</code> execution remains <code>unverified</code> pending the <a href="https://github.com/bahira/Vaektor/blob/main/docs/DGX_SPARK_AGENT_BOOK.md">DGX Spark Agent Book</a> run.</li>
+          <li><strong>Huge-angle trig:</strong> Cody-Waite reduction targets bounded SE(3) angles; Payne-Hanek arbitrary-angle reduction (<code>|&theta;| &gt; 1e6</code>) is tracked in <a href="https://github.com/bahira/Vaektor/blob/main/docs/CAVEATS_AND_ROADMAP.md">CAVEATS_AND_ROADMAP.md</a>.</li>
+        </ul>
+      </div>
+    </section>
 
     <footer>
-      <div><strong>VÆKTOR</strong> &middot; Updated <code>2026-12-26</code> &middot; Zero-CDN Dark Silicon Observatory &middot; MIT License</div>
+      <div><strong>VÆKTOR v3.12.0</strong> &middot; Updated <code>2026-12-26</code> &middot; Zero-CDN Dark Silicon Observatory &middot; MIT License</div>
       <div>
-        <a href="https://github.com/bahira/Vaektor">Source on GitHub</a>
+        <a href="https://github.com/bahira/Vaektor">GitHub</a>
         &middot; <a href="https://bahira.github.io/">20-Site Hub</a>
+        &middot; <a href="https://github.com/bahira/Vaektor/blob/main/CHANGELOG.md">CHANGELOG</a>
         &middot; <a href="https://ko-fi.com/bahira">Ko-fi</a>
-        &middot; Clean-room implementations (zero <code>MITNC-1.0</code> code copied)
+        &middot; Clean-room (zero <code>MITNC-1.0</code> code)
       </div>
     </footer>
   </main>
+
   <script>
 (function() {
-  const key = 'xeno_dso_theme';
-  const saved = localStorage.getItem(key);
+  /* Theme & copy buttons */
+  var key = 'xeno_dso_theme';
+  var saved = localStorage.getItem(key);
   if (saved === 'light' || saved === 'dark') document.documentElement.setAttribute('data-theme', saved);
-  const tbtn = document.getElementById('themeToggle');
+  var tbtn = document.getElementById('themeToggle');
   if (tbtn) {
-    const sync = () => { tbtn.textContent = (document.documentElement.getAttribute('data-theme') || 'dark') === 'light' ? 'Dark' : 'Light'; };
-    sync();
-    tbtn.addEventListener('click', () => {
-      const nxt = (document.documentElement.getAttribute('data-theme') || 'dark') === 'light' ? 'dark' : 'light';
+    var syncTheme = function() {
+      tbtn.textContent = (document.documentElement.getAttribute('data-theme') || 'dark') === 'light' ? 'Dark' : 'Light';
+    };
+    syncTheme();
+    tbtn.addEventListener('click', function() {
+      var nxt = (document.documentElement.getAttribute('data-theme') || 'dark') === 'light' ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', nxt);
       localStorage.setItem(key, nxt);
-      sync();
+      syncTheme();
     });
   }
-  document.querySelectorAll('[data-copy]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const txt = btn.getAttribute('data-copy');
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).catch(() => {});
-      const old = btn.textContent;
+  document.querySelectorAll('[data-copy]').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var txt = btn.getAttribute('data-copy');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).catch(function() {});
+      }
+      var old = btn.textContent;
       btn.textContent = 'Copied!';
-      setTimeout(() => { btn.textContent = old; }, 1200);
+      setTimeout(function() { btn.textContent = old; }, 1200);
     });
   });
-})();
 
-(function() {
-  const c = document.getElementById('vkCanvas'), ctx = c.getContext('2d');
-  const ids = ['rx','ry','rz','tx','ty','tz'];
-  const els = Object.fromEntries(ids.map(id => [id, document.getElementById(id)]));
-  const vels = Object.fromEntries(ids.map(id => [id, document.getElementById(id+'v')]));
-  const out = document.getElementById('vkOut');
+  /* Code tabs */
+  document.querySelectorAll('[data-ctab]').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var id = btn.getAttribute('data-ctab');
+      document.querySelectorAll('[data-ctab]').forEach(function(b) { b.classList.toggle('active', b === btn); });
+      document.querySelectorAll('[data-cpane]').forEach(function(p) { p.classList.toggle('active', p.getAttribute('data-cpane') === id); });
+    });
+  });
 
-  function rodrigues(wx, wy, wz) {
-    const th2 = wx*wx + wy*wy + wz*wz, th = Math.sqrt(th2);
-    const s = th < 1e-6 ? 0.5 - th2/48 : Math.sin(th/2)/th;
-    const qw = Math.cos(th/2), qx = wx*s, qy = wy*s, qz = wz*s;
-    const R = [
-      [1 - 2*(qy*qy + qz*qz), 2*(qx*qy - qw*qz), 2*(qx*qz + qw*qy)],
-      [2*(qx*qy + qw*qz), 1 - 2*(qx*qx + qz*qz), 2*(qy*qz - qw*qx)],
-      [2*(qx*qz - qw*qy), 2*(qy*qz + qw*qx), 1 - 2*(qx*qx + qy*qy)]
+  /* Exact JS fallback kernels (mirrors release/vaektor_noalloc.cjs) */
+  function jsExpInto(inp, i, out, o) {
+    var rx = inp[i], ry = inp[i+1], rz = inp[i+2], x = inp[i+3], y = inp[i+4], z = inp[i+5];
+    var th = Math.hypot(Math.hypot(x, y), z), s = th * th;
+    var B, C, k, ch;
+    if (th < 1e-4) {
+      B = 0.5 - s / 24 + s * s / 720;
+      C = 1 / 6 - s / 120 + s * s / 5040;
+      k = 0.5 - s / 48 + s * s / 3840;
+      ch = 1 - 0.125 * s;
+    } else {
+      var half = 0.5 * th, sh = Math.sin(half);
+      ch = Math.cos(half);
+      B = (2 * sh * sh) / s;
+      C = (th - 2 * sh * ch) / (s * th);
+      k = sh / th;
+    }
+    var ax = y * rz - z * ry, ay = z * rx - x * rz, az = x * ry - y * rx;
+    var bx = y * az - z * ay, by = z * ax - x * az, bz = x * ay - y * ax;
+    out[o] = ch; out[o+1] = x * k; out[o+2] = y * k; out[o+3] = z * k;
+    out[o+4] = rx + B * ax + C * bx; out[o+5] = ry + B * ay + C * by; out[o+6] = rz + B * az + C * bz;
+  }
+
+  function jsLogInto(inp, i, out, o) {
+    var mag = Math.max(Math.abs(inp[i]), Math.abs(inp[i+1]), Math.abs(inp[i+2]), Math.abs(inp[i+3]));
+    if (!(mag > 0)) return -2;
+    var w = inp[i] / mag, x = inp[i+1] / mag, y = inp[i+2] / mag, z = inp[i+3] / mag;
+    var n = Math.hypot(w, x, y, z);
+    w /= n; x /= n; y /= n; z /= n;
+    if (w < 0 || (w === 0 && (x < 0 || (x === 0 && (y < 0 || (y === 0 && z < 0)))))) { w = -w; x = -x; y = -y; z = -z; }
+    var v = Math.hypot(Math.hypot(x, y), z), th = 2 * Math.atan2(v, w), s = th * th;
+    var f = v < 1e-8 ? 2 : th / v, px = x * f, py = y * f, pz = z * f;
+    var D = th < 1e-2 ? 1 / 12 + s / 720 + s * s / 30240 : (1 - 0.5 * f * w) / s;
+    var tx = inp[i+4], ty = inp[i+5], tz = inp[i+6];
+    var ax = py * tz - pz * ty, ay = pz * tx - px * tz, az = px * ty - py * tx;
+    var bx = py * az - pz * ay, by = pz * ax - px * az, bz = px * ay - py * ax;
+    out[o] = tx - 0.5 * ax + D * bx; out[o+1] = ty - 0.5 * ay + D * by; out[o+2] = tz - 0.5 * az + D * bz;
+    out[o+3] = px; out[o+4] = py; out[o+5] = pz;
+    return 0;
+  }
+
+  function mul3(a, b) {
+    var c = new Float64Array(9);
+    for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) {
+      var s = 0; for (var k = 0; k < 3; k++) s += a[3*i+k] * b[3*k+j]; c[3*i+j] = s;
+    }
+    return c;
+  }
+
+  function jacBlocks(p0, p1, p2, r0, r1, r2) {
+    var th = Math.hypot(Math.hypot(p0, p1), p2), s = th * th;
+    var B, c, e, d, f, g;
+    if (th < 0.1) {
+      var s2 = s*s, s3 = s2*s, s4 = s2*s2;
+      B = 0.5 - s/24 + s2/720 - s3/40320 + s4/3628800;
+      c = 1/6 - s/120 + s2/5040 - s3/362880 + s4/39916800;
+      e = 1/24 - s/720 + s2/40320 - s3/3628800 + s4/479001600;
+      d = 1/24 - s/360 + s2/13440 - s3/907200 + s4/95800320;
+      f = 1/120 - s/2520 + s2/120960 - s3/9979200 + s4/1245404160;
+      g = 1/720 - s/20160 + s2/1209600 - s3/119750400 + s4/17435658240;
+    } else {
+      var half = 0.5 * th, sh = Math.sin(half), ch = Math.cos(half);
+      var cs = 1 - 2*sh*sh, sn = 2*sh*ch;
+      B = (2*sh*sh) / s;
+      c = (th - sn) / (s * th);
+      e = (s/2 - 2*sh*sh) / (s*s);
+      d = (2*sh*sh - 0.5*th*sn) / (s*s);
+      f = (th*cs + 2*th - 3*sn) / (2*s*s*th);
+      g = (s + th*sn - 8*sh*sh) / (2*s*s*s);
+    }
+    var A = [0, -p2, p1, p2, 0, -p0, -p1, p0, 0];
+    var C = [0, -r2, r1, r2, 0, -r0, -r1, r0, 0];
+    var dot = p0*r0 + p1*r1 + p2*r2;
+    var wx = -s*r0 - dot*p0, wy = -s*r1 - dot*p1, wz = -s*r2 - dot*p2;
+    var H = [0, -wz, wy, wz, 0, -wx, -wy, wx, 0];
+    var p = [p0, p1, p2], r = [r0, r1, r2];
+    var inv = 0.5 - g*s*s, eQ = e - g*s;
+    var J3 = new Float64Array(9), Q = new Float64Array(9);
+    for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) {
+      var o = 3*i+j, di = i === j ? 1 : 0, pp = p[i]*p[j], pr = p[i]*r[j] + r[i]*p[j];
+      J3[o] = di + B*A[o] + c*(pp - s*di);
+      Q[o] = inv*C[o] + c*(pr - 2*dot*di) + eQ*H[o] - d*dot*A[o] - 2*f*dot*(pp - s*di);
+    }
+    return { J3: J3, Q: Q, th: th, s: s };
+  }
+
+  function jsJac(inp, out) {
+    var jb = jacBlocks(inp[3], inp[4], inp[5], inp[0], inp[1], inp[2]);
+    for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) {
+      out[r*6+c] = jb.J3[3*r+c]; out[r*6+3+c] = jb.Q[3*r+c];
+      out[(r+3)*6+c] = 0; out[(r+3)*6+3+c] = jb.J3[3*r+c];
+    }
+    return 0;
+  }
+
+  function jsJacInv(inp, out) {
+    var jb = jacBlocks(inp[3], inp[4], inp[5], inp[0], inp[1], inp[2]);
+    var p = [inp[3], inp[4], inp[5]], A = [0, -p[2], p[1], p[2], 0, -p[0], -p[1], p[0], 0];
+    var th = jb.th, s = jb.s, D;
+    if (th < 0.1) {
+      D = 1/12 + s/720 + s*s/30240 + s*s*s/1209600 + s*s*s*s/47900160;
+    } else {
+      var half = 0.5 * th, sh = Math.sin(half), ch = Math.cos(half);
+      if (Math.abs(sh) < 1e-12) return -2;
+      D = (1 - (half * ch) / sh) / s;
+    }
+    var Ji = new Float64Array(9);
+    for (var a = 0; a < 3; a++) for (var b = 0; b < 3; b++) {
+      var di = a === b ? 1 : 0;
+      Ji[3*a+b] = di - 0.5*A[3*a+b] + D*(p[a]*p[b] - s*di);
+    }
+    var T = mul3(mul3(Ji, jb.Q), Ji);
+    for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) {
+      out[r*6+c] = Ji[3*r+c]; out[r*6+3+c] = -T[3*r+c];
+      out[(r+3)*6+c] = 0; out[(r+3)*6+3+c] = Ji[3*r+c];
+    }
+    return 0;
+  }
+
+  /* Engine state (WASM primary, exact JS fallback) */
+  var vk = { ready: false, isWasm: false, bytes: 0, imports: 0, ex: null, mem: null };
+  var PTR_T = 131072, PTR_P = 131072 + 64, PTR_TB = 131072 + 128, PTR_J = 131072 + 256, PTR_JI = 131072 + 640;
+
+  var pill = document.getElementById('wasmPill');
+  var tag = document.getElementById('labBackendTag');
+
+  function callExp(tw, pose) {
+    if (vk.isWasm) {
+      var f = new Float64Array(vk.mem.buffer);
+      f.set(tw, PTR_T / 8);
+      var rc = vk.ex.vaektor_se3_exp(PTR_T, PTR_P);
+      for (var i = 0; i < 7; i++) pose[i] = f[PTR_P / 8 + i];
+      return rc;
+    }
+    jsExpInto(tw, 0, pose, 0);
+    return 0;
+  }
+
+  function callLog(pose, tw) {
+    if (vk.isWasm) {
+      var f = new Float64Array(vk.mem.buffer);
+      f.set(pose, PTR_P / 8);
+      var rc = vk.ex.vaektor_se3_log(PTR_P, PTR_TB);
+      for (var i = 0; i < 6; i++) tw[i] = f[PTR_TB / 8 + i];
+      return rc;
+    }
+    return jsLogInto(pose, 0, tw, 0);
+  }
+
+  function callJac(tw, J, Ji) {
+    if (vk.isWasm) {
+      var f = new Float64Array(vk.mem.buffer);
+      f.set(tw, PTR_T / 8);
+      var r1 = vk.ex.vaektor_se3_jacobian(PTR_T, PTR_J);
+      var r2 = vk.ex.vaektor_se3_jacobian_inv(PTR_T, PTR_JI);
+      for (var i = 0; i < 36; i++) {
+        J[i] = f[PTR_J / 8 + i];
+        Ji[i] = f[PTR_JI / 8 + i];
+      }
+      return { r1: r1, r2: r2 };
+    }
+    return { r1: jsJac(tw, J), r2: jsJacInv(tw, Ji) };
+  }
+
+  /* 3D Lab + 6x6 Jacobian Matrix */
+  var canvas = document.getElementById('vkCanvas');
+  var ctx = canvas.getContext('2d');
+  var ids = ['rx', 'ry', 'rz', 'tx', 'ty', 'tz'];
+  var els = {};
+  var vels = {};
+  ids.forEach(function(id) {
+    els[id] = document.getElementById(id);
+    vels[id] = document.getElementById(id + 'v');
+  });
+
+  var jacGrid = document.getElementById('jacGrid');
+  var jacCells = [];
+  for (var jc = 0; jc < 36; jc++) {
+    var cell = document.createElement('div');
+    cell.className = 'jac-cell';
+    jacGrid.appendChild(cell);
+    jacCells.push(cell);
+  }
+  var activeJTab = 'J';
+  document.querySelectorAll('[data-jtab]').forEach(function(b) {
+    b.addEventListener('click', function() {
+      activeJTab = b.getAttribute('data-jtab');
+      document.querySelectorAll('[data-jtab]').forEach(function(x) { x.classList.toggle('active', x === b); });
+      renderLab();
+    });
+  });
+
+  var camYaw = 0.52, camPitch = 0.34, autoOrbit = true, dragging = false, lastX = 0, lastY = 0;
+  var orbitBtn = document.getElementById('orbitBtn');
+  orbitBtn.addEventListener('click', function() {
+    autoOrbit = !autoOrbit;
+    orbitBtn.textContent = 'Auto-Orbit: ' + (autoOrbit ? 'ON' : 'OFF');
+  });
+  canvas.addEventListener('pointerdown', function(e) {
+    dragging = true; autoOrbit = false; orbitBtn.textContent = 'Auto-Orbit: OFF';
+    lastX = e.clientX; lastY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', function(e) {
+    if (!dragging) return;
+    camYaw += (e.clientX - lastX) * 0.008;
+    camPitch = Math.max(-1.2, Math.min(1.2, camPitch + (e.clientY - lastY) * 0.008));
+    lastX = e.clientX; lastY = e.clientY;
+    renderLab();
+  });
+  canvas.addEventListener('pointerup', function() { dragging = false; });
+
+  var PRESETS = {
+    screw: [0.45, -0.30, 0.55, 0.48, 0.96, 1.15],
+    small: [0.40, 0.20, -0.10, 6e-6, -5e-6, 6e-6],
+    pi:    [0.35, -0.25, 0.20, Math.PI, 0.0, 0.0],
+    sing:  [0.20, 0.10, 0.00, 0.0, 0.0, 2.0 * Math.PI],
+    id:    [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  };
+  var overrideTwist = null;
+  document.querySelectorAll('[data-preset]').forEach(function(b) {
+    b.addEventListener('click', function() {
+      var name = b.getAttribute('data-preset');
+      document.querySelectorAll('[data-preset]').forEach(function(x) { x.classList.toggle('active', x === b); });
+      var t = PRESETS[name];
+      if (name === 'small' || name === 'sing') {
+        overrideTwist = Float64Array.from(t);
+      } else {
+        overrideTwist = null;
+      }
+      els.tx.value = String(t[0]); els.ty.value = String(t[1]); els.tz.value = String(t[2]);
+      els.rx.value = String(Math.max(-3.1416, Math.min(3.1416, t[3])));
+      els.ry.value = String(Math.max(-3.1416, Math.min(3.1416, t[4])));
+      els.rz.value = String(Math.max(-3.1416, Math.min(3.1416, t[5])));
+      renderLab();
+    });
+  });
+  ids.forEach(function(id) {
+    els[id].addEventListener('input', function() {
+      overrideTwist = null;
+      renderLab();
+    });
+  });
+
+  function proj3(v) {
+    var cy = Math.cos(camYaw), sy = Math.sin(camYaw);
+    var cp = Math.cos(camPitch), sp = Math.sin(camPitch);
+    var x1 = cy * v[0] + sy * v[2];
+    var z1 = -sy * v[0] + cy * v[2];
+    var y2 = cp * v[1] - sp * z1;
+    var z2 = sp * v[1] + cp * z1;
+    var sc = 330 / Math.max(0.9, z2 + 4.4);
+    return [canvas.width * 0.5 + x1 * sc, canvas.height * 0.5 - y2 * sc];
+  }
+
+  function quatRot(q, v) {
+    var w = q[0], x = q[1], y = q[2], z = q[3];
+    var cx = y * v[2] - z * v[1], cy = z * v[0] - x * v[2], cz = x * v[1] - y * v[0];
+    return [
+      v[0] + 2 * (w * cx + (y * cz - z * cy)) + q[4],
+      v[1] + 2 * (w * cy + (z * cx - x * cz)) + q[5],
+      v[2] + 2 * (w * cz + (x * cy - y * cx)) + q[6]
     ];
-    return {qw, qx, qy, qz, th, R};
   }
-  function proj(p) {
-    const d = 4.2, z = p[2] + d;
-    const sc = 260 / Math.max(0.8, z);
-    return [c.width/2 + p[0]*sc, c.height/2 - p[1]*sc];
+
+  function drawLine3(a, b, col, lw, dash) {
+    var p = proj3(a), q = proj3(b);
+    ctx.save();
+    if (dash) ctx.setLineDash(dash);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = lw;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(p[0], p[1]);
+    ctx.lineTo(q[0], q[1]);
+    ctx.stroke();
+    ctx.restore();
   }
-  function line3(a, b, col, w) {
-    const p = proj(a), q = proj(b);
-    ctx.strokeStyle = col; ctx.lineWidth = w || 2;
-    ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+
+  var tmpTw = new Float64Array(6), tmpPose = new Float64Array(7), tmpBack = new Float64Array(6);
+  var tmpJ = new Float64Array(36), tmpJi = new Float64Array(36), tmpStepTw = new Float64Array(6), tmpStepPose = new Float64Array(7);
+
+  function renderLab() {
+    if (overrideTwist) {
+      tmpTw.set(overrideTwist);
+    } else {
+      tmpTw[0] = +els.tx.value; tmpTw[1] = +els.ty.value; tmpTw[2] = +els.tz.value;
+      tmpTw[3] = +els.rx.value; tmpTw[4] = +els.ry.value; tmpTw[5] = +els.rz.value;
+    }
+    ids.forEach(function(id, idx) {
+      var map = [3, 4, 5, 0, 1, 2];
+      var val = tmpTw[map[idx]];
+      vels[id].textContent = Math.abs(val) < 1e-3 && val !== 0 ? val.toExponential(1) : val.toFixed(2);
+    });
+
+    callExp(tmpTw, tmpPose);
+    callLog(tmpPose, tmpBack);
+    var jres = callJac(tmpTw, tmpJ, tmpJi);
+
+    var th = Math.hypot(Math.hypot(tmpTw[3], tmpTw[4]), tmpTw[5]);
+    var qnErr = Math.abs(Math.hypot(Math.hypot(tmpPose[0], tmpPose[1]), Math.hypot(tmpPose[2], tmpPose[3])) - 1);
+    var rtErr = 0;
+    for (var i = 0; i < 6; i++) rtErr = Math.max(rtErr, Math.abs(tmpTw[i] - tmpBack[i]));
+
+    var jErr = 0, errMat = new Float64Array(36);
+    if (jres.r2 === 0) {
+      for (var r = 0; r < 6; r++) for (var c = 0; c < 6; c++) {
+        var sum = 0; for (var k = 0; k < 6; k++) sum += tmpJ[r*6+k] * tmpJi[k*6+c];
+        var e = Math.abs(sum - (r === c ? 1 : 0));
+        errMat[r*6+c] = e;
+        if (e > jErr) jErr = e;
+      }
+    }
+
+    /* Update HUD & telemetry */
+    document.getElementById('hudAngle').textContent = 'θ = ' + th.toFixed(4) + ' rad (' + (th * 180 / Math.PI).toFixed(1) + '°)';
+    var branch = th < 1e-4 ? 'S1 BERNSTEIN (1e-2)' : (Math.abs(th - Math.PI) < 0.05 ? 'CANONICAL π' : (jres.r2 !== 0 ? 'SINGULAR 2πk GUARD' : 'DOUBLE-ANGLE EXACT'));
+    document.getElementById('hudBranch').textContent = 'BRANCH: ' + branch;
+    var rtEl = document.getElementById('telRt');
+    rtEl.textContent = rtErr.toExponential(2);
+    rtEl.className = 't-v' + (th > Math.PI + 0.01 ? ' warn' : '');
+    var jEl = document.getElementById('telJac');
+    jEl.textContent = jres.r2 === 0 ? jErr.toExponential(2) : 'SINGULAR (-2)';
+    jEl.className = 't-v' + (jres.r2 !== 0 ? ' bad' : '');
+    document.getElementById('telQn').textContent = qnErr.toExponential(2);
+    document.getElementById('telQw').textContent = tmpPose[0].toFixed(6);
+    document.getElementById('jacAlert').style.display = jres.r2 !== 0 ? 'block' : 'none';
+
+    /* Update 6x6 heatmap grid */
+    var mat = activeJTab === 'J' ? tmpJ : (activeJTab === 'Ji' ? tmpJi : errMat);
+    var maxAbs = 1e-12;
+    for (var m = 0; m < 36; m++) if (Math.abs(mat[m]) > maxAbs) maxAbs = Math.abs(mat[m]);
+    for (var idx = 0; idx < 36; idx++) {
+      var val = mat[idx];
+      var cell = jacCells[idx];
+      if (jres.r2 !== 0 && activeJTab !== 'J') {
+        cell.textContent = '—';
+        cell.style.background = 'rgba(251,113,133,0.12)';
+      } else {
+        cell.textContent = activeJTab === 'Err' ? (val === 0 ? '0' : val.toExponential(0)) : (Math.abs(val) < 1e-12 ? '0.00' : val.toFixed(2));
+        var norm = Math.min(1, Math.abs(val) / (activeJTab === 'Err' ? Math.max(1e-14, maxAbs) : Math.max(1, maxAbs)));
+        var col = activeJTab === 'Err' ? '251,191,36' : (Math.floor(idx / 6) < 3 && (idx % 6) >= 3 ? '167,139,250' : '34,211,238');
+        cell.style.background = 'rgba(' + col + ',' + (0.04 + norm * 0.34).toFixed(3) + ')';
+      }
+    }
+
+    /* Render 3D Canvas */
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    /* Floor reference grid */
+    for (var g = -2; g <= 2; g++) {
+      drawLine3([g * 0.6, -1.0, -1.2], [g * 0.6, -1.0, 1.2], 'rgba(148,163,184,0.10)', 1);
+      drawLine3([-1.2, -1.0, g * 0.6], [1.2, -1.0, g * 0.6], 'rgba(148,163,184,0.10)', 1);
+    }
+    /* Reference world axes */
+    drawLine3([0, 0, 0], [0.85, 0, 0], 'rgba(251,113,133,0.34)', 1.5, [4, 4]);
+    drawLine3([0, 0, 0], [0, 0.85, 0], 'rgba(52,211,153,0.34)', 1.5, [4, 4]);
+    drawLine3([0, 0, 0], [0, 0, 0.85], 'rgba(96,165,250,0.34)', 1.5, [4, 4]);
+
+    /* Continuous geodesic screw trajectory exp(t * xi), 28 samples via real WASM */
+    ctx.strokeStyle = 'rgba(34,211,238,0.88)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    for (var st = 0; st <= 28; st++) {
+      var frac = st / 28;
+      for (var d = 0; d < 6; d++) tmpStepTw[d] = tmpTw[d] * frac;
+      callExp(tmpStepTw, tmpStepPose);
+      var pt = proj3([tmpStepPose[4], tmpStepPose[5], tmpStepPose[6]]);
+      if (st === 0) ctx.moveTo(pt[0], pt[1]); else ctx.lineTo(pt[0], pt[1]);
+    }
+    ctx.stroke();
+
+    /* Transformed rigid wireframe cube */
+    var s = 0.42;
+    var rawV = [[-s,-s,-s],[s,-s,-s],[s,s,-s],[-s,s,-s],[-s,-s,s],[s,-s,s],[s,s,s],[-s,s,s]];
+    var V = rawV.map(function(v) { return quatRot(tmpPose, v); });
+    var E = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+    E.forEach(function(e) { drawLine3(V[e[0]], V[e[1]], 'rgba(34,211,238,0.58)', 1.5); });
+
+    /* Glowing RGB triad at exp(xi) */
+    var origin = quatRot(tmpPose, [0, 0, 0]);
+    drawLine3(origin, quatRot(tmpPose, [0.95, 0, 0]), '#fb7185', 3.2);
+    drawLine3(origin, quatRot(tmpPose, [0, 0.95, 0]), '#34d399', 3.2);
+    drawLine3(origin, quatRot(tmpPose, [0, 0, 0.95]), '#60a5fa', 3.2);
+    var op = proj3(origin);
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath(); ctx.arc(op[0], op[1], 3.8, 0, Math.PI * 2); ctx.fill();
   }
-  function draw() {
-    const wx = +els.rx.value, wy = +els.ry.value, wz = +els.rz.value;
-    const tx = +els.tx.value, ty = +els.ty.value, tz = +els.tz.value;
-    ids.forEach(id => vels[id].textContent = (+els[id].value).toFixed(2));
-    const {qw, qx, qy, qz, th, R} = rodrigues(wx, wy, wz);
-    const tr = v => [
-      R[0][0]*v[0] + R[0][1]*v[1] + R[0][2]*v[2] + tx,
-      R[1][0]*v[0] + R[1][1]*v[1] + R[1][2]*v[2] + ty,
-      R[2][0]*v[0] + R[2][1]*v[1] + R[2][2]*v[2] + tz,
-    ];
-    ctx.clearRect(0, 0, c.width, c.height);
-    // Reference origin axes (faint)
-    line3([0,0,0], [0.85,0,0], 'rgba(148,163,184,0.28)', 1.2);
-    line3([0,0,0], [0,0.85,0], 'rgba(148,163,184,0.28)', 1.2);
-    line3([0,0,0], [0,0,0.85], 'rgba(148,163,184,0.28)', 1.2);
-    // Cube wireframe
-    const s = 0.55;
-    const V = [[-s,-s,-s],[s,-s,-s],[s,s,-s],[-s,s,-s],[-s,-s,s],[s,-s,s],[s,s,s],[-s,s,s]].map(tr);
-    [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]].forEach(([i,j]) => line3(V[i], V[j], 'rgba(34,211,238,0.65)', 1.6));
-    // Transformed RGB axes
-    const o = tr([0,0,0]);
-    line3(o, tr([1.05,0,0]), '#fb7185', 3);
-    line3(o, tr([0,1.05,0]), '#34d399', 3);
-    line3(o, tr([0,0,1.05]), '#60a5fa', 3);
-    out.textContent = `theta = ${th.toFixed(4)} rad (${(th*180/Math.PI).toFixed(2)} deg)
-q     = [${qw.toFixed(4)}, ${qx.toFixed(4)}, ${qy.toFixed(4)}, ${qz.toFixed(4)}]
-t     = [${tx.toFixed(2)}, ${ty.toFixed(2)}, ${tz.toFixed(2)}]
-||q|| = ${Math.hypot(qw,qx,qy,qz).toFixed(12)}`;
+
+  /* Load real freestanding 0-import vaektor.wasm */
+  fetch('./vaektor.wasm', { cache: 'no-store' })
+    .then(function(res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.arrayBuffer();
+    })
+    .then(function(bytes) {
+      vk.bytes = bytes.byteLength;
+      return WebAssembly.compile(bytes);
+    })
+    .then(function(mod) {
+      vk.imports = WebAssembly.Module.imports(mod).length;
+      if (vk.imports !== 0) throw new Error('Expected 0 imports, got ' + vk.imports);
+      return WebAssembly.instantiate(mod, {});
+    })
+    .then(function(inst) {
+      vk.ex = inst.exports;
+      vk.mem = inst.exports.memory;
+      vk.isWasm = true;
+      vk.ready = true;
+      pill.textContent = 'WASM LIVE · ' + vk.bytes + ' B · 0 IMPORTS';
+      pill.classList.add('live');
+      tag.textContent = 'BACKEND: REAL WASM32 (' + vk.bytes + ' B · 0 IMPORTS)';
+      renderLab();
+    })
+    .catch(function() {
+      vk.isWasm = false;
+      vk.ready = true;
+      pill.textContent = 'JS FALLBACK (OPEN VIA HTTP)';
+      tag.textContent = 'BACKEND: JS FALLBACK (EXACT FP64)';
+      renderLab();
+    });
+
+  renderLab();
+  setInterval(function() {
+    if (autoOrbit && !dragging) {
+      camYaw += 0.012;
+      renderLab();
+    }
+  }, 45);
+
+  /* Live 16,384-Pose Browser Benchmark */
+  document.getElementById('runBenchBtn').addEventListener('click', function() {
+    var N = 16384;
+    var status = document.getElementById('benchStatus');
+    status.textContent = 'Running 16,384 poses…';
+    setTimeout(function() {
+      var seed = 0x9E3779B9;
+      var rng = function() { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296 - 0.5; };
+      var x = new Float64Array(N * 6), posesJs = new Float64Array(N * 7), logsJs = new Float64Array(N * 6);
+      for (var i = 0; i < N; i++) {
+        x[i*6] = rng() * 4; x[i*6+1] = rng() * 4; x[i*6+2] = rng() * 4;
+        x[i*6+3] = rng() * 2.5; x[i*6+4] = rng() * 2.5; x[i*6+5] = rng() * 2.5;
+      }
+
+      var med = function(fn) {
+        for (var w = 0; w < 5; w++) fn();
+        var a = [];
+        for (var r = 0; r < 11; r++) { var t0 = performance.now(); fn(); a.push((performance.now() - t0) * 1e6 / N); }
+        a.sort(function(u, v) { return u - v; });
+        return a[5];
+      };
+
+      var jsExpFn = function() { for (var i = 0; i < N; i++) jsExpInto(x, i*6, posesJs, i*7); };
+      var jsLogFn = function() { for (var i = 0; i < N; i++) jsLogInto(posesJs, i*7, logsJs, i*6); };
+      var jExp = med(jsExpFn), jLog = med(jsLogFn);
+
+      var wExp = NaN, wLog = NaN, maxDiff = 0;
+      if (vk.isWasm) {
+        var inPtr = 131072, posePtr = inPtr + N * 6 * 8, logPtr = posePtr + N * 7 * 8;
+        var memF = new Float64Array(vk.mem.buffer);
+        memF.set(x, inPtr / 8);
+        wExp = med(function() { vk.ex.vaektor_se3_exp_batch(inPtr, posePtr, N); });
+        wLog = med(function() { vk.ex.vaektor_se3_log_batch(posePtr, logPtr, N); });
+        for (var k = 0; k < N * 7; k++) {
+          var d = Math.abs(posesJs[k] - memF[posePtr / 8 + k]);
+          if (d > maxDiff) maxDiff = d;
+        }
+      }
+
+      var maxNs = Math.max(jExp, jLog, isNaN(wExp) ? 0 : wExp, isNaN(wLog) ? 0 : wLog, 1);
+      var setBar = function(bId, vId, ns, suffix) {
+        var b = document.getElementById(bId), v = document.getElementById(vId);
+        if (isNaN(ns)) { b.style.width = '0%'; v.textContent = 'HTTP required'; return; }
+        b.style.width = Math.max(4, Math.min(100, (ns / maxNs) * 100)).toFixed(1) + '%';
+        v.textContent = ns.toFixed(1) + ' ns (' + (1000 / ns).toFixed(1) + 'M/s)' + (suffix || '');
+      };
+      setBar('barWasmExp', 'valWasmExp', wExp);
+      setBar('barJsExp', 'valJsExp', jExp);
+      setBar('barWasmLog', 'valWasmLog', wLog);
+      setBar('barJsLog', 'valJsLog', jLog);
+      document.getElementById('benchParityPill').textContent = vk.isWasm ? ('JS↔WASM maxDiff: ' + maxDiff.toExponential(2)) : 'JS-only (serve over HTTP for WASM)';
+      status.textContent = 'Done (N=16 384, median of 11 runs).';
+    }, 20);
+  });
+
+  /* Interactive S2 VAEKTOR-OMEGA Pruner */
+  var s2Canvas = document.getElementById('s2Canvas');
+  var s2Ctx = s2Canvas.getContext('2d');
+  var s2Mode = 'clustered', s2Adaptive = true, s2Poses = [], s2Pages = [];
+  var s2Query = { x: 0.22, y: 0.35 };
+
+  function buildS2Cloud(mode) {
+    var seed = mode === 'clustered' ? 11 : 19;
+    var rnd = function() { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    s2Poses = []; s2Pages = [];
+    for (var p = 0; p < 32; p++) {
+      var cx = (p % 8) * 0.115 + 0.08;
+      var cy = Math.floor(p / 8) * 0.21 + 0.15;
+      var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+      var start = s2Poses.length;
+      for (var i = 0; i < 32; i++) {
+        var px, py;
+        if (mode === 'clustered') {
+          px = cx + (rnd() - 0.5) * 0.065;
+          py = cy + (rnd() - 0.5) * 0.11;
+        } else {
+          px = 0.04 + rnd() * 0.92;
+          py = 0.06 + rnd() * 0.88;
+        }
+        s2Poses.push({ x: px, y: py });
+        if (px < minX) minX = px; if (px > maxX) maxX = px;
+        if (py < minY) minY = py; if (py > maxY) maxY = py;
+      }
+      s2Pages.push({ start: start, end: start + 32, minX: minX, maxX: maxX, minY: minY, maxY: maxY });
+    }
+    s2Mode = mode;
+    document.getElementById('s2HudMode').textContent = 'MODE: ' + mode.toUpperCase();
+    renderS2();
   }
-  ids.forEach(id => els[id].addEventListener('input', draw));
-  draw();
+
+  function renderS2() {
+    var qx = s2Query.x, qy = s2Query.y;
+    var scored = s2Pages.map(function(pg, idx) {
+      var dx = qx < pg.minX ? pg.minX - qx : (qx > pg.maxX ? qx - pg.maxX : 0);
+      var dy = qy < pg.minY ? pg.minY - qy : (qy > pg.maxY ? qy - pg.maxY : 0);
+      return { pg: pg, idx: idx, lb: Math.hypot(dx, dy) };
+    });
+    scored.sort(function(a, b) { return a.lb - b.lb; });
+
+    var bfIdx = -1, bfDist = Infinity;
+    for (var i = 0; i < s2Poses.length; i++) {
+      var d = Math.hypot(s2Poses[i].x - qx, s2Poses[i].y - qy);
+      if (d < bfDist) { bfDist = d; bfIdx = i; }
+    }
+
+    var bestIdx = -1, bestDist = Infinity, logCalls = 0, pruned = 0, fallback = false;
+    var visitedMap = {};
+    for (var s = 0; s < scored.length; s++) {
+      var item = scored[s], pg = item.pg;
+      if (item.lb > bestDist + 1e-12) {
+        pruned++;
+        continue;
+      }
+      visitedMap[item.idx] = true;
+      for (var k = pg.start; k < pg.end; k++) {
+        var dk = Math.hypot(s2Poses[k].x - qx, s2Poses[k].y - qy);
+        logCalls++;
+        if (dk < bestDist || (dk === bestDist && k < bestIdx)) { bestDist = dk; bestIdx = k; }
+      }
+      if (s2Adaptive && s + 1 === 16 && pruned < 0.125 * 16) {
+        fallback = true;
+        for (var r = s + 1; r < scored.length; r++) {
+          var rpg = scored[r].pg;
+          visitedMap[scored[r].idx] = true;
+          for (var j = rpg.start; j < rpg.end; j++) {
+            var dj = Math.hypot(s2Poses[j].x - qx, s2Poses[j].y - qy);
+            logCalls++;
+            if (dj < bestDist || (dj === bestDist && j < bestIdx)) { bestDist = dj; bestIdx = j; }
+          }
+        }
+        break;
+      }
+    }
+
+    var savedPct = 100 * (1 - logCalls / 1024);
+    document.getElementById('s2Saved').textContent = savedPct.toFixed(1) + '% (' + logCalls + '/1024)';
+    document.getElementById('s2Pages').textContent = pruned + ' / 32';
+    document.getElementById('s2Miss').textContent = bestIdx === bfIdx ? '0 (EXACT)' : '1';
+    var fbEl = document.getElementById('s2Fallback');
+    fbEl.textContent = fallback ? 'FLAT FALLBACK' : 'B&B ACTIVE';
+    fbEl.className = 't-v' + (fallback ? ' warn' : '');
+
+    var W = s2Canvas.width, H = s2Canvas.height;
+    s2Ctx.clearRect(0, 0, W, H);
+    s2Pages.forEach(function(pg, idx) {
+      var vis = Boolean(visitedMap[idx]);
+      s2Ctx.fillStyle = vis ? 'rgba(34,211,238,0.10)' : 'rgba(52,211,153,0.06)';
+      s2Ctx.strokeStyle = vis ? 'rgba(34,211,238,0.72)' : 'rgba(52,211,153,0.34)';
+      s2Ctx.lineWidth = vis ? 1.5 : 1;
+      s2Ctx.fillRect(pg.minX * W, pg.minY * H, (pg.maxX - pg.minX) * W, (pg.maxY - pg.minY) * H);
+      s2Ctx.strokeRect(pg.minX * W, pg.minY * H, (pg.maxX - pg.minX) * W, (pg.maxY - pg.minY) * H);
+    });
+    for (var m = 0; m < s2Poses.length; m++) {
+      var p = s2Poses[m];
+      s2Ctx.fillStyle = m === bestIdx ? '#fbbf24' : 'rgba(203,213,225,0.45)';
+      s2Ctx.beginPath();
+      s2Ctx.arc(p.x * W, p.y * H, m === bestIdx ? 4.5 : 1.5, 0, Math.PI * 2);
+      s2Ctx.fill();
+    }
+    var nn = s2Poses[bestIdx];
+    s2Ctx.strokeStyle = '#fbbf24'; s2Ctx.lineWidth = 1.6;
+    s2Ctx.beginPath(); s2Ctx.moveTo(qx * W, qy * H); s2Ctx.lineTo(nn.x * W, nn.y * H); s2Ctx.stroke();
+    s2Ctx.strokeStyle = '#fbbf24'; s2Ctx.lineWidth = 2;
+    s2Ctx.beginPath(); s2Ctx.arc(nn.x * W, nn.y * H, 8, 0, Math.PI * 2); s2Ctx.stroke();
+    s2Ctx.fillStyle = '#f8fafc';
+    s2Ctx.beginPath(); s2Ctx.arc(qx * W, qy * H, 5.5, 0, Math.PI * 2); s2Ctx.fill();
+    s2Ctx.strokeStyle = '#22d3ee'; s2Ctx.lineWidth = 2;
+    s2Ctx.beginPath(); s2Ctx.arc(qx * W, qy * H, 9, 0, Math.PI * 2); s2Ctx.stroke();
+  }
+
+  var s2Drag = false;
+  var moveS2 = function(e) {
+    var rect = s2Canvas.getBoundingClientRect();
+    s2Query.x = Math.max(0.02, Math.min(0.98, (e.clientX - rect.left) / rect.width));
+    s2Query.y = Math.max(0.03, Math.min(0.97, (e.clientY - rect.top) / rect.height));
+    renderS2();
+  };
+  s2Canvas.addEventListener('pointerdown', function(e) { s2Drag = true; s2Canvas.setPointerCapture(e.pointerId); moveS2(e); });
+  s2Canvas.addEventListener('pointermove', function(e) { if (s2Drag) moveS2(e); });
+  s2Canvas.addEventListener('pointerup', function() { s2Drag = false; });
+
+  var cBtn = document.getElementById('s2ClustBtn'), uBtn = document.getElementById('s2UnifBtn'), aBtn = document.getElementById('s2AdaptBtn');
+  cBtn.addEventListener('click', function() { cBtn.classList.add('active'); uBtn.classList.remove('active'); buildS2Cloud('clustered'); });
+  uBtn.addEventListener('click', function() { uBtn.classList.add('active'); cBtn.classList.remove('active'); buildS2Cloud('uniform'); });
+  aBtn.addEventListener('click', function() {
+    s2Adaptive = !s2Adaptive;
+    aBtn.classList.toggle('active', s2Adaptive);
+    aBtn.textContent = 'XPv4-ADAPTIVE: ' + (s2Adaptive ? 'ON' : 'OFF');
+    renderS2();
+  });
+
+  buildS2Cloud('clustered');
 })();
-</script>
+  </script>
 </body>
 </html>

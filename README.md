@@ -1,74 +1,143 @@
 <div align="center">
 
-<img src="media/logos/vaektor-logo.png" alt="VAEKTOR" width="240"/>
+<a href="https://bahira.github.io/Vaektor/">
+  <img src="docs/assets/vaektor-hero-banner.svg" alt="VÆKTOR v3.12.0 — Certified Float64 SE(3) Lie Algebra" width="100%"/>
+</a>
 
-# VÆKTOR v3.12.0
-
-**Float64 SE(3) `exp` / `log` / 6×6 Left Jacobian (JS, C99, Freestanding Zero-Import WASM) + `S1` Certified + `S2` Adaptive Pose Search**
+<br/>
 
 [![CI](https://github.com/bahira/Vaektor/actions/workflows/ci.yml/badge.svg)](https://github.com/bahira/Vaektor/actions/workflows/ci.yml)
-[![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Interactive%203D%20Lab-1f6feb?logo=github)](https://bahira.github.io/Vaektor/)
-[![Examples](https://img.shields.io/badge/examples-21%2F21%20PASS-3fb950.svg)](#s2-vaektor-omega--examples)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![CUDA Compile](https://github.com/bahira/Vaektor/actions/workflows/cuda-compile.yml/badge.svg)](https://github.com/bahira/Vaektor/actions/workflows/cuda-compile.yml)
+[![Ground Claims](https://github.com/bahira/Vaektor/actions/workflows/ground-claims.yml/badge.svg)](https://github.com/bahira/Vaektor/actions/workflows/ground-claims.yml)
+[![Shift-Left Gate](https://github.com/bahira/Vaektor/actions/workflows/shift-left.yml/badge.svg)](https://github.com/bahira/Vaektor/actions/workflows/shift-left.yml)
+[![GitHub Pages](https://img.shields.io/badge/Live_Lab-0--Import_WASM-0ea5e9?logo=github)](https://bahira.github.io/Vaektor/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-34d399.svg)](LICENSE)
 
-**[Son Goku SS4 · Kamehameha 3D Demo](https://bahira.github.io/Vaektor/goku-ss4.html)** · **[Interactive 3D SE(3) Lab](https://bahira.github.io/Vaektor/)** · **[Caveats & Top 25](docs/CAVEATS_AND_ROADMAP.md)** · **[CHANGELOG](CHANGELOG.md)** · **[Commercial Services](LICENSE-COMMERCIAL.md)** · **[CODEX.md](CODEX.md)** · **[AUDIT.md](AUDIT.md)**
+**[Live WASM Workbench](https://bahira.github.io/Vaektor/)** · **[Son Goku SS4 3D](https://bahira.github.io/Vaektor/goku-ss4.html)** · **[DGX Spark Agent Book](docs/DGX_SPARK_AGENT_BOOK.md)** · **[Caveats & Top 25](docs/CAVEATS_AND_ROADMAP.md)** · **[CHANGELOG](CHANGELOG.md)** · **[CODEX](CODEX.md)** · **[AUDIT](AUDIT.md)**
 
 </div>
 
-![VAEKTOR character animation](media/vaektor-character.gif)
+---
 
-```mermaid
-flowchart LR
-  Twist["Twist [rho, phi] (6x f64)"] --> Exp["vaektor exp / S1 Bernstein"]
-  Exp --> Pose["Pose [qw, qx, qy, qz, t] (7x f64)"]
-  Pose --> Log["vaektor log + 6x6 Jacobian"]
-  Pose --> S2["S2 VAEKTOR-OMEGA<br/>AABB + S^3 Cone + XPv4-ADAPTIVE"]
-```
+## Why VÆKTOR — Engineering Strengths
+
+Most SE(3) libraries pull in Eigen/BLAS/Emscripten glue, lose precision near $\theta = 0$, $\pi$, or $2\pi$, or fail silently on extreme-scale quaternions. **VÆKTOR `v3.12.0`** ships a frozen 6-function Float64 ABI across C99, freestanding zero-import WASM, JavaScript/TypeScript, `XL v1.8.0`, and CUDA — verified down to machine epsilon with cryptographic receipts.
+
+| Strength | Mechanism | Verified Evidence |
+| :--- | :--- | :--- |
+| **Beats V8 JIT JS — even with copies** | Zero-division Cody-Waite `π/2` reduction + deg-17/16 Horner `sin`/`cos` + 3-region deg-23 Horner `atan2` in [`release/standalone_math.c`](release/standalone_math.c) | `fair_bench.cjs` 31-run median: WASM `87.52 ns` `exp` / `145.98 ns` `log` **vs JS `100.16` / `175.25 ns`** |
+| **Tiny freestanding silicon binary** | Clang 18 + `wasm-ld` `-ffreestanding -nostdlib`, zero external imports, zero WASI, zero heap | **`11 054 B`** · **`0` imports** · `docs/vaektor.wasm` byte-identical to `release/vaektor.wasm` |
+| **Machine-epsilon cross-runtime parity** | Double-angle single `sin`/`cos` in `exp`, zero-trig `D = (1 − 0.5·scale·w)/s` in `log`, cancellation-free half-angle `D` in `J⁻¹` | JS ↔ WASM `maxExp` **`1.11e-16`**, `maxLog` **`1.67e-16`**, Python `ctypes` **`5.55e-17`** |
+| **`kernel-forge` S1 certified polynomials** | Exact rational Bernstein hull bounds (`#include "vaektor_s1_cert.h"` directly inside `vaektor.c` & `vaektor_se3_cuda.cu`) | **`50 000` twists, `0` violations**, `max_exp_log_err = 4.44e-16` (incl. `kf_s1_inv_j_coef_*`) |
+| **Singularity & extreme-scale armored** | `max(|q_i|)` prescaling, canonical half-turn sign at $\theta = \pi$ (`q == -q`), explicit `|sin(θ/2)| < 1e-12` guard at $\theta = 2\pi k$ | Tested across `1e-300` / `1.0` / `1e300`, `2 048` near-$\pi$ perturbations, `ASan + UBSan` clean |
+| **`S2` exact pose search + `XPv4-ADAPTIVE`** | AABB + $S^3$ cone super-pages (`vaektor_s2_bnb.h`, zero heap) with `< 12.5%` probe guard falling back to flat scan | Clustered `1 024` poses: **`32/1 024` `log()` calls (`96.9%` saved, `31/32` pages pruned, `0` misses)** |
+
+---
+
+## Verified Benchmarks (`v3.11.0 → v3.12.0`)
+
+<p align="center">
+  <img src="docs/assets/vaektor-perf-chart.svg" alt="VÆKTOR v3.12.0 Latency and Machine-Epsilon Tightening Chart" width="100%"/>
+</p>
+
+| Metric (`N = 16 384`, Linux x86-64) | `v3.11.0` Baseline | `v3.12.0` Measured | Gain |
+| :--- | ---: | ---: | ---: |
+| `C99 -O3` `vaektor_se3_exp` / `log` / `6×6 J` | — | **`42.74` / `117.10` / `80.26 ns`** | Native ref |
+| `validate_bench.cjs` `wasmExp` (kernel) | `145.38 ns` | **`73.62 ns`** | **`1.97×` faster** |
+| `validate_bench.cjs` `wasmLog` (kernel) | `204.82 ns` | **`132.74 ns`** | **`1.54×` faster** |
+| `fair-results.json` 31-run `wasmExp` *(incl. copies)* | `161.44 ns` | **`87.52 ns`** *(vs JS `100.16 ns`)* | **`1.84×` faster** |
+| `fair-results.json` 31-run `wasmLog` *(incl. copies)* | `214.81 ns` | **`145.98 ns`** *(vs JS `175.25 ns`)* | **`1.47×` faster** |
+| JS ↔ WASM `maxExp` / `maxLog` | `2.57e-15` / `3.94e-13` | **`1.11e-16` / `1.67e-16`** | **`23×` / `2 368×` tighter** |
+| JS ↔ WASM `maxJac` / `maxJacInv` | `1.60e-14` / `4.30e-14` | **`1.27e-15` / `1.26e-15`** | **`12.6×` / `34×` tighter** |
+| `test_s1_synergy.c` `max_exp_log_err` (`50 000` twists) | `8.63e-13` | **`4.44e-16`** | **`1 942×` tighter** |
+| `test_edge.cjs` / `test_stress.cjs` `maxLog` | `146.03` (sign flip) | **`1.42e-14`** | **Canonical `θ = π`** |
+
+---
+
+## Multi-Target Silicon Stack
+
+| Target | Artifact | Role & Guarantees |
+| :--- | :--- | :--- |
+| **C99 Core (ABI-frozen)** | [`release/vaektor.c`](release/vaektor.c), [`release/vaektor.h`](release/vaektor.h) | 6 symbols, `-Wall -Wextra -Werror`, zero heap, `S1` integrated |
+| **Freestanding `wasm32`** | [`release/vaektor.wasm`](release/vaektor.wasm), [`release/standalone_math.c`](release/standalone_math.c) | **`11 054 B`**, **`0` imports**, reproducible via `release/build.sh` |
+| **JS / TypeScript (ESM + CJS)** | [`release/index.mjs`](release/index.mjs), [`release/vaektor_noalloc.cjs`](release/vaektor_noalloc.cjs), [`release/index.d.ts`](release/index.d.ts) | Bounds-checked staged batches (overlap-safe) + zero-alloc `*Into` |
+| **`XL v1.8.0` Kernel** | [`xl/vaektor_se3_batch.xl`](xl/vaektor_se3_batch.xl) | CSE mono-pass FP64 `(B, C, D)` batch targeting C99 / WASM / CUDA |
+| **CUDA (`DGX Spark GB10`)** | [`cuda/vaektor_se3_cuda.cu`](cuda/vaektor_se3_cuda.cu), [`docs/DGX_SPARK_AGENT_BOOK.md`](docs/DGX_SPARK_AGENT_BOOK.md) | Unit-quaternion `θ=π`-safe `exp`/`log`, `6×6 J`, `S2` B&B, `nvcc` CI green |
+| **Opt-in `FP32` CSE Fast** | [`release/vaektor_fast_f32.h`](release/vaektor_fast_f32.h) | Adapted from `superspear` UC5 (`max_coeff_err=2.38e-5`, isolated from FP64 ABI) |
+| **`S2` Exact B&B (C99 & JS)** | [`release/vaektor_s2_bnb.h`](release/vaektor_s2_bnb.h), [`examples/certified-se3-argmax.mjs`](examples/certified-se3-argmax.mjs) | AABB + $S^3$ cone pruning + `XPv4-ADAPTIVE` `< 12.5%` probe guard |
+
+---
+
+## Interactive Live Demos
+
+<p align="center">
+  <a href="https://bahira.github.io/Vaektor/goku-ss4.html">
+    <img src="docs/goku-ss4-preview.png" alt="Son Goku SS4 Kamehameha — Three.js + VAEKTOR WASM SE(3)" width="88%"/>
+  </a>
+</p>
+
+- **[Live SE(3) & 6×6 Jacobian WASM Workbench](https://bahira.github.io/Vaektor/)** — runs the real `11 054 B` `vaektor.wasm` in your browser: orbitable 3D geodesic screw helix `exp(t·ξ)`, live 6×6 Jacobian heatmap (`J_l`, `J_l⁻¹`, `|J·J⁻¹ − I|`), in-browser 16,384-pose WASM vs JS benchmark, and interactive `S2` branch-and-bound pruner.
+- **[Son Goku SS4 · Kamehameha 3D](https://bahira.github.io/Vaektor/goku-ss4.html)** — Bob-sculpted watertight GLB driven by real `vaektor.wasm` `SE(3)` `exp()` joint kinematics, Three.js bloom & custom energy shaders.
+
+---
 
 ## Quick Start
 
 ```bash
+# JS / WASM test suite, fair benchmark, cross-kernel validation & examples (21/21 PASS)
 cd release && npm test && npm run benchmark && node validate_bench.cjs
-cc -std=c99 -O3 -Wall -Wextra -Werror vaektor.c native_test.c -lm -o /tmp/vaektor_native && /tmp/vaektor_native
-cc -std=c99 -O3 -Wall -Wextra -Werror vaektor.c test_ecosystem_synergy.c -lm -o /tmp/vaektor_eco && /tmp/vaektor_eco
 node verify_production_cert.mjs
-cd .. && node --test "examples/*.test.mjs"   # 21/21 PASS
+cd .. && node --test "examples/*.test.mjs"
+
+# Native C99 -O3 (ABI, S1 50k twists, S2 + XPv4-ADAPTIVE, FP32 CSE fast)
+cc -std=c99 -O3 -Wall -Wextra -Werror release/vaektor.c release/native_test.c -lm -o /tmp/vk_native && /tmp/vk_native
+cc -std=c99 -O3 -Wall -Wextra -Werror release/vaektor.c release/test_s1_synergy.c -lm -o /tmp/vk_s1 && /tmp/vk_s1
+cc -std=c99 -O3 -Wall -Wextra -Werror release/vaektor.c release/test_ecosystem_synergy.c -lm -o /tmp/vk_eco && /tmp/vk_eco
+
+# Rebuild freestanding 0-import WASM from source (requires clang + wasm-ld)
+cd release && bash build.sh
+
+# DGX Spark CUDA (GB10 sm_121) — see docs/DGX_SPARK_AGENT_BOOK.md
+bash cuda/dgx_spark_bench.sh
 ```
 
-## Measured Benchmarks (`v3.12.0`, `N = 16 384`, Linux x86-64)
-
-| Metric | JS Preallocated | Freestanding WASM (0-import, `11 054 B`) |
-| :--- | ---: | ---: |
-| `validate_bench.cjs` `SE(3) exp` (kernel) | `94.05 ns` | **`73.62 ns`** (`1.97×` vs `v3.11.0` `145.38 ns`) |
-| `validate_bench.cjs` `SE(3) log` (kernel) | `167.65 ns` | **`132.74 ns`** (`1.54×` vs `v3.11.0` `204.82 ns`) |
-| `fair-results.json` `exp` (31-run median, WASM incl. copies) | `100.16 ns` | **`87.52 ns`** (beats JS even with copies) |
-| `fair-results.json` `log` (31-run median, WASM incl. copies) | `175.25 ns` | **`145.98 ns`** (beats JS even with copies) |
-| JS ↔ WASM max error (`exp` / `log` / `J` / `J⁻¹`) | — | **`1.11e-16` / `1.67e-16` / `1.27e-15` / `1.26e-15`** |
-
-## `S2` `VAEKTOR-OMEGA` & Examples (`21/21` PASS)
+### Examples (`21/21 PASS`)
 
 | Example | Measured Result |
 | :--- | :--- |
-| **[`examples/certified-se3-argmax.mjs`](examples/certified-se3-argmax.mjs) (`S2`)** | Clustered `1 024` poses: **`32/1 024` `log()` calls (`96.9%` saved, `31/32` pages pruned, 0 misses)**; Uniform `1 024`: `XPv4-ADAPTIVE` flat fallback, 0 misses |
-| **[`examples/pose-codec.mjs`](examples/pose-codec.mjs)** | SE(3) twist delta codec: **`7×` smaller**, `0.0042°` max error |
-| **[`examples/quaternion-filter.mjs`](examples/quaternion-filter.mjs)** | Geodesic $S^3$ filter: **`9.01° → 1.87°` RMS** |
-| **[`examples/ik-elbow.mjs`](examples/ik-elbow.mjs)** | Two-link IK composing `VAEKTOR exp` + recovered `SPEAR` elbow kernel |
+| [`examples/certified-se3-argmax.mjs`](examples/certified-se3-argmax.mjs) (`S2`) | Clustered `1 024`: **`32/1 024` `log()` calls (`96.9%` saved, `31/32` pages pruned, `0` misses)**; Uniform `1 024`: `XPv4-ADAPTIVE` fallback, `0` misses |
+| [`examples/pose-codec.mjs`](examples/pose-codec.mjs) | SE(3) twist delta codec: **`7×` smaller**, `0.0042°` max error |
+| [`examples/quaternion-filter.mjs`](examples/quaternion-filter.mjs) | Geodesic $S^3$ filter: **`9.01° → 1.87°` RMS** |
+| [`examples/ik-elbow.mjs`](examples/ik-elbow.mjs) | Two-link IK composing `VAEKTOR exp` + recovered `SPEAR` elbow kernel |
 
-### Ecosystem Synergy Artifacts (`v3.12.0`)
-- **`kernel-forge` (`S1`)**: `release/vaektor_s1_cert.h` is `#include`d directly in `release/vaektor.c` and `cuda/vaektor_se3_cuda.cu` (`50 000` twists, `0` violations, incl. `kf_s1_inv_j_coef_*`).
-- **`superspear` (`UC5`)**: opt-in FP32 CSE fast header [`release/vaektor_fast_f32.h`](release/vaektor_fast_f32.h) (isolated from FP64 ABI).
-- **`omega-inference` / `XPv4-ADAPTIVE`**: header-only C99 [`release/vaektor_s2_bnb.h`](release/vaektor_s2_bnb.h) with `< 12.5%` probe guard and zero heap allocation.
-- **`xeno-lang` (`XL v1.8.0`)**: batch FP64 kernel [`xl/vaektor_se3_batch.xl`](xl/vaektor_se3_batch.xl).
-- **`xeno-audit-cli`**: signed receipt (`release/vaektor_receipt.json`) + `release/claims.json` + `.github/workflows/ground-claims.yml`.
+---
+
+## Cryptographic Production Gates (`G1–G5`)
+
+Verified continuously on GitHub Actions (`6/6` green on `main`, `release/vaektor_receipt.json` SHA-256 `6ccc25477ff75196982c5745bad2926ba6ce365aaf6af056cd67ed0c789d3c55`):
+
+| Gate | Requirement | Status |
+| :--- | :--- | :---: |
+| **G1. Frozen ABI** | `vaektor_se3_{exp,log,exp_batch,log_batch,jacobian,jacobian_inv}` unchanged | `PASS` |
+| **G2. Multi-Runtime** | Node 22/24, Python `ctypes`, Chromium WASM, C99 `ASan + UBSan` | `PASS` |
+| **G3. Certified Numerics** | `50 000` twists vs `kernel-forge` S1 header (`c2ec1476...`), `0` violations, `4.44e-16` max err | `PASS` |
+| **G4. Integrity & MIT** | Real SHA-256 check across **`301/301`** entries in `SHA256SUMS` + `MIT` license | `PASS` |
+| **G5. Zero-Import WASM** | `vaektor.wasm` (`11 054 B`) has **`0`** external WebAssembly imports | `PASS` |
+
+Grounded via `xeno-audit-cli --ground-claims` (**`12/12` claims verified**, `0` tampered).
+
+---
 
 ## Honest Limits
 
 - **License:** Open-source under the **MIT License** ([`LICENSE`](LICENSE)). Optional paid audits and custom engineering are available separately ([`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md)).
-- At exact $\theta = \pi$, `q` and `-q` are pose-equivalent; both C and JS enforce canonical half-turn sign (`w == 0` -> first nonzero vector component `>= 0`).
-- `S2` yields no speedup on unstructured uniform pose clouds (`0.0%` pruned); `XPv4-ADAPTIVE` switches to a straight scan with `0` recall misses.
-- `vaektor_fast_f32.h` is lossy FP32 (`< 1e-4` on `|θ| ≤ 1 rad`) and must NOT replace the certified FP64 ABI (`vaektor.h`).
-- Cody-Waite trig reduction in `release/standalone_math.c` targets bounded SE(3) angles; Payne-Hanek arbitrary-angle reduction is tracked in [`docs/CAVEATS_AND_ROADMAP.md`](docs/CAVEATS_AND_ROADMAP.md).
-- `cuda/vaektor_se3_cuda.cu` GPU execution on DGX Spark GB10 `sm_121` is `unverified` in this non-GPU VM (compiled in `.github/workflows/cuda-compile.yml`).
+- **Antipodal $\theta = \pi$:** `q` and `-q` are pose-equivalent; both C and JS enforce canonical half-turn sign (`w == 0` → first nonzero vector component `>= 0`).
+- **Uniform pose clouds:** `S2` yields no speedup on unstructured uniform distributions; `XPv4-ADAPTIVE` falls back to a flat scan with `0` recall misses.
+- **Opt-in FP32 isolation:** [`release/vaektor_fast_f32.h`](release/vaektor_fast_f32.h) is lossy FP32 (`< 1e-4` on `|θ| ≤ 1 rad`) and must NOT replace the certified FP64 ABI (`vaektor.h`).
+- **Huge-angle trig reduction:** Cody-Waite reduction in `release/standalone_math.c` targets bounded SE(3) angles; Payne-Hanek arbitrary-angle reduction (`|θ| > 1e6`) is tracked in [`docs/CAVEATS_AND_ROADMAP.md`](docs/CAVEATS_AND_ROADMAP.md).
+- **DGX Spark GPU execution:** `cuda/vaektor_se3_cuda.cu` compiles cleanly with real `nvcc` in CI (`sm_80`/`sm_90`/`compute_90`, run `52025189615`), while physical `GB10 sm_121` execution remains `unverified` pending the receipt from [`docs/DGX_SPARK_AGENT_BOOK.md`](docs/DGX_SPARK_AGENT_BOOK.md). Currently uses `cudaMallocManaged` (not `zero_copy = 0`).
+
+---
 
 ## Licensing (`MIT`) & Optional Commercial Services
 
@@ -79,7 +148,8 @@ cd .. && node --test "examples/*.test.mjs"   # 21/21 PASS
 
 Contact: **`romain@levier-ia.fr`** · Portal: **[ko-fi.com/bahira](https://ko-fi.com/bahira)**
 
-## XENO 20-Site Ecosystem Observatory
+<details>
+<summary><strong>XENO 20-Site Ecosystem Observatory</strong></summary>
 
 | Repository | Layer | Live GitHub Pages |
 | :--- | :--- | :--- |
@@ -104,14 +174,4 @@ Contact: **`romain@levier-ia.fr`** · Portal: **[ko-fi.com/bahira](https://ko-fi
 | **[`bahira/xeno-olap-wasm`](https://github.com/bahira/xeno-olap-wasm)** | Zero-import `wasm32` OLAP over compressed FP32 tiles | **[bahira.github.io/xeno-olap-wasm](https://bahira.github.io/xeno-olap-wasm/)** |
 | **[`bahira/xpv4-quantum-d128`](https://github.com/bahira/xpv4-quantum-d128)** | Zero-mat Ising B&B, `THERMO_CERTIFIED(eps)`, CUDA quantum kernel | **[bahira.github.io/xpv4-quantum-d128](https://bahira.github.io/xpv4-quantum-d128/)** |
 
-## DGX Spark CUDA (`SE(3)` FP64 on `GB10 sm_121`)
-
-Zero-dependency CUDA C++17 unit-quaternion FP64 `SE(3)` `exp` + `log` (`kernel-forge` S1 header, $\theta = \pi$ safe) + 6×6 left Jacobian inverse check + `S2` AABB/$S^3$ cone pruning (`cuda/vaektor_se3_cuda.cu`):
-
-```bash
-git pull && bash cuda/dgx_spark_bench.sh
-```
-
-Full step-by-step runbook & acceptance gates for DGX Spark agents: **[`docs/DGX_SPARK_AGENT_BOOK.md`](docs/DGX_SPARK_AGENT_BOOK.md)**.
-
-CI compiles with real `nvcc` (`nvidia/cuda:12.4.0-devel-ubuntu22.04`) across `sm_80`, `sm_90`, and PTX `compute_90` (`.github/workflows/cuda-compile.yml`).
+</details>
