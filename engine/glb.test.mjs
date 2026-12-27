@@ -241,3 +241,131 @@ test('vaektor-gl2.mjs exports DETAIL_MODES name-to-int map', () => {
   assert.equal(DETAIL_MODES.emissive, 5);
   assert.equal(Object.isFrozen(DETAIL_MODES), true);
 });
+
+import { readFileSync } from 'node:fs';
+import { poseToDualQuat as glbPoseToDualQuat } from '../docs/vaektor-glb.mjs';
+
+function packTestGLB(gltf, binBytes = new Uint8Array(0)) {
+  const jsonBytes = pad4(new TextEncoder().encode(JSON.stringify(gltf)), 0x20);
+  const bin = pad4(binBytes, 0);
+  const totalLen = 12 + 8 + jsonBytes.length + 8 + bin.length;
+  const out = new ArrayBuffer(totalLen);
+  const dv = new DataView(out);
+  const u8 = new Uint8Array(out);
+  dv.setUint32(0, GLB_MAGIC, true);
+  dv.setUint32(4, 2, true);
+  dv.setUint32(8, totalLen, true);
+  dv.setUint32(12, jsonBytes.length, true);
+  dv.setUint32(16, CHUNK_JSON, true);
+  u8.set(jsonBytes, 20);
+  const binHdrOff = 20 + jsonBytes.length;
+  dv.setUint32(binHdrOff, bin.length, true);
+  dv.setUint32(binHdrOff + 4, CHUNK_BIN, true);
+  u8.set(bin, binHdrOff + 8);
+  return out;
+}
+
+test('docs/vaektor-glb.mjs is GitHub Pages root self-contained (no ../engine/ or ../release/ imports)', () => {
+  const src = readFileSync(new URL('../docs/vaektor-glb.mjs', import.meta.url), 'utf8');
+  assert.equal(/\.\.\/(engine|release)\//.test(src), false, 'found forbidden relative parent import');
+});
+
+test('built-in poseToDualQuat matches engine/dual-quat.mjs within 1e-15 across random & antipodal poses', () => {
+  let s = 1337;
+  const rng = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  for (let i = 0; i < 64; i++) {
+    const sign = i % 2 === 0 ? 1 : -1;
+    const raw = [
+      sign * (rng() * 2 - 1),
+      rng() * 2 - 1,
+      rng() * 2 - 1,
+      rng() * 2 - 1,
+    ];
+    const m = Math.hypot(...raw) || 1;
+    const pose = Float64Array.of(
+      raw[0] / m, raw[1] / m, raw[2] / m, raw[3] / m,
+      rng() * 10 - 5, rng() * 10 - 5, rng() * 10 - 5
+    );
+    const ref = poseToDualQuat(pose);
+    const got = glbPoseToDualQuat(pose);
+    for (let k = 0; k < 8; k++) {
+      assert.ok(Math.abs(ref[k] - got[k]) < 1e-15, `pose ${i} lane ${k}: ref=${ref[k]} got=${got[k]}`);
+    }
+  }
+});
+
+test('parseGLB guards against cyclic node hierarchies and out-of-range indices/sparse overrides', () => {
+  // 1) Cyclic node hierarchy (0 -> 1 -> 0) must not stack-overflow
+  const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  const posBuf = pad4(new Uint8Array(pos.buffer), 0);
+  const cyclicGltf = {
+    asset: { version: '2.0' },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0, children: [1] }, { children: [0] }],
+    buffers: [{ byteLength: posBuf.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: posBuf.length, target: 34962 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+  };
+  const parsedCyclic = parseGLB(packTestGLB(cyclicGltf, posBuf));
+  assert.equal(parsedCyclic.vertCount, 3);
+  assert.equal(parsedCyclic.triCount, 1);
+
+  // 2) Out-of-range primitive index must throw
+  const badIdx = new Uint16Array([0, 1, 99]);
+  const bin2 = new Uint8Array(posBuf.length + pad4(new Uint8Array(badIdx.buffer), 0).length);
+  bin2.set(posBuf, 0);
+  bin2.set(new Uint8Array(badIdx.buffer), posBuf.length);
+  const badIdxGltf = {
+    asset: { version: '2.0' },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    buffers: [{ byteLength: bin2.length }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: posBuf.length, target: 34962 },
+      { buffer: 0, byteOffset: posBuf.length, byteLength: badIdx.byteLength, target: 34963 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' },
+      { bufferView: 1, componentType: 5123, count: 3, type: 'SCALAR' },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+  };
+  assert.throws(() => parseGLB(packTestGLB(badIdxGltf, bin2)), /out of range/i);
+
+  // 3) Out-of-range sparse targetIdx must throw
+  const spIdx = new Uint16Array([99]);
+  const spVal = new Float32Array([1, 2, 3]);
+  const spIdxBytes = pad4(new Uint8Array(spIdx.buffer), 0);
+  const spValBytes = pad4(new Uint8Array(spVal.buffer), 0);
+  const bin3 = new Uint8Array(posBuf.length + spIdxBytes.length + spValBytes.length);
+  bin3.set(posBuf, 0);
+  bin3.set(spIdxBytes, posBuf.length);
+  bin3.set(spValBytes, posBuf.length + spIdxBytes.length);
+  const badSparseGltf = {
+    asset: { version: '2.0' },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    buffers: [{ byteLength: bin3.length }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: posBuf.length, target: 34962 },
+      { buffer: 0, byteOffset: posBuf.length, byteLength: spIdx.byteLength },
+      { buffer: 0, byteOffset: posBuf.length + spIdxBytes.length, byteLength: spVal.byteLength },
+    ],
+    accessors: [
+      {
+        bufferView: 0, componentType: 5126, count: 3, type: 'VEC3',
+        sparse: {
+          count: 1,
+          indices: { bufferView: 1, componentType: 5123 },
+          values: { bufferView: 2 },
+        },
+      },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+  };
+  assert.throws(() => parseGLB(packTestGLB(badSparseGltf, bin3)), /sparse.*out of range/i);
+});

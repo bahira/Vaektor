@@ -2,9 +2,9 @@
 // Headless-Pure Mesh Normalizer + Auto-Rigger, GPU Dual-Quaternion Skinning (DQS),
 // 3-Band Anime Cel / Cook-Torrance PBR + Inverted-Hull Black Ink Outline Renderer.
 //
-// Pairs directly with engine/dual-quat.mjs and docs/vaektor-gl2.mjs createPostFX().
+// Self-contained ES module for GitHub Pages (docs/ root) and Node: pairs with docs/vaektor-gl2.mjs createPostFX().
+// Pass options.poseToDualQuat (e.g. from engine/dual-quat.mjs) to override the built-in identical implementation.
 // parseGLB() and computeAutoSkin() contain ZERO DOM, WebGL, AudioContext, or fetch refs.
-import { poseToDualQuat } from '../engine/dual-quat.mjs';
 
 const GLB_MAGIC = 0x46546c67; // 'glTF'
 const GLB_VERSION = 2;
@@ -194,17 +194,13 @@ function qRotateVecWXYZ(q, v) {
   ];
 }
 
-// Fallback pure-JS poseToDualQuat matching SGE.VaektorVendor.dualQuat.poseToDualQuat:
+// Pure-JS poseToDualQuat matching engine/dual-quat.mjs poseToDualQuat (zero external imports):
 // Input pose:  [qw, qx, qy, qz, tx, ty, tz]
 // Output dq:   Float64Array[8] = [rw, rx, ry, rz, dw, dx, dy, dz]
-function fallbackPoseToDualQuat(pose) {
+function poseToDualQuatLocal(pose) {
   const q = qCanonicalWXYZ([pose[0], pose[1], pose[2], pose[3]]);
   const d = qMulWXYZ([0, pose[4], pose[5], pose[6]], q);
   return Float64Array.of(q[0], q[1], q[2], q[3], 0.5 * d[0], 0.5 * d[1], 0.5 * d[2], 0.5 * d[3]);
-}
-
-function getPoseToDualQuatFn() {
-  return typeof poseToDualQuat === 'function' ? poseToDualQuat : fallbackPoseToDualQuat;
 }
 
 function mat4Identity() {
@@ -450,14 +446,26 @@ function readAccessor(gltf, binBytes, accessorIndex, forceFloat) {
     const spCount = sp.count >>> 0;
     const idxInfo = sp.indices;
     const valInfo = sp.values;
-    const idxBV = gltf.bufferViews[idxInfo.bufferView];
-    const valBV = gltf.bufferViews[valInfo.bufferView];
-    const idxCompSize = COMP_SIZES[idxInfo.componentType];
+    const idxBV = idxInfo && gltf.bufferViews && gltf.bufferViews[idxInfo.bufferView];
+    const valBV = valInfo && gltf.bufferViews && gltf.bufferViews[valInfo.bufferView];
+    const idxCompSize = idxInfo && COMP_SIZES[idxInfo.componentType];
+    if (!idxBV || !valBV || !idxCompSize) {
+      throw new Error('Invalid glTF sparse accessor bufferView or index componentType');
+    }
     const idxBase = (idxBV.byteOffset || 0) + (idxInfo.byteOffset || 0);
     const valBase = (valBV.byteOffset || 0) + (valInfo.byteOffset || 0);
-    const valStride = valBV.byteStride && valBV.byteStride > 0 ? valBV.byteStride : compCount * compSize;
+    const valElemSize = compCount * compSize;
+    const valStride = valBV.byteStride && valBV.byteStride > 0 ? valBV.byteStride : valElemSize;
+    const idxEnd = idxBase + spCount * idxCompSize;
+    const valEnd = valBase + (spCount - 1) * valStride + valElemSize;
+    if (idxBase < 0 || valBase < 0 || idxEnd > binBytes.byteLength || valEnd > binBytes.byteLength) {
+      throw new Error('glTF sparse accessor out of BIN bounds');
+    }
     for (let i = 0; i < spCount; i++) {
       const targetIdx = readComponent(binDV, idxBase + i * idxCompSize, idxInfo.componentType, false);
+      if (!(targetIdx >= 0 && targetIdx < count) || (targetIdx | 0) !== targetIdx) {
+        throw new Error('glTF sparse accessor target index out of range: ' + targetIdx);
+      }
       let rowOff = valBase + i * valStride;
       for (let k = 0; k < compCount; k++) {
         out[targetIdx * compCount + k] = readComponent(binDV, rowOff, acc.componentType, normalized);
@@ -652,11 +660,15 @@ function parseGLB(input, opts) {
   }
 
   const nodeWorldMats = new Array(nodes.length);
+  const worldVisiting = new Uint8Array(nodes.length);
   function getNodeWorldMat(idx) {
     if (nodeWorldMats[idx]) return nodeWorldMats[idx];
+    if (worldVisiting[idx]) return mat4Identity();
+    worldVisiting[idx] = 1;
     const local = mat4FromNode(nodes[idx]);
     const p = nodeParents[idx];
     nodeWorldMats[idx] = p >= 0 ? mat4Mul(getNodeWorldMat(p), local) : local;
+    worldVisiting[idx] = 0;
     return nodeWorldMats[idx];
   }
   for (let i = 0; i < nodes.length; i++) getNodeWorldMat(i);
@@ -665,10 +677,13 @@ function parseGLB(input, opts) {
   const primitiveEntries = [];
   const sceneIdx = gltf.scene !== undefined ? gltf.scene : 0;
   const scene = gltf.scenes && gltf.scenes[sceneIdx];
+  const meshVisiting = new Uint8Array(nodes.length);
 
   function collectNodeMeshes(nodeIdx) {
+    if (nodeIdx < 0 || nodeIdx >= nodes.length || meshVisiting[nodeIdx]) return;
     const node = nodes[nodeIdx];
     if (!node) return;
+    meshVisiting[nodeIdx] = 1;
     if (node.mesh !== undefined && gltf.meshes && gltf.meshes[node.mesh]) {
       const mesh = gltf.meshes[node.mesh];
       const prims = mesh.primitives || [];
@@ -687,6 +702,7 @@ function parseGLB(input, opts) {
     if (Array.isArray(node.children)) {
       for (let c = 0; c < node.children.length; c++) collectNodeMeshes(node.children[c]);
     }
+    meshVisiting[nodeIdx] = 0;
   }
 
   if (scene && Array.isArray(scene.nodes)) {
@@ -838,7 +854,13 @@ function parseGLB(input, opts) {
     if (prim.indices !== undefined) {
       const iAcc = readAccessor(gltf, binBytes, prim.indices, false);
       primIdx = new Uint32Array(iAcc.count);
-      for (let i = 0; i < iAcc.count; i++) primIdx[i] = iAcc.data[i] + totalVerts;
+      for (let i = 0; i < iAcc.count; i++) {
+        const idxVal = iAcc.data[i];
+        if (!(idxVal >= 0 && idxVal < vCount)) {
+          throw new Error('glTF primitive index out of range: ' + idxVal + ' >= ' + vCount);
+        }
+        primIdx[i] = idxVal + totalVerts;
+      }
     } else {
       primIdx = new Uint32Array(vCount);
       for (let i = 0; i < vCount; i++) primIdx[i] = i + totalVerts;
@@ -2211,7 +2233,7 @@ function createGLBCharacter(gl, parsed, imageObj, opts) {
       computed[i] = 1;
     }
 
-    const poseFn = getPoseToDualQuatFn();
+    const poseFn = typeof options.poseToDualQuat === 'function' ? options.poseToDualQuat : poseToDualQuatLocal;
     for (let i = 0; i < boneCount; i++) {
       solveBone(i);
       packBonePose(i, poseFn);
@@ -2269,7 +2291,12 @@ function createGLBCharacter(gl, parsed, imageObj, opts) {
     }
 
     // Pass 2: Main Surface (3-Band Anime Cel or Cook-Torrance PBR)
-    gl.cullFace(gl.BACK);
+    if (matInfo.doubleSided && !o.forceCull) {
+      gl.disable(gl.CULL_FACE);
+    } else {
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.BACK);
+    }
     gl.useProgram(mainProg);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, baseTex);
@@ -2297,6 +2324,7 @@ function createGLBCharacter(gl, parsed, imageObj, opts) {
     gl.useProgram(null);
     gl.bindTexture(gl.TEXTURE_2D, null);
     if (!prevCull) gl.disable(gl.CULL_FACE);
+    else gl.enable(gl.CULL_FACE);
     gl.cullFace(prevCullMode);
     if (!prevDepth) gl.disable(gl.DEPTH_TEST);
 
@@ -2339,4 +2367,4 @@ function createGLBCharacter(gl, parsed, imageObj, opts) {
   };
 }
 
-export { parseGLB, computeAutoSkin, loadGLB, createGLBCharacter };
+export { parseGLB, computeAutoSkin, loadGLB, createGLBCharacter, poseToDualQuatLocal as poseToDualQuat };
