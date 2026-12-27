@@ -901,6 +901,7 @@ window.__mana = window.__levier;
 let lastT = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
+  if (document.hidden && timeParam === null) { lastT = now; return; }
   const rawDt = Math.min(0.05, (now - lastT) / 1000);
   lastT = now;
 

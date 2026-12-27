@@ -564,6 +564,7 @@ if (qaLockedTime !== null) {
 
 function tick() {
   requestAnimationFrame(tick);
+  if (document.hidden && qaLockedTime === null) { lastPerf = performance.now(); return; }
   const now = performance.now();
   const dt = Math.min(0.04, Math.max(0.008, (now - lastPerf) / 1000));
   lastPerf = now;

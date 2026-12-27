@@ -173,8 +173,10 @@ function buildSkinnedGuardianMesh() {
       tan.push(tr[0], tr[1], tr[2], m.tangents[o4 + 3]);
       uv.push(m.uvs[o2], m.uvs[o2 + 1]);
       // Smooth dual-bone blending along joint seam to showcase DQS volume preservation!
-      const coord = splitAxis === 'x' ? wpX : wpY;
-      const wB = jA === jB ? 0 : Math.max(0, Math.min(1, 0.5 + (coord - splitCenter) / (2 * splitSpan)));
+      const isX = splitAxis === 'x' || splitAxis === '-x';
+      const dir = splitAxis === '-x' ? -1 : 1;
+      const coord = isX ? wpX : wpY;
+      const wB = jA === jB ? 0 : Math.max(0, Math.min(1, 0.5 + dir * (coord - splitCenter) / (2 * splitSpan)));
       jnt.push(jA, jB, 0, 0);
       wgt.push(1 - wB, wB, 0, 0);
     }
@@ -189,9 +191,9 @@ function buildSkinnedGuardianMesh() {
   appendPart(buildUVSphere(0.22, 20, 14), 0, 2.12, 0.02, 0, 0, 0, 3); // visor helmet
   appendPart(buildBoxMesh(0.34, 0.09, 0.26, 1), 0, 2.14, 0.16, 0, 0, 0, 3); // visor crest
   // Arms aligned along X with smooth DQS blending across shoulder/elbow seams!
-  appendPart(buildUVSphere(0.19, 16, 10), -0.44, 1.86, 0, 0, 0, 0, 2, 4, 'x', -0.44, 0.15);
-  appendPart(buildCapsule(0.11, 0.18, 14, 6), -0.66, 1.81, 0, 0, 0, Math.PI / 2, 4, 5, 'x', -0.84, 0.18);
-  appendPart(buildCapsule(0.095, 0.18, 14, 6), -1.06, 1.73, 0, 0, 0, Math.PI / 2, 5, 6, 'x', -1.24, 0.16);
+  appendPart(buildUVSphere(0.19, 16, 10), -0.44, 1.86, 0, 0, 0, 0, 2, 4, '-x', -0.44, 0.15);
+  appendPart(buildCapsule(0.11, 0.18, 14, 6), -0.66, 1.81, 0, 0, 0, Math.PI / 2, 4, 5, '-x', -0.84, 0.18);
+  appendPart(buildCapsule(0.095, 0.18, 14, 6), -1.06, 1.73, 0, 0, 0, Math.PI / 2, 5, 6, '-x', -1.24, 0.16);
   appendPart(buildBoxMesh(0.42, 0.08, 0.14, 1), -1.36, 1.70, 0.08, 0, 0, 0, 6); // gauntlet blade L
 
   appendPart(buildUVSphere(0.19, 16, 10), 0.44, 1.86, 0, 0, 0, 0, 2, 7, 'x', 0.44, 0.15);
@@ -502,6 +504,7 @@ window.__engineLab = {
 
 function loop(now) {
   requestAnimationFrame(loop);
+  if (document.hidden && forcedT === null) { lastNow = now; return; }
   const dt = Math.min(0.033, (now - lastNow) / 1000);
   lastNow = now;
   if (state.playing) {

@@ -53,8 +53,8 @@ body {
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
-a { color: inherit; text-decoration: none; }
-button { font-family: inherit; }
+a { color: inherit; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+button { font-family: inherit; -webkit-tap-highlight-color: transparent; }
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 code {
   font-family: var(--font-mono);
@@ -572,23 +572,20 @@ footer a:hover { color: var(--accent); }
   .hero-kicker, .hero-sub, .stage-hud { display: none; }
   .hero-title { font-size: clamp(2.1rem, 11vw, 2.75rem); margin-bottom: 0.45rem; }
   .hero-actions {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-    gap: 0.4rem;
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 0.38rem;
     max-width: 100%;
   }
-  .hero-actions::-webkit-scrollbar { display: none; }
   .act-btn {
-    height: 34px;
-    padding: 0 0.72rem;
-    font-size: 0.64rem;
+    height: 32px;
+    padding: 0 0.6rem;
+    font-size: 0.6rem;
     flex-shrink: 0;
     white-space: nowrap;
   }
   .mode-dock { width: 100%; }
-  .mode-btn { padding: 0.52rem 0.68rem; font-size: 0.62rem; flex-shrink: 0; }
+  .mode-btn { flex: 1 1 0; text-align: center; padding: 0.5rem 0.35rem; font-size: 0.62rem; }
 }
 @media (max-width: 520px) {
   .ver-tag, .wasm-badge { display: none; }
@@ -602,7 +599,7 @@ footer a:hover { color: var(--accent); }
   .hero-title { font-size: 2.3rem; margin-bottom: 0.35rem; }
   .stage-bottom { padding: 0 0.9rem max(0.6rem, env(safe-area-inset-bottom)); gap: 0.45rem; }
   .act-btn { height: 32px; padding: 0 0.68rem; font-size: 0.62rem; }
-  .mode-btn { padding: 0.44rem 0.6rem; font-size: 0.6rem; }
+  .mode-btn { flex: 1 1 0; text-align: center; padding: 0.44rem 0.6rem; font-size: 0.6rem; }
 }
   </style>
 </head>

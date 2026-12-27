@@ -23,6 +23,8 @@ html, body {
   overscroll-behavior: none;
   background: var(--bg); color: var(--ink);
   font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
 }
 #glCanvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
 #glCanvas:active { cursor: grabbing; }
@@ -32,7 +34,7 @@ html, body {
   top: max(10px, env(safe-area-inset-top));
   right: max(10px, env(safe-area-inset-right));
   z-index: 25;
-  width: 30px; height: 30px;
+  width: 32px; height: 32px;
   display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--line); background: var(--panel); color: var(--ink);
   backdrop-filter: blur(10px); cursor: pointer; padding: 0;
@@ -45,7 +47,7 @@ body.hud-qa-hidden .hud-toggle-fab { display: none; }
 .hud {
   position: fixed; inset: 0; pointer-events: none; z-index: 10;
   display: flex; flex-direction: column; justify-content: space-between;
-  padding: 16px 20px;
+  padding: 18px 20px;
   transition: opacity 0.25s ease;
 }
 body.hud-hidden .hud { opacity: 0; pointer-events: none; }
@@ -58,6 +60,7 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
   letter-spacing: 0.12em; text-transform: uppercase;
   color: var(--muted); text-decoration: none;
   border: 1px solid var(--line); background: var(--panel); padding: 5px 9px; backdrop-filter: blur(10px); white-space: nowrap;
+  min-height: 30px; min-width: 32px; display: inline-flex; align-items: center; justify-content: center;
 }
 .back:hover { color: var(--ink); border-color: var(--ok); }
 .back-lbl { display: inline; }
@@ -67,7 +70,7 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
 
 .info-btn {
   display: none; pointer-events: auto;
-  width: 28px; height: 28px; padding: 0;
+  width: 32px; height: 32px; padding: 0;
   align-items: center; justify-content: center;
   border: 1px solid var(--line); background: var(--panel); color: var(--ink);
   font: 700 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -109,7 +112,7 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
   .hud-toggle-fab {
     top: max(6px, env(safe-area-inset-top));
     right: max(6px, env(safe-area-inset-right));
-    width: 28px; height: 28px;
+    width: 32px; height: 32px;
   }
   .hud {
     padding:
@@ -118,7 +121,7 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
       max(6px, env(safe-area-inset-bottom))
       max(6px, env(safe-area-inset-left));
   }
-  .top { flex-wrap: nowrap; align-items: center; gap: 8px; padding-right: 34px; }
+  .top { flex-wrap: nowrap; align-items: center; gap: 8px; padding-right: 38px; }
   .brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .crumbs { margin-bottom: 0; gap: 0; }
   .back { padding: 6px 8px; }
@@ -158,7 +161,7 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
   <div class="top">
     <div class="brand">
       <div class="crumbs">
-        <a class="back" href="./index.html" aria-label="Back to VÆKTOR">←<span class="back-lbl"> VAEKTOR</span></a>
+        <a class="back" href="./index.html" aria-label="Back to VÆKTOR">←<span class="back-lbl"> VÆKTOR</span></a>
         <span class="eyebrow">0-THREE.JS RAW WEBGL2 · 96-JOINT IK + S2 B&amp;B</span>
       </div>
       <h1>Bio-Mech IK · S2 Pose-Memory</h1>

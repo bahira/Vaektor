@@ -364,7 +364,10 @@ export class Stage3D {
     const h = Math.max(1, this.container.clientHeight);
     this.w = w; this.h = h;
     const dpr = window.devicePixelRatio || 1;
-    const pr = Math.min(dpr, this.quality === 'high' ? 1.75 : this.quality === 'medium' ? 1.3 : 1);
+    const mob = isMobileDevice();
+    const maxPr = this.quality === 'high' ? (mob ? 1.5 : 1.75) : this.quality === 'medium' ? 1.3 : 1;
+    const pr = Math.min(dpr, maxPr);
+    this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(pr);
     this.composer.setSize(w, h);
@@ -384,11 +387,11 @@ export class Stage3D {
     this.time += dt;
     const t = this.time;
     const aspect = this.w / this.h;
-    const tanV = Math.tan((FOV * Math.PI) / 360);
+    const tanV = Math.tan((this.camera.fov * Math.PI) / 360);
     const portrait = aspect < 0.9;
-    const margin = portrait ? 3.2 : 2.1;
+    const margin = portrait ? 2.35 : 2.1;
     const want = (c.spread / 2 + margin) / (tanV * aspect);
-    let z = Math.min(portrait ? 34 : 26, Math.max(6.2, want));
+    let z = Math.min(portrait ? 24 : 26, Math.max(6.0, want));
     let px = c.mid, py = 1.62 + c.top * 0.28, ly = 1.15 + c.top * 0.4, lx = c.mid;
     if (c.ko) z *= 0.86;
     z *= this.zoom;

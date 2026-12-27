@@ -53,9 +53,20 @@ export class AudioSys {
       this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
       const d = this.noiseBuf.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      if (!this._visBound) {
+        this._visBound = true;
+        document.addEventListener('visibilitychange', () => {
+          if (!this.ctx) return;
+          if (document.hidden) {
+            if (this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+          } else if (this.volume > 0 && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        });
+      }
       void this.preload();
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    if (this.ctx.state === 'suspended' && !document.hidden) void this.ctx.resume();
   }
 
   async preload() {

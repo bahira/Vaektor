@@ -24,6 +24,8 @@ html, body {
   background: var(--bg); color: var(--ink);
   font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
 }
 #app { position: fixed; inset: 0; }
 canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
@@ -33,7 +35,7 @@ canvas { display: block; width: 100%; height: 100%; outline: none; touch-action:
   top: max(10px, env(safe-area-inset-top));
   right: max(10px, env(safe-area-inset-right));
   z-index: 25;
-  width: 30px; height: 30px;
+  width: 32px; height: 32px;
   display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--line); background: var(--panel); color: var(--ink);
   backdrop-filter: blur(10px); cursor: pointer; padding: 0;
@@ -62,7 +64,8 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
   letter-spacing: 0.12em; text-transform: uppercase;
   color: var(--muted); text-decoration: none;
   border: 1px solid var(--line); background: var(--panel);
-  padding: 5px 8px; backdrop-filter: blur(8px); white-space: nowrap;
+  padding: 5px 9px; backdrop-filter: blur(8px); white-space: nowrap;
+  min-height: 30px; min-width: 32px; display: inline-flex; align-items: center; justify-content: center;
 }
 .back:hover { color: var(--ink); border-color: var(--goku); }
 .back-lbl { display: inline; }
@@ -70,11 +73,14 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
   font: 700 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: 0.14em; text-transform: uppercase;
   color: var(--goku2);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
 }
 .brand h1 {
   margin: 0; font-size: clamp(16px, 2vw, 24px); line-height: 1.05;
   font-weight: 900; letter-spacing: -0.02em; text-transform: uppercase;
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.95);
+  background: rgba(8, 7, 13, 0.56); padding: 4px 9px; border-left: 3px solid var(--goku);
+  backdrop-filter: blur(6px);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.98), 0 0 20px rgba(0, 0, 0, 0.85);
 }
 .brand h1 span.vs { color: var(--goku2); font-size: 0.72em; margin: 0 4px; }
 .brand h1 span.boss-t { color: var(--boss); }
@@ -116,11 +122,11 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
 /* Telemetry Stack */
 .info-btn {
   display: none; pointer-events: auto;
-  width: 28px; height: 28px; padding: 0;
+  width: 32px; height: 32px; padding: 0;
   align-items: center; justify-content: center;
   border: 1px solid var(--line); background: var(--panel); color: var(--ink);
   font: 700 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
-  backdrop-filter: blur(10px); cursor: pointer;
+  backdrop-filter: blur(10px); cursor: pointer; flex-shrink: 0;
 }
 .telemetry {
   display: flex; flex-direction: column; gap: 4px; align-items: flex-end;
@@ -176,7 +182,7 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
   .hud-toggle-fab {
     top: max(6px, env(safe-area-inset-top));
     right: max(6px, env(safe-area-inset-right));
-    width: 28px; height: 28px;
+    width: 32px; height: 32px;
   }
   .hud {
     padding:
@@ -189,7 +195,7 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
     grid-template-columns: auto 1fr auto;
     align-items: center;
     gap: 6px;
-    padding-right: 34px;
+    padding-right: 38px;
   }
   .back-row { margin-bottom: 0; gap: 0; }
   .back { padding: 6px 8px; }
@@ -212,9 +218,12 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
     padding: 6px;
     backdrop-filter: blur(12px);
   }
-  .btn { padding: 6px 8px; font-size: 9px; letter-spacing: 0.06em; }
+  .btn { padding: 6px 8px; min-height: 28px; display: inline-flex; align-items: center; justify-content: center; font-size: 9px; letter-spacing: 0.06em; }
   .scrubber::-webkit-slider-thumb { width: 14px; height: 14px; }
   .time-readout { font-size: 9px; min-width: 64px; }
+}
+@media (max-width: 520px) {
+  #audioMeter { display: none !important; }
 }
 
 @media (max-width: 900px) and (min-height: 501px) {
@@ -248,7 +257,7 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
   .scrubber-wrap { flex: 0 0 auto; min-width: 0; gap: 6px; }
   .scrubber { width: 84px; flex: 0 0 84px; }
   .time-readout { min-width: auto; font-size: 9px; }
-  .btn { padding: 5px 7px; font-size: 9px; }
+  .btn { padding: 5px 8px; min-height: 28px; font-size: 9px; }
 }
 </style>
 <script type="importmap">

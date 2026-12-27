@@ -1585,6 +1585,7 @@ window.addEventListener('orientationchange', () => setTimeout(handleResize, 120)
 
 function tick() {
   requestAnimationFrame(tick);
+  if (document.hidden && qaLockedTime === null) { lastPerf = performance.now(); return; }
   const now = performance.now();
   const dt = Math.min(0.05, Math.max(0.001, (now - lastPerf) / 1000));
   lastPerf = now;

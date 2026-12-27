@@ -253,7 +253,8 @@ async function ensureThree() {
     powerPreference: 'high-performance',
     preserveDrawingBuffer: qaLockedTime !== null,
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
+  const isCoarse = window.matchMedia?.('(pointer: coarse)').matches;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isCoarse ? 1.5 : 2.0));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -553,6 +554,7 @@ function renderFrame(dt) {
 
 function tick() {
   requestAnimationFrame(tick);
+  if (document.hidden && qaLockedTime === null) { lastPerf = performance.now(); return; }
   const now = performance.now();
   const dt = Math.min(0.05, Math.max(0.001, (now - lastPerf) / 1000));
   lastPerf = now;

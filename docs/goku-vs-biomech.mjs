@@ -1361,6 +1361,7 @@ window.addEventListener('orientationchange', () => setTimeout(handleResize, 120)
 
 function animate(now) {
   requestAnimationFrame(animate);
+  if (document.hidden && qaLockedTime === null) { lastNow = now; return; }
   const dt = Math.min(0.05, (now - lastNow) / 1000);
   lastNow = now;
   const oldT = prevSimT;

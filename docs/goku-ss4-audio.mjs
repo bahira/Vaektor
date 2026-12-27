@@ -182,6 +182,17 @@ export function createGokuAudio() {
 
     initContinuousBuses();
     preloadBuffers();
+    if (!ensureContext._visBound) {
+      ensureContext._visBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (!ctx) return;
+        if (document.hidden) {
+          if (ctx.state === 'running') ctx.suspend().catch(() => {});
+        } else if (!muted && ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+      });
+    }
     return ctx;
   }
 

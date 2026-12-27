@@ -260,10 +260,21 @@ export function createGL2(canvas, opts = {}) {
     preserveDrawingBuffer: opts.preserveDrawingBuffer ?? false,
   });
   if (!gl) throw new Error('WebGL2 unavailable');
+  let contextLost = false;
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    contextLost = true;
+  }, false);
+  canvas.addEventListener('webglcontextrestored', () => {
+    contextLost = false;
+    opts.onContextRestored?.();
+  }, false);
+
   const isCoarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
   const maxDpr = opts.maxDpr ?? (isCoarse ? 1.5 : 2.0);
 
   function resize() {
+    if (contextLost) return canvas.width / Math.max(1, canvas.height);
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     const w = Math.max(1, Math.floor((canvas.clientWidth || window.innerWidth) * dpr));
     const h = Math.max(1, Math.floor((canvas.clientHeight || window.innerHeight) * dpr));
@@ -275,7 +286,7 @@ export function createGL2(canvas, opts = {}) {
     return w / h;
   }
 
-  return { gl, resize };
+  return { gl, resize, isContextLost: () => contextLost };
 }
 
 // ---------------------------------------------------------------------------

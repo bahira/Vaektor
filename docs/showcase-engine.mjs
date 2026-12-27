@@ -851,6 +851,11 @@ function init3DEngine() {
   const tStart = performance.now();
 
   function frame() {
+    if (document.hidden) {
+      fpsLast = performance.now();
+      requestAnimationFrame(frame);
+      return;
+    }
     const now = performance.now();
     const t = (now - tStart) * 0.001;
     gridMat.uniforms.uTime.value = t;
@@ -1015,6 +1020,7 @@ function init2DFallbackStage(canvas) {
   resize();
   const tw = new Float64Array(6), p = new Float64Array(7);
   const draw = (ms) => {
+    if (document.hidden) { requestAnimationFrame(draw); return; }
     const t = ms * 0.001, W = canvas.width, H = canvas.height;
     ctx.fillStyle = '#070709';
     ctx.fillRect(0, 0, W, H);
