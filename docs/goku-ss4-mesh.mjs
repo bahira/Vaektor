@@ -478,6 +478,8 @@ const CEL_FRAG = `
   uniform vec3 uAuraColor;
   uniform float uAuraStrength;
   uniform float uTime;
+  uniform float uSssStrength;
+  uniform vec3 uSssColor;
 
   varying vec3 vNormalW;
   varying vec3 vPosW;
@@ -529,6 +531,16 @@ const CEL_FRAG = `
     vec3 col = mix(deepCol, shCol, deepBand);
     col = mix(col, baseCol, litBand);
 
+    // Subsurface Scattering (SSS): warm terminator scatter + backlit translucency
+    float ndv = clamp(dot(N, V), 0.0, 1.0);
+    float fresnel = 1.0 - ndv;
+    if (uSssStrength > 0.001) {
+      float sssBand = smoothstep(-0.22, 0.08, ndl) * (1.0 - smoothstep(0.08, 0.34, ndl));
+      vec3 backH = normalize(L + N * 0.45);
+      float sssBack = pow(clamp(dot(V, -backH), 0.0, 1.0), 2.8) * (0.35 + 0.65 * fresnel);
+      col += uSssColor * uSssStrength * (sssBand * 0.36 + sssBack * 0.52);
+    }
+
     // Crisp anime specular / hair halo band
     vec3 H = normalize(L + V);
     float spec = pow(max(dot(N, H), 0.0), uSpecPower);
@@ -536,12 +548,10 @@ const CEL_FRAG = `
     col += uHighlightColor * celSpec * 0.52;
 
     // Stylized backlight rim (razor edge only)
-    float ndv = clamp(dot(N, V), 0.0, 1.0);
-    float fresnel = 1.0 - ndv;
     float rimMask = smoothstep(0.72, 0.82, fresnel) * smoothstep(-0.08, 0.45, dot(N, normalize(uRimDir)));
     col += uHighlightColor * rimMask * uRimStrength * 0.42;
 
-    // Restrained Kamehameha Ki bounce light (scaled by uKiMul so jet-black hair stays black!)
+    // Restrained Kamehameha Ki bounce light + SSS Ki translucency (scaled by uKiMul so jet-black hair stays black!)
     vec3 toKi = uKiPos - vPosW;
     float dist = length(toKi);
     vec3 Lki = toKi / max(dist, 0.001);
@@ -550,6 +560,11 @@ const CEL_FRAG = `
     float kiEdge = smoothstep(0.62, 0.84, fresnel) * (0.25 + 0.75 * kiNdl);
     float kiPower = min(uKiStrength, 1.0) * atten * uKiMul;
     col += uKiColor * kiEdge * kiPower * 0.45;
+    if (uSssStrength > 0.001) {
+      vec3 kiBackH = normalize(Lki + N * 0.45);
+      float kiSss = pow(clamp(dot(V, -kiBackH), 0.0, 1.0), 2.5) * kiPower * 0.55;
+      col += mix(uSssColor, uKiColor, 0.35) * uSssStrength * kiSss;
+    }
 
     // Subtle SSJ4 aura rim glint
     float flicker = 0.80 + 0.20 * sin(uTime * 18.0 + vPosW.y * 9.0);
@@ -611,6 +626,8 @@ function createAnimeCelMaterial(shared, opts) {
       uUseTex: { value: opts.tex ? 1 : 0 },
       uFaceMaskZ: { value: opts.faceMaskZ ?? -10.0 },
       uTexMap: { value: opts.tex || null },
+      uSssStrength: { value: opts.sssStrength ?? 0.0 },
+      uSssColor: { value: new THREE.Color(opts.sssColor || '#ff522e') },
     },
     side: opts.doubleSide ? THREE.DoubleSide : THREE.FrontSide,
   });
@@ -1021,23 +1038,27 @@ export function buildGokuSSJ4() {
   const mouthGritTex = makeMouthGritTexture();
   const mouthRoarTex = makeMouthRoarTexture();
 
-  // Canonical Dragon Ball FighterZ / GT SSJ4 Palette (crisp cel contrast)
+  // Canonical Dragon Ball FighterZ / GT SSJ4 Palette (crisp cel contrast + Subsurface Scattering)
   const matFur = createAnimeCelMaterial(shared, {
     base: '#c41634', shadow: '#6d071b', deep: '#30020b', highlight: '#ff5274',
     specPower: 22, specStrength: 0.22, rimStrength: 0.58, furPattern: 1.0,
+    sssStrength: 0.52, sssColor: '#ff1638',
   });
   const matFurDeep = createAnimeCelMaterial(shared, {
     base: '#960c26', shadow: '#4f0413', deep: '#240108', highlight: '#e33258',
     specPower: 22, specStrength: 0.16, rimStrength: 0.52, furPattern: 1.0,
+    sssStrength: 0.44, sssColor: '#ff1638',
   });
   const matSkin = createAnimeCelMaterial(shared, {
     base: '#ecaf82', shadow: '#bc7248', deep: '#7d4123', highlight: '#ffdec2',
     specPower: 28, specStrength: 0.10, rimStrength: 0.34,
+    sssStrength: 0.68, sssColor: '#ff4f2b',
   });
   const matHead = createAnimeCelMaterial(shared, {
     base: '#ecaf82', shadow: '#bc7248', deep: '#7d4123', highlight: '#ffdec2',
     specPower: 28, specStrength: 0.08, rimStrength: 0.32,
     tex: faceTex, faceMaskZ: 0.032,
+    sssStrength: 0.68, sssColor: '#ff4f2b',
   });
   // FighterZ charcoal-black hair so individual sharp spikes & outlines pop cleanly!
   const matHair = createAnimeCelMaterial(shared, {
@@ -1047,10 +1068,12 @@ export function buildGokuSSJ4() {
   const matPants = createAnimeCelMaterial(shared, {
     base: '#d99116', shadow: '#874c08', deep: '#452202', highlight: '#ffd05c',
     specPower: 24, specStrength: 0.16, rimStrength: 0.42, clothFolds: 1.0,
+    sssStrength: 0.38, sssColor: '#ff9632',
   });
   const matSash = createAnimeCelMaterial(shared, {
     base: '#129bb5', shadow: '#084f69', deep: '#042533', highlight: '#5cdaf0',
     specPower: 26, specStrength: 0.24, rimStrength: 0.52, clothFolds: 1.0, doubleSide: true,
+    sssStrength: 0.38, sssColor: '#2de2ff',
   });
   const matWrist = createAnimeCelMaterial(shared, {
     base: '#1740a8', shadow: '#0a1f5c', deep: '#040e2e', highlight: '#5584ff',

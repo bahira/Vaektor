@@ -679,6 +679,7 @@ footer a:hover { color: var(--accent); }
             <button id="heroBenchBtn" class="act-btn primary" type="button">Run 16K Benchmark</button>
             <a class="act-btn" href="raw-webgl2-arena.html">16K Raw WebGL2 ↗</a>
             <a class="act-btn" href="goku-vs-biomech.html">Goku vs Bio-Mech ↗</a>
+            <a class="act-btn" href="naruto-vs-goku.html">Naruto vs Goku ↗</a>
             <a class="act-btn" href="goku-ss4.html">Goku SS4 3D ↗</a>
             <a class="act-btn" href="https://github.com/bahira/Vaektor">GitHub ↗</a>
           </div>
@@ -848,15 +849,15 @@ footer a:hover { color: var(--accent); }
       </div>
     </section>
 
-    <!-- ACT V: FLAGSHIP 3D SHOWCASE (5 LIVE DEMOS) -->
+    <!-- ACT V: FLAGSHIP 3D SHOWCASE (7 LIVE DEMOS) -->
     <section id="showcase" class="section">
       <div class="sec-meta">
-        <span>04 · Flagship Engine Demos (6 Live)</span>
-        <span class="right">4× Zero-Three.js Photoreal PBR/HDR + 2× Three.js r170 · Mobile-First</span>
+        <span>04 · Flagship Engine Demos (7 Live)</span>
+        <span class="right">4× Zero-Three.js Photoreal PBR/HDR/SSS + 3× Three.js r170 · Mobile-First</span>
       </div>
-      <h2 class="sec-title">Six Real-Time Engines.<br>One 11 KB WASM Core.</h2>
+      <h2 class="sec-title">Seven Real-Time Engines.<br>One 11 KB WASM Core.</h2>
       <p class="sec-lead">
-        Four zero-dependency Raw WebGL2 demos powered by <code>vaektor-gl2.mjs</code> (<strong>Volumetric Fog, half-res SSAO, Bokeh DoF, ACES Color Grading, GPU DQS Skeletal Rig, PBR Textures, Instanced Particles, Hitboxes, XPBD Cloth, Cook-Torrance GGX PBR, 4× MSAA HDR Bloom</strong>) alongside two Three.js r170 showcases with <strong>6 neural <code>ja-JP-KeitaNeural</code> voices, a 48.04 s Symphonic-Metal Boss OST (smart <code>0.46×</code> ducking), mobile-first HUDs (<code>5.8–17%</code>), and multi-touch pinch-to-zoom</strong>.
+        Four zero-dependency Raw WebGL2 demos powered by <code>vaektor-gl2.mjs</code> (<strong>Volumetric Fog, half-res SSAO, Bokeh DoF, ACES Color Grading, Subsurface Scattering (SSS), GPU DQS Skeletal Rig, PBR Textures, Instanced Particles, Hitboxes, XPBD Cloth, Cook-Torrance GGX PBR, 4× MSAA HDR Bloom</strong>) alongside three Three.js r170 showcases with <strong>10 neural <code>ja-JP-KeitaNeural</code> voices (6 Goku + 4 Naruto), a 48.04 s Symphonic-Metal Boss OST (smart ducking), mobile-first HUDs, and multi-touch controls</strong>.
       </p>
 
       <div class="showcase-grid">
@@ -868,9 +869,23 @@ footer a:hover { color: var(--accent); }
           <div class="showcase-bar">
             <div>
               <div class="showcase-title">Goku SSJ4 vs Bio-Mech 96J Colossus</div>
-              <div class="showcase-meta">Rainy-night Tokyo PBR · 224 chunks · 48 cars · 96 citizens · screaming JP + 48s OST · 5.8% mobile HUD</div>
+              <div class="showcase-meta">Rainy-night Tokyo PBR · 224 chunks · 48 cars · 96 citizens · SSS cel · screaming JP + 48s OST · 5.8% mobile HUD</div>
             </div>
             <span class="act-btn primary">Launch ↗</span>
+          </div>
+        </a>
+
+        <a class="showcase-frame" href="naruto-vs-goku.html">
+          <div class="showcase-media">
+            <img src="assets/demo-naruto-vs-goku.png" alt="Naruto vs Son Goku 2.5D fighting game powered by VÆKTOR SE(3) WASM with SSS Anime Cel Shader, Rasengan vs Kamehameha beam clash, and procedural PBR shrine">
+            <span class="showcase-tag">2.5D FIGHTER · ZERO-CDN · SSS + WASM SE(3)</span>
+          </div>
+          <div class="showcase-bar">
+            <div>
+              <div class="showcase-title">Naruto vs Son Goku · VÆKTOR Clash</div>
+              <div class="showcase-meta">Playable 2.5D fighter · SSS cel + backlit banners · 4 Naruto + 5 Goku JP screams · touch pad</div>
+            </div>
+            <span class="act-btn">Play ↗</span>
           </div>
         </a>
 
@@ -999,9 +1014,9 @@ footer a:hover { color: var(--accent); }
         </div>
         <div class="ledger-row">
           <span class="ledger-idx">08</span>
-          <span class="ledger-name">Depth PostFX, Tokyo PBR City &amp; Screaming JP</span>
-          <span class="ledger-desc">Volumetric fog, SSAO, bokeh DoF &amp; ACES color grading in <code>vaektor-gl2.mjs</code>; <code>655 SE(3)/F</code> rainy-night Tokyo city; <code>5.8–17%</code> mobile HUDs; 6 seiyuu-mastered <code>ja-JP-KeitaNeural</code> screams + 48.04 s Boss OST.</span>
-          <span class="ledger-stat">53/53 PASS · 7/7 DEMOS</span>
+          <span class="ledger-name">Depth PostFX, SSS, Tokyo PBR &amp; Screaming JP</span>
+          <span class="ledger-desc">Volumetric fog, SSAO, bokeh DoF, SSS &amp; ACES color grading in <code>vaektor-gl2.mjs</code>; SSS anime cel in <code>goku-ss4-mesh.mjs</code> &amp; <code>naruto-vs-goku</code>; <code>655 SE(3)/F</code> Tokyo city; mobile-first HUDs; 10 seiyuu-mastered <code>ja-JP-KeitaNeural</code> screams + 48.04 s Boss OST.</span>
+          <span class="ledger-stat">53/53 PASS · 8/8 DEMOS</span>
         </div>
       </div>
 

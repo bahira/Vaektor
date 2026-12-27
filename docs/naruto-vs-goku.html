@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>NARUTO VS SON GOKU — VÆKTOR CLASH (SE(3) WASM + SSS)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23120816'/%3E%3Ccircle cx='11' cy='16' r='8' fill='%23f97316'/%3E%3Ccircle cx='21' cy='16' r='8' fill='%23facc15'/%3E%3C/svg%3E">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.js",
+    "three/addons/": "./vendor/jsm/"
+  }
+}
+</script>
+<style>
+  :root {
+    --bg: #0c0610;
+    --panel: rgba(12, 8, 18, 0.78);
+    --line: rgba(255, 255, 255, 0.16);
+    --naruto: #fb923c;
+    --goku: #facc15;
+    --ki: #38bdf8;
+    --impact: Impact, "Arial Black", "Segoe UI Black", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; height: 100dvh; overflow: hidden;
+    background: var(--bg); color: #fff; font-family: system-ui, -apple-system, sans-serif;
+    -webkit-user-select: none; user-select: none; overscroll-behavior: none;
+  }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  .vignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 4;
+    background: radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.52));
+  }
+  .hidden { display: none !important; }
+
+  /* Floating Top Utilities */
+  .fab-bar {
+    position: fixed; top: calc(8px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right));
+    z-index: 40; display: flex; gap: 6px; align-items: center;
+  }
+  .fab {
+    text-decoration: none; cursor: pointer; font-family: var(--mono); font-size: 10px; font-weight: 800;
+    letter-spacing: 0.08em; text-transform: uppercase; color: #fff;
+    background: var(--panel); border: 1px solid var(--line); padding: 6px 9px; backdrop-filter: blur(10px);
+  }
+  .fab.on { border-color: #ff9a3c; color: #ffd19e; background: rgba(255, 120, 32, 0.22); }
+  .back-fab {
+    position: fixed; top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left));
+    z-index: 40;
+  }
+
+  /* Overlay Screens */
+  .overlay {
+    position: fixed; inset: 0; z-index: 30;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: calc(18px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+    background: linear-gradient(180deg, rgba(8,4,14,0.72), rgba(10,5,16,0.42) 50%, rgba(8,4,14,0.82));
+    overflow-y: auto; text-align: center;
+  }
+  .overlay.solid { background: rgba(8, 4, 14, 0.78); backdrop-filter: blur(4px); }
+  #scrTitle { justify-content: flex-start; padding-top: calc(11vh + env(safe-area-inset-top)); background: linear-gradient(180deg, rgba(8,4,14,0.82), rgba(10,5,16,0.18) 52%, rgba(8,4,14,0.72)); }
+  .eyebrow {
+    font-family: var(--mono); font-size: clamp(10px, 1.5vw, 13px); letter-spacing: 0.34em;
+    color: rgba(255,255,255,0.78); text-transform: uppercase; margin-bottom: 10px;
+  }
+  .hero-title {
+    font-family: var(--impact); font-size: clamp(2.4rem, 8.8vw, 6.4rem); line-height: 0.96;
+    letter-spacing: 0.04em; text-transform: uppercase; display: flex; flex-wrap: wrap;
+    justify-content: center; align-items: center; gap: 0.24em;
+  }
+  .t-naruto { background: linear-gradient(180deg, #fde68a, #f97316); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 6px 0 rgba(0,0,0,0.88)); }
+  .t-vs { font-size: 0.56em; color: #fff; text-shadow: 0 5px 0 #000; }
+  .t-goku { background: linear-gradient(180deg, #fef9c3, #eab308); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 6px 0 rgba(0,0,0,0.88)); }
+  .press-start {
+    margin-top: 22px; font-family: var(--impact); font-size: clamp(1.1rem, 2.8vw, 1.8rem);
+    letter-spacing: 0.14em; color: #fff; text-shadow: 0 3px 0 #000; animation: pulse 1.2s ease-in-out infinite; cursor: pointer;
+  }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+  .sub-note { margin-top: 12px; font-family: var(--mono); font-size: 10px; color: rgba(255,255,255,0.58); max-width: 560px; }
+
+  .sec-h { font-family: var(--impact); font-size: clamp(1.8rem, 4.5vw, 3.4rem); letter-spacing: 0.06em; margin-bottom: 18px; text-shadow: 0 4px 0 #000; }
+  .mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 780px; }
+  @media (min-width: 720px) { .mode-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; } }
+  .mode-card {
+    cursor: pointer; text-align: left; color: #fff; background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.18); border-radius: 10px; padding: 14px; transition: 0.15s;
+  }
+  .mode-card:hover { border-color: #fb923c; background: rgba(249,115,22,0.16); transform: translateY(-2px); }
+  .mode-card h3 { font-family: var(--impact); font-size: 1.4rem; letter-spacing: 0.05em; }
+  .mode-card p { font-size: 12px; color: rgba(255,255,255,0.72); margin-top: 4px; }
+  .keys-hint {
+    margin-top: 16px; font-family: var(--mono); font-size: 10px; color: rgba(255,255,255,0.68);
+    background: rgba(0,0,0,0.45); border: 1px solid var(--line); padding: 8px 12px; border-radius: 6px; max-width: 780px;
+  }
+
+  .char-grid { display: grid; grid-template-columns: 1fr; gap: 14px; width: 100%; max-width: 760px; }
+  @media (min-width: 560px) { .char-grid { grid-template-columns: 1fr 1fr; } }
+  .char-card {
+    position: relative; overflow: hidden; cursor: pointer; min-height: 280px; text-align: left;
+    border: 2px solid rgba(255,255,255,0.28); border-radius: 14px; background: #0b070f; color: #fff;
+    transition: 0.16s;
+  }
+  .char-card:hover { border-color: #fff; transform: scale(1.02); }
+  .char-bg { position: absolute; inset: 0; background-size: cover; background-position: 50% 18%; }
+  .char-scrim { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, rgba(0,0,0,0.92)); }
+  .char-info { position: absolute; inset: auto 0 0 0; padding: 16px; }
+  .char-info h3 { font-family: var(--impact); font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: 0.05em; }
+  .char-info p { font-size: 11px; color: rgba(255,255,255,0.82); margin-top: 4px; }
+
+  .diff-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .btn {
+    cursor: pointer; font-family: var(--impact); font-size: 1.25rem; letter-spacing: 0.08em;
+    color: #fff; background: rgba(255,255,255,0.08); border: 2px solid rgba(255,255,255,0.24);
+    padding: 10px 22px; border-radius: 8px;
+  }
+  .btn.pri { background: linear-gradient(90deg, #f97316, #facc15); color: #12080a; border-color: transparent; }
+  .btn:hover { border-color: #fb923c; }
+
+  .pause-box {
+    width: min(320px, 94vw); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 9px;
+  }
+  .pause-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; padding: 3px 0; }
+
+  /* In-Fight Arcade HUD */
+  #hud { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+  #dimBg { position: absolute; inset: 0; background: rgba(0,0,0,0.52); opacity: 0; transition: opacity 0.25s; }
+  .top-hud {
+    position: absolute; top: calc(40px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left));
+    right: calc(8px + env(safe-area-inset-right)); display: flex; align-items: flex-start; gap: 8px;
+  }
+  .side { flex: 1; display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+  .side.right { flex-direction: row-reverse; }
+  .portrait {
+    width: clamp(38px, 6vw, 66px); height: clamp(38px, 6vw, 66px); flex: 0 0 auto;
+    border-radius: 50%; border: 2px solid #fb923c; background-color: #09060c; background-size: 260%; background-repeat: no-repeat;
+  }
+  .side.right .portrait { border-color: #facc15; }
+  .bars { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .meta-line { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; min-width: 0; }
+  .side.right .meta-line { flex-direction: row-reverse; }
+  .fname { font-family: var(--impact); font-size: clamp(12px, 2vw, 20px); letter-spacing: 0.05em; text-shadow: 0 2px 0 #000; white-space: nowrap; }
+  .fform { font-family: var(--mono); font-size: 9px; color: #7dd3fc; letter-spacing: 0.08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 520px) { .fform { display: none; } }
+  .pips { margin-left: auto; display: flex; gap: 4px; }
+  .side.right .pips { margin-left: 0; margin-right: auto; }
+  .pip { width: 10px; height: 10px; transform: rotate(45deg); border: 1px solid #fff; background: rgba(255,255,255,0.16); }
+  .pip.won { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
+  .hp-wrap { position: relative; height: clamp(12px, 2.2vw, 22px); border: 2px solid rgba(255,255,255,0.85); background: rgba(0,0,0,0.72); overflow: hidden; transform: skewX(-12deg); }
+  .side.right .hp-wrap { transform: skewX(12deg); }
+  .hp-ghost, .hp-fill { position: absolute; inset: 0; transform-origin: right; }
+  .side.right .hp-ghost, .side.right .hp-fill { transform-origin: left; }
+  .hp-ghost { background: #ef4444; }
+  .hp-fill { background: linear-gradient(90deg, #f97316, #fde047); }
+  .side.right .hp-fill { background: linear-gradient(90deg, #fde047, #eab308); }
+  .ki-wrap { position: relative; height: 7px; width: 62%; margin-top: 3px; border: 1px solid rgba(125,211,252,0.7); background: rgba(0,0,0,0.68); overflow: hidden; }
+  .side.right .ki-wrap { align-self: flex-end; }
+  .ki-fill { position: absolute; inset: 0; background: linear-gradient(90deg, #0284c7, #bae6fd); transform-origin: right; }
+  .side.right .ki-fill { transform-origin: left; }
+  .ki-max { position: absolute; inset: 0; background: rgba(255,255,255,0.7); opacity: 0; animation: pulse 0.5s infinite; }
+  .combo { margin-top: 6px; opacity: 0; transition: opacity 0.15s; }
+  .side.right .combo { text-align: right; }
+  .combo-n { font-family: var(--impact); font-size: clamp(1.2rem, 3.2vw, 2.8rem); font-style: italic; text-shadow: 0 3px 0 #000; }
+  .combo-d { font-family: var(--mono); font-size: 10px; color: #fcd34d; }
+
+  .timer-box { text-align: center; min-width: 54px; }
+  #timer { font-family: var(--impact); font-size: clamp(1.4rem, 3.8vw, 3rem); line-height: 1; text-shadow: 0 3px 0 #000; }
+  .tm-lbl { font-family: var(--mono); font-size: 8px; letter-spacing: 0.24em; color: rgba(255,255,255,0.6); }
+
+  #ann { position: absolute; inset: 34% 0 auto 0; text-align: center; opacity: 0; }
+  #annText { font-family: var(--impact); font-size: clamp(2.2rem, 8vw, 5.6rem); letter-spacing: 0.08em; text-shadow: 0 6px 0 #000, 0 0 24px rgba(0,0,0,0.9); }
+
+  #cutIn {
+    position: absolute; left: -10%; right: -10%; top: 28%; height: clamp(92px, 20vh, 180px);
+    background: linear-gradient(90deg, #000, #1e293b, #000); border-block: 3px solid #fff;
+    overflow: hidden; opacity: 0;
+  }
+  #cutImg { position: absolute; inset: 0 auto 0 0; width: 45%; background-size: cover; background-position: 50% 18%; mix-blend-mode: screen; }
+  #cutName { position: absolute; inset: 50% 0 auto 0; transform: translateY(-50%); text-align: center; font-family: var(--impact); font-size: clamp(1.8rem, 6vw, 4.4rem); letter-spacing: 0.12em; text-shadow: 0 0 20px #38bdf8, 0 5px 0 #000; }
+
+  #moveCall { position: absolute; bottom: 18%; left: 50%; transform: translateX(-50%); opacity: 0; white-space: nowrap; }
+  #moveCallText { font-family: var(--impact); font-size: clamp(1.2rem, 3.6vw, 2.4rem); letter-spacing: 0.12em; text-shadow: 0 4px 0 #000; }
+  #fpsVal { position: absolute; right: 10px; bottom: calc(6px + env(safe-area-inset-bottom)); font-family: var(--mono); font-size: 9px; color: rgba(255,255,255,0.52); }
+
+  /* Mobile Virtual Touch Controls */
+  #touchPad {
+    position: fixed; inset: auto 0 calc(8px + env(safe-area-inset-bottom)) 0; z-index: 25;
+    display: flex; justify-content: space-between; align-items: flex-end; padding: 0 12px; pointer-events: none;
+  }
+  .stick {
+    pointer-events: auto; position: relative; width: 112px; height: 112px; border-radius: 50%;
+    background: rgba(255,255,255,0.08); border: 2px solid rgba(255,255,255,0.22); touch-action: none;
+  }
+  .knob {
+    position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px;
+    border-radius: 50%; background: rgba(255,255,255,0.38); border: 2px solid #fff; pointer-events: none;
+  }
+  .pad-cluster { pointer-events: auto; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  .pad-row { display: flex; gap: 5px; }
+  .pbtn {
+    width: 44px; height: 44px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.55);
+    background: rgba(12,8,18,0.68); color: #fff; font-family: var(--impact); font-size: 13px; touch-action: none;
+  }
+  .pbtn.sm { width: auto; height: 28px; border-radius: 14px; padding: 0 9px; font-family: var(--mono); font-size: 9px; font-weight: 800; }
+  .pbtn.active { transform: scale(0.92); background: rgba(255,154,60,0.45); border-color: #fde047; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div class="vignette"></div>
+
+<a class="fab back-fab" href="index.html">← VÆKTOR</a>
+<div id="fabBar" class="fab-bar">
+  <button id="btnSSS" class="fab on" type="button">SSS</button>
+  <button id="btnPause" class="fab" type="button">⏸</button>
+</div>
+
+<!-- TITLE -->
+<div id="scrTitle" class="overlay">
+  <div class="eyebrow">VÆKTOR CLASH · 2.5D SE(3) WASM + SSS</div>
+  <h1 class="hero-title"><span class="t-naruto">NARUTO</span><span class="t-vs">VS</span><span class="t-goku">SON GOKU</span></h1>
+  <div class="press-start">JOUER · APPUYEZ SUR ENTRÉE</div>
+  <div class="sub-note">16-joint SE(3) skeleton (exp/log + 2-bone IK sur vaektor.wasm 11 054 B) · Shader Anime SSS · Voix JP + OST</div>
+</div>
+
+<!-- MODE SELECT -->
+<div id="scrMode" class="overlay solid hidden">
+  <h2 class="sec-h">CHOISISSEZ UN MODE</h2>
+  <div class="mode-grid">
+    <button class="mode-card" data-mode="cpu" type="button"><h3>VS CPU</h3><p>Arcade 3 niveaux contre l'IA</p></button>
+    <button class="mode-card" data-mode="versus" type="button"><h3>2 JOUEURS</h3><p>Duel local clavier ou manettes</p></button>
+    <button class="mode-card" data-mode="training" type="button"><h3>ENTRAÎNEMENT</h3><p>Ki &amp; vie infinis</p></button>
+    <button class="mode-card" data-mode="demo" type="button"><h3>DÉMO IA</h3><p>Spectateur Naruto vs Goku</p></button>
+  </div>
+  <div class="keys-hint">J1 : WASD bouger · J/K coups · U spécial (Rasengan/Kamehameha) · I technique (25 ki) · O ultime (100 ki) · T transfo (40 ki) · Y ki · L garde · Shift dash</div>
+</div>
+
+<!-- CHARACTER SELECT -->
+<div id="scrSelect" class="overlay solid hidden">
+  <h2 id="selectTitle" class="sec-h">JOUEUR 1 — CHOISISSEZ</h2>
+  <div class="char-grid">
+    <button class="char-card" data-char="naruto" type="button">
+      <div class="char-bg" style="background-image:url(./assets/nvg-naruto.webp)"></div>
+      <div class="char-scrim"></div>
+      <div class="char-info"><h3 class="t-naruto">NARUTO</h3><p>Rasengan · Multiclonage · Rasenshuriken · Mode Kurama</p></div>
+    </button>
+    <button class="char-card" data-char="goku" type="button">
+      <div class="char-bg" style="background-image:url(./assets/nvg-goku.webp)"></div>
+      <div class="char-scrim"></div>
+      <div class="char-info"><h3 class="t-goku">SON GOKU</h3><p>Kamehameha · Déplacement Instantané · SSJ / SSB</p></div>
+    </button>
+  </div>
+</div>
+
+<!-- DIFFICULTY -->
+<div id="scrDiff" class="overlay solid hidden">
+  <h2 class="sec-h">DIFFICULTÉ</h2>
+  <div class="diff-row">
+    <button class="btn" data-diff="0" type="button">FACILE</button>
+    <button class="btn pri" data-diff="1" type="button">NORMAL</button>
+    <button class="btn" data-diff="2" type="button">DIFFICILE</button>
+  </div>
+</div>
+
+<!-- PAUSE -->
+<div id="scrPause" class="overlay solid hidden">
+  <div class="pause-box">
+    <h2 class="sec-h" style="margin-bottom:6px">PAUSE</h2>
+    <button id="btnResume" class="btn pri" type="button">Reprendre</button>
+    <button id="btnRestart" class="btn" type="button">Recommencer</button>
+    <button id="btnMenu" class="btn" type="button">Menu Principal</button>
+    <label class="pause-row">Volume <input id="rngVol" type="range" min="0" max="1" step="0.05" value="0.72"></label>
+    <label class="pause-row">Subsurface Scattering (SSS) <input id="chkSSS" type="checkbox" checked></label>
+    <label class="pause-row">Hitboxes SE(3) <input id="chkHit" type="checkbox"></label>
+    <label class="pause-row">Musique OST <input id="chkMusic" type="checkbox" checked></label>
+    <label class="pause-row">Voix JP <input id="chkVoice" type="checkbox" checked></label>
+    <label class="pause-row">Qualité <select id="selQual"><option value="high">Haute</option><option value="medium">Moyenne</option><option value="low">Basse</option></select></label>
+  </div>
+</div>
+
+<!-- RESULT -->
+<div id="scrResult" class="overlay solid hidden">
+  <h2 id="resTitle" class="sec-h">VICTOIRE</h2>
+  <p id="resSub" class="sub-note" style="margin-bottom:18px"></p>
+  <div class="diff-row">
+    <button id="btnRematch" class="btn pri" type="button">REVANCHE</button>
+    <button id="btnBackMenu" class="btn" type="button">MENU</button>
+  </div>
+</div>
+
+<!-- IN-FIGHT HUD -->
+<div id="hud" class="hidden">
+  <div id="dimBg"></div>
+  <div class="top-hud">
+    <div class="side">
+      <div id="por0" class="portrait"></div>
+      <div class="bars">
+        <div class="meta-line"><span id="nm0" class="fname">NARUTO</span><span id="fm0" class="fform"></span><div class="pips"><span id="pip00" class="pip"></span><span id="pip01" class="pip"></span></div></div>
+        <div class="hp-wrap"><div id="gh0" class="hp-ghost"></div><div id="hp0" class="hp-fill"></div></div>
+        <div class="ki-wrap"><div id="ki0" class="ki-fill"></div><div id="kiw0" class="ki-max"></div></div>
+        <div id="cb0" class="combo"><div id="cn0" class="combo-n"></div><div id="cd0" class="combo-d"></div></div>
+      </div>
+    </div>
+    <div class="timer-box"><div id="timer">60</div><div class="tm-lbl">VÆKTOR</div></div>
+    <div class="side right">
+      <div id="por1" class="portrait"></div>
+      <div class="bars">
+        <div class="meta-line"><span id="nm1" class="fname">SON GOKU</span><span id="fm1" class="fform"></span><div class="pips"><span id="pip10" class="pip"></span><span id="pip11" class="pip"></span></div></div>
+        <div class="hp-wrap"><div id="gh1" class="hp-ghost"></div><div id="hp1" class="hp-fill"></div></div>
+        <div class="ki-wrap"><div id="ki1" class="ki-fill"></div><div id="kiw1" class="ki-max"></div></div>
+        <div id="cb1" class="combo"><div id="cn1" class="combo-n"></div><div id="cd1" class="combo-d"></div></div>
+      </div>
+    </div>
+  </div>
+  <div id="ann"><div id="annText"></div></div>
+  <div id="cutIn"><div id="cutImg"></div><div id="cutName"></div></div>
+  <div id="moveCall"><div id="moveCallText"></div></div>
+  <div id="fpsVal"></div>
+</div>
+
+<!-- TOUCH GAMEPAD -->
+<div id="touchPad" class="hidden">
+  <div id="touchStick" class="stick"><div id="stickKnob" class="knob"></div></div>
+  <div class="pad-cluster">
+    <div class="pad-row">
+      <button class="pbtn sm" data-pad="dash" type="button">DASH</button>
+      <button class="pbtn sm" data-pad="charge" type="button">KI</button>
+      <button class="pbtn sm" data-pad="transform" type="button">FORME</button>
+    </div>
+    <div class="pad-row">
+      <button class="pbtn" data-pad="light" type="button" style="border-color:#fb923c">L</button>
+      <button class="pbtn" data-pad="heavy" type="button" style="border-color:#ef4444">H</button>
+      <button class="pbtn" data-pad="sp1" type="button" style="border-color:#38bdf8">S1</button>
+    </div>
+    <div class="pad-row">
+      <button class="pbtn" data-pad="sp2" type="button" style="border-color:#a78bfa">S2</button>
+      <button class="pbtn" data-pad="block" type="button" style="border-color:#94a3b8">◈</button>
+      <button class="pbtn" data-pad="ult" type="button" style="border-color:#fde047">ULT</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="./naruto-vs-goku/app.mjs"></script>
+</body>
+</html>

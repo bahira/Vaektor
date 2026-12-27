@@ -429,16 +429,16 @@ function renderFrame(dt) {
   // Rotating brushed-gold halo torus framing the guardian cleanly behind the cape
   haloRenderer.draw(cam, texTitanium, { ...lState, pose: simData.haloPose, normalScale: 0.45, tint: [0.95, 0.80, 0.54], rimCol: [1.0, 0.58, 0.24], emissive: [0.12, 0.06, 0.02] });
 
-  // Orbiting Armored Drone (OBB) & Plasma Orb (Sphere)
+  // Orbiting Armored Drone (OBB) & Plasma Orb (Sphere with radiant SSS!)
   droneRenderer.draw(cam, texCarbon, { ...lState, pose: simData.dronePose, normalScale: 0.7, tint: [1.0, 1.05, 1.12], rimCol: [0.0, 0.90, 0.66], emissive: [0.01, 0.08, 0.07] });
-  orbRenderer.draw(cam, texTitanium, { ...lState, pose: simData.orbPose, normalScale: 0.35, tint: [1.0, 0.48, 0.34], rimCol: [1.0, 0.35, 0.22], emissive: [0.58, 0.14, 0.06] });
+  orbRenderer.draw(cam, texTitanium, { ...lState, pose: simData.orbPose, normalScale: 0.35, tint: [1.0, 0.48, 0.34], rimCol: [1.0, 0.35, 0.22], emissive: [0.58, 0.14, 0.06], sss: 1.15, sssCol: [1.0, 0.42, 0.18] });
 
-  // 10-Bone Skeletal Rig rendered with GPU Dual-Quaternion Skinning (1 draw call!)
-  rigRenderer.draw(cam, rigDQs, texTitanium, { ...lState, normalScale: 0.55, tint: [0.82, 0.86, 0.92], rimCol: [0.0, 0.86, 0.62], uvScale: 1.0 });
+  // 10-Bone Skeletal Rig rendered with GPU Dual-Quaternion Skinning + subtle SSS (1 draw call!)
+  rigRenderer.draw(cam, rigDQs, texTitanium, { ...lState, normalScale: 0.55, tint: [0.82, 0.86, 0.92], rimCol: [0.0, 0.86, 0.62], uvScale: 1.0, sss: 0.24, sssCol: [0.18, 0.92, 0.72] });
 
-  // XPBD Crimson-Gold Velvet Silk Cape (dynamic vertices + double-sided sheen!)
+  // XPBD Crimson-Gold Velvet Silk Cape (dynamic vertices + double-sided sheen + translucent SSS!)
   if (state.cloth) {
-    clothRenderer.draw(cam, texCloth, { ...lState, pose: [1, 0, 0, 0, 0, 0, 0], sheen: 0.86, doubleSided: true, rimCol: [1.0, 0.48, 0.22], normalScale: 0.55 });
+    clothRenderer.draw(cam, texCloth, { ...lState, pose: [1, 0, 0, 0, 0, 0, 0], sheen: 0.86, doubleSided: true, rimCol: [1.0, 0.48, 0.22], normalScale: 0.55, sss: 0.92, sssCol: [1.0, 0.16, 0.12] });
   }
 
   // GPU Instanced Soft HDR Particles (1 draw call!)

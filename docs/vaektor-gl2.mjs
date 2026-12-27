@@ -2409,6 +2409,9 @@ const PBR_TEX_FS = `#version 300 es
   uniform float uSheen;
   uniform float uDoubleSided;
   uniform vec3 uEmissive;
+  uniform float uSss;
+  uniform vec3 uSssCol;
+  uniform float uSssDistort;
 
   out vec4 fragColor;
 
@@ -2430,7 +2433,8 @@ const PBR_TEX_FS = `#version 300 es
     float d2 = max(dot(L, L), 1.0);
     L *= inversesqrt(d2);
     vec3 H = normalize(V + L);
-    float NdotL = max(dot(N, L), 0.0);
+    float rawNdl = dot(N, L);
+    float NdotL = max(rawNdl, 0.0);
     float NdotV = max(dot(N, V), 0.0);
     float NdotH = max(dot(N, H), 0.0);
     float D = distGGX(NdotH, rough);
@@ -2439,9 +2443,18 @@ const PBR_TEX_FS = `#version 300 es
     vec3 spec = (D * G * F) / max(4.0 * NdotV * NdotL, 1e-4);
     vec3 kD = (1.0 - F) * (1.0 - metal);
     vec3 radiance = Lcol * (18.0 / d2);
-    // Velvet/cloth grazing sheen + subtle wrap subsurface
+    // Velvet/cloth grazing sheen
     vec3 sheenTerm = uSheen > 0.01 ? (albedo * 1.45 + vec3(0.25)) * pow(1.0 - NdotV, 3.0) * uSheen * (0.25 + 0.75 * NdotL) : vec3(0.0);
-    return (kD * albedo / PI + spec + sheenTerm) * radiance * NdotL;
+    vec3 direct = (kD * albedo / PI + spec + sheenTerm) * radiance * NdotL;
+    // Physically inspired Subsurface Scattering: wrapped terminator band + backlit view translucency
+    if (uSss > 0.001) {
+      float wrapNdl = clamp((rawNdl + 0.45) / 1.45, 0.0, 1.0);
+      float termScatter = smoothstep(-0.35, 0.15, rawNdl) * (1.0 - smoothstep(0.10, 0.55, rawNdl)) * 0.42;
+      vec3 backH = normalize(L + N * uSssDistort);
+      float backScatter = pow(clamp(dot(V, -backH), 0.0, 1.0), 3.0) * 0.85;
+      direct += uSssCol * uSss * (termScatter + backScatter + wrapNdl * 0.18) * radiance * (1.0 - metal);
+    }
+    return direct;
   }
 
   void main() {
@@ -2559,6 +2572,7 @@ export function createTexturedMesh(gl, mesh, opts = {}) {
   const uCam = U('uCamPos'), uTint = U('uTint'), uKPos = U('uKeyPos'), uKCol = U('uKeyCol');
   const uFPos = U('uFillPos'), uFCol = U('uFillCol'), uRim = U('uRimCol');
   const uUvS = U('uUvScale'), uNrmS = U('uNormalScale'), uSheen = U('uSheen'), uDS = U('uDoubleSided'), uEm = U('uEmissive');
+  const uSss = U('uSss'), uSssCol = U('uSssCol'), uSssDist = U('uSssDistort');
 
   return {
     updateVertices(positions, normals) {
@@ -2595,6 +2609,9 @@ export function createTexturedMesh(gl, mesh, opts = {}) {
       gl.uniform1f(uSheen, state.sheen ?? 0.0);
       gl.uniform1f(uDS, ds ? 1.0 : 0.0);
       gl.uniform3fv(uEm, state.emissive ?? [0, 0, 0]);
+      gl.uniform1f(uSss, state.sss ?? 0.0);
+      gl.uniform3fv(uSssCol, state.sssCol ?? [1.0, 0.28, 0.14]);
+      gl.uniform1f(uSssDist, state.sssDistort ?? 0.45);
       gl.drawElements(gl.TRIANGLES, idxCount, idxType, 0);
       if (ds) gl.enable(gl.CULL_FACE);
     },
@@ -2696,6 +2713,7 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
   const uCam = U('uCamPos'), uTint = U('uTint'), uKPos = U('uKeyPos'), uKCol = U('uKeyCol');
   const uFPos = U('uFillPos'), uFCol = U('uFillCol'), uRim = U('uRimCol');
   const uUvS = U('uUvScale'), uNrmS = U('uNormalScale'), uSheen = U('uSheen'), uDS = U('uDoubleSided'), uEm = U('uEmissive');
+  const uSss = U('uSss'), uSssCol = U('uSssCol'), uSssDist = U('uSssDistort');
 
   return {
     draw(cam, skinDualQuats, texBundle, state = {}) {
@@ -2728,6 +2746,9 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
       gl.uniform1f(uSheen, state.sheen ?? 0.0);
       gl.uniform1f(uDS, 0.0);
       gl.uniform3fv(uEm, state.emissive ?? [0, 0, 0]);
+      gl.uniform1f(uSss, state.sss ?? 0.0);
+      gl.uniform3fv(uSssCol, state.sssCol ?? [1.0, 0.28, 0.14]);
+      gl.uniform1f(uSssDist, state.sssDistort ?? 0.45);
       gl.drawElements(gl.TRIANGLES, mesh.indices.length, idxType, 0);
     },
     dispose() {
