@@ -103,7 +103,7 @@ function createMcpClient({ framed = false, extraHeaders = [] } = {}) {
   return { request, batchRequest, notify, close };
 }
 
-test('vaektor-mcp 2025-06-18 NDJSON: 27 tools, 10 resources, 5 prompts, batch, structured errors', async () => {
+test('vaektor-mcp 2025-06-18 NDJSON: 34 tools, 12 resources, 7 prompts, batch, structured errors', async () => {
   const client = createMcpClient({ framed: false });
   try {
     const init = await client.request('initialize', {
@@ -139,9 +139,9 @@ test('vaektor-mcp 2025-06-18 NDJSON: 27 tools, 10 resources, 5 prompts, batch, s
     assert.deepEqual(batchResp[0].result, {});
     assert.deepEqual(batchResp[1].result, { resourceTemplates: [] });
 
-    // 27 tools with annotations + outputSchema
+    // 34 tools with annotations + outputSchema
     const toolsList = await client.request('tools/list');
-    assert.equal(toolsList.result.tools.length, 27);
+    assert.equal(toolsList.result.tools.length, 34);
     for (const t of toolsList.result.tools) {
       assert.equal(typeof t.title, 'string');
       assert.equal(t.annotations?.readOnlyHint, true);
@@ -151,18 +151,18 @@ test('vaektor-mcp 2025-06-18 NDJSON: 27 tools, 10 resources, 5 prompts, batch, s
       assert.ok(t.outputSchema, `Missing outputSchema on ${t.name}`);
     }
 
-    // 10 resources
+    // 12 resources
     const resList = await client.request('resources/list');
-    assert.equal(resList.result.resources.length, 10);
+    assert.equal(resList.result.resources.length, 12);
     for (const r of resList.result.resources) {
       const read = await client.request('resources/read', { uri: r.uri });
       assert.equal(read.result.contents.length, 1);
       assert.ok(read.result.contents[0].text.length > 0, `Empty resource ${r.uri}`);
     }
 
-    // 5 prompts
+    // 7 prompts
     const promptList = await client.request('prompts/list');
-    assert.equal(promptList.result.prompts.length, 5);
+    assert.equal(promptList.result.prompts.length, 7);
     for (const p of promptList.result.prompts) {
       const got = await client.request('prompts/get', { name: p.name, arguments: {} });
       assert.equal(got.result.messages.length, 1);
@@ -438,6 +438,98 @@ test('vaektor-mcp 2025-06-18 NDJSON: 27 tools, 10 resources, 5 prompts, batch, s
     });
     assert.equal(cl.structuredContent.vertexCount, 9 * 7);
     assert.ok(cl.structuredContent.maxStretch < 0.25);
+
+    // 28. vaektor_camera_director
+    const cam = await call('vaektor_camera_director', {
+      op: 'cutscene',
+      t: 1.5,
+      isPortrait: true,
+      shots: [{ id: 's1', duration: 3, keyframes: [{ eye: [0, 3, 10], target: [0, 1, 0] }, { eye: [5, 4, 8], target: [0, 1, 0] }] }],
+    });
+    assert.equal(cam.structuredContent.shotId, 's1');
+    assert.equal(cam.structuredContent.pose.length, 7);
+    assert.equal(cam.structuredContent.active, true);
+
+    // 29. vaektor_world_layout
+    const worldSpec = {
+      bounds: { minX: -20, maxX: 20, minZ: -20, maxZ: 20 },
+      biomes: [{ id: 'snow', climate: 'tundra', rect: [-20, 20, -20, 20], priority: 1 }],
+      rooms: [{ id: 'vault', w: 10, d: 10, portals: [{ to: null, x: 0, z: 4 }] }],
+      overworldPortals: [{ to: 'vault', x: 0, z: -5 }],
+    };
+    const wVal = await call('vaektor_world_layout', { op: 'validate', spec: worldSpec });
+    assert.equal(wVal.structuredContent.valid, true);
+    const wPath = await call('vaektor_world_layout', { op: 'path', spec: worldSpec, fromRoom: null, toRoom: 'vault' });
+    assert.equal(wPath.structuredContent.reachable, true);
+    assert.equal(wPath.structuredContent.hops, 1);
+
+    // 30. vaektor_rpg_simulate
+    const rpgStrike = await call('vaektor_rpg_simulate', { op: 'strike', atk: 48, def: 8, risk: 15, chainStep: 1, rollHit: 0.1, rollCrit: 0.1 });
+    assert.equal(rpgStrike.structuredContent.hit, true);
+    const rpgWep = await call('vaektor_rpg_simulate', { op: 'weapon_progression', wxp: 350 });
+    assert.equal(rpgWep.structuredContent.rank, 4);
+    const rpgRank = await call('vaektor_rpg_simulate', { op: 'style_rank', score: 220 });
+    assert.equal(rpgRank.structuredContent.rank, 'SSS');
+    const rpgQuest = await call('vaektor_rpg_simulate', {
+      op: 'quest_step',
+      questSpec: { sideQuests: [{ id: 'q1', eventType: 'chest', need: 1, rewardGold: 100 }] },
+      events: [{ type: 'chest', id: 'c1' }],
+      claimQuestId: 'q1',
+    });
+    assert.equal(rpgQuest.structuredContent.claim.ok, true);
+
+    // 31. vaektor_glb_inspect (synthetic GLB 2.0 base64 + path traversal rejection)
+    const posBuf = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 2, 0]).buffer);
+    const idxBuf = Buffer.from(new Uint16Array([0, 1, 2, 0]).buffer); // 4th uint16 pads to 4-byte align
+    const binBuf = Buffer.concat([posBuf, idxBuf]);
+    const gltfJson = JSON.stringify({
+      asset: { version: '2.0', generator: 'vaektor-test' },
+      buffers: [{ byteLength: binBuf.byteLength }],
+      bufferViews: [
+        { buffer: 0, byteOffset: 0, byteLength: posBuf.byteLength },
+        { buffer: 0, byteOffset: posBuf.byteLength, byteLength: 6 },
+      ],
+      accessors: [
+        { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 2, 0] },
+        { bufferView: 1, componentType: 5123, count: 3, type: 'SCALAR' },
+      ],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    });
+    const jsonPadLen = (4 - (Buffer.byteLength(gltfJson, 'utf8') % 4)) % 4;
+    const jsonBuf = Buffer.from(gltfJson + ' '.repeat(jsonPadLen), 'utf8');
+    const totalLen = 12 + 8 + jsonBuf.byteLength + 8 + binBuf.byteLength;
+    const glb = Buffer.alloc(totalLen);
+    glb.writeUInt32LE(0x46546c67, 0);
+    glb.writeUInt32LE(2, 4);
+    glb.writeUInt32LE(totalLen, 8);
+    glb.writeUInt32LE(jsonBuf.byteLength, 12);
+    glb.writeUInt32LE(0x4e4f534a, 16);
+    jsonBuf.copy(glb, 20);
+    const binOff = 20 + jsonBuf.byteLength;
+    glb.writeUInt32LE(binBuf.byteLength, binOff);
+    glb.writeUInt32LE(0x004e4942, binOff + 4);
+    binBuf.copy(glb, binOff + 8);
+    const glbOk = await call('vaektor_glb_inspect', { base64: glb.toString('base64'), rigMode: 'auto' });
+    assert.equal(glbOk.structuredContent.vertCount, 3);
+    assert.equal(glbOk.structuredContent.triCount, 1);
+    assert.equal(glbOk.structuredContent.boneCount > 0, true);
+    const glbTrav = await call('vaektor_glb_inspect', { path: '../package.json' });
+    assert.equal(glbTrav.isError, true);
+
+    // 32. vaektor_mesh_generate
+    const mg = await call('vaektor_mesh_generate', { primitive: 'torus', segsU: 16, segsV: 8, includeObj: true });
+    assert.equal(mg.structuredContent.triCount, 16 * 8 * 2);
+    assert.ok(mg.structuredContent.obj.startsWith('# VÆKTOR Mesh'));
+
+    // 33. vaektor_particle_sim
+    const ps = await call('vaektor_particle_sim', { count: 48, steps: 10, floorY: 0, sampleLimit: 6, seed: 99 });
+    assert.ok(ps.structuredContent.activeCount > 0);
+    assert.ok(ps.structuredContent.sampleParticles.length <= 6);
+
+    // 34. vaektor_scene_scaffold
+    const scf = await call('vaektor_scene_scaffold', { template: 'hd2d-action-rpg', name: 'Chrono Spire', climates: ['desert', 'tundra'] });
+    assert.equal(scf.structuredContent.slug, 'chrono-spire');
+    assert.ok(scf.structuredContent.files.length >= 3);
   } finally {
     const { stderr } = await client.close();
     assert.equal(stderr, '');
@@ -465,7 +557,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   assert.ok(v.stdout.includes('3.12.0') && v.stdout.includes('2025-06-18'));
 
   const h = await execFileAsync(process.execPath, [SERVER_PATH, '--help']);
-  assert.ok(h.stdout.includes('Tools (27)'));
+  assert.ok(h.stdout.includes('Tools (34)'));
 
   const sc = await execFileAsync(process.execPath, [SERVER_PATH, '--selfcheck']);
   assert.equal(JSON.parse(sc.stdout).pass, true);
@@ -476,9 +568,9 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   const doc = await execFileAsync(process.execPath, [SETUP_PATH, '--doctor', '--json']);
   const report = JSON.parse(doc.stdout);
   assert.equal(report.pass, true);
-  assert.equal(report.counts.tools, 27);
-  assert.equal(report.counts.resources, 10);
-  assert.equal(report.counts.prompts, 5);
+  assert.equal(report.counts.tools, 34);
+  assert.equal(report.counts.resources, 12);
+  assert.equal(report.counts.prompts, 7);
   assert.equal(report.framing.multiHeaderContentLength, true);
   assert.ok(report.compactJsonSavings.savedPct > 25);
 });

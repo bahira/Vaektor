@@ -57,7 +57,35 @@ import {
   raycastHitbox,
   createClothGrid,
   stepCloth,
+  computeMeshBounds,
+  buildUVSphere,
+  buildTorus,
+  buildGrid,
+  buildCapsule,
+  buildBoxMesh,
+  exportOBJ,
+  createParticleSystem,
+  emitParticleBurst,
+  stepParticleSystem,
+  lookAtPose,
+  orbitCameraPose,
+  createShotTrack,
+  evalCutsceneDirector,
+  computeFollowCamera,
+  createWorldSpec,
+  sampleBiomeAt,
+  clampToWalkable,
+  findPortalPath,
+  validateWorldGraph,
+  evalStyleRank,
+  resolveTacticalStrike,
+  evalWeaponProgression,
+  createQuestState,
+  applyQuestEvent,
+  claimQuestReward,
+  generateSceneBlueprint,
 } from '../engine/index.mjs';
+import { parseGLB, computeAutoSkin } from '../docs/vaektor-glb.mjs';
 
 const SERVER_NAME = 'vaektor-mcp';
 const SERVER_VERSION = '3.12.0';
@@ -72,10 +100,11 @@ const LOG_LEVELS = new Set(['debug', 'info', 'notice', 'warning', 'error', 'crit
 let currentLogLevel = 'info';
 
 const SERVER_INSTRUCTIONS = [
-  'VÆKTOR v3.12.0 — Certified Float64 SE(3) Lie algebra MCP server backed by freestanding 0-import vaektor.wasm (11,054 B).',
+  'VÆKTOR v3.12.0 — Certified Float64 SE(3) Lie algebra & game-engine MCP server backed by freestanding 0-import vaektor.wasm (11,054 B).',
   'Conventions: twist=[rho_x,rho_y,rho_z,phi_x,phi_y,phi_z] (translation rho first, rotation rad phi second); pose=[qw,qx,qy,qz,tx,ty,tz] (scalar-first unit quat); 6x6 left Jacobian is row-major.',
   'Use vaektor_convert_pose to convert losslessly between vaektor [wxyz,t], xyzw (Three.js/glTF/ROS), Matrix4 (col/row-major), Euler (XYZ/ZYX), and axis-angle.',
   'Use vaektor_pipeline to chain up to 32 tool calls in one round-trip with $prev / $step[i].field references.',
+  'Game/scene builders: vaektor_camera_director, vaektor_world_layout, vaektor_rpg_simulate, vaektor_glb_inspect, vaektor_mesh_generate, vaektor_particle_sim, and vaektor_scene_scaffold mirror the 10 browser-verbatim docs/engine/*.mjs modules.',
   'Canonical half-turn sign is enforced at theta=pi (q == -q). Left Jacobian inverse guards theta=2*pi*k singularities (code: SINGULARITY_2PI).',
 ].join(' ');
 
@@ -107,6 +136,28 @@ const EXAMPLES_CATALOG_JSON = JSON.stringify({
     { name: 'Bio-Mech 96-Joint IK + S2 Memory', url: 'https://bahira.github.io/Vaektor/biomech-ik-s2.html' },
     { name: 'Son Goku SS4 Kamehameha (Three.js + Destruction)', url: 'https://bahira.github.io/Vaektor/goku-ss4.html' },
     { name: 'Son Goku SSJ4 vs Bio-Mech 96J Boss Battle (WASM SE(3))', url: 'https://bahira.github.io/Vaektor/goku-vs-biomech.html' },
+    { name: '10-Subsystem Native Engine Lab (Raw WebGL2 PBR/SSAO/DoF/SSS)', url: 'https://bahira.github.io/Vaektor/vaektor-engine-lab.html' },
+    { name: 'Naruto vs Son Goku (2.5D Fighter + SSS Anime Cel)', url: 'https://bahira.github.io/Vaektor/naruto-vs-goku.html' },
+    { name: 'Secret of Levier-IA · Édition Grand Monde (HD-2D Action RPG)', url: 'https://bahira.github.io/Vaektor/secret-of-levier-ia.html' },
+  ],
+}, null, 2);
+
+const GAME_SYSTEMS_JSON = JSON.stringify({
+  browserEngineModules: [
+    { file: 'docs/engine/cloth.mjs', mcpTools: ['vaektor_cloth_step'], summary: 'XPBD cloth grid simulation with wind gusts & sphere/OBB colliders' },
+    { file: 'docs/engine/hitboxes.mjs', mcpTools: ['vaektor_hitbox_check'], summary: 'SE(3) sphere/capsule/OBB collision detection & raycasting' },
+    { file: 'docs/engine/mesh-ops.mjs', mcpTools: ['vaektor_mesh_generate'], summary: 'UV sphere, torus, grid, capsule, box, smooth normals, tangents, subdivision, OBJ I/O' },
+    { file: 'docs/engine/particles.mjs', mcpTools: ['vaektor_particle_sim'], summary: 'Zero-alloc SoA particle burst simulation packed for WebGL2 upload' },
+    { file: 'docs/engine/procedural-textures.mjs', mcpTools: [], summary: '5 deterministic PBR texture sets (albedo/normal/roughness/metallic)' },
+    { file: 'docs/engine/skeletal-rig.mjs', mcpTools: ['vaektor_rig_evaluate'], summary: 'Hierarchical skeleton evaluation & GPU DQS mesh skinning' },
+    { file: 'docs/engine/camera-director.mjs', mcpTools: ['vaektor_camera_director'], summary: 'SE(3) lookAt/orbit/C² B-spline shot director & portrait-aware follow cam' },
+    { file: 'docs/engine/world-graph.mjs', mcpTools: ['vaektor_world_layout'], summary: 'Multi-biome world spec, rivers/bridges, barriers, rooms, BFS portal pathing & QA validator' },
+    { file: 'docs/engine/rpg-systems.mjs', mcpTools: ['vaektor_rpg_simulate'], summary: 'Tactical strikes, breakable parts, Style Rank D->SSS, evolving weapons, quests & sandbox-safe saves' },
+    { file: 'docs/engine/scene-blueprint.mjs', mcpTools: ['vaektor_scene_scaffold'], summary: 'Zero-CDN starter blueprints & QA checklists for new games or expansions' },
+  ],
+  standaloneWebGL2Modules: [
+    { file: 'docs/vaektor-gl2.mjs', resource: 'vaektor://gl2-engine', summary: 'Raw WebGL2 Cook-Torrance PBR, HDR Bloom, Volumetric Fog, SSAO, Bokeh DoF, SSS & ACES Color Grading' },
+    { file: 'docs/vaektor-glb.mjs', resource: 'vaektor://glb-engine', mcpTools: ['vaektor_glb_inspect'], summary: 'Zero-Three.js GLB 2.0 loader, auto-rigger (battle_pose/a_pose), GPU DQS & cel/PBR/ink renderer' },
   ],
 }, null, 2);
 
@@ -168,9 +219,23 @@ const RESOURCES = [
     relPath: 'docs/vaektor-gl2.mjs',
   },
   {
+    uri: 'vaektor://glb-engine',
+    name: 'Zero-Three.js GLB 2.0 + DQS Renderer',
+    description: 'Standalone GLB 2.0 binary parser, auto-rigger, GPU Dual-Quaternion Skinning, and cel/PBR/ink renderer (docs/vaektor-glb.mjs)',
+    mimeType: 'application/javascript',
+    relPath: 'docs/vaektor-glb.mjs',
+  },
+  {
+    uri: 'vaektor://game-systems',
+    name: 'Reusable Browser Game & Scene Modules',
+    description: 'Catalog mapping all 10 verbatim docs/engine/*.mjs modules plus WebGL2/GLB engines to MCP tools',
+    mimeType: 'application/json',
+    inlineText: GAME_SYSTEMS_JSON,
+  },
+  {
     uri: 'vaektor://examples',
     name: 'Examples & Live Demos Catalog',
-    description: 'Catalog of runnable CLI examples and live GitHub Pages demos',
+    description: 'Catalog of runnable CLI examples and all 9 live GitHub Pages demos',
     mimeType: 'application/json',
     inlineText: EXAMPLES_CATALOG_JSON,
   },
@@ -261,6 +326,48 @@ const PROMPTS = [
         '1. Call vaektor_info and vaektor_verify_selfcheck.',
         '2. Read resources vaektor://receipt and vaektor://claims.',
         '3. Confirm wasm.bytes === 11054, wasm.imports === 0, all 6 self-checks pass, and receipt SHA-256 matches.',
+      ].join('\n');
+    },
+  },
+  {
+    name: 'build_vaektor_game_scene',
+    description: 'Scaffold a new zero-CDN VÆKTOR game or WebGL2 showcase scene reusing docs/engine/*.mjs modules.',
+    arguments: [
+      { name: 'template', description: 'raw-webgl2-pbr | hd2d-action-rpg | arena-fighter | expand-existing', required: false },
+      { name: 'name', description: 'Display name of the game or scene', required: false },
+      { name: 'climates', description: 'Comma-separated climates (e.g. temperate,desert,tundra,volcano)', required: false },
+    ],
+    build(args) {
+      const tpl = args.template || 'hd2d-action-rpg';
+      const nm = args.name || 'New VÆKTOR Game';
+      const climates = args.climates || 'temperate,desert,tundra,volcano';
+      return [
+        `Design and build "${nm}" using VÆKTOR template "${tpl}" (climates: ${climates}).`,
+        '1. Read vaektor://game-systems to reuse all 10 verbatim docs/engine/*.mjs modules plus vaektor-gl2.mjs and vaektor-glb.mjs.',
+        `2. Call vaektor_scene_scaffold with template="${tpl}", name="${nm}", climates=${JSON.stringify(climates.split(',').map((s) => s.trim()).filter(Boolean))}.`,
+        '3. Validate world connectivity via vaektor_world_layout, cutscenes via vaektor_camera_director, combat/quests via vaektor_rpg_simulate, and GLB assets via vaektor_glb_inspect.',
+        '4. Preserve zero external CDNs, release/* untouched, mobile viewport-fit=cover, and ?scene=/?hud=0 QA hooks.',
+      ].join('\n');
+    },
+  },
+  {
+    name: 'expand_vaektor_world',
+    description: 'Expand an existing VÆKTOR game/demo (e.g. Secret of Levier-IA) with new biomes, dungeons, quests, or bosses.',
+    arguments: [
+      { name: 'targetGame', description: 'Repo path to expand (default docs/secret-of-levier-ia)', required: false },
+      { name: 'expansionType', description: 'biome | dungeon | questline | boss', required: false },
+      { name: 'areaName', description: 'Name of the new area, dungeon, or boss', required: false },
+    ],
+    build(args) {
+      const target = args.targetGame || 'docs/secret-of-levier-ia';
+      const kind = args.expansionType || 'dungeon';
+      const area = args.areaName || 'Astral Sanctum';
+      return [
+        `Plan and implement a "${kind}" expansion named "${area}" inside ${target}.`,
+        `1. Call vaektor_scene_scaffold with template="expand-existing", expansionTarget="${target}", name="${area}".`,
+        '2. Model the updated biome rects, barriers, rooms, and portal links and validate with vaektor_world_layout(op="validate" and op="path").',
+        '3. Balance new enemies/weapons/quests using vaektor_rpg_simulate and frame the reveal shot with vaektor_camera_director.',
+        '4. Verify zero regression on existing ?scene=... routes, desktop+mobile HUD overlap=0, and shift_left.py CI pass.',
       ].join('\n');
     },
   },
@@ -1133,6 +1240,243 @@ const TOOLS = [
     },
     outputSchema: { type: 'object', properties: { frames: { type: 'integer' }, ateTransRms: { type: 'number' }, ateTransMax: { type: 'number' }, peakTransFrame: { type: 'integer' }, ateRotRmsDeg: { type: 'number' }, rpeTransRms: { type: 'number' }, rpeRotRmsDeg: { type: 'number' } }, required: ['frames', 'ateTransRms', 'ateRotRmsDeg'] },
   },
+  {
+    name: 'vaektor_camera_director',
+    title: 'SE(3) Camera Director & Cutscene Spline',
+    description: 'Compute look-at/orbit poses, multi-shot CinemaScope C2 SE(3) B-spline cutscene frames (backed by vaektor.wasm exp/log), or portrait-aware 3rd-person follow cameras.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['look_at', 'orbit', 'cutscene', 'follow'] },
+        eye: vecSchema(3, 'Camera eye [x,y,z] (look_at)'),
+        target: vecSchema(3, 'Look target [x,y,z] (look_at)'),
+        up: vecSchema(3, 'World up vector [x,y,z] (default [0,1,0])'),
+        center: vecSchema(3, 'Orbit center [x,y,z] (orbit)'),
+        radius: { type: 'number', minimum: 0.01 },
+        azimuth: { type: 'number' },
+        elevation: { type: 'number' },
+        shots: { type: 'array', minItems: 1, items: { type: 'object' } },
+        t: { type: 'number', minimum: 0 },
+        leaderPos: vecSchema(3, 'Followed leader [x,y,z] (follow)'),
+        isPortrait: { type: 'boolean' },
+        portraitPullback: { type: 'number', minimum: 0.5, maximum: 4.0 },
+        dist: { type: 'number', minimum: 0.5 },
+        elev: { type: 'number' },
+        lookY: { type: 'number' },
+        lookZ: { type: 'number' },
+        corridorHalfWidth: { type: 'number', minimum: 0 },
+        override: { type: 'object' },
+      },
+      required: ['op'],
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { op: { type: 'string' }, pose: { type: 'array' } }, required: ['op'] },
+  },
+  {
+    name: 'vaektor_world_layout',
+    title: 'Multi-Biome World & Portal Graph QA',
+    description: 'Build and query declarative multi-biome worlds: sample terrain/climate/river height, clamp walkable coordinates, BFS portal pathfind across interiors/dungeons, and validate world graphs.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['sample', 'clamp', 'path', 'validate'] },
+        spec: { type: 'object', description: 'World spec matching createWorldSpec()' },
+        x: { type: 'number' },
+        z: { type: 'number' },
+        radius: { type: 'number', minimum: 0 },
+        roomId: { type: ['string', 'null'] },
+        openBarriers: { type: 'object' },
+        fromRoom: { type: ['string', 'null'] },
+        toRoom: { type: ['string', 'null'] },
+        ignoreLocked: { type: 'boolean' },
+      },
+      required: ['op', 'spec'],
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { op: { type: 'string' } }, required: ['op'] },
+  },
+  {
+    name: 'vaektor_rpg_simulate',
+    title: 'Action-RPG Combat, Weapon & Quest Simulator',
+    description: 'Deterministically simulate Battle Sphere tactical strikes (RISK/chain/breakable parts), Style Rank (D->SSS), evolving weapon mastery (WXP/Rank/Skills/Passives), and quest graph transitions.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['strike', 'weapon_progression', 'quest_step', 'style_rank'] },
+        atk: { type: 'number' },
+        def: { type: 'number' },
+        risk: { type: 'number', minimum: 0, maximum: 100 },
+        distance: { type: 'number', minimum: 0 },
+        range: { type: 'number', minimum: 0.5 },
+        part: { type: 'object' },
+        chainStep: { type: 'integer', minimum: 0 },
+        weaponRank: { type: 'integer', minimum: 1 },
+        critBonus: { type: 'number' },
+        rollHit: { type: 'number', minimum: 0, maximum: 1 },
+        rollCrit: { type: 'number', minimum: 0, maximum: 1 },
+        riskGain: { type: 'number' },
+        wxp: { type: 'number', minimum: 0 },
+        config: { type: 'object' },
+        score: { type: 'number', minimum: 0 },
+        questSpec: { type: 'object' },
+        state: { type: 'object' },
+        events: { type: 'array', items: { type: 'object' } },
+        claimQuestId: { type: 'string' },
+      },
+      required: ['op'],
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { op: { type: 'string' } }, required: ['op'] },
+  },
+  {
+    name: 'vaektor_glb_inspect',
+    title: 'GLB 2.0 Parser & Auto-Rig Inspector',
+    description: 'Inspect a binary glTF 2.0 (.glb) asset headless via docs/vaektor-glb.mjs (base64 or repo-jailed path, max 10 MiB): returns vertex/triangle counts, bounds, material flags, source skin or auto-rigged battle_pose/a_pose bone metadata.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        base64: { type: 'string', description: 'Base64-encoded GLB 2.0 bytes' },
+        path: { type: 'string', description: 'Repo-relative path to a .glb file (jailed inside Vaektor repo root)' },
+        rigMode: { type: 'string', enum: ['auto', 'a_pose', 'battle_pose'] },
+        forceAutoSkin: { type: 'boolean' },
+        normalize: { type: 'boolean' },
+        targetHeight: { type: 'number', minimum: 0.01 },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        vertCount: { type: 'integer' },
+        triCount: { type: 'integer' },
+        hasSourceNormals: { type: 'boolean' },
+        hasSourceSkin: { type: 'boolean' },
+        rigMode: { type: 'string' },
+        boneCount: { type: 'integer' },
+        boneNames: { type: 'array' },
+        bounds: { type: 'object' },
+        material: { type: ['object', 'null'] },
+        gltfMeta: { type: 'object' },
+      },
+      required: ['vertCount', 'triCount', 'rigMode', 'boneCount', 'bounds'],
+    },
+  },
+  {
+    name: 'vaektor_mesh_generate',
+    title: 'Procedural Mesh Primitive Generator',
+    description: 'Generate indexed 3D polygon primitives (sphere, torus, grid, capsule, box) with smooth normals, tangents, bounds, and optional Wavefront OBJ export.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        primitive: { type: 'string', enum: ['sphere', 'torus', 'grid', 'capsule', 'box'] },
+        radius: { type: 'number', minimum: 0.01 },
+        majorR: { type: 'number', minimum: 0.01 },
+        minorR: { type: 'number', minimum: 0.001 },
+        width: { type: 'number', minimum: 0.01 },
+        depth: { type: 'number', minimum: 0.01 },
+        halfHeight: { type: 'number', minimum: 0.01 },
+        size: vecSchema(3, 'Box [sx,sy,sz]'),
+        segsU: { type: 'integer', minimum: 3, maximum: 128 },
+        segsV: { type: 'integer', minimum: 2, maximum: 128 },
+        uvTile: { type: 'number', minimum: 0.01 },
+        name: { type: 'string' },
+        includeObj: { type: 'boolean' },
+      },
+      required: ['primitive'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        primitive: { type: 'string' },
+        vertCount: { type: 'integer' },
+        triCount: { type: 'integer' },
+        bounds: { type: 'object' },
+        obj: { type: 'string' },
+      },
+      required: ['primitive', 'vertCount', 'triCount', 'bounds'],
+    },
+  },
+  {
+    name: 'vaektor_particle_sim',
+    title: 'SoA Particle Burst Simulator',
+    description: 'Run deterministic zero-alloc SoA particle burst simulation (gravity, drag, turbulence, floor bounce, radial forces) and return active count, bounds, and capped sample particles.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        maxParticles: { type: 'integer', minimum: 1, maximum: 8192 },
+        count: { type: 'integer', minimum: 1, maximum: 4096 },
+        seed: { type: 'integer' },
+        origin: vecSchema(3, 'Emitter origin [x,y,z]'),
+        direction: vecSchema(3, 'Optional cone direction [x,y,z]'),
+        spread: { type: 'number', minimum: 0 },
+        speedMin: { type: 'number', minimum: 0 },
+        speedMax: { type: 'number', minimum: 0 },
+        lifeMin: { type: 'number', minimum: 0.01 },
+        lifeMax: { type: 'number', minimum: 0.01 },
+        steps: { type: 'integer', minimum: 1, maximum: 600 },
+        dt: { type: 'number', minimum: 0.001, maximum: 0.05 },
+        gravity: vecSchema(3, 'Gravity [gx,gy,gz]'),
+        drag: { type: 'number', minimum: 0, maximum: 1 },
+        turbulence: { type: 'number', minimum: 0 },
+        floorY: { type: 'number' },
+        restitution: { type: 'number', minimum: 0, maximum: 1 },
+        forces: { type: 'array', items: { type: 'object' } },
+        sampleLimit: { type: 'integer', minimum: 0, maximum: 64 },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        activeCount: { type: 'integer' },
+        steps: { type: 'integer' },
+        dt: { type: 'number' },
+        bounds: { type: ['object', 'null'] },
+        sampleParticles: { type: 'array' },
+      },
+      required: ['activeCount', 'steps', 'dt', 'bounds', 'sampleParticles'],
+    },
+  },
+  {
+    name: 'vaektor_scene_scaffold',
+    title: 'Zero-CDN Scene & Game Blueprint Scaffolder',
+    description: 'Emit ready-to-build zero-CDN architecture blueprints, ESM starter snippets, MCP tool workflows, and desktop+mobile QA checklists for new VÆKTOR games or expansions.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        template: { type: 'string', enum: ['raw-webgl2-pbr', 'hd2d-action-rpg', 'arena-fighter', 'expand-existing'] },
+        name: { type: 'string' },
+        slug: { type: 'string' },
+        worldSize: { type: 'number', minimum: 16, maximum: 2048 },
+        climates: { type: 'array', items: { type: 'string' } },
+        rooms: { type: 'array', items: { type: 'string' } },
+        expansionTarget: { type: 'string' },
+        includeMobileHud: { type: 'boolean' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        template: { type: 'string' },
+        name: { type: 'string' },
+        slug: { type: 'string' },
+        invariants: { type: 'array' },
+        files: { type: 'array' },
+        mcpWorkflow: { type: 'array' },
+        qaChecklist: { type: 'array' },
+      },
+      required: ['template', 'name', 'slug', 'invariants', 'files', 'mcpWorkflow', 'qaChecklist'],
+    },
+  },
 ];
 
 function asFiniteVec(val, len, label) {
@@ -1898,6 +2242,289 @@ async function callTool(name, args, runtime) {
         bounds: { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] },
       };
     }
+
+    case 'vaektor_camera_director': {
+      const op = a.op;
+      if (op === 'look_at') {
+        const eye = Array.from(asFiniteVec(a.eye, 3, 'eye'));
+        const target = Array.from(asFiniteVec(a.target, 3, 'target'));
+        const up = a.up ? Array.from(asFiniteVec(a.up, 3, 'up')) : [0, 1, 0];
+        const pose = Array.from(lookAtPose(eye, target, up));
+        return { op, eye, target, up, pose };
+      }
+      if (op === 'orbit') {
+        const center = Array.from(asFiniteVec(a.center ?? [0, 0, 0], 3, 'center'));
+        const radius = a.radius ?? 10;
+        const azimuth = a.azimuth ?? 0;
+        const elevation = a.elevation ?? 0.35;
+        const up = a.up ? Array.from(asFiniteVec(a.up, 3, 'up')) : [0, 1, 0];
+        const pose = Array.from(orbitCameraPose(center, radius, azimuth, elevation, up));
+        return { op, center, radius, azimuth, elevation, eye: pose.slice(4, 7), pose };
+      }
+      if (op === 'cutscene') {
+        const track = createShotTrack(a.shots);
+        const frame = evalCutsceneDirector(track, a.t ?? 0, {
+          exp: runtime.exp,
+          log: runtime.log,
+          isPortrait: Boolean(a.isPortrait),
+          portraitPullback: a.portraitPullback,
+        });
+        return { op, duration: track.duration, shotCount: track.shots.length, ...frame };
+      }
+      if (op === 'follow') {
+        const leaderPos = Array.from(asFiniteVec(a.leaderPos ?? [0, 0, 0], 3, 'leaderPos'));
+        const cam = computeFollowCamera(leaderPos, {
+          isPortrait: Boolean(a.isPortrait),
+          dist: a.dist,
+          elev: a.elev,
+          lookY: a.lookY,
+          lookZ: a.lookZ,
+          corridorHalfWidth: a.corridorHalfWidth,
+          override: a.override,
+        });
+        return { op, leaderPos, ...cam };
+      }
+      throw new RangeError(`Unsupported camera_director op: ${String(op)}`);
+    }
+
+    case 'vaektor_world_layout': {
+      const op = a.op;
+      const spec = createWorldSpec(a.spec);
+      if (op === 'sample') {
+        const x = Number(a.x ?? 0);
+        const z = Number(a.z ?? 0);
+        if (!Number.isFinite(x) || !Number.isFinite(z)) throw new RangeError('x and z must be finite numbers');
+        return { op, x, z, ...sampleBiomeAt(spec, x, z) };
+      }
+      if (op === 'clamp') {
+        const x = Number(a.x ?? 0);
+        const z = Number(a.z ?? 0);
+        if (!Number.isFinite(x) || !Number.isFinite(z)) throw new RangeError('x and z must be finite numbers');
+        const clamped = clampToWalkable(spec, x, z, {
+          radius: a.radius,
+          roomId: a.roomId ?? null,
+          openBarriers: a.openBarriers,
+        });
+        return { op, input: [x, z], clamped, moved: Math.hypot(clamped[0] - x, clamped[1] - z) > 1e-9 };
+      }
+      if (op === 'path') {
+        return {
+          op,
+          fromRoom: a.fromRoom ?? null,
+          toRoom: a.toRoom ?? null,
+          ...findPortalPath(spec, a.fromRoom ?? null, a.toRoom ?? null, { ignoreLocked: Boolean(a.ignoreLocked) }),
+        };
+      }
+      if (op === 'validate') {
+        return { op, ...validateWorldGraph(spec) };
+      }
+      throw new RangeError(`Unsupported world_layout op: ${String(op)}`);
+    }
+
+    case 'vaektor_rpg_simulate': {
+      const op = a.op;
+      if (op === 'strike') {
+        return {
+          op,
+          ...resolveTacticalStrike({
+            atk: a.atk,
+            def: a.def,
+            risk: a.risk,
+            distance: a.distance,
+            range: a.range,
+            part: a.part,
+            chainStep: a.chainStep,
+            weaponRank: a.weaponRank,
+            critBonus: a.critBonus,
+            rollHit: a.rollHit,
+            rollCrit: a.rollCrit,
+            riskGain: a.riskGain,
+          }),
+        };
+      }
+      if (op === 'weapon_progression') {
+        return { op, ...evalWeaponProgression(a.wxp ?? 0, a.config ?? {}) };
+      }
+      if (op === 'style_rank') {
+        return { op, ...evalStyleRank(a.score ?? 0) };
+      }
+      if (op === 'quest_step') {
+        let state = a.state ? { ...createQuestState(a.questSpec ?? {}), ...a.state } : createQuestState(a.questSpec ?? {});
+        const newlyReady = [];
+        for (const ev of Array.isArray(a.events) ? a.events : []) {
+          const step = applyQuestEvent(state, ev);
+          state = step.state;
+          for (const id of step.newlyReady) if (!newlyReady.includes(id)) newlyReady.push(id);
+        }
+        let claim = null;
+        if (typeof a.claimQuestId === 'string' && a.claimQuestId.length > 0) {
+          const cr = claimQuestReward(state, a.claimQuestId);
+          state = cr.state;
+          claim = { ok: cr.ok, reason: cr.reason ?? null, reward: cr.reward };
+        }
+        return { op, state, newlyReady, claim };
+      }
+      throw new RangeError(`Unsupported rpg_simulate op: ${String(op)}`);
+    }
+
+    case 'vaektor_glb_inspect': {
+      const MAX_GLB_BYTES = 10 * 1024 * 1024;
+      const hasB64 = typeof a.base64 === 'string' && a.base64.length > 0;
+      const hasPath = typeof a.path === 'string' && a.path.length > 0;
+      if (hasB64 === hasPath) {
+        throw new RangeError('Provide exactly one of "base64" or repo-relative "path"');
+      }
+      let buf;
+      if (hasB64) {
+        const clean = a.base64.replace(/\s+/g, '');
+        if (Math.ceil((clean.length * 3) / 4) > MAX_GLB_BYTES + 4) {
+          throw new RangeError(`GLB payload exceeds ${MAX_GLB_BYTES} byte limit`);
+        }
+        buf = Buffer.from(clean, 'base64');
+        if (buf.byteLength > MAX_GLB_BYTES) {
+          throw new RangeError(`GLB payload exceeds ${MAX_GLB_BYTES} byte limit`);
+        }
+      } else {
+        if (path.isAbsolute(a.path)) {
+          throw new Error('PATH_TRAVERSAL: absolute paths are forbidden; pass a repo-relative path');
+        }
+        const repoRoot = await fs.realpath(fileURLToPath(REPO_ROOT_URL));
+        const candidate = path.resolve(repoRoot, a.path);
+        const rel = path.relative(repoRoot, candidate);
+        if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+          throw new Error('PATH_TRAVERSAL: path must stay within repository root');
+        }
+        const real = await fs.realpath(candidate);
+        const relReal = path.relative(repoRoot, real);
+        if (!relReal || relReal.startsWith('..') || path.isAbsolute(relReal)) {
+          throw new Error('PATH_TRAVERSAL: symlink escapes repository root');
+        }
+        const st = await fs.stat(real);
+        if (!st.isFile()) throw new Error('Target path is not a file');
+        if (st.size > MAX_GLB_BYTES) {
+          throw new RangeError(`GLB file exceeds ${MAX_GLB_BYTES} byte limit (${st.size} B)`);
+        }
+        buf = await fs.readFile(real);
+      }
+      const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+      const parsed = parseGLB(ab, {
+        normalize: a.normalize,
+        targetHeight: a.targetHeight,
+      });
+      computeAutoSkin(parsed, {
+        rigMode: a.rigMode ?? 'auto',
+        forceAutoSkin: Boolean(a.forceAutoSkin),
+      });
+      return {
+        vertCount: parsed.vertCount,
+        triCount: parsed.triCount,
+        hasSourceNormals: parsed.hasSourceNormals,
+        hasSourceSkin: parsed.hasSourceSkin,
+        rigMode: parsed.rigMode,
+        boneCount: parsed.boneCount,
+        boneNames: parsed.skin?.boneNames ?? [],
+        bounds: parsed.bounds,
+        rawBounds: parsed.rawBounds,
+        material: parsed.material ?? null,
+        hasEmbeddedImage: Boolean(parsed.imageBytes && parsed.imageBytes.length > 0),
+        gltfMeta: parsed.gltfMeta,
+      };
+    }
+
+    case 'vaektor_mesh_generate': {
+      const prim = a.primitive;
+      const segU = Math.max(3, Math.min(128, Math.round(a.segsU ?? (prim === 'torus' ? 24 : 16))));
+      const segV = Math.max(2, Math.min(128, Math.round(a.segsV ?? 12)));
+      let mesh;
+      if (prim === 'sphere') {
+        mesh = buildUVSphere(a.radius ?? 0.5, segU, segV);
+      } else if (prim === 'torus') {
+        mesh = buildTorus(a.majorR ?? 1.0, a.minorR ?? 0.2, segU, segV);
+      } else if (prim === 'grid') {
+        mesh = buildGrid(a.width ?? 10, a.depth ?? 10, segU, segV, a.uvTile ?? 4);
+      } else if (prim === 'capsule') {
+        mesh = buildCapsule(a.radius ?? 0.25, a.halfHeight ?? 0.5, segU, Math.min(32, segV));
+      } else if (prim === 'box') {
+        const sz = a.size ? asFiniteVec(a.size, 3, 'size') : [1, 1, 1];
+        mesh = buildBoxMesh(sz[0], sz[1], sz[2], a.uvTile ?? 1);
+      } else {
+        throw new RangeError(`Unsupported primitive: ${String(prim)}`);
+      }
+      const out = {
+        primitive: prim,
+        vertCount: Math.round(mesh.positions.length / 3),
+        triCount: Math.round(mesh.indices.length / 3),
+        bounds: computeMeshBounds(mesh),
+      };
+      if (a.includeObj) {
+        out.obj = exportOBJ(mesh, a.name || `vaektor_${prim}`);
+      }
+      return out;
+    }
+
+    case 'vaektor_particle_sim': {
+      const maxP = Math.max(1, Math.min(8192, Math.round(a.maxParticles ?? 512)));
+      const emitCount = Math.max(1, Math.min(maxP, Math.round(a.count ?? 64)));
+      const sys = createParticleSystem({ maxParticles: maxP, seed: a.seed ?? 1337 });
+      emitParticleBurst(sys, {
+        origin: a.origin ? Array.from(asFiniteVec(a.origin, 3, 'origin')) : [0, 1, 0],
+        count: emitCount,
+        direction: a.direction ? Array.from(asFiniteVec(a.direction, 3, 'direction')) : null,
+        spread: a.spread,
+        speedMin: a.speedMin,
+        speedMax: a.speedMax,
+        lifeMin: a.lifeMin,
+        lifeMax: a.lifeMax,
+      });
+      const steps = Math.max(1, Math.min(600, Math.round(a.steps ?? 16)));
+      const dt = Math.max(0.001, Math.min(0.05, a.dt ?? (1 / 60)));
+      const stepOpts = {
+        gravity: a.gravity ? Array.from(asFiniteVec(a.gravity, 3, 'gravity')) : [0, -3.5, 0],
+        drag: a.drag,
+        turbulence: a.turbulence,
+        floorY: a.floorY ?? -Infinity,
+        restitution: a.restitution,
+        forces: Array.isArray(a.forces) ? a.forces : [],
+      };
+      let activeCount = 0;
+      for (let i = 0; i < steps; i++) {
+        activeCount = stepParticleSystem(sys, dt, { ...stepOpts, time: i * dt });
+      }
+      let bounds = null;
+      if (activeCount > 0) {
+        let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+        for (let i = 0; i < activeCount; i++) {
+          const o = i * 8;
+          const x = sys.packed[o], y = sys.packed[o + 1], z = sys.packed[o + 2];
+          if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z;
+          if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z;
+        }
+        bounds = { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] };
+      }
+      const limit = Math.max(0, Math.min(64, Math.round(a.sampleLimit ?? 8)));
+      const sampleCount = Math.min(activeCount, limit);
+      const sampleParticles = Array.from({ length: sampleCount }, (_, i) => {
+        const o = i * 8;
+        return {
+          pos: [sys.packed[o], sys.packed[o + 1], sys.packed[o + 2]],
+          size: sys.packed[o + 3],
+          rgba: [sys.packed[o + 4], sys.packed[o + 5], sys.packed[o + 6], sys.packed[o + 7]],
+        };
+      });
+      return { activeCount, steps, dt, bounds, sampleParticles };
+    }
+
+    case 'vaektor_scene_scaffold':
+      return generateSceneBlueprint({
+        template: a.template,
+        name: a.name,
+        slug: a.slug,
+        worldSize: a.worldSize,
+        climates: a.climates,
+        rooms: a.rooms,
+        expansionTarget: a.expansionTarget,
+        includeMobileHud: a.includeMobileHud,
+      });
 
     case 'vaektor_verify_selfcheck':
       return await runSelfCheck();

@@ -1021,14 +1021,14 @@ footer a:hover { color: var(--accent); }
         <div class="ledger-row">
           <span class="ledger-idx">07</span>
           <span class="ledger-name">Native Engine Subsystems &amp; MCP <code>2025-06-18</code></span>
-          <span class="ledger-desc">Unified <code>engine/index.mjs</code> (Top 10 + <code>rigid-fracture</code>, <code>crowd-traffic</code>, <code>mesh-ops</code>, <code>procedural-textures</code>, <code>skeletal-rig</code>, <code>hitboxes</code>, <code>cloth</code>, <code>particles</code>) + zero-dep stdio MCP server (<code>mcp/vaektor-mcp.mjs</code>).</span>
-          <span class="ledger-stat">27 TOOLS · 10 RES · 509 FUZZ</span>
+          <span class="ledger-desc">Unified <code>engine/index.mjs</code> (Top 10 + <code>10/10</code> browser-verbatim <code>docs/engine/*.mjs</code> incl. <code>camera-director</code>, <code>world-graph</code>, <code>rpg-systems</code>, <code>scene-blueprint</code> + standalone <code>vaektor-glb.mjs</code>) &amp; zero-dep stdio MCP server.</span>
+          <span class="ledger-stat">34 TOOLS · 12 RES · 509 FUZZ</span>
         </div>
         <div class="ledger-row">
           <span class="ledger-idx">08</span>
           <span class="ledger-name">Depth PostFX, SSS, Levier-IA RPG &amp; Audio</span>
           <span class="ledger-desc">Volumetric fog, SSAO, bokeh DoF, SSS &amp; ACES color grading in <code>vaektor-gl2.mjs</code>; <strong>Secret of Levier-IA · Grand Monde</strong> (7 climates, evolving weapons, 3 Summons, persistent chests, tiled PBR Catacombs, Lv.50 Prologue); SSS anime cel in <code>goku-ss4-mesh.mjs</code> &amp; <code>naruto-vs-goku</code>; 28 neural JP voices + 6 OSTs.</span>
-          <span class="ledger-stat">53/53 PASS · 9/9 DEMOS</span>
+          <span class="ledger-stat">66/66 PASS · 9/9 DEMOS</span>
         </div>
       </div>
 
@@ -1051,11 +1051,11 @@ const J = jacobian(xi);         // 6x6 row-major Float64Array(36)
 const Ji = jacobianInverse(xi); // throws RangeError at 2*pi*k</code></pre>
           </div>
           <div class="code-pane" data-cpane="mcp">
-            <pre><code># Zero-dep MCP 2025-06-18 (27 tools, 10 resources, 5 prompts)
+            <pre><code># Zero-dep MCP 2025-06-18 (34 tools, 12 resources, 7 prompts)
 npm run mcp &amp;&amp; npm run mcp:doctor
-npm run cert:fuzz  # 509 cases, 0 failures (~41 ms)
+npm run cert:fuzz  # 509 cases, 0 failures (~42 ms)
 
-import { evaluateRig, stepCloth, detectHitboxCollisions, createParticleSystem } from './engine/index.mjs';</code></pre>
+import { evalCutsceneDirector, validateWorldGraph, resolveTacticalStrike, generateSceneBlueprint } from './engine/index.mjs';</code></pre>
           </div>
           <div class="code-pane" data-cpane="c99">
             <pre><code>#include "vaektor.h"

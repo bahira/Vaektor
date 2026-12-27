@@ -74,13 +74,13 @@ Zero external npm dependencies (`Node 22+` built-ins only), backed directly by t
 
 | Surface | Entry Point | What It Provides |
 | :--- | :--- | :--- |
-| **Unified ESM Toolkit** | [`engine/index.mjs`](engine/index.mjs) ([`index.d.ts`](engine/index.d.ts)) | Universal Node/Browser `loadVaektorWasm()` + zero-alloc `createBatch()`, `SE(3)` ops + converters, 2-bone IK + batched FK, `VKP1` codec, `S³` filter, `S2` search, **`rigid-fracture.mjs`, `crowd-traffic.mjs`, `mesh-ops.mjs`, `procedural-textures.mjs`, `skeletal-rig.mjs`, `hitboxes.mjs`, `cloth.mjs`, `particles.mjs`** (mirrored verbatim to `docs/engine/`), plus **[Top 10 Must-Haves](docs/TOP10_MUST_HAVES.md)** |
-| **Stdio MCP Server (`2025-06-18`)** | [`mcp/vaektor-mcp.mjs`](mcp/vaektor-mcp.mjs) ([`README`](mcp/README.md) · [`Report`](docs/MCP_INTEGRATION_REPORT.md)) | Zero-dep JSON-RPC 2.0 (NDJSON, multi-header `Content-Length`, batch arrays, compact JSON `-29.7%` bytes, **`72.46 ms`** cold start, **`84.3k poses/s`** batch): **27 annotated tools** w/ `outputSchema` (incl. `vaektor_rigid_fracture`, `vaektor_crowd_step`, `vaektor_rig_evaluate`, `vaektor_hitbox_check`, `vaektor_cloth_step`), **10 resources** (incl. `vaektor://top10`), **5 prompts**, self-healing error codes |
+| **Unified ESM Toolkit** | [`engine/index.mjs`](engine/index.mjs) ([`index.d.ts`](engine/index.d.ts)) | Universal Node/Browser `loadVaektorWasm()` + zero-alloc `createBatch()`, `SE(3)` ops + converters, 2-bone IK + batched FK, `VKP1` codec, `S³` filter, `S2` search, **`rigid-fracture.mjs`, `crowd-traffic.mjs`, `mesh-ops.mjs`, `procedural-textures.mjs`, `skeletal-rig.mjs`, `hitboxes.mjs`, `cloth.mjs`, `particles.mjs`, `camera-director.mjs`, `world-graph.mjs`, `rpg-systems.mjs`, `scene-blueprint.mjs`** (`10/10` mirrored verbatim to `docs/engine/`), standalone **[`vaektor-glb.mjs`](docs/vaektor-glb.mjs)** (GLB 2.0 + GPU DQS), plus **[Top 10 Must-Haves](docs/TOP10_MUST_HAVES.md)** |
+| **Stdio MCP Server (`2025-06-18`)** | [`mcp/vaektor-mcp.mjs`](mcp/vaektor-mcp.mjs) ([`README`](mcp/README.md) · [`Report`](docs/MCP_INTEGRATION_REPORT.md)) | Zero-dep JSON-RPC 2.0 (NDJSON, multi-header `Content-Length`, batch arrays, compact JSON `-29.7%` bytes, **`65.07 ms`** cold start, **`104.3k poses/s`** batch): **34 annotated tools** w/ `outputSchema` (incl. `vaektor_camera_director`, `vaektor_world_layout`, `vaektor_rpg_simulate`, `vaektor_glb_inspect`, `vaektor_mesh_generate`, `vaektor_particle_sim`, `vaektor_scene_scaffold`), **12 resources** (incl. `vaektor://glb-engine`, `vaektor://game-systems`), **7 prompts** (incl. `build_vaektor_game_scene`, `expand_vaektor_world`), self-healing error codes |
 | **Auto-Discovery & Setup CLI** | [`.mcp.json`](.mcp.json) · [`mcp/setup.mjs`](mcp/setup.mjs) | Portable repo discovery + `--config` / `--install` (8 clients: Antigravity, Claude Code/Desktop, Cursor, Windsurf, VS Code, Codex, Generic) + live `--doctor` latency & framing probe |
 | **Agent Skill** | [`.agents/skills/vaektor-engine/SKILL.md`](.agents/skills/vaektor-engine/SKILL.md) | Reusable AI agent skill with backend selection, `[rho, phi]` / `[qw, qx, qy, qz, tx, ty, tz]` conventions, `2π`/`θ=π` pitfalls, and verification commands |
 
 ```bash
-# Run engine (incl. Top 10 + fracture/crowd + 6 native subsystems), MCP stdio (27 tools), and example tests
+# Run engine (incl. Top 10 + fracture/crowd + 10 browser subsystems), MCP stdio (34 tools), GLB & example tests
 npm test
 
 # Run deterministic SE(3) property fuzzer (509 cases, 0 failures, ~41 ms)
@@ -136,7 +136,7 @@ Measured via [`docs/raw-webgl2-arena.html`](docs/raw-webgl2-arena.html) (`window
 ## Quick Start
 
 ```bash
-# Root suite: engine (incl. Top 10 SE(3) + fracture/crowd + 6 native subsystems), 27-tool MCP stdio server & examples (53/53 PASS)
+# Root suite: engine (incl. Top 10 SE(3) + fracture/crowd + 10 browser subsystems), GLB, 34-tool MCP stdio server & examples (66/66 PASS)
 npm test
 
 # Release JS / WASM suite, fair benchmark, cross-kernel validation & examples (21/21 PASS)
@@ -156,7 +156,7 @@ cd release && bash build.sh
 bash cuda/dgx_spark_bench.sh
 ```
 
-### Examples (`21/21 PASS` · Root `npm test` `53/53 PASS`)
+### Examples (`21/21 PASS` · Root `npm test` `66/66 PASS`)
 
 | Example | Measured Result |
 | :--- | :--- |

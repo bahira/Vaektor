@@ -29,7 +29,7 @@ node mcp/setup.mjs --install cursor --write  # merge cleanly
 
 Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./mcp/vaektor-mcp.mjs`).
 
-## Tools (`27`)
+## Tools (`34`)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -60,14 +60,21 @@ Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./
 | `vaektor_rig_evaluate` | Articulated skeletal rig FK + DQS skin dual-quaternions via `vaektor.wasm` `expBatch` |
 | `vaektor_hitbox_check` | Exact `SE(3)` sphere/capsule/OBB (15-axis SAT) collision detection & raycasting |
 | `vaektor_cloth_step` | Deterministic XPBD cloth simulation with wind gusts & `SE(3)` hitbox colliders |
+| `vaektor_camera_director` | `SE(3)` lookAt/orbit poses, multi-shot C² B-spline cutscenes (`vaektor.wasm`), portrait-aware follow camera |
+| `vaektor_world_layout` | Multi-biome world spec sampling, river/barrier walkable clamping, BFS portal pathing & QA validator |
+| `vaektor_rpg_simulate` | Tactical strikes (RISK/chain/breakable parts), Style Rank `D→SSS`, evolving weapons, quest transitions |
+| `vaektor_glb_inspect` | Headless GLB 2.0 parser & auto-rig inspector (`base64` or repo-jailed `path`, `≤ 10 MiB`) |
+| `vaektor_mesh_generate` | Indexed polygon primitives (`sphere`, `torus`, `grid`, `capsule`, `box`) + optional OBJ export |
+| `vaektor_particle_sim` | Deterministic SoA particle burst simulation (gravity, drag, turbulence, floor bounce, forces) |
+| `vaektor_scene_scaffold` | Zero-CDN architecture blueprints, ESM snippets, MCP workflows & QA checklists (`4` templates) |
 
-## Resources (`10`)
+## Resources (`12`)
 
-`vaektor://receipt` · `vaektor://claims` · `vaektor://abi` · `vaektor://skill` · `vaektor://conventions` · `vaektor://engine-types` · `vaektor://readme` · `vaektor://gl2-engine` · `vaektor://examples` · `vaektor://top10`
+`vaektor://receipt` · `vaektor://claims` · `vaektor://abi` · `vaektor://skill` · `vaektor://conventions` · `vaektor://engine-types` · `vaektor://readme` · `vaektor://gl2-engine` · `vaektor://glb-engine` · `vaektor://game-systems` · `vaektor://examples` · `vaektor://top10`
 
-## Prompts (`5`)
+## Prompts (`7`)
 
-`se3_gauss_newton_docking` · `ik_fk_rig_pipeline` · `s3_imu_outlier_healing` · `s2_pose_memory_search` · `vaektor_audit_verify`
+`se3_gauss_newton_docking` · `ik_fk_rig_pipeline` · `s3_imu_outlier_healing` · `s2_pose_memory_search` · `vaektor_audit_verify` · `build_vaektor_game_scene` · `expand_vaektor_world`
 
 ## Test
 

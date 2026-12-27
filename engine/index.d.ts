@@ -285,3 +285,36 @@ export interface ParticleSystem { maxParticles: number; activeCount: number; pac
 export function createParticleSystem(opts?: { maxParticles?: number; seed?: number }): ParticleSystem;
 export function emitParticleBurst(sys: ParticleSystem, opts?: { origin?: number[]; count?: number; direction?: number[] | null; spread?: number; speedMin?: number; speedMax?: number; lifeMin?: number; lifeMax?: number; sizeMin?: number; sizeMax?: number; sizeEndScale?: number; colorStart?: number[]; colorEnd?: number[]; alpha?: number; jitter?: number }): void;
 export function stepParticleSystem(sys: ParticleSystem, dt: number, opts?: { gravity?: number[]; drag?: number; turbulence?: number; time?: number; floorY?: number; restitution?: number; forces?: Array<{ origin: number[]; strength: number; radius?: number }> }): number;
+
+// --- Game & Scene Builder Subsystems (camera-director, world-graph, rpg-systems, scene-blueprint) ---
+export function lookAtPose(pos: ArrayLike<number>, target: ArrayLike<number>, up?: ArrayLike<number>): Float64Array;
+export function orbitCameraPose(center: ArrayLike<number>, radius: number, azimuth: number, elevation?: number, up?: ArrayLike<number>): Float64Array;
+export function evalSE3CameraSpline(poses: ArrayLike<number>[], u: number, opts?: { exp?: (tw: Float64Array) => Float64Array; log?: (p: Float64Array) => Float64Array }): Float64Array;
+export interface ShotSpec { id?: string | number; start?: number; end?: number; duration?: number; label?: string; subtitle?: string; ease?: 'smoothstep' | 'linear'; fov?: number; tint?: string | null; tintMix?: number; letterbox?: boolean; keyframes?: Array<{ eye: number[]; target: number[]; up?: number[] }>; poses?: ArrayLike<number>[]; }
+export interface ShotTrack { duration: number; shots: Array<Record<string, unknown>>; }
+export function createShotTrack(shots: ShotSpec[]): ShotTrack;
+export function evalCutsceneDirector(track: ShotTrack, t: number, opts?: { isPortrait?: boolean; portraitPullback?: number; exp?: (tw: Float64Array) => Float64Array; log?: (p: Float64Array) => Float64Array }): { active: boolean; finished: boolean; time: number; progress: number; shotId: string | number; shotIndex: number; label: string; subtitle: string; localT: number; pose: number[]; eye: number[]; forward: number[]; fov: number; tint: string | null; tintMix: number; letterbox: boolean };
+export function computeFollowCamera(leaderPos: ArrayLike<number>, opts?: { isPortrait?: boolean; dist?: number; elev?: number; portraitDistMul?: number; portraitElevMul?: number; lookY?: number; lookZ?: number; corridorHalfWidth?: number; camCenterPull?: number; lookCenterPull?: number; override?: { pos: number[]; look: number[]; weight?: number } | null }): { pos: number[]; look: number[]; pose: number[] };
+
+export interface WorldSpec { bounds: { minX: number; maxX: number; minZ: number; maxZ: number }; biomes: Array<Record<string, unknown>>; arenas: Array<Record<string, unknown>>; river: Record<string, unknown> | null; barriers: Array<Record<string, unknown>>; rooms: Array<Record<string, unknown>>; overworldPortals: Array<Record<string, unknown>>; interactables: Array<Record<string, unknown>>; hillAmp: number; }
+export function createWorldSpec(config?: Record<string, unknown>): WorldSpec;
+export function riverCenterZ(spec: WorldSpec, x: number): number | null;
+export function sampleBiomeAt(spec: WorldSpec, x: number, z: number): { biomeId: string; biomeName: string; climate: string; terrainHeight: number; walkHeight: number; surface: string; inRiver: boolean };
+export function clampToWalkable(spec: WorldSpec, x: number, z: number, opts?: { radius?: number; roomId?: string | null; openBarriers?: Record<string, boolean> }): [number, number];
+export function findPortalPath(spec: WorldSpec, fromRoom?: string | null, toRoom?: string | null, opts?: { ignoreLocked?: boolean }): { reachable: boolean; hops: number; rooms: Array<string | null>; steps: Array<{ from: string | null; to: string | null; portalPos: number[] }> };
+export function validateWorldGraph(spec: WorldSpec): { valid: boolean; errors: string[]; warnings: string[]; stats: { biomeCount: number; roomCount: number; portalCount: number; interactableCount: number } };
+
+export const STYLE_RANKS: ReadonlyArray<string>;
+export const DEFAULT_WXP_THRESHOLDS: ReadonlyArray<number>;
+export function createTargetParts(maxHp: number, partDefs?: Array<Record<string, unknown>>): Array<{ id: string; name: string; hp: number; maxHp: number; broken: boolean; hitBase: number; critBase: number; dmgMul: number; effect: string; offset: number[] }>;
+export function evalStyleRank(score?: number): { rank: string; index: number; score: number; nextThreshold: number | null; progress: number };
+export function resolveTacticalStrike(opts?: Record<string, unknown>): { hitChance: number; critChance: number; hit: boolean; crit: boolean; rawDamage: number; finalDamage: number; partDamage: number; partHpAfter: number; partBroken: boolean; newlyBroken: boolean; nextRisk: number; styleDelta: number };
+export function evalWeaponProgression(wxp?: number, config?: { thresholds?: number[]; skins?: Array<Record<string, unknown>>; skills?: Array<Record<string, unknown>>; passives?: Array<Record<string, unknown>> }): { rank: number; maxRank: number; wxp: number; curMin: number; nextMin: number; pct: number; isMax: boolean; unlockedSkins: Array<Record<string, unknown>>; unlockedSkills: Array<Record<string, unknown>>; activePassives: Array<Record<string, unknown>>; multipliers: { dmgMul: number; critBonus: number; riskResist: number; mpRegenMul: number; summonChargeMul: number } };
+export function createQuestState(spec?: Record<string, unknown>): Record<string, unknown>;
+export function applyQuestEvent(state: Record<string, unknown>, event?: Record<string, unknown>): { state: Record<string, unknown>; newlyReady: string[] };
+export function claimQuestReward(state: Record<string, unknown>, questId: string): { ok: boolean; reason?: string; state: Record<string, unknown>; reward: { gold: number; shards: number; wxp: number; unlockSummon: string | null } | null };
+export function serializeWorldState(state: Record<string, unknown>, opts?: { sandboxMode?: boolean; version?: number }): string | null;
+export function deserializeWorldState(json: string | Record<string, unknown> | null, spec?: Record<string, unknown>): Record<string, unknown>;
+
+export const BLUEPRINT_TEMPLATES: ReadonlyArray<string>;
+export function generateSceneBlueprint(opts?: { template?: string; name?: string; slug?: string; worldSize?: number; climates?: string[]; rooms?: string[]; expansionTarget?: string; includeMobileHud?: boolean }): { template: string; name: string; slug: string; expansionTarget?: string; invariants: string[]; files: Array<{ path: string; role: string; imports: string[]; exports: string[]; snippet: string }>; mcpWorkflow: string[]; qaChecklist: string[] };

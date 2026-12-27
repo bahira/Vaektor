@@ -116,3 +116,33 @@ export {
 export { createClothGrid, stepCloth, recomputeClothNormals } from './cloth.mjs';
 export { createParticleSystem, emitParticleBurst, stepParticleSystem } from './particles.mjs';
 
+export {
+  lookAtPose,
+  orbitCameraPose,
+  evalSE3CameraSpline,
+  createShotTrack,
+  evalCutsceneDirector,
+  computeFollowCamera,
+} from './camera-director.mjs';
+export {
+  createWorldSpec,
+  riverCenterZ,
+  sampleBiomeAt,
+  clampToWalkable,
+  findPortalPath,
+  validateWorldGraph,
+} from './world-graph.mjs';
+export {
+  STYLE_RANKS,
+  DEFAULT_WXP_THRESHOLDS,
+  createTargetParts,
+  evalStyleRank,
+  resolveTacticalStrike,
+  evalWeaponProgression,
+  createQuestState,
+  applyQuestEvent,
+  claimQuestReward,
+  serializeWorldState,
+  deserializeWorldState,
+} from './rpg-systems.mjs';
+export { BLUEPRINT_TEMPLATES, generateSceneBlueprint } from './scene-blueprint.mjs';
