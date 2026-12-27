@@ -7,9 +7,11 @@
 import * as THREE from 'three';
 
 // ---------------------------------------------------------------------------
-// High-Res Alpha-Masked DBGT SSJ4 Anime Eye Generator (512x256 per eye)
-// Includes fierce black lash wing, clean almond sclera, large golden iris,
-// crisp catchlights, and seamless painted crimson SSJ4 lower eyeliner!
+// High-Res Alpha-Masked FighterZ / DBGT SSJ4 Anime Eye Generator (512x256)
+// Canvas orientation for isLeft=true (+X eye, viewer looks from +Z):
+//   u=0 (x=0)   = INNER corner (near nose, LOWER)
+//   u=1 (x=512) = OUTER corner (near ear, HIGHER)
+// Mirrored horizontally for isLeft=false (-X eye).
 // ---------------------------------------------------------------------------
 function makeSSJ4EyeTexture(isLeft) {
   const c = document.createElement('canvas');
@@ -18,116 +20,420 @@ function makeSSJ4EyeTexture(isLeft) {
   const g = c.getContext('2d');
   g.clearRect(0, 0, 512, 256);
 
-  // Mirror canvas horizontally for right eye (-X) so inner corner points to nose!
   g.save();
   if (!isLeft) {
     g.translate(512, 0);
     g.scale(-1, 1);
   }
 
-  // Painted seamless crimson-red SSJ4 lower/outer eyeliner wing (DBGT signature)
+  // Iconic sharp rectangular-cut DBGT crimson-red SSJ4 eyeliner rim
   g.beginPath();
-  g.moveTo(42, 74);
-  g.quadraticCurveTo(18, 128, 80, 178);
-  g.quadraticCurveTo(255, 240, 446, 206);
-  g.quadraticCurveTo(474, 198, 466, 170);
-  g.quadraticCurveTo(260, 204, 118, 152);
-  g.quadraticCurveTo(72, 126, 78, 76);
+  g.moveTo(46, 114);
+  g.lineTo(36, 186);
+  g.lineTo(444, 166);
+  g.lineTo(466, 66);
+  g.lineTo(426, 70);
+  g.lineTo(410, 140);
+  g.lineTo(78, 156);
+  g.lineTo(84, 116);
   g.closePath();
-  g.fillStyle = '#bd0c28';
+  g.fillStyle = '#c4122a';
   g.fill();
 
-  // Sharp dark ink outer contour under red eyeliner
-  g.strokeStyle = '#2d020b';
-  g.lineWidth = 6;
-  g.lineJoin = 'round';
+  // Crisp dark comic ink edge around red eyeliner
+  g.strokeStyle = '#1f0308';
+  g.lineWidth = 7;
+  g.lineJoin = 'miter';
+  g.miterLimit = 6;
   g.stroke();
 
-  // Clean trapezoidal-almond white sclera (NO white rectangle corners!)
+  // Sharp trapezoidal FighterZ white sclera (inner corner lower, outer higher)
   g.save();
   g.beginPath();
-  g.moveTo(76, 86);
-  g.quadraticCurveTo(250, 58, 456, 118);
-  g.quadraticCurveTo(458, 162, 434, 180);
-  g.quadraticCurveTo(258, 204, 114, 152);
+  g.moveTo(78, 120);
+  g.lineTo(428, 72);
+  g.lineTo(410, 140);
+  g.lineTo(82, 156);
   g.closePath();
-  g.fillStyle = '#f8f9ff';
+  g.fillStyle = '#fbfbff';
   g.fill();
   g.clip();
 
-  // Subtle top eyelid shadow band across sclera
-  const sh = g.createLinearGradient(0, 56, 0, 134);
-  sh.addColorStop(0, 'rgba(26, 10, 22, 0.36)');
-  sh.addColorStop(1, 'rgba(26, 10, 22, 0)');
+  // Crisp upper eyelid cast shadow across sclera
+  const sh = g.createLinearGradient(0, 68, 0, 126);
+  sh.addColorStop(0, 'rgba(32, 18, 28, 0.34)');
+  sh.addColorStop(0.55, 'rgba(32, 18, 28, 0.14)');
+  sh.addColorStop(1, 'rgba(32, 18, 28, 0)');
   g.fillStyle = sh;
-  g.fillRect(0, 56, 512, 82);
+  g.fillRect(0, 60, 512, 80);
 
-  // Large intense golden-amber SSJ4 iris (~68% of eye height!)
-  const cx = 296, cy = 128;
+  // Focused golden-amber SSJ4 iris (slightly biased inward for locked-on glare)
+  const cx = 236, cy = 122;
   g.beginPath();
-  g.ellipse(cx, cy, 74, 78, 0, 0, Math.PI * 2);
-  g.fillStyle = '#330b06';
+  g.ellipse(cx, cy, 56, 60, 0, 0, Math.PI * 2);
+  g.fillStyle = '#240b03';
   g.fill();
 
-  const iris = g.createRadialGradient(cx, cy + 16, 10, cx, cy, 68);
-  iris.addColorStop(0, '#fff480');
-  iris.addColorStop(0.52, '#ffbe18');
-  iris.addColorStop(0.86, '#de7c00');
-  iris.addColorStop(1, '#6e2400');
+  const iris = g.createRadialGradient(cx, cy + 12, 6, cx, cy, 52);
+  iris.addColorStop(0, '#fff27a');
+  iris.addColorStop(0.45, '#ffc41d');
+  iris.addColorStop(0.84, '#d97800');
+  iris.addColorStop(1, '#5e1e00');
   g.beginPath();
-  g.ellipse(cx, cy, 66, 70, 0, 0, Math.PI * 2);
+  g.ellipse(cx, cy, 48, 52, 0, 0, Math.PI * 2);
   g.fillStyle = iris;
   g.fill();
 
-  // Fine anime iris radial highlights
-  g.strokeStyle = 'rgba(255, 250, 188, 0.38)';
-  g.lineWidth = 3;
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    g.beginPath();
-    g.moveTo(cx + Math.cos(a) * 26, cy + Math.sin(a) * 28);
-    g.lineTo(cx + Math.cos(a) * 62, cy + Math.sin(a) * 64);
-    g.stroke();
-  }
-
-  // Sharp fierce black Saiyan pupil
+  // Subtle iris lower crescent glow
   g.beginPath();
-  g.ellipse(cx + 4, cy - 2, 23, 25, 0, 0, Math.PI * 2);
+  g.arc(cx, cy + 4, 34, Math.PI * 0.15, Math.PI * 0.85);
+  g.strokeStyle = 'rgba(255, 248, 178, 0.82)';
+  g.lineWidth = 6;
+  g.stroke();
+
+  // Sharp focused black pupil
+  g.beginPath();
+  g.ellipse(cx - 2, cy - 2, 15, 16, 0, 0, Math.PI * 2);
   g.fillStyle = '#07050a';
   g.fill();
 
-  // Luminous golden lower bounce crescent
+  // Crisp anime specular catchlight
   g.beginPath();
-  g.arc(cx, cy + 6, 48, Math.PI * 0.16, Math.PI * 0.84);
-  g.strokeStyle = 'rgba(255, 248, 175, 0.78)';
-  g.lineWidth = 9;
-  g.stroke();
-
-  // Razor crisp white anime specular catchlights
-  g.beginPath();
-  g.ellipse(cx - 28, cy - 26, 16, 13, -0.35, 0, Math.PI * 2);
+  g.ellipse(cx - 20, cy - 18, 10, 8, -0.3, 0, Math.PI * 2);
   g.fillStyle = '#ffffff';
   g.fill();
   g.beginPath();
-  g.arc(cx + 26, cy + 26, 7, 0, Math.PI * 2);
+  g.arc(cx + 18, cy + 18, 5, 0, Math.PI * 2);
   g.fill();
   g.restore();
 
-  // Bold fierce angled black upper eyelid lash + outer wing
+  // Thin crisp lower eyelid ink rim inside crimson border
   g.beginPath();
-  g.moveTo(32, 68);
-  g.quadraticCurveTo(240, 32, 476, 108);
-  g.lineTo(462, 132);
-  g.quadraticCurveTo(244, 68, 68, 98);
+  g.moveTo(78, 156);
+  g.lineTo(410, 140);
+  g.lineTo(428, 72);
+  g.strokeStyle = '#24050b';
+  g.lineWidth = 5;
+  g.stroke();
+
+  // Bold fierce angled black upper eyelid lash (slashes aggressively down inward)
+  g.beginPath();
+  g.moveTo(26, 128);
+  g.lineTo(478, 44);
+  g.lineTo(470, 76);
+  g.lineTo(66, 134);
   g.closePath();
-  g.fillStyle = '#09070d';
+  g.fillStyle = '#09070c';
   g.fill();
 
   g.restore();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+// ---------------------------------------------------------------------------
+// High-Res Procedural FighterZ Face Detail Map (1024x1024, planar front UV)
+// Paints crisp angry V-furrow ink creases, nose-bridge shadow wedge, nostril
+// accent, subtle cheekbone lines, and sharp chin shadow straight onto face.
+// ---------------------------------------------------------------------------
+function makeSSJ4FaceTexture() {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 1024;
+  const g = c.getContext('2d');
+  // Base neutral white (multiplied cleanly against matSkin base/shadow/deep!)
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 1024, 1024);
+
+  // UV helper matching planar front mapping on createAnimeHeadGeo():
+  //   u = x / 0.125 * 0.5 + 0.5   (x in [-0.125, +0.125] -> [0, 1024])
+  //   v = (y + 0.105) / 0.270     (y in [-0.105, +0.165] -> canvasY in [1024, 0])
+  const px = (x) => (x / 0.125 * 0.5 + 0.5) * 1024;
+  const py = (y) => (1 - (y + 0.105) / 0.270) * 1024;
+
+  // Soft cel shadow tone right beneath lower brow ridge (gives deep-set angry eyes!)
+  g.fillStyle = 'rgba(140, 78, 52, 0.26)';
+  g.beginPath();
+  g.moveTo(px(-0.088), py(0.056));
+  g.lineTo(px(-0.012), py(0.032));
+  g.lineTo(px(0.0), py(0.038));
+  g.lineTo(px(0.012), py(0.032));
+  g.lineTo(px(0.088), py(0.056));
+  g.lineTo(px(0.086), py(0.022));
+  g.lineTo(px(0.015), py(0.008));
+  g.lineTo(px(-0.015), py(0.008));
+  g.lineTo(px(-0.086), py(0.022));
+  g.closePath();
+  g.fill();
+
+  // Subtle nose-side FighterZ shadow wedge (left side facing away from key light)
+  g.fillStyle = 'rgba(142, 76, 48, 0.34)';
+  g.beginPath();
+  g.moveTo(px(-0.002), py(0.024));
+  g.lineTo(px(-0.020), py(-0.014));
+  g.lineTo(px(0.002), py(-0.018));
+  g.closePath();
+  g.fill();
+
+  // Under-nose crisp ink shadow crescent
+  g.fillStyle = 'rgba(115, 55, 34, 0.42)';
+  g.beginPath();
+  g.moveTo(px(-0.016), py(-0.015));
+  g.lineTo(px(0.014), py(-0.015));
+  g.lineTo(px(0.0), py(-0.024));
+  g.closePath();
+  g.fill();
+
+  // Hair bang cast shadows across upper forehead
+  g.fillStyle = 'rgba(110, 56, 36, 0.18)';
+  g.beginPath();
+  g.moveTo(px(-0.058), py(0.125));
+  g.lineTo(px(-0.018), py(0.045));
+  g.lineTo(px(0.012), py(0.048));
+  g.lineTo(px(0.040), py(0.128));
+  g.closePath();
+  g.fill();
+
+  // Crisp FighterZ angry brow V-furrow ink lines (\ | /) above nose bridge
+  g.strokeStyle = '#1b0b08';
+  g.lineCap = 'round';
+  g.lineWidth = 7;
+  // Center vertical crease
+  g.beginPath();
+  g.moveTo(px(0.0), py(0.048));
+  g.lineTo(px(0.0), py(0.029));
+  g.stroke();
+  // Diagonal inner V-furrows
+  g.lineWidth = 6;
+  for (const s of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(px(s * 0.016), py(0.049));
+    g.lineTo(px(s * 0.008), py(0.026));
+    g.stroke();
+    // Secondary tense skin fold beneath inner corner
+    g.lineWidth = 4;
+    g.beginPath();
+    g.moveTo(px(s * 0.022), py(0.036));
+    g.lineTo(px(s * 0.012), py(0.020));
+    g.stroke();
+    // Subtle cheek tension ink slash under red eyeliner
+    g.strokeStyle = 'rgba(65, 22, 16, 0.55)';
+    g.lineWidth = 3.5;
+    g.beginPath();
+    g.moveTo(px(s * 0.036), py(0.001));
+    g.lineTo(px(s * 0.058), py(-0.002));
+    g.stroke();
+    g.strokeStyle = '#1b0b08';
+    g.lineWidth = 6;
+  }
+
+  // Crisp subtle lower-nose ink contour slashes (FighterZ angular nose!)
+  g.strokeStyle = '#1f0c09';
+  g.lineWidth = 5;
+  g.beginPath();
+  g.moveTo(px(-0.015), py(-0.012));
+  g.lineTo(px(-0.003), py(-0.017));
+  g.lineTo(px(0.006), py(-0.015));
+  g.stroke();
+
+  // Sharp nostril dot tick
+  g.lineWidth = 4;
+  g.beginPath();
+  g.moveTo(px(-0.010), py(-0.009));
+  g.lineTo(px(-0.004), py(-0.011));
+  g.stroke();
+
+  // Subtle lower-lip / chin shadow dash (pairs cleanly with clenched grit teeth!)
+  g.fillStyle = 'rgba(130, 68, 44, 0.36)';
+  g.beginPath();
+  g.moveTo(px(-0.024), py(-0.068));
+  g.lineTo(px(0.024), py(-0.068));
+  g.lineTo(px(0.0), py(-0.078));
+  g.closePath();
+  g.fill();
+
+  // Sharp subtle FighterZ jawline crease lines near chin corners
+  g.strokeStyle = 'rgba(55, 20, 14, 0.32)';
+  g.lineWidth = 3.5;
+  for (const s of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(px(s * 0.058), py(-0.048));
+    g.lineTo(px(s * 0.036), py(-0.064));
+    g.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+// ---------------------------------------------------------------------------
+// Crisp FighterZ Clenched Battle-Grit Mouth Texture (512x256)
+// ---------------------------------------------------------------------------
+function makeMouthGritTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 512, 256);
+
+  // Tapered heroic battle-grit rounded trapezoid
+  g.beginPath();
+  g.moveTo(58, 92);
+  g.quadraticCurveTo(256, 62, 454, 92);
+  g.quadraticCurveTo(466, 134, 442, 166);
+  g.quadraticCurveTo(256, 184, 70, 166);
+  g.quadraticCurveTo(46, 134, 58, 92);
+  g.closePath();
+  g.fillStyle = '#f8f8fb';
+  g.fill();
+
+  // Subtle shaded teeth edges inside clip
+  g.save();
+  g.clip();
+  const sideSh = g.createLinearGradient(50, 0, 462, 0);
+  sideSh.addColorStop(0, 'rgba(130, 138, 160, 0.45)');
+  sideSh.addColorStop(0.18, 'rgba(255, 255, 255, 0)');
+  sideSh.addColorStop(0.82, 'rgba(255, 255, 255, 0)');
+  sideSh.addColorStop(1, 'rgba(130, 138, 160, 0.45)');
+  g.fillStyle = sideSh;
+  g.fillRect(40, 60, 432, 140);
+
+  // Clean horizontal bite line
+  g.beginPath();
+  g.moveTo(52, 128);
+  g.quadraticCurveTo(256, 118, 460, 128);
+  g.strokeStyle = 'rgba(42, 24, 30, 0.55)';
+  g.lineWidth = 6;
+  g.stroke();
+
+  // Light subtle outer tooth dividers (clean anime look, not noisy grid!)
+  g.strokeStyle = 'rgba(55, 42, 52, 0.34)';
+  g.lineWidth = 4;
+  for (const tx of [120, 184, 328, 392]) {
+    g.beginPath();
+    g.moveTo(tx, 76);
+    g.lineTo(tx, 174);
+    g.stroke();
+  }
+  g.restore();
+
+  // Crisp outer comic ink mouth outline
+  g.beginPath();
+  g.moveTo(58, 92);
+  g.quadraticCurveTo(256, 62, 454, 92);
+  g.quadraticCurveTo(466, 134, 442, 166);
+  g.quadraticCurveTo(256, 184, 70, 166);
+  g.quadraticCurveTo(46, 134, 58, 92);
+  g.closePath();
+  g.strokeStyle = '#140608';
+  g.lineWidth = 10;
+  g.lineJoin = 'round';
+  g.stroke();
+
+  // Subtle lower-lip crease beneath teeth
+  g.beginPath();
+  g.moveTo(182, 204);
+  g.quadraticCurveTo(256, 214, 330, 204);
+  g.strokeStyle = 'rgba(48, 16, 12, 0.65)';
+  g.lineWidth = 7;
+  g.lineCap = 'round';
+  g.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+// ---------------------------------------------------------------------------
+// Fierce Wide Anime Battle-Roar Mouth Texture (512x256, "KAMEHAMEHAAA!!")
+// ---------------------------------------------------------------------------
+function makeMouthRoarTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 512, 256);
+
+  // Outer shout cavity shape
+  g.beginPath();
+  g.moveTo(46, 68);
+  g.quadraticCurveTo(256, 30, 466, 68);
+  g.quadraticCurveTo(476, 164, 434, 212);
+  g.quadraticCurveTo(256, 240, 78, 212);
+  g.quadraticCurveTo(36, 164, 46, 68);
+  g.closePath();
+  g.fillStyle = '#5c0c19';
+  g.fill();
+
+  g.save();
+  g.clip();
+
+  // Deep throat shadow
+  const dg = g.createLinearGradient(0, 40, 0, 230);
+  dg.addColorStop(0, '#3a040e');
+  dg.addColorStop(0.55, '#6e1021');
+  dg.addColorStop(1, '#4b0714');
+  g.fillStyle = dg;
+  g.fillRect(0, 0, 512, 256);
+
+  // Shaded anime tongue arc
+  g.beginPath();
+  g.ellipse(256, 206, 134, 62, 0, Math.PI, 0, false);
+  g.fillStyle = '#c84a5a';
+  g.fill();
+  g.strokeStyle = '#3a0610';
+  g.lineWidth = 6;
+  g.stroke();
+
+  // Upper teeth arc
+  g.beginPath();
+  g.moveTo(52, 66);
+  g.quadraticCurveTo(256, 36, 460, 66);
+  g.lineTo(446, 102);
+  g.quadraticCurveTo(256, 80, 66, 102);
+  g.closePath();
+  g.fillStyle = '#fbfbff';
+  g.fill();
+  g.strokeStyle = '#1b0408';
+  g.lineWidth = 6;
+  g.stroke();
+
+  // Lower teeth arc
+  g.beginPath();
+  g.moveTo(86, 206);
+  g.quadraticCurveTo(256, 224, 426, 206);
+  g.lineTo(418, 178);
+  g.quadraticCurveTo(256, 192, 94, 178);
+  g.closePath();
+  g.fillStyle = '#f2f2f8';
+  g.fill();
+  g.strokeStyle = '#1b0408';
+  g.lineWidth = 6;
+  g.stroke();
+
+  g.restore();
+
+  // Crisp comic outline
+  g.beginPath();
+  g.moveTo(46, 68);
+  g.quadraticCurveTo(256, 30, 466, 68);
+  g.quadraticCurveTo(476, 164, 434, 212);
+  g.quadraticCurveTo(256, 240, 78, 212);
+  g.quadraticCurveTo(36, 164, 46, 68);
+  g.closePath();
+  g.strokeStyle = '#140508';
+  g.lineWidth = 10;
+  g.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -162,6 +468,7 @@ const CEL_FRAG = `
   uniform float uEmissive;
   uniform float uKiMul;
   uniform float uUseTex;
+  uniform float uFaceMaskZ;
   uniform sampler2D uTexMap;
   uniform vec3 uKeyDir;
   uniform vec3 uRimDir;
@@ -193,9 +500,11 @@ const CEL_FRAG = `
 
     if (uUseTex > 0.5) {
       vec3 tex = texture2D(uTexMap, vUv).rgb;
-      baseCol *= tex;
-      shCol *= tex;
-      deepCol *= tex;
+      float faceMask = (uFaceMaskZ > -9.0) ? smoothstep(uFaceMaskZ, uFaceMaskZ + 0.03, vPosL.z) : 1.0;
+      vec3 mul = mix(vec3(1.0), tex, faceMask);
+      baseCol *= mul;
+      shCol *= mul;
+      deepCol *= mul;
     }
 
     // 3D local-space fur directional shading (ZERO UV sphere-pole pinwheels!)
@@ -300,6 +609,7 @@ function createAnimeCelMaterial(shared, opts) {
       uEmissive: { value: opts.emissive ?? 0 },
       uKiMul: { value: opts.kiMul ?? 1.0 },
       uUseTex: { value: opts.tex ? 1 : 0 },
+      uFaceMaskZ: { value: opts.faceMaskZ ?? -10.0 },
       uTexMap: { value: opts.tex || null },
     },
     side: opts.doubleSide ? THREE.DoubleSide : THREE.FrontSide,
@@ -504,32 +814,192 @@ function createRibbon(points, widths, segs = 10) {
   return geo;
 }
 
-// Build iconic sculpted curved crimson eyeliner wing
-function createEyelinerArc(isLeft) {
-  const s = isLeft ? 1 : -1;
-  const pts = [
-    new THREE.Vector3(s * 0.019, 0.015, 0.128),
-    new THREE.Vector3(s * 0.036, 0.009, 0.126),
-    new THREE.Vector3(s * 0.056, 0.012, 0.119),
-    new THREE.Vector3(s * 0.073, 0.025, 0.106),
-    new THREE.Vector3(s * 0.082, 0.044, 0.089),
+// Unified FighterZ-proportioned parametric anime head (cranium + sharp angular
+// cheekbones + crisp V-jawline + slight brow ridge + front planar face UVs).
+function createAnimeHeadGeo() {
+  // Ring cross-sections from chin tip (-0.095) to cranium crown (+0.165)
+  const specs = [
+    { y: -0.088, rx: 0.024, rz: 0.026, cz: 0.090, frontFlat: 0.04, jawSquare: 0.15 }, // crisp Saiyan chin (not pointy!)
+    { y: -0.072, rx: 0.048, rz: 0.052, cz: 0.074, frontFlat: 0.12, jawSquare: 0.28 },
+    { y: -0.048, rx: 0.078, rz: 0.078, cz: 0.048, frontFlat: 0.18, jawSquare: 0.45 }, // clean jaw taper
+    { y: -0.022, rx: 0.100, rz: 0.100, cz: 0.026, frontFlat: 0.18, jawSquare: 0.55 }, // sharp gonial jaw corner
+    { y:  0.006, rx: 0.110, rz: 0.116, cz: 0.012, frontFlat: 0.18, jawSquare: 0.24 }, // cheekbones
+    { y:  0.032, rx: 0.115, rz: 0.122, cz: 0.004, frontFlat: 0.20, jawSquare: 0.08 }, // eye sockets
+    { y:  0.062, rx: 0.118, rz: 0.124, cz: -0.002, frontFlat: 0.14, jawSquare: 0.0 }, // brow ridge
+    { y:  0.098, rx: 0.117, rz: 0.122, cz: -0.010, frontFlat: 0.06, jawSquare: 0.0 }, // forehead
+    { y:  0.136, rx: 0.096, rz: 0.102, cz: -0.016, frontFlat: 0.0, jawSquare: 0.0 },
+    { y:  0.158, rx: 0.052, rz: 0.058, cz: -0.018, frontFlat: 0.0, jawSquare: 0.0 },
+    { y:  0.165, rx: 0.014, rz: 0.016, cz: -0.018, frontFlat: 0.0, jawSquare: 0.0 },
   ];
-  const curve = new THREE.CatmullRomCurve3(pts);
-  const geo = new THREE.TubeGeometry(curve, 10, 0.0052, 5, false);
+  const segs = 44;
+  const verts = [];
+  const uvs = [];
+  const indices = [];
+
+  for (let i = 0; i < specs.length; i++) {
+    const r = specs[i];
+    for (let j = 0; j <= segs; j++) {
+      const th = (j / segs) * Math.PI * 2; // 0 = +Z front, PI/2 = +X
+      const sx = Math.sin(th);
+      const cz = Math.cos(th);
+      const front = Math.max(0, cz);
+
+      // Angular Saiyan jaw widening at front-side gonial angle
+      const jawBoost = 1.0 + r.jawSquare * 0.14 * Math.pow(Math.abs(sx), 1.4) * Math.pow(front, 0.4);
+      let x = sx * r.rx * jawBoost;
+      let z = r.cz + cz * r.rz;
+      let y = r.y;
+
+      // Subtle clean anime cheek/eye plane flattening on front hemisphere
+      if (front > 0) {
+        const flatAmt = r.frontFlat * Math.pow(front, 2.2);
+        z -= flatAmt * 0.022;
+        // Slight crisp chin prominence at midline bottom
+        if (y < -0.045) {
+          z += Math.pow(front, 3.0) * 0.014 * Math.min(1, (-0.045 - y) / 0.05);
+        }
+        // Subtle brow ridge forward ledge right above eye sockets
+        if (y > 0.044 && y < 0.072 && Math.abs(x) < 0.078) {
+          const browAmt = Math.sin(((y - 0.044) / 0.028) * Math.PI);
+          z += browAmt * Math.pow(front, 2.0) * 0.008;
+        }
+        // Subtle vertical sculpted nose-bridge contour directly in the head mesh
+        if (y > -0.018 && y < 0.036 && Math.abs(x) < 0.020) {
+          const nx = 1.0 - Math.abs(x) / 0.020;
+          const ny = 1.0 - Math.abs((y - 0.001) / 0.028);
+          z += Math.max(0, nx * nx * ny) * 0.010;
+        }
+      }
+
+      verts.push(x, y, z);
+      // Planar front-face UV matching makeSSJ4FaceTexture()
+      const u = THREE.MathUtils.clamp(x / 0.125 * 0.5 + 0.5, 0, 1);
+      const v = THREE.MathUtils.clamp((y + 0.105) / 0.270, 0, 1);
+      uvs.push(u, v);
+    }
+  }
+
+  const stride = segs + 1;
+  for (let i = 0; i < specs.length - 1; i++) {
+    for (let j = 0; j < segs; j++) {
+      const a = i * stride + j;
+      const b = a + 1;
+      const c = (i + 1) * stride + j;
+      const d = c + 1;
+      indices.push(a, b, d, a, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
   return geo;
 }
 
-// Build curved upper lid dark lash line
-function createUpperLash(isLeft) {
+// Sleek un-outlined angular FighterZ anime nose tip wedge blended flush on face
+function createAnimeNoseGeo() {
+  const verts = new Float32Array([
+    // Top bridge apex, tip, bottom base, left wing, right wing
+     0.000,  0.020, 0.000,  // 0 bridge top
+     0.000, -0.010, 0.024,  // 1 nose tip
+     0.000, -0.016, 0.002,  // 2 under tip
+    -0.013, -0.010, 0.000,  // 3 right wing
+     0.013, -0.010, 0.000,  // 4 left wing
+  ]);
+  const indices = [
+    0, 3, 1,
+    0, 1, 4,
+    1, 3, 2,
+    1, 2, 4,
+  ];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Sculpted anime ear with tilted oval profile & flattened inner conch
+function createAnimeEarGeo(isLeft) {
+  const geo = new THREE.SphereGeometry(0.030, 14, 10);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    // Flatten front-back slightly, flare outer helix edge, hollow front face
+    y *= 1.24;
+    z *= 0.62;
+    x *= 0.48;
+    const frontFace = z > 0 ? 1 : 0;
+    const rimDist = Math.hypot(y / 0.032, z / 0.018);
+    if (frontFace && rimDist < 0.72) {
+      x -= (isLeft ? 1 : -1) * (0.72 - rimDist) * 0.010;
+    }
+    pos.setXYZ(i, x, y, z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Sharp tapered 3D curved Saiyan brow blade (replaces Lego BoxGeometry!)
+function createBrowBlade(isLeft) {
   const s = isLeft ? 1 : -1;
   const pts = [
-    new THREE.Vector3(s * 0.018, 0.025, 0.128),
-    new THREE.Vector3(s * 0.039, 0.036, 0.125),
-    new THREE.Vector3(s * 0.062, 0.039, 0.114),
-    new THREE.Vector3(s * 0.076, 0.038, 0.100),
+    [s * 0.010, 0.034, 0.125], // fierce low inner anchor at brow furrow
+    [s * 0.034, 0.044, 0.123],
+    [s * 0.062, 0.056, 0.111],
+    [s * 0.084, 0.064, 0.094], // sharp swept outer tip
   ];
-  const curve = new THREE.CatmullRomCurve3(pts);
-  return new THREE.TubeGeometry(curve, 10, 0.0044, 5, false);
+  const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+  const segs = 10;
+  const verts = [];
+  const uvs = [];
+  const indices = [];
+  const ring = 4;
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const p = curve.getPoint(t);
+    // Thick fierce angry brow wedge tapering sharply toward outer tip & inner point
+    const h = 0.0105 * Math.sin(Math.pow(t, 0.65) * Math.PI * 0.92 + 0.14);
+    const d = 0.010 * (1.0 - t * 0.45);
+    verts.push(
+      p.x, p.y + h, p.z + d * 0.35,
+      p.x, p.y + h * 0.2, p.z + d,
+      p.x, p.y - h, p.z + d * 0.2,
+      p.x, p.y - h * 0.2, p.z - d * 0.45,
+    );
+    uvs.push(t, 0, t, 0.33, t, 0.66, t, 1);
+  }
+  for (let i = 0; i < segs; i++) {
+    const r0 = i * ring, r1 = (i + 1) * ring;
+    for (let j = 0; j < ring; j++) {
+      const jn = (j + 1) % ring;
+      if (isLeft) indices.push(r0 + j, r1 + j, r1 + jn, r0 + j, r1 + jn, r0 + jn);
+      else indices.push(r0 + j, r1 + jn, r1 + j, r0 + j, r0 + jn, r1 + jn);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Curved surface patch conforming tightly to head front curvature (eyes/mouth)
+function createCurvedFacePatch(w, h, curveX = 4.6, curveY = 0.8) {
+  const geo = new THREE.PlaneGeometry(w, h, 8, 4);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const y = p.getY(i);
+    p.setZ(i, -(x * x * curveX + y * y * curveY));
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
 
 // Build sculpted DBGT curved anime hair lock for mane
@@ -547,23 +1017,32 @@ export function buildGokuSSJ4() {
   const shared = makeSharedUniforms();
   const eyeTexL = makeSSJ4EyeTexture(true);
   const eyeTexR = makeSSJ4EyeTexture(false);
+  const faceTex = makeSSJ4FaceTexture();
+  const mouthGritTex = makeMouthGritTexture();
+  const mouthRoarTex = makeMouthRoarTexture();
 
-  // Canonical Dragon Ball GT SSJ4 Palette (rich saturated linear-safe contrast)
+  // Canonical Dragon Ball FighterZ / GT SSJ4 Palette (crisp cel contrast)
   const matFur = createAnimeCelMaterial(shared, {
-    base: '#b80f2e', shadow: '#620518', deep: '#2c020a', highlight: '#ff4268',
-    specPower: 22, specStrength: 0.20, rimStrength: 0.60, furPattern: 1.0,
+    base: '#c41634', shadow: '#6d071b', deep: '#30020b', highlight: '#ff5274',
+    specPower: 22, specStrength: 0.22, rimStrength: 0.58, furPattern: 1.0,
   });
   const matFurDeep = createAnimeCelMaterial(shared, {
-    base: '#8d0a22', shadow: '#4a0411', deep: '#210107', highlight: '#db2a4f',
-    specPower: 22, specStrength: 0.16, rimStrength: 0.55, furPattern: 1.0,
+    base: '#960c26', shadow: '#4f0413', deep: '#240108', highlight: '#e33258',
+    specPower: 22, specStrength: 0.16, rimStrength: 0.52, furPattern: 1.0,
   });
   const matSkin = createAnimeCelMaterial(shared, {
-    base: '#e5a474', shadow: '#ad653f', deep: '#743b21', highlight: '#ffd5b2',
-    specPower: 30, specStrength: 0.10, rimStrength: 0.35,
+    base: '#ecaf82', shadow: '#bc7248', deep: '#7d4123', highlight: '#ffdec2',
+    specPower: 28, specStrength: 0.10, rimStrength: 0.34,
   });
+  const matHead = createAnimeCelMaterial(shared, {
+    base: '#ecaf82', shadow: '#bc7248', deep: '#7d4123', highlight: '#ffdec2',
+    specPower: 28, specStrength: 0.08, rimStrength: 0.32,
+    tex: faceTex, faceMaskZ: 0.032,
+  });
+  // FighterZ charcoal-black hair so individual sharp spikes & outlines pop cleanly!
   const matHair = createAnimeCelMaterial(shared, {
-    base: '#0d0f15', shadow: '#05060a', deep: '#020204', highlight: '#4c6ea8',
-    specPower: 52, specStrength: 0.62, rimStrength: 0.45, kiMul: 0.14, doubleSide: true,
+    base: '#1f232e', shadow: '#101218', deep: '#07080c', highlight: '#5b6682',
+    specPower: 46, specStrength: 0.65, rimStrength: 0.52, kiMul: 0.18, doubleSide: true,
   });
   const matPants = createAnimeCelMaterial(shared, {
     base: '#d99116', shadow: '#874c08', deep: '#452202', highlight: '#ffd05c',
@@ -585,14 +1064,26 @@ export function buildGokuSSJ4() {
     base: '#e8ad1c', shadow: '#8a5905', deep: '#422601', highlight: '#ffea8a',
     specPower: 48, specStrength: 0.55, rimStrength: 0.60,
   });
-  const matEyeL = new THREE.MeshBasicMaterial({ map: eyeTexL, transparent: true, alphaTest: 0.08, side: THREE.FrontSide });
-  const matEyeR = new THREE.MeshBasicMaterial({ map: eyeTexR, transparent: true, alphaTest: 0.08, side: THREE.FrontSide });
-  const matMouthIn = new THREE.MeshBasicMaterial({ color: 0x3b0b12, side: THREE.DoubleSide });
-  const matTeeth = new THREE.MeshBasicMaterial({ color: 0xf7f5f0, side: THREE.DoubleSide });
+  const matEyeL = new THREE.MeshBasicMaterial({
+    map: eyeTexL, transparent: true, alphaTest: 0.06, side: THREE.FrontSide,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  const matEyeR = new THREE.MeshBasicMaterial({
+    map: eyeTexR, transparent: true, alphaTest: 0.06, side: THREE.FrontSide,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  const matMouthGrit = new THREE.MeshBasicMaterial({
+    map: mouthGritTex, transparent: true, alphaTest: 0.08, side: THREE.FrontSide,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  const matMouthRoar = new THREE.MeshBasicMaterial({
+    map: mouthRoarTex, transparent: true, alphaTest: 0.08, side: THREE.FrontSide,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
 
-  const outThick = createOutlineMaterial(0.0068, '#07030a');
-  const outThin = createOutlineMaterial(0.0042, '#07030a');
-  const outHair = createOutlineMaterial(0.0048, '#030206');
+  const outThick = createOutlineMaterial(0.0062, '#07030a');
+  const outThin = createOutlineMaterial(0.0038, '#07030a');
+  const outHair = createOutlineMaterial(0.0046, '#030206');
 
   // -------------------------------------------------------------------------
   // 26-Bone Hierarchical SE(3) Skeleton
@@ -727,156 +1218,153 @@ export function buildGokuSSJ4() {
 
   // Sculpted crimson Saiyan fur outer torso shells (iconic V-cut leaving bare front center!)
   const furPecShellGeo = createLoft([
-    { y: 0.00, rx: 0.206, rz: 0.146 },
-    { y: 0.10, rx: 0.252, rz: 0.172, profile: (a) => (Math.cos(a) > 0.62 ? 0.56 : 1.04) },
-    { y: 0.20, rx: 0.246, rz: 0.154, profile: (a) => (Math.cos(a) > 0.56 ? 0.50 : 1.06) },
-    { y: 0.255, rx: 0.152, rz: 0.116, profile: (a) => (Math.cos(a) > 0.42 ? 0.45 : 1.02) },
-  ], 32);
+    { y: 0.00, rx: 0.204, rz: 0.144, profile: (a) => (Math.cos(a) > 0.62 ? 0.50 : 1.04) },
+    { y: 0.10, rx: 0.252, rz: 0.172, profile: (a) => (Math.cos(a) > 0.62 ? 0.54 : 1.04) },
+    { y: 0.20, rx: 0.246, rz: 0.154, profile: (a) => (Math.cos(a) > 0.56 ? 0.48 : 1.06) },
+    { y: 0.255, rx: 0.152, rz: 0.116, profile: (a) => (Math.cos(a) > 0.42 ? 0.44 : 1.02) },
+  ], 32, false, false);
   addPart(chest, furPecShellGeo, matFur, outThick);
 
   // Muscular crimson-furred outer pec pads for heroic fighter depth
-  addPart(chest, pecGeo, matFur, outThin, [0.138, 0.142, 0.088], [0, 0.42, 0.12], [0.95, 0.78, 0.66]);
-  addPart(chest, pecGeo, matFur, outThin, [-0.138, 0.142, 0.088], [0, -0.42, -0.12], [0.95, 0.78, 0.66]);
+  addPart(chest, pecGeo, matFur, null, [0.152, 0.148, 0.072], [0, 0.48, 0.10], [0.92, 0.72, 0.54]);
+  addPart(chest, pecGeo, matFur, null, [-0.152, 0.148, 0.072], [0, -0.48, -0.10], [0.92, 0.72, 0.54]);
 
   // Sloping crimson trapezius muscles blending shoulders to neck (NO collar torus!)
   const trapGeo = new THREE.SphereGeometry(0.11, 14, 10);
   addPart(chest, trapGeo, matFurDeep, outThick, [0.12, 0.238, -0.02], [0, 0, -0.35], [1.22, 0.62, 0.85]);
   addPart(chest, trapGeo, matFurDeep, outThick, [-0.12, 0.238, -0.02], [0, 0, 0.35], [1.22, 0.62, 0.85]);
 
-  // Jagged SSJ4 fur tufts lining the bare chest V-border
-  const tuftGeo = createFurTuft(0.068, 0.025);
+  // Soft feathered crimson fur border locks tucked flush along outer pec contour
+  const tuftGeo = createFurTuft(0.048, 0.022);
   for (let side of [-1, 1]) {
-    for (let k = 0; k < 5; k++) {
-      const yy = 0.03 + k * 0.048;
-      const xx = side * (0.072 + k * 0.014);
-      const zz = 0.135 + (k === 2 || k === 3 ? 0.024 : 0.01);
-      addPart(chest, tuftGeo, matFurDeep, outThin, [xx, yy, zz], [0.25, 0, side * 1.18], [0.95, 0.9 + k * 0.05, 0.7]);
+    for (let k = 0; k < 6; k++) {
+      const yy = 0.022 + k * 0.040;
+      const xx = side * (0.118 + k * 0.011);
+      const zz = 0.112 + (k >= 2 && k <= 4 ? 0.016 : 0.004);
+      addPart(chest, tuftGeo, matFur, null, [xx, yy, zz], [0.22, side * 0.48, side * 1.44], [0.90, 0.72, 0.48]);
     }
   }
 
   // -------------------------------------------------------------------------
-  // NECK
+  // NECK (blended seamlessly inside head & trapezius, zero collar outline seam!)
   // -------------------------------------------------------------------------
   const neckGeo = createLoft([
-    { y: -0.02, rx: 0.078, rz: 0.072 },
-    { y: 0.055, rx: 0.066, rz: 0.064 },
-    { y: 0.125, rx: 0.060, rz: 0.058 },
-  ], 16);
+    { y: -0.04, rx: 0.084, rz: 0.076 },
+    { y: 0.045, rx: 0.068, rz: 0.066 },
+    { y: 0.115, rx: 0.060, rz: 0.058 },
+    { y: 0.155, rx: 0.054, rz: 0.052 },
+  ], 18, false, false);
   addPart(neck, neckGeo, matSkin, outThick);
+  // Subtle sculpted sternocleidomastoid neck tendons
+  const tendonGeo = createLoft([
+    { y: 0.0, rx: 0.016, rz: 0.010 },
+    { y: 0.065, rx: 0.014, rz: 0.009 },
+    { y: 0.12, rx: 0.012, rz: 0.008 },
+  ], 8, false, false);
+  addPart(neck, tendonGeo, matSkin, null, [0.028, 0.005, 0.054], [-0.08, 0.25, -0.34]);
+  addPart(neck, tendonGeo, matSkin, null, [-0.028, 0.005, 0.054], [-0.08, -0.25, 0.34]);
 
   // -------------------------------------------------------------------------
-  // HEAD: Sharp Anime Cranium, Nose, Ears, Fierce Golden Eyes, Crimson Eyeliner, Jaw
+  // HEAD: Unified FighterZ Anime Cranium, V-Jaw, Face Detail Map, Eyes, Brows, Nose, Mouth
   // -------------------------------------------------------------------------
-  const headGeo = createLoft([
-    { y: -0.060, rx: 0.068, rz: 0.095, cz: 0.018 },
-    { y: -0.020, rx: 0.098, rz: 0.118, cz: 0.016, profile: (a) => 1 + 0.08 * Math.pow(Math.max(0, Math.cos(a)), 3) },
-    { y: 0.032, rx: 0.116, rz: 0.128, cz: 0.006, profile: (a) => 1 + 0.04 * Math.abs(Math.sin(a)) },
-    { y: 0.090, rx: 0.118, rz: 0.126, cz: -0.006 },
-    { y: 0.138, rx: 0.088, rz: 0.098, cz: -0.012 },
-    { y: 0.160, rx: 0.032, rz: 0.038, cz: -0.014 },
-  ], 24);
-  addPart(head, headGeo, matSkin, outThick);
+  const headGeo = createAnimeHeadGeo();
+  addPart(head, headGeo, matHead, outThick);
 
-  // Sculpted angular anime nose bridge
-  const noseGeo = new THREE.ConeGeometry(0.019, 0.052, 4);
-  noseGeo.rotateX(Math.PI * 0.42);
-  addPart(head, noseGeo, matSkin, outThin, [0, -0.002, 0.140], null, [0.75, 1.0, 1.15]);
+  // Sleek un-outlined angular FighterZ anime nose tip wedge blended smoothly into face
+  const noseGeo = createAnimeNoseGeo();
+  addPart(head, noseGeo, matSkin, null, [0, -0.004, 0.121], [0.04, 0, 0], [0.95, 1.0, 0.90]);
 
-  // Sculpted ears
-  const earGeo = new THREE.SphereGeometry(0.032, 10, 8);
-  addPart(head, earGeo, matSkin, outThin, [0.116, 0.016, 0.004], [0, 0.35, -0.18], [0.46, 1.12, 0.78]);
-  addPart(head, earGeo, matSkin, outThin, [-0.116, 0.016, 0.004], [0, -0.35, 0.18], [0.46, 1.12, 0.78]);
+  // Sculpted anime ears with inner conch depression
+  addPart(head, createAnimeEarGeo(true), matSkin, outThin, [0.116, 0.018, -0.002], [0.04, 0.32, -0.14]);
+  addPart(head, createAnimeEarGeo(false), matSkin, outThin, [-0.116, 0.018, -0.002], [0.04, -0.32, 0.14]);
 
-  // Flush high-res alpha-masked DBGT SSJ4 anime eyes (includes painted crimson eyeliner + black lash wing!)
-  const eyeGeo = new THREE.PlaneGeometry(0.076, 0.038, 6, 3);
-  const ePos = eyeGeo.attributes.position;
-  for (let i = 0; i < ePos.count; i++) {
-    const ex = ePos.getX(i);
-    ePos.setZ(i, -ex * ex * 4.2);
-  }
-  eyeGeo.computeVertexNormals();
-  addPart(head, eyeGeo, matEyeL, null, [0.048, 0.025, 0.132], [-0.04, 0.34, 0.06]);
-  addPart(head, eyeGeo, matEyeR, null, [-0.048, 0.025, 0.132], [-0.04, -0.34, -0.06]);
+  // High-res curved FighterZ golden-amber SSJ4 eyes + rectangular crimson eyeliner
+  const eyeGeo = createCurvedFacePatch(0.070, 0.038, 4.4, 0.6);
+  addPart(head, eyeGeo, matEyeL, null, [0.043, 0.025, 0.126], [-0.02, 0.25, 0.0]);
+  addPart(head, eyeGeo, matEyeR, null, [-0.043, 0.025, 0.126], [-0.02, -0.25, 0.0]);
 
-  // Fierce furrowed Saiyan eyebrows angled down fiercely right over upper lash
-  const browGeo = new THREE.BoxGeometry(0.074, 0.015, 0.022);
-  addPart(head, browGeo, matHair, null, [0.048, 0.046, 0.129], [0.10, 0.32, 0.30]);
-  addPart(head, browGeo, matHair, null, [-0.048, 0.046, 0.129], [0.10, -0.32, -0.30]);
+  // Fierce tapered 3D curved Saiyan brow blades angled down into angry V-furrow
+  addPart(head, createBrowBlade(true), matHair, null, [0, -0.004, 0.007]);
+  addPart(head, createBrowBlade(false), matHair, null, [0, -0.004, 0.007]);
 
-  // Subtle dark clenched battle-mouth crease (visible when jaw closed)
-  const mouthLine = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.0045, 0.008), matHair);
-  mouthLine.position.set(0, -0.034, 0.124);
-  head.add(mouthLine);
+  // Curved clenched battle-grit teeth mouth (angled -0.15 rad to sit flush on jaw slope!)
+  const mouthGritGeo = createCurvedFacePatch(0.062, 0.032, 3.6, 0.9);
+  const mouthGrit = addPart(head, mouthGritGeo, matMouthGrit, null, [0, -0.045, 0.129], [-0.15, 0, 0]);
 
-  // Upper teeth & mouth cavity backdrop (tucked cleanly until roar!)
-  const mouthBack = new THREE.Mesh(new THREE.PlaneGeometry(0.064, 0.046), matMouthIn);
-  mouthBack.position.set(0, -0.046, 0.118);
-  head.add(mouthBack);
-  const teethUp = new THREE.Mesh(new THREE.BoxGeometry(0.050, 0.009, 0.010), matTeeth);
-  teethUp.position.set(0, -0.032, 0.120);
-  head.add(teethUp);
+  // Curved wide screaming battle-roar mouth (activates on Kamehameha shout!)
+  const mouthRoarGeo = createCurvedFacePatch(0.070, 0.052, 3.4, 0.8);
+  const mouthRoar = addPart(head, mouthRoarGeo, matMouthRoar, null, [0, -0.047, 0.129], [-0.15, 0, 0]);
+  mouthRoar.visible = false;
 
-  // Seamless chiseled lower jaw/chin blended flush into headGeo bottom
-  const chinGeo = createLoft([
-    { y: -0.056, rx: 0.030, rz: 0.044, cz: 0.042 },
-    { y: -0.024, rx: 0.062, rz: 0.068, cz: 0.028 },
-    { y: 0.010, rx: 0.080, rz: 0.078, cz: 0.018 },
-  ], 18);
-  addPart(jaw, chinGeo, matSkin, null);
-  const teethLo = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.008, 0.010), matTeeth);
-  teethLo.position.set(0, -0.004, 0.068);
-  jaw.add(teethLo);
+  // Keep jaw bone cleanly mounted (no separate floating double-chin seam!)
+  jaw.userData.rest.set(0, -0.042, 0.032);
 
   // -------------------------------------------------------------------------
-  // ICONIC WILD SSJ4 JET-BLACK HAIR + CASCADING MANE
+  // ICONIC WILD FIGHTERZ / DBGT SSJ4 CHARCOAL-BLACK HAIR + CASCADING MANE
   // -------------------------------------------------------------------------
-  const hairCap = new THREE.SphereGeometry(0.132, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.50);
-  addPart(head, hairCap, matHair, outHair, [0, 0.062, -0.018], [-0.42, 0, 0], [1.04, 1.04, 1.08]);
+  const hairCap = new THREE.SphereGeometry(0.132, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  addPart(head, hairCap, matHair, outHair, [0, 0.064, -0.034], [-0.48, 0, 0], [1.05, 1.06, 1.12]);
 
-  // Bold central V-bangs + side locks sealing upper forehead triangle cleanly!
+  // Bold FighterZ forehead bangs + thick sweeping jaw/cheek framing locks!
   const bangs = [
-    { pts: [[0.008, 0.145, 0.060], [0.006, 0.120, 0.128], [-0.010, 0.076, 0.148], [-0.018, 0.040, 0.145]], w: 0.032, d: 0.022 },
-    { pts: [[-0.022, 0.142, 0.056], [-0.028, 0.118, 0.124], [-0.018, 0.078, 0.144], [-0.004, 0.050, 0.142]], w: 0.026, d: 0.018 },
-    { pts: [[0.052, 0.142, 0.054], [0.078, 0.108, 0.118], [0.104, 0.054, 0.118], [0.108, 0.004, 0.104]], w: 0.029, d: 0.020 },
-    { pts: [[-0.052, 0.142, 0.054], [-0.080, 0.110, 0.116], [-0.108, 0.054, 0.112], [-0.108, 0.006, 0.098]], w: 0.029, d: 0.020 },
-    { pts: [[0.102, 0.104, 0.028], [0.136, 0.046, 0.062], [0.132, -0.026, 0.068], [0.114, -0.076, 0.058]], w: 0.027, d: 0.018 },
-    { pts: [[-0.102, 0.104, 0.028], [-0.136, 0.046, 0.062], [-0.132, -0.026, 0.068], [-0.114, -0.076, 0.058]], w: 0.027, d: 0.018 },
+    // Iconic thick left-of-center sweeping bang dipping sharply beside brow
+    { pts: [[-0.018, 0.152, 0.046], [-0.048, 0.130, 0.122], [-0.066, 0.078, 0.144], [-0.048, 0.018, 0.138]], w: 0.048, d: 0.028 },
+    // Secondary bold central inner bang framing furrow (seals hairline cleanly!)
+    { pts: [[0.016, 0.148, 0.048], [0.008, 0.124, 0.120], [-0.008, 0.084, 0.138], [-0.024, 0.052, 0.136]], w: 0.036, d: 0.022 },
+    // Thick sweeping viewer-left outer brow/temple bang
+    { pts: [[0.050, 0.144, 0.042], [0.088, 0.114, 0.108], [0.114, 0.052, 0.108], [0.104, -0.008, 0.092]], w: 0.042, d: 0.025 },
+    // Thick sweeping right temple bang
+    { pts: [[-0.058, 0.142, 0.040], [-0.094, 0.108, 0.104], [-0.116, 0.048, 0.102], [-0.108, -0.012, 0.086]], w: 0.042, d: 0.025 },
+    // Iconic long thick SSJ4 cheek-framing locks sweeping down onto crimson chest fur!
+    { pts: [[0.102, 0.104, 0.022], [0.142, 0.040, 0.062], [0.132, -0.056, 0.072], [0.098, -0.155, 0.066], [0.072, -0.255, 0.072]], w: 0.044, d: 0.026, segs: 14 },
+    { pts: [[-0.102, 0.104, 0.022], [-0.142, 0.040, 0.062], [-0.132, -0.056, 0.072], [-0.098, -0.155, 0.066], [-0.072, -0.255, 0.072]], w: 0.044, d: 0.026, segs: 14 },
+    // Outer cheek/sideburn volume locks
+    { pts: [[0.110, 0.088, -0.010], [0.162, 0.030, 0.024], [0.168, -0.064, 0.030], [0.150, -0.175, 0.034]], w: 0.042, d: 0.024 },
+    { pts: [[-0.110, 0.088, -0.010], [-0.162, 0.030, 0.024], [-0.168, -0.064, 0.030], [-0.150, -0.175, 0.034]], w: 0.042, d: 0.024 },
   ];
   createManeSet(head, matHair, outHair, bangs);
 
-  // Dynamic sweeping curved SSJ4 crown spikes (iconic Goku asymmetric fan!)
+  // Dense multi-tiered FighterZ spiky SSJ4 crown fan (broad layered blades!)
   const crown = [
-    { pts: [[0.06, 0.12, 0.01], [0.17, 0.20, -0.01], [0.30, 0.26, -0.05], [0.43, 0.24, -0.11]], w: 0.060, d: 0.036 },
-    { pts: [[0.08, 0.09, -0.02], [0.23, 0.13, -0.05], [0.38, 0.10, -0.10], [0.48, 0.01, -0.15]], w: 0.056, d: 0.032 },
-    { pts: [[0.08, 0.06, -0.04], [0.21, 0.03, -0.10], [0.33, -0.07, -0.18], [0.41, -0.16, -0.24]], w: 0.048, d: 0.028 },
-    { pts: [[-0.06, 0.12, 0.01], [-0.17, 0.20, -0.01], [-0.31, 0.24, -0.05], [-0.43, 0.20, -0.11]], w: 0.060, d: 0.036 },
-    { pts: [[-0.08, 0.09, -0.02], [-0.22, 0.14, -0.05], [-0.37, 0.11, -0.10], [-0.48, 0.03, -0.15]], w: 0.056, d: 0.032 },
-    { pts: [[-0.08, 0.06, -0.04], [-0.21, 0.02, -0.10], [-0.33, -0.07, -0.18], [-0.40, -0.17, -0.24]], w: 0.048, d: 0.028 },
-    { pts: [[0.01, 0.13, 0.00], [0.06, 0.25, -0.02], [0.12, 0.36, -0.08], [0.15, 0.44, -0.16]], w: 0.058, d: 0.034 },
-    { pts: [[-0.02, 0.13, -0.02], [-0.09, 0.24, -0.06], [-0.15, 0.35, -0.13], [-0.19, 0.39, -0.21]], w: 0.054, d: 0.032 },
-    { pts: [[0.00, 0.10, -0.05], [0.02, 0.19, -0.16], [0.04, 0.25, -0.29], [0.06, 0.22, -0.43]], w: 0.064, d: 0.038 },
-    { pts: [[0.07, 0.09, -0.06], [0.15, 0.14, -0.18], [0.24, 0.12, -0.31], [0.32, 0.05, -0.41]], w: 0.052, d: 0.030 },
-    { pts: [[-0.07, 0.09, -0.06], [-0.15, 0.14, -0.18], [-0.24, 0.12, -0.31], [-0.32, 0.05, -0.41]], w: 0.052, d: 0.030 },
+    // Hero upper-left/right iconic sweeping crest
+    { pts: [[0.03, 0.13, 0.01], [0.08, 0.24, -0.01], [0.13, 0.35, -0.06], [0.16, 0.44, -0.12]], w: 0.078, d: 0.044 },
+    { pts: [[-0.02, 0.14, 0.00], [-0.09, 0.25, -0.03], [-0.16, 0.35, -0.08], [-0.21, 0.42, -0.16]], w: 0.078, d: 0.044 },
+    { pts: [[0.06, 0.12, 0.01], [0.18, 0.21, -0.02], [0.32, 0.27, -0.07], [0.46, 0.25, -0.14]], w: 0.080, d: 0.044 },
+    { pts: [[-0.06, 0.12, 0.01], [-0.18, 0.21, -0.02], [-0.32, 0.26, -0.07], [-0.46, 0.22, -0.14]], w: 0.080, d: 0.044 },
+    // Mid lateral blazing SSJ4 fan spikes
+    { pts: [[0.08, 0.09, -0.02], [0.23, 0.14, -0.05], [0.39, 0.12, -0.10], [0.51, 0.04, -0.16]], w: 0.074, d: 0.040 },
+    { pts: [[-0.08, 0.09, -0.02], [-0.23, 0.14, -0.05], [-0.39, 0.12, -0.10], [-0.51, 0.04, -0.16]], w: 0.074, d: 0.040 },
+    { pts: [[0.09, 0.06, -0.04], [0.23, 0.05, -0.09], [0.37, -0.03, -0.15], [0.47, -0.13, -0.22]], w: 0.068, d: 0.036 },
+    { pts: [[-0.09, 0.06, -0.04], [-0.23, 0.05, -0.09], [-0.37, -0.03, -0.15], [-0.47, -0.13, -0.22]], w: 0.068, d: 0.036 },
+    // Lower side flare spikes framing shoulders
+    { pts: [[0.10, 0.02, -0.05], [0.22, -0.03, -0.10], [0.33, -0.13, -0.15], [0.40, -0.24, -0.20]], w: 0.060, d: 0.032 },
+    { pts: [[-0.10, 0.02, -0.05], [-0.22, -0.03, -0.10], [-0.33, -0.13, -0.15], [-0.40, -0.24, -0.20]], w: 0.060, d: 0.032 },
+    // Back depth volume spikes (full silhouette from 3/4 & side!)
+    { pts: [[0.00, 0.11, -0.05], [0.02, 0.21, -0.16], [0.04, 0.28, -0.29], [0.06, 0.26, -0.44]], w: 0.084, d: 0.048 },
+    { pts: [[0.07, 0.10, -0.06], [0.16, 0.17, -0.18], [0.26, 0.16, -0.31], [0.36, 0.09, -0.43]], w: 0.072, d: 0.040 },
+    { pts: [[-0.07, 0.10, -0.06], [-0.16, 0.17, -0.18], [-0.26, 0.16, -0.31], [-0.36, 0.09, -0.43]], w: 0.072, d: 0.040 },
+    { pts: [[0.05, 0.15, -0.03], [0.12, 0.29, -0.12], [0.19, 0.37, -0.22], [0.24, 0.39, -0.33]], w: 0.066, d: 0.036 },
+    { pts: [[-0.05, 0.15, -0.03], [-0.12, 0.29, -0.12], [-0.19, 0.37, -0.22], [-0.24, 0.39, -0.33]], w: 0.066, d: 0.036 },
   ];
   createManeSet(head, matHair, outHair, crown);
 
   // Secondary animated cascading SSJ4 mane locks (whip dramatically in beam wind!)
   createManeSet(maneL, matHair, outHair, [
-    { pts: [[0, 0.04, 0], [0.08, -0.08, -0.02], [0.14, -0.22, -0.03], [0.16, -0.37, 0.02]], w: 0.052, d: 0.030 },
-    { pts: [[0, 0.02, -0.04], [0.10, -0.12, -0.09], [0.16, -0.28, -0.12], [0.20, -0.45, -0.10]], w: 0.056, d: 0.032 },
-    { pts: [[0, 0.00, 0.02], [0.05, -0.12, 0.05], [0.07, -0.26, 0.06], [0.06, -0.38, 0.09]], w: 0.038, d: 0.022 },
+    { pts: [[0, 0.04, 0], [0.09, -0.08, -0.02], [0.15, -0.23, -0.03], [0.18, -0.39, 0.01]], w: 0.062, d: 0.034 },
+    { pts: [[0, 0.02, -0.04], [0.11, -0.12, -0.09], [0.18, -0.29, -0.12], [0.22, -0.46, -0.10]], w: 0.066, d: 0.036 },
+    { pts: [[0, 0.00, 0.02], [0.06, -0.12, 0.05], [0.09, -0.27, 0.05], [0.08, -0.39, 0.08]], w: 0.046, d: 0.026 },
   ]);
   createManeSet(maneR, matHair, outHair, [
-    { pts: [[0, 0.04, 0], [-0.08, -0.08, -0.02], [-0.14, -0.22, -0.03], [-0.16, -0.37, 0.02]], w: 0.052, d: 0.030 },
-    { pts: [[0, 0.02, -0.04], [-0.10, -0.12, -0.09], [-0.16, -0.28, -0.12], [-0.20, -0.45, -0.10]], w: 0.056, d: 0.032 },
-    { pts: [[0, 0.00, 0.02], [-0.05, -0.12, 0.05], [-0.07, -0.26, 0.06], [-0.06, -0.38, 0.09]], w: 0.038, d: 0.022 },
+    { pts: [[0, 0.04, 0], [-0.09, -0.08, -0.02], [-0.15, -0.23, -0.03], [-0.18, -0.39, 0.01]], w: 0.062, d: 0.034 },
+    { pts: [[0, 0.02, -0.04], [-0.11, -0.12, -0.09], [-0.18, -0.29, -0.12], [-0.22, -0.46, -0.10]], w: 0.066, d: 0.036 },
+    { pts: [[0, 0.00, 0.02], [-0.06, -0.12, 0.05], [-0.09, -0.27, 0.05], [-0.08, -0.39, 0.08]], w: 0.046, d: 0.026 },
   ]);
   createManeSet(maneBack, matHair, outHair, [
-    { pts: [[0.0, 0.02, 0.0], [0.0, -0.18, -0.09], [0.02, -0.40, -0.15], [0.03, -0.66, -0.14]], w: 0.088, d: 0.048 },
-    { pts: [[0.08, 0.01, -0.01], [0.14, -0.18, -0.10], [0.18, -0.38, -0.16], [0.22, -0.62, -0.15]], w: 0.070, d: 0.038 },
-    { pts: [[-0.08, 0.01, -0.01], [-0.14, -0.18, -0.10], [-0.18, -0.38, -0.16], [-0.22, -0.62, -0.15]], w: 0.070, d: 0.038 },
-    { pts: [[0.05, 0.04, -0.02], [0.12, -0.12, -0.16], [0.18, -0.29, -0.26], [0.22, -0.49, -0.34]], w: 0.062, d: 0.032 },
-    { pts: [[-0.05, 0.04, -0.02], [-0.12, -0.12, -0.16], [-0.18, -0.29, -0.26], [-0.22, -0.49, -0.34]], w: 0.062, d: 0.032 },
+    { pts: [[0.0, 0.02, 0.0], [0.0, -0.18, -0.09], [0.02, -0.40, -0.15], [0.03, -0.66, -0.14]], w: 0.096, d: 0.052 },
+    { pts: [[0.08, 0.01, -0.01], [0.15, -0.18, -0.10], [0.20, -0.38, -0.16], [0.24, -0.62, -0.15]], w: 0.078, d: 0.042 },
+    { pts: [[-0.08, 0.01, -0.01], [-0.15, -0.18, -0.10], [-0.20, -0.38, -0.16], [-0.24, -0.62, -0.15]], w: 0.078, d: 0.042 },
+    { pts: [[0.05, 0.04, -0.02], [0.14, -0.12, -0.16], [0.20, -0.29, -0.26], [0.24, -0.49, -0.34]], w: 0.070, d: 0.036 },
+    { pts: [[-0.05, 0.04, -0.02], [-0.14, -0.12, -0.16], [-0.20, -0.29, -0.26], [-0.24, -0.49, -0.34]], w: 0.070, d: 0.036 },
   ]);
 
   // -------------------------------------------------------------------------
@@ -1036,19 +1524,20 @@ export function buildGokuSSJ4() {
   });
 
   // -------------------------------------------------------------------------
-  // Expression controller (determined smirk/grit during charge, wide roar on blast!)
+  // Expression controller (clenched battle grit during charge, wide roar on blast!)
   // -------------------------------------------------------------------------
   function updateMouth(openAmt) {
     const a = Math.max(0, Math.min(1, openAmt));
     const roaring = a > 0.22;
-    mouthLine.visible = !roaring;
-    mouthBack.visible = roaring;
-    teethUp.visible = roaring;
-    teethLo.visible = roaring;
-    mouthBack.scale.set(0.95 + a * 0.35, 0.45 + a * 0.95, 1);
-    mouthBack.position.y = -0.044 - a * 0.008;
-    teethUp.position.y = -0.032 - a * 0.002;
-    teethLo.position.y = -0.003 + (1 - a) * 0.008;
+    mouthGrit.visible = !roaring;
+    mouthRoar.visible = roaring;
+    if (roaring) {
+      const s = (a - 0.22) / 0.78;
+      mouthRoar.scale.set(0.92 + s * 0.22, 0.56 + s * 0.62, 1);
+      mouthRoar.position.y = -0.049 - s * 0.008;
+    } else {
+      mouthGrit.scale.set(1.0 + a * 0.14, 1.0 + a * 0.22, 1);
+    }
   }
 
   return {

@@ -356,8 +356,8 @@ async function cmdDoctor(asJson) {
     report.framing.multiHeaderContentLength &&
     report.wasm.bytes === 11054 &&
     report.wasm.imports === 0 &&
-    report.counts.tools === 14 &&
-    report.counts.resources === 9 &&
+    report.counts.tools === 22 &&
+    report.counts.resources === 10 &&
     report.counts.prompts === 5 &&
     report.metadata.allToolsAnnotated &&
     report.metadata.allToolsOutputSchema &&

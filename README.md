@@ -74,14 +74,17 @@ Zero external npm dependencies (`Node 22+` built-ins only), backed directly by t
 
 | Surface | Entry Point | What It Provides |
 | :--- | :--- | :--- |
-| **Unified ESM Toolkit** | [`engine/index.mjs`](engine/index.mjs) ([`index.d.ts`](engine/index.d.ts)) | Universal Node/Browser `loadVaektorWasm()` + zero-alloc `createBatch()`, `SE(3)` ops + lossless converters (`poseToMatrix4`/`matrix4ToPose`/`eulerToQuat`/`quatToEuler`/`axisAngleToQuat`/`xyzwToPose`), 3D `solveTwoBoneIK()` + batched `forwardKinematics()`, `VKP1` base64 pose codec, `S³` filter, `S2` search, `runSelfCheck()` |
-| **Stdio MCP Server (`2025-06-18`)** | [`mcp/vaektor-mcp.mjs`](mcp/vaektor-mcp.mjs) ([`README`](mcp/README.md) · [`Report`](docs/MCP_INTEGRATION_REPORT.md)) | Zero-dep JSON-RPC 2.0 (NDJSON, multi-header `Content-Length`, batch arrays, compact JSON `-29.7%` bytes, **`56.85 ms`** cold start, **`106.6k poses/s`** batch): **14 annotated tools** w/ `outputSchema` (incl. `vaektor_s3_filter`, `vaektor_convert_pose`, `vaektor_pipeline`), **9 resources**, **5 prompts**, self-healing error codes |
+| **Unified ESM Toolkit** | [`engine/index.mjs`](engine/index.mjs) ([`index.d.ts`](engine/index.d.ts)) | Universal Node/Browser `loadVaektorWasm()` + zero-alloc `createBatch()`, `SE(3)` ops + converters, 2-bone IK + batched FK, `VKP1` codec, `S³` filter, `S2` search, plus **[Top 10 Must-Haves](docs/TOP10_MUST_HAVES.md)** (B-spline, Fréchet mean, Horn/GN registration, N-link IK, `SE(3)`-EKF, pose-graph SLAM, Chasles screw, DQS, fuzzer, seekable `VKP1-IDX`/ATE/RPE) |
+| **Stdio MCP Server (`2025-06-18`)** | [`mcp/vaektor-mcp.mjs`](mcp/vaektor-mcp.mjs) ([`README`](mcp/README.md) · [`Report`](docs/MCP_INTEGRATION_REPORT.md)) | Zero-dep JSON-RPC 2.0 (NDJSON, multi-header `Content-Length`, batch arrays, compact JSON `-29.7%` bytes, **`72.46 ms`** cold start, **`84.3k poses/s`** batch): **22 annotated tools** w/ `outputSchema`, **10 resources** (incl. `vaektor://top10`), **5 prompts**, self-healing error codes |
 | **Auto-Discovery & Setup CLI** | [`.mcp.json`](.mcp.json) · [`mcp/setup.mjs`](mcp/setup.mjs) | Portable repo discovery + `--config` / `--install` (8 clients: Antigravity, Claude Code/Desktop, Cursor, Windsurf, VS Code, Codex, Generic) + live `--doctor` latency & framing probe |
 | **Agent Skill** | [`.agents/skills/vaektor-engine/SKILL.md`](.agents/skills/vaektor-engine/SKILL.md) | Reusable AI agent skill with backend selection, `[rho, phi]` / `[qw, qx, qy, qz, tx, ty, tz]` conventions, `2π`/`θ=π` pitfalls, and verification commands |
 
 ```bash
-# Run engine, MCP stdio, and example tests
+# Run engine (incl. Top 10), MCP stdio (22 tools), and example tests
 npm test
+
+# Run deterministic SE(3) property fuzzer (509 cases, 0 failures, ~41 ms)
+npm run cert:fuzz
 
 # Launch MCP server or run live stdio health & benchmark doctor
 npm run mcp
@@ -94,10 +97,11 @@ npm run mcp:doctor
 
 | Demo | Engine | Highlights | Preview |
 | :--- | :--- | :--- | :---: |
+| **[Goku SSJ4 vs Bio-Mech 96J](https://bahira.github.io/Vaektor/goku-vs-biomech.html)** | **Three.js r170 + WASM SE(3)** | Upgraded FighterZ Goku SSJ4 (`31` bones) vs **6×16-joint carbon/titanium Colossus** (`96` joints) · `287` live `exp_batch` transforms/frame · `S²` lock-on (`0` misses) · melee parries · ×10 Crimson vs Emerald beam clash · core shatter | <a href="https://bahira.github.io/Vaektor/goku-vs-biomech.html"><img src="docs/assets/demo-goku-vs-biomech.png" width="220" alt="Goku SSJ4 vs Bio-Mech Colossus"/></a> |
 | **[16K Hyper-Swarm Arena](https://bahira.github.io/Vaektor/raw-webgl2-arena.html)** | **0-Three.js Raw WebGL2** (`vaektor-gl2.mjs`) | Cook-Torrance GGX PBR · **4× MSAA Linear HDR Bloom** · `32 B/inst` · beveled `geoAeroDartPro` · live A/B vs lazy-loaded Three.js r170 | <a href="https://bahira.github.io/Vaektor/raw-webgl2-arena.html"><img src="docs/assets/demo-raw-arena.png" width="220" alt="16K Hyper-Swarm Arena"/></a> |
 | **[Orbital Docking Control](https://bahira.github.io/Vaektor/orbital-docking.html)** | **0-Three.js Raw WebGL2** | Earth-from-LEO Rayleigh atmosphere + clouds · gold Kapton MLI · sapphire PV cells · `6×6 J⁻¹` (`‖J·J⁻¹−I‖ = 2.0e-16`) · `S³` healer (`31.8° → 3.6°`) · `5.3× VKP1` | <a href="https://bahira.github.io/Vaektor/orbital-docking.html"><img src="docs/assets/demo-orbital.png" width="220" alt="Orbital Docking Control"/></a> |
 | **[Bio-Mech 96-Joint IK + S2](https://bahira.github.io/Vaektor/biomech-ik-s2.html)** | **0-Three.js Raw WebGL2** | Reflective robotics studio · `6×16` carbon-fiber & titanium arms (`exp_batch(96)`) · `S2` B&B (`90.6%` pruned, `0` misses) · `XPv4-ADAPTIVE` fallback | <a href="https://bahira.github.io/Vaektor/biomech-ik-s2.html"><img src="docs/assets/demo-biomech.png" width="220" alt="Bio-Mech 96-Joint IK"/></a> |
-| **[Son Goku SS4 · Kamehameha](https://bahira.github.io/Vaektor/goku-ss4.html)** | **Three.js r170** + GLTF | Real-time ground/environment destruction · dynamic crater · Open JTalk JP voice · bloom & custom energy shaders | <a href="https://bahira.github.io/Vaektor/goku-ss4.html"><img src="docs/goku-ss4-preview.png" width="220" alt="Son Goku SS4"/></a> |
+| **[Son Goku SS4 · Kamehameha](https://bahira.github.io/Vaektor/goku-ss4.html)** | **Three.js r170** + GLTF | Upgraded FighterZ face/hair sculpt · real-time ground destruction · dynamic crater · Open JTalk JP voice · bloom & custom energy shaders | <a href="https://bahira.github.io/Vaektor/goku-ss4.html"><img src="docs/goku-ss4-preview.png" width="220" alt="Son Goku SS4"/></a> |
 | **[SE(3) & 6×6 Jacobian Workbench](https://bahira.github.io/Vaektor/)** | Three.js r170 + WASM32 | Orbitable geodesic screw helix `exp(t·ξ)`, live 6×6 Jacobian heatmap, in-browser 16K WASM vs JS benchmark | — |
 
 ### Raw WebGL2 (`vaektor-gl2.mjs`) vs Three.js r170 — Measured A/B

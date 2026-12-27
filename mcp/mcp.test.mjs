@@ -103,7 +103,7 @@ function createMcpClient({ framed = false, extraHeaders = [] } = {}) {
   return { request, batchRequest, notify, close };
 }
 
-test('vaektor-mcp 2025-06-18 NDJSON: 14 tools, 9 resources, 5 prompts, batch, structured errors', async () => {
+test('vaektor-mcp 2025-06-18 NDJSON: 22 tools, 10 resources, 5 prompts, batch, structured errors', async () => {
   const client = createMcpClient({ framed: false });
   try {
     const init = await client.request('initialize', {
@@ -139,9 +139,9 @@ test('vaektor-mcp 2025-06-18 NDJSON: 14 tools, 9 resources, 5 prompts, batch, st
     assert.deepEqual(batchResp[0].result, {});
     assert.deepEqual(batchResp[1].result, { resourceTemplates: [] });
 
-    // 14 tools with annotations + outputSchema
+    // 22 tools with annotations + outputSchema
     const toolsList = await client.request('tools/list');
-    assert.equal(toolsList.result.tools.length, 14);
+    assert.equal(toolsList.result.tools.length, 22);
     for (const t of toolsList.result.tools) {
       assert.equal(typeof t.title, 'string');
       assert.equal(t.annotations?.readOnlyHint, true);
@@ -151,9 +151,9 @@ test('vaektor-mcp 2025-06-18 NDJSON: 14 tools, 9 resources, 5 prompts, batch, st
       assert.ok(t.outputSchema, `Missing outputSchema on ${t.name}`);
     }
 
-    // 9 resources
+    // 10 resources
     const resList = await client.request('resources/list');
-    assert.equal(resList.result.resources.length, 9);
+    assert.equal(resList.result.resources.length, 10);
     for (const r of resList.result.resources) {
       const read = await client.request('resources/read', { uri: r.uri });
       assert.equal(read.result.contents.length, 1);
@@ -306,6 +306,70 @@ test('vaektor-mcp 2025-06-18 NDJSON: 14 tools, 9 resources, 5 prompts, batch, st
     // 14. vaektor_verify_selfcheck
     const selfcheck = await call('vaektor_verify_selfcheck');
     assert.equal(selfcheck.structuredContent.pass, true);
+
+    // 15. vaektor_se3_spline
+    const sp = await call('vaektor_se3_spline', {
+      poses: [[1, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 1, 0, 0], [1, 0, 0, 0, 2, 1, 0]],
+      u: 1.0,
+      includeVelocity: true,
+    });
+    assert.equal(sp.structuredContent.pose.length, 7);
+    assert.equal(sp.structuredContent.velocityTwist.length, 6);
+
+    // 16. vaektor_frechet_mean
+    const fm = await call('vaektor_frechet_mean', {
+      poses: [[1, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 2, 0, 0]],
+      includeCovariance: true,
+    });
+    assert.equal(fm.structuredContent.converged, true);
+    assert.ok(Math.abs(fm.structuredContent.mean[4] - 1) < 1e-10);
+    assert.equal(fm.structuredContent.covariance.length, 36);
+
+    // 17. vaektor_register_points
+    const reg = await call('vaektor_register_points', {
+      sourcePoints: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]],
+      targetPoints: [[2, 0, 0], [3, 0, 0], [2, 1, 0], [2, 0, 1]],
+    });
+    assert.ok(reg.structuredContent.rmsError < 1e-12);
+    assert.ok(Math.abs(reg.structuredContent.pose[4] - 2) < 1e-12);
+
+    // 18. vaektor_chain_ik
+    const cik = await call('vaektor_chain_ik', {
+      joints: [
+        { offset: [0.5, 0, 0], axis: [0, 0, 1], angle: 0.1 },
+        { offset: [0.5, 0, 0], axis: [0, 0, 1], angle: 0.2 },
+        { offset: [0.5, 0, 0], axis: [0, 0, 1], angle: -0.1 },
+      ],
+      target: [1.0, 0.5, 0],
+    });
+    assert.equal(cik.structuredContent.converged, true);
+
+    // 19. vaektor_pose_graph
+    const pg = await call('vaektor_pose_graph', {
+      nodes: [[1, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 1.1, 0.05, 0]],
+      edges: [{ from: 0, to: 1, measurement: [1, 0, 0, 0, 1, 0, 0] }],
+    });
+    assert.equal(pg.structuredContent.converged, true);
+    assert.ok(pg.structuredContent.finalMaxError < 1e-10);
+
+    // 20. vaektor_screw_decompose
+    const sd = await call('vaektor_screw_decompose', { poseOrTwist: [0, 0, 2, 0, 0, 1], bodyRadius: 0.5 });
+    assert.ok(Math.abs(sd.structuredContent.angleRad - 1) < 1e-12);
+    assert.ok(sd.structuredContent.sweptRadius >= 0.5);
+
+    // 21. vaektor_dual_quat
+    const dq = await call('vaektor_dual_quat', { op: 'to_dq', pose: [1, 0, 0, 0, 1, 2, 3] });
+    assert.equal(dq.structuredContent.dualQuat.length, 8);
+    const dqBack = await call('vaektor_dual_quat', { op: 'to_pose', dualQuat: dq.structuredContent.dualQuat });
+    assert.ok(Math.abs(dqBack.structuredContent.pose[6] - 3) < 1e-12);
+
+    // 22. vaektor_trajectory_diff
+    const td = await call('vaektor_trajectory_diff', {
+      trajA: [[1, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 1, 0, 0]],
+      trajB: [[1, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 1.5, 0, 0]],
+    });
+    assert.equal(td.structuredContent.frames, 2);
+    assert.ok(Math.abs(td.structuredContent.ateTransMax - 0.5) < 1e-12);
   } finally {
     const { stderr } = await client.close();
     assert.equal(stderr, '');
@@ -333,7 +397,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   assert.ok(v.stdout.includes('3.12.0') && v.stdout.includes('2025-06-18'));
 
   const h = await execFileAsync(process.execPath, [SERVER_PATH, '--help']);
-  assert.ok(h.stdout.includes('Tools (14)'));
+  assert.ok(h.stdout.includes('Tools (22)'));
 
   const sc = await execFileAsync(process.execPath, [SERVER_PATH, '--selfcheck']);
   assert.equal(JSON.parse(sc.stdout).pass, true);
@@ -344,8 +408,8 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   const doc = await execFileAsync(process.execPath, [SETUP_PATH, '--doctor', '--json']);
   const report = JSON.parse(doc.stdout);
   assert.equal(report.pass, true);
-  assert.equal(report.counts.tools, 14);
-  assert.equal(report.counts.resources, 9);
+  assert.equal(report.counts.tools, 22);
+  assert.equal(report.counts.resources, 10);
   assert.equal(report.counts.prompts, 5);
   assert.equal(report.framing.multiHeaderContentLength, true);
   assert.ok(report.compactJsonSavings.savedPct > 25);

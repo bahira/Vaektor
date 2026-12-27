@@ -24,6 +24,7 @@
     "mcp:config": "node mcp/setup.mjs --config",
     "mcp:selfcheck": "node mcp/vaektor-mcp.mjs --selfcheck",
     "demo:codec": "node examples/pose-codec.mjs",
-    "demo:filter": "node examples/quaternion-filter.mjs"
+    "demo:filter": "node examples/quaternion-filter.mjs",
+    "cert:fuzz": "node engine/fuzzer.mjs --trials 500 --seed 42"
   }
 }

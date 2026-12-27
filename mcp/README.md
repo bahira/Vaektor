@@ -29,7 +29,7 @@ node mcp/setup.mjs --install cursor --write  # merge cleanly
 
 Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./mcp/vaektor-mcp.mjs`).
 
-## Tools (`14`)
+## Tools (`22`)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -47,10 +47,18 @@ Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./
 | `vaektor_convert_pose` | Lossless converter: `vaektor` ↔ `xyzw` ↔ `matrix4` ↔ `euler` (`XYZ`/`ZYX`) ↔ `axis_angle` |
 | `vaektor_pipeline` | Chain up to `32` tool calls in 1 round-trip via `$prev` / `$step[i].field` |
 | `vaektor_verify_selfcheck` | Live 6-point WASM/JS/IK self-check |
+| `vaektor_se3_spline` | C² cubic cumulative B-spline on `SE(3)` + velocity twist |
+| `vaektor_frechet_mean` | Exact Riemannian Fréchet/Karcher mean + `6×6` tangent covariance |
+| `vaektor_register_points` | Rigid landmark registration (Horn init + `6×6` GN + Huber IRLS) |
+| `vaektor_chain_ik` | N-link damped least-squares IK on `SE(3)` with joint angle limits |
+| `vaektor_pose_graph` | Sparse pose-graph SLAM loop-closure optimizer (`J_l⁻¹`) |
+| `vaektor_screw_decompose` | Chasles' theorem screw axis, pitch, angle, moment, swept radius |
+| `vaektor_dual_quat` | Unit dual-quaternion conversion & candy-wrapper-free DLB blending |
+| `vaektor_trajectory_diff` | Geodesic ATE/RPE trajectory drift report & peak error frame |
 
-## Resources (`9`)
+## Resources (`10`)
 
-`vaektor://receipt` · `vaektor://claims` · `vaektor://abi` · `vaektor://skill` · `vaektor://conventions` · `vaektor://engine-types` · `vaektor://readme` · `vaektor://gl2-engine` · `vaektor://examples`
+`vaektor://receipt` · `vaektor://claims` · `vaektor://abi` · `vaektor://skill` · `vaektor://conventions` · `vaektor://engine-types` · `vaektor://readme` · `vaektor://gl2-engine` · `vaektor://examples` · `vaektor://top10`
 
 ## Prompts (`5`)
 

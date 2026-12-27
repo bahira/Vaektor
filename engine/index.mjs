@@ -64,3 +64,21 @@ export {
 } from './s2-search.mjs';
 
 export { getEngineInfo, runSelfCheck } from './verify.mjs';
+
+export { evalSE3Spline, sampleSE3Spline, splineVelocityTwist } from './spline.mjs';
+export { frechetMeanSE3, poseCovarianceSE3, mahalanobisSE3 } from './manifold-stats.mjs';
+export { registerPointsSE3 } from './registration.mjs';
+export { forwardChainFK, solveChainIK } from './ik-chain.mjs';
+export { createSE3EKF } from './se3-ekf.mjs';
+export { optimizePoseGraph } from './pose-graph.mjs';
+export { decomposeScrew, composeScrew, sweptBoundingRadius } from './screw.mjs';
+export {
+  poseToDualQuat,
+  dualQuatToPose,
+  normalizeDualQuat,
+  blendDualQuats,
+  skinPointDQS,
+} from './dual-quat.mjs';
+export { runSe3FuzzSuite } from './fuzzer.mjs';
+export { encodeSeekableVKP1, seekVKP1Pose, diffTrajectories } from './trajectory-diff.mjs';
+

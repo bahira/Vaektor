@@ -34,6 +34,20 @@ import {
   certifiedNearestPose,
   getEngineInfo,
   runSelfCheck,
+  evalSE3Spline,
+  sampleSE3Spline,
+  splineVelocityTwist,
+  frechetMeanSE3,
+  poseCovarianceSE3,
+  registerPointsSE3,
+  solveChainIK,
+  optimizePoseGraph,
+  decomposeScrew,
+  sweptBoundingRadius,
+  poseToDualQuat,
+  dualQuatToPose,
+  blendDualQuats,
+  diffTrajectories,
 } from '../engine/index.mjs';
 
 const SERVER_NAME = 'vaektor-mcp';
@@ -83,6 +97,7 @@ const EXAMPLES_CATALOG_JSON = JSON.stringify({
     { name: 'Orbital Docking Control (J^-1 + S^3 + VKP1)', url: 'https://bahira.github.io/Vaektor/orbital-docking.html' },
     { name: 'Bio-Mech 96-Joint IK + S2 Memory', url: 'https://bahira.github.io/Vaektor/biomech-ik-s2.html' },
     { name: 'Son Goku SS4 Kamehameha (Three.js + Destruction)', url: 'https://bahira.github.io/Vaektor/goku-ss4.html' },
+    { name: 'Son Goku SSJ4 vs Bio-Mech 96J Boss Battle (WASM SE(3))', url: 'https://bahira.github.io/Vaektor/goku-vs-biomech.html' },
   ],
 }, null, 2);
 
@@ -149,6 +164,13 @@ const RESOURCES = [
     description: 'Catalog of runnable CLI examples and live GitHub Pages demos',
     mimeType: 'application/json',
     inlineText: EXAMPLES_CATALOG_JSON,
+  },
+  {
+    uri: 'vaektor://top10',
+    name: 'Top 10 Must-Have SE(3) Capabilities',
+    description: 'Architecture, APIs, MCP tools, and verified fuzzer metrics for all 10 new SE(3) modules (docs/TOP10_MUST_HAVES.md)',
+    mimeType: 'text/markdown',
+    relPath: 'docs/TOP10_MUST_HAVES.md',
   },
 ];
 
@@ -730,6 +752,172 @@ const TOOLS = [
       required: ['pass', 'checks'],
     },
   },
+  {
+    name: 'vaektor_se3_spline',
+    title: 'SE(3) Cubic Cumulative B-Spline',
+    description: 'Evaluate or sample a C^2-continuous cubic cumulative B-spline directly on SE(3) with optional velocity twist.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        poses: { type: 'array', minItems: 2, items: { type: 'array', minItems: 7, maxItems: 7, items: { type: 'number' } } },
+        u: { type: 'number', description: 'Parameter in [0, poses.length - 1] for single-point evaluation' },
+        samplesPerSegment: { type: 'integer', minimum: 1, maximum: 256, description: 'If provided, returns uniform sampled trajectory' },
+        includeVelocity: { type: 'boolean' },
+      },
+      required: ['poses'],
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { pose: { type: 'array' }, samples: { type: 'array' }, velocityTwist: { type: 'array' } } },
+  },
+  {
+    name: 'vaektor_frechet_mean',
+    title: 'SE(3) Fréchet Mean & Covariance',
+    description: 'Compute exact Riemannian Fréchet/Karcher geodesic mean on SE(3) and optional 6x6 tangent covariance.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        poses: { type: 'array', minItems: 1, items: { type: 'array', minItems: 7, maxItems: 7, items: { type: 'number' } } },
+        weights: { type: 'array', items: { type: 'number' } },
+        includeCovariance: { type: 'boolean' },
+      },
+      required: ['poses'],
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { mean: { type: 'array' }, iterations: { type: 'integer' }, residual: { type: 'number' }, converged: { type: 'boolean' }, covariance: { type: 'array' } }, required: ['mean', 'converged'] },
+  },
+  {
+    name: 'vaektor_register_points',
+    title: 'SE(3) Rigid Point-Cloud Registration',
+    description: 'Align 3D landmark pairs (source -> target) using Horn quaternion init + 6x6 Gauss-Newton + optional Huber IRLS.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sourcePoints: { type: 'array', minItems: 3, items: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } } },
+        targetPoints: { type: 'array', minItems: 3, items: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } } },
+        huberDelta: { type: 'number', description: 'Optional Huber IRLS outlier threshold (> 0)' },
+      },
+      required: ['sourcePoints', 'targetPoints'],
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { pose: { type: 'array' }, rmsError: { type: 'number' }, maxError: { type: 'number' }, iterations: { type: 'integer' }, inliers: { type: 'integer' } }, required: ['pose', 'rmsError'] },
+  },
+  {
+    name: 'vaektor_chain_ik',
+    title: 'N-Link Damped Least-Squares IK',
+    description: 'Solve arbitrary N-joint revolute chain IK with joint limits using Levenberg-Marquardt DLS on SE(3).',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        joints: {
+          type: 'array',
+          minItems: 1,
+          items: {
+            type: 'object',
+            properties: {
+              offset: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } },
+              axis: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } },
+              angle: { type: 'number' },
+              minAngle: { type: 'number' },
+              maxAngle: { type: 'number' },
+            },
+            additionalProperties: false,
+          },
+        },
+        target: { type: 'array', minItems: 3, maxItems: 7, items: { type: 'number' }, description: '3D position [x,y,z] or full 7D pose [qw,qx,qy,qz,tx,ty,tz]' },
+        damping: { type: 'number' },
+        maxIters: { type: 'integer', minimum: 1, maximum: 500 },
+      },
+      required: ['joints', 'target'],
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { angles: { type: 'array' }, endPose: { type: 'array' }, posError: { type: 'number' }, rotErrorRad: { type: 'number' }, iterations: { type: 'integer' }, converged: { type: 'boolean' } }, required: ['angles', 'endPose', 'converged'] },
+  },
+  {
+    name: 'vaektor_pose_graph',
+    title: 'SE(3) Pose-Graph SLAM Optimizer',
+    description: 'Close loop drift across pose-graph edges using Gauss-Newton / LM with vaektor.wasm 6x6 left-Jacobian inverses.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        nodes: { type: 'array', minItems: 2, items: { type: 'array', minItems: 7, maxItems: 7, items: { type: 'number' } } },
+        edges: {
+          type: 'array',
+          minItems: 1,
+          items: {
+            type: 'object',
+            properties: {
+              from: { type: 'integer' },
+              to: { type: 'integer' },
+              measurement: { type: 'array', minItems: 7, maxItems: 7, items: { type: 'number' } },
+              weight: { type: 'number' },
+            },
+            required: ['from', 'to', 'measurement'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['nodes', 'edges'],
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { poses: { type: 'array' }, initialCost: { type: 'number' }, finalCost: { type: 'number' }, finalMaxError: { type: 'number' }, iterations: { type: 'integer' }, converged: { type: 'boolean' } }, required: ['poses', 'finalMaxError', 'converged'] },
+  },
+  {
+    name: 'vaektor_screw_decompose',
+    title: 'Chasles Screw-Axis Decomposition',
+    description: 'Decompose any SE(3) pose or twist into geometric screw axis, pitch, angle, moment, and swept-volume radius.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        poseOrTwist: { type: 'array', minItems: 6, maxItems: 7, items: { type: 'number' } },
+        bodyRadius: { type: 'number', minimum: 0 },
+      },
+      required: ['poseOrTwist'],
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { isIdentity: { type: 'boolean' }, isPureTranslation: { type: 'boolean' }, angleRad: { type: 'number' }, translationAlongAxis: { type: 'number' }, pitch: { type: ['number', 'null'] }, axis: { type: 'array' }, moment: { type: 'array' }, pointOnAxis: { type: 'array' }, sweptRadius: { type: 'number' } }, required: ['axis', 'angleRad', 'sweptRadius'] },
+  },
+  {
+    name: 'vaektor_dual_quat',
+    title: 'Unit Dual-Quaternion Skinning & Blending',
+    description: 'Convert SE(3) pose <-> unit dual quaternion or perform candy-wrapper-free antipodal DLB blending.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['to_dq', 'to_pose', 'blend'] },
+        pose: { type: 'array', minItems: 7, maxItems: 7, items: { type: 'number' } },
+        dualQuat: { type: 'array', minItems: 8, maxItems: 8, items: { type: 'number' } },
+        poses: { type: 'array', items: { type: 'array', minItems: 7, maxItems: 7, items: { type: 'number' } } },
+        weights: { type: 'array', items: { type: 'number' } },
+      },
+      required: ['op'],
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { dualQuat: { type: 'array' }, pose: { type: 'array' } } },
+  },
+  {
+    name: 'vaektor_trajectory_diff',
+    title: 'Geodesic Trajectory Diff (ATE/RPE)',
+    description: 'Compute Absolute Trajectory Error (ATE), Relative Pose Error (RPE), and peak drift frame between two SE(3) trajectories.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        trajA: { type: 'array', minItems: 1, items: { type: 'array', minItems: 7, maxItems: 7, items: { type: 'number' } } },
+        trajB: { type: 'array', minItems: 1, items: { type: 'array', minItems: 7, maxItems: 7, items: { type: 'number' } } },
+        rpeDelta: { type: 'integer', minimum: 1 },
+      },
+      required: ['trajA', 'trajB'],
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { frames: { type: 'integer' }, ateTransRms: { type: 'number' }, ateTransMax: { type: 'number' }, peakTransFrame: { type: 'integer' }, ateRotRmsDeg: { type: 'number' }, rpeTransRms: { type: 'number' }, rpeRotRmsDeg: { type: 'number' } }, required: ['frames', 'ateTransRms', 'ateRotRmsDeg'] },
+  },
 ];
 
 function asFiniteVec(val, len, label) {
@@ -1253,6 +1441,124 @@ async function callTool(name, args, runtime) {
       };
       if (includeIntermediate) out.steps = results;
       return out;
+    }
+
+    case 'vaektor_se3_spline': {
+      const poses = a.poses.map((p, i) => asFiniteVec(p, 7, `poses[${i}]`));
+      if (a.samplesPerSegment !== undefined) {
+        return { samples: sampleSE3Spline(poses, a.samplesPerSegment).map((p) => Array.from(p)) };
+      }
+      const u = a.u ?? 0;
+      const out = { pose: Array.from(evalSE3Spline(poses, u)) };
+      if (a.includeVelocity) out.velocityTwist = Array.from(splineVelocityTwist(poses, u));
+      return out;
+    }
+
+    case 'vaektor_frechet_mean': {
+      const poses = a.poses.map((p, i) => asFiniteVec(p, 7, `poses[${i}]`));
+      const fm = frechetMeanSE3(poses, { weights: a.weights });
+      const out = {
+        mean: Array.from(fm.mean),
+        iterations: fm.iterations,
+        residual: fm.residual,
+        converged: fm.converged,
+      };
+      if (a.includeCovariance) {
+        out.covariance = Array.from(poseCovarianceSE3(poses, fm.mean).covariance);
+      }
+      return out;
+    }
+
+    case 'vaektor_register_points': {
+      const src = a.sourcePoints.map((p, i) => Array.from(asFiniteVec(p, 3, `sourcePoints[${i}]`)));
+      const dst = a.targetPoints.map((p, i) => Array.from(asFiniteVec(p, 3, `targetPoints[${i}]`)));
+      const res = registerPointsSE3(src, dst, { huberDelta: a.huberDelta ?? 0 });
+      return {
+        pose: Array.from(res.pose),
+        rmsError: res.rmsError,
+        maxError: res.maxError,
+        iterations: res.iterations,
+        inliers: res.inliers,
+      };
+    }
+
+    case 'vaektor_chain_ik': {
+      const res = solveChainIK(a.joints, a.target, {
+        damping: a.damping ?? 0.05,
+        maxIters: a.maxIters ?? 80,
+      });
+      return {
+        angles: res.joints.map((j) => j.angle),
+        endPose: Array.from(res.endPose),
+        posError: res.posError,
+        rotErrorRad: res.rotErrorRad,
+        iterations: res.iterations,
+        converged: res.converged,
+      };
+    }
+
+    case 'vaektor_pose_graph': {
+      const nodes = a.nodes.map((p, i) => asFiniteVec(p, 7, `nodes[${i}]`));
+      const edges = a.edges.map((e, i) => ({
+        from: e.from,
+        to: e.to,
+        measurement: asFiniteVec(e.measurement, 7, `edges[${i}].measurement`),
+        weight: e.weight ?? 1.0,
+      }));
+      const res = optimizePoseGraph(nodes, edges);
+      return {
+        poses: res.poses.map((p) => Array.from(p)),
+        initialCost: res.initialCost,
+        finalCost: res.finalCost,
+        finalMaxError: res.finalMaxError,
+        iterations: res.iterations,
+        converged: res.converged,
+      };
+    }
+
+    case 'vaektor_screw_decompose': {
+      const sc = decomposeScrew(a.poseOrTwist);
+      return {
+        isIdentity: sc.isIdentity,
+        isPureTranslation: sc.isPureTranslation,
+        angleRad: sc.angleRad,
+        translationAlongAxis: sc.translationAlongAxis,
+        pitch: Number.isFinite(sc.pitch) ? sc.pitch : null,
+        axis: Array.from(sc.axis),
+        moment: Array.from(sc.moment),
+        pointOnAxis: Array.from(sc.pointOnAxis),
+        sweptRadius: sweptBoundingRadius(a.poseOrTwist, a.bodyRadius ?? 0),
+      };
+    }
+
+    case 'vaektor_dual_quat': {
+      if (a.op === 'to_dq') {
+        return { dualQuat: Array.from(poseToDualQuat(asFiniteVec(a.pose, 7, 'pose'))) };
+      }
+      if (a.op === 'to_pose') {
+        return { pose: Array.from(dualQuatToPose(asFiniteVec(a.dualQuat, 8, 'dualQuat'))) };
+      }
+      if (a.op === 'blend') {
+        const dqs = a.poses.map((p, i) => poseToDualQuat(asFiniteVec(p, 7, `poses[${i}]`)));
+        const blended = blendDualQuats(dqs, a.weights);
+        return { dualQuat: Array.from(blended), pose: Array.from(dualQuatToPose(blended)) };
+      }
+      throw new RangeError(`Unsupported dual_quat op "${String(a.op)}"`);
+    }
+
+    case 'vaektor_trajectory_diff': {
+      const tA = a.trajA.map((p, i) => asFiniteVec(p, 7, `trajA[${i}]`));
+      const tB = a.trajB.map((p, i) => asFiniteVec(p, 7, `trajB[${i}]`));
+      const d = diffTrajectories(tA, tB, { rpeDelta: a.rpeDelta ?? 1 });
+      return {
+        frames: d.frames,
+        ateTransRms: d.ateTransRms,
+        ateTransMax: d.ateTransMax,
+        peakTransFrame: d.peakTransFrame,
+        ateRotRmsDeg: d.ateRotRmsDeg,
+        rpeTransRms: d.rpeTransRms,
+        rpeRotRmsDeg: d.rpeRotRmsDeg,
+      };
     }
 
     case 'vaektor_verify_selfcheck':
