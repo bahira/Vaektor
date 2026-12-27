@@ -1,9 +1,17 @@
-// Sculpted 3-zone HD-2D world: Prairie de Mana, Ruines de Mousse, Sanctuaire de l'Arbre Mana.
-// Integrates real painted PBR tiles + Sobel normals, GLSL river, XPBD cloth banners (engine/cloth.mjs),
-// volumetric golden god-ray shafts, swaying SSS canopy trees, bridge, shrine & chest.
+// Sculpted 4-zone HD-2D world: Hameau de Levier, Pont de la Rivière, Ruines du Savoir, Sanctuaire de l'Arbre Levier-IA.
+// Real painted assets everywhere (zero box/canvas placeholders), seamless misty mountain/forest horizon,
+// GLSL river, XPBD cloth banners (engine/cloth.mjs), Runic Seals + conduit beams + Arcane Barrier + 3D waypoint.
 import * as THREE from '../vendor/three.module.js';
 import { createClothGrid, stepCloth } from '../engine/cloth.mjs';
 import { createBillboardEntity, loadSpriteTex, createSssSpriteMaterial } from './sprites.mjs';
+
+export const ELDER_POS = { x: 3.3, z: 24.4 };
+export const SHRINE_POS = { x: -6.8, z: 4.4 };
+export const CHEST_POS = { x: 6.8, z: 4.4 };
+export const SEAL_POSITIONS = [
+  { x: -6.8, z: -3.2, label: 'Sceau Souveraineté' },
+  { x: 6.8, z: -3.2, label: 'Sceau IA Opérationnelle' },
+];
 
 export function riverCenterZ(x) {
   return 12.2 + Math.sin(x * 0.12) * 1.4;
@@ -11,17 +19,28 @@ export function riverCenterZ(x) {
 
 export function getZoneName(z) {
   if (z < -11.5) return "Sanctuaire de l'Arbre Levier-IA";
-  if (z < 9.8) return 'Ruines du Savoir';
-  return 'Prairie de Levier';
+  if (z < 9.4) return 'Ruines du Savoir';
+  if (z < 20.5) return 'Pont de la Rivière';
+  return 'Hameau de Levier';
+}
+
+function smoothstep(a, b, x) {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
 }
 
 export function getTerrainHeight(x, z) {
-  // South & center base rolling hills
+  // Base rolling meadow hills
   let h = Math.sin(x * 0.085) * Math.cos(z * 0.09) * 0.28 + Math.sin((x + z) * 0.05) * 0.16;
 
   // Flatten playable central corridor
   const corr = Math.min(1, Math.max(0, (Math.abs(x) - 10) / 14));
-  h *= (0.32 + 0.68 * corr);
+  h *= (0.28 + 0.72 * corr);
+
+  // Flat cozy village square around (0, 26.5)
+  const vDist = Math.hypot(x, z - 26.5);
+  const villageFlat = 1.0 - smoothstep(6.0, 12.5, vDist);
+  h *= (1.0 - villageFlat * 0.85);
 
   // Raised circular Sanctuary Boss Arena at (0, -21)
   const dxA = x, dzA = z + 21;
@@ -34,16 +53,20 @@ export function getTerrainHeight(x, z) {
   h = Math.max(h * (1.0 - arenaMask), arenaMask * 1.05);
   if (z > -14.2 && z < -8.0) h = Math.max(h, rampH);
 
-  // Raised outer valley walls so the player sees lush hills instead of a cliff edge
-  const edgeD = Math.max(Math.abs(x) - 24, Math.abs(z) - 31);
-  if (edgeD > 0) h += edgeD * edgeD * 0.032;
+  // Sculpted amphitheater hillside collar (eliminates flat cliff/horizon seam!)
+  const bowlX = Math.max(0, Math.abs(x) - 21);
+  const bowlN = Math.max(0, -30.5 - z);
+  const bowlS = Math.max(0, z - 33.0);
+  if (bowlX > 0) h += bowlX * bowlX * 0.028 + bowlX * 0.12;
+  if (bowlN > 0) h += bowlN * bowlN * 0.036 + bowlN * 0.24;
+  if (bowlS > 0) h += bowlS * bowlS * 0.03 + bowlS * 0.14;
 
   // Carve winding Mana River bed
   const rz = riverCenterZ(x);
   const rDist = Math.abs(z - rz);
-  if (rDist < 3.6) {
-    const carve = 1.0 - smoothstep(1.3, 3.6, rDist);
-    h -= carve * 1.15;
+  if (rDist < 3.8) {
+    const carve = 1.0 - smoothstep(1.3, 3.8, rDist);
+    h -= carve * 1.22;
   }
 
   return h;
@@ -52,26 +75,21 @@ export function getTerrainHeight(x, z) {
 export function getWalkHeight(x, z) {
   const th = getTerrainHeight(x, z);
   // Timber bridge deck override
-  if (Math.abs(x) <= 2.95 && z >= 9.4 && z <= 15.1) {
-    const t = Math.abs(z - 12.25) / 2.85;
-    const arch = Math.cos(Math.min(1, t) * Math.PI * 0.5) * 0.34;
+  if (Math.abs(x) <= 2.95 && z >= 9.35 && z <= 15.15) {
+    const t = Math.abs(z - 12.25) / 2.9;
+    const arch = Math.cos(Math.min(1, t) * Math.PI * 0.5) * 0.36;
     return Math.max(th, 0.28 + arch);
   }
   return th;
 }
 
-function smoothstep(a, b, x) {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}
-
-export function clampWorldPos(x, z, radius = 0.65) {
-  let nx = Math.max(-21.5 + radius, Math.min(21.5 - radius, x));
-  let nz = Math.max(-28.0 + radius, Math.min(29.0 - radius, z));
+export function clampWorldPos(x, z, radius = 0.65, barrierOpen = true) {
+  let nx = Math.max(-21.0 + radius, Math.min(21.0 - radius, x));
+  let nz = Math.max(-27.8 + radius, Math.min(31.2 - radius, z));
 
   // Keep player out of deep river unless crossing timber bridge
   const rz = riverCenterZ(nx);
-  const onBridge = Math.abs(nx) <= 2.55;
+  const onBridge = Math.abs(nx) <= 2.52;
   if (!onBridge) {
     const dz = nz - rz;
     const minDist = 2.05 + radius;
@@ -80,16 +98,53 @@ export function clampWorldPos(x, z, radius = 0.65) {
     }
   }
 
+  // Arcane Sanctuary Barrier blocks north ramp from the south until 2/2 Runic Seals are ignited
+  // (never pull entities already inside the Sanctuary z <= -13.5 south through the barrier!)
+  if (!barrierOpen && Math.abs(nx) < 10.5 && nz < -10.6 + radius && nz > -13.5) {
+    nz = -10.6 + radius;
+  }
+
   // Keep out of the colossal Mana Tree trunk base
   const tx = nx, tz = nz + 29.8;
   const td = Math.hypot(tx, tz);
-  if (td < 3.2 + radius) {
-    const inv = (3.2 + radius) / Math.max(td, 0.001);
+  if (td < 3.25 + radius) {
+    const inv = (3.25 + radius) / Math.max(td, 0.001);
     nx = tx * inv;
     nz = -29.8 + tz * inv;
   }
 
   return [nx, nz];
+}
+
+function makeLanternPost(woodMat, glowMat) {
+  const g = new THREE.Group();
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 2.35, 7), woodMat);
+  post.position.y = 1.15;
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.08), woodMat);
+  arm.position.set(0.24, 2.25, 0);
+  const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), glowMat);
+  lantern.position.set(0.46, 2.02, 0);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.16, 4), woodMat);
+  cap.position.set(0.46, 2.2, 0);
+  g.add(post, arm, lantern, cap);
+  return g;
+}
+
+function makeBeamBetween(p0, p1, color = '#46f5e6') {
+  const start = new THREE.Vector3(p0[0], p0[1], p0[2]);
+  const end = new THREE.Vector3(p1[0], p1[1], p1[2]);
+  const dir = new THREE.Vector3().subVectors(end, start);
+  const len = dir.length();
+  const geo = new THREE.CylinderGeometry(0.12, 0.18, len, 10, 1, true);
+  const mat = new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity: 0.0, side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.position.copy(start).addScaledVector(dir, 0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  m.visible = false;
+  return m;
 }
 
 export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
@@ -100,16 +155,28 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   const grassNrm = loadSpriteTex(assetsDir + 'tex-grass-nrm.webp', false, true);
   const stoneCol = loadSpriteTex(assetsDir + 'tex-stone-col.webp', true, true);
   const stoneNrm = loadSpriteTex(assetsDir + 'tex-stone-nrm.webp', false, true);
+  const woodCol = loadSpriteTex(assetsDir + 'tex-wood-col.webp', true, true);
+  const woodNrm = loadSpriteTex(assetsDir + 'tex-wood-nrm.webp', false, true);
   const skyTex = loadSpriteTex(assetsDir + 'sky-horizon.jpg', true, false);
   const manaTreeTex = loadSpriteTex(assetsDir + 'mana-tree.webp', true, false);
   const canopyTex = loadSpriteTex(assetsDir + 'tree-canopy.webp', true, false);
   const shrineTex = loadSpriteTex(assetsDir + 'shrine.webp', true, false);
+  const cottageTex = loadSpriteTex(assetsDir + 'cottage.webp', true, false);
+  const elderTex = loadSpriteTex(assetsDir + 'elder.webp', true, false);
+  const chestTex = loadSpriteTex(assetsDir + 'chest.webp', true, false);
+  const bushTex = loadSpriteTex(assetsDir + 'bush.webp', true, false);
+  const sealTex = loadSpriteTex(assetsDir + 'seal-pillar.webp', true, false);
+  const rockTex = loadSpriteTex(assetsDir + 'rock-cluster.webp', true, false);
+  const bannerTex = loadSpriteTex(assetsDir + 'banner-tapestry.webp', true, false);
+
+  const FOG_COL = '#c4dfd4';
 
   // 1. Panoramic Hiroo Isono watercolor sky dome
-  const skyGeo = new THREE.SphereGeometry(115, 36, 20);
+  const skyGeo = new THREE.SphereGeometry(125, 36, 20);
   const skyMat = new THREE.ShaderMaterial({
     uniforms: {
       uSky: { value: skyTex },
+      uFogColor: { value: new THREE.Color(FOG_COL) },
       uTime: { value: 0 },
     },
     vertexShader: /* glsl */ `
@@ -121,27 +188,72 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     `,
     fragmentShader: /* glsl */ `
       uniform sampler2D uSky;
+      uniform vec3 uFogColor;
       uniform float uTime;
       varying vec3 vDir;
       void main() {
         float u = fract(atan(vDir.x, -vDir.z) / (2.0 * 3.14159265) + 0.5);
-        float v = clamp(vDir.y * 1.35 + 0.22, 0.02, 0.98);
+        float v = clamp(vDir.y * 1.32 + 0.24, 0.02, 0.98);
         vec3 col = texture2D(uSky, vec2(u, v)).rgb;
-        // Soft sunlit zenith fade
-        float horizonGlow = pow(max(0.0, 1.0 - abs(vDir.y - 0.06) * 2.8), 3.0);
-        col += vec3(0.24, 0.16, 0.06) * horizonGlow;
+        float horizonGlow = pow(max(0.0, 1.0 - abs(vDir.y - 0.05) * 2.6), 2.8);
+        col += vec3(0.24, 0.17, 0.07) * horizonGlow;
+        // Blend bottom horizon edge softly into valley aerial fog
+        float mistBand = 1.0 - smoothstep(-0.08, 0.16, vDir.y);
+        col = mix(col, uFogColor, mistBand * 0.72);
         gl_FragColor = vec4(col, 1.0);
       }
     `,
     side: THREE.BackSide,
     depthWrite: false,
   });
-  const skyMesh = new THREE.Mesh(skyGeo, skyMat);
-  worldGroup.add(skyMesh);
+  worldGroup.add(new THREE.Mesh(skyGeo, skyMat));
 
-  // 2. Sculpted vertex-blended PBR terrain (grass <-> stone + Sobel normals!)
-  const TERRAIN_SZ = 84;
-  const SEG = 112;
+  // 1b. Distant misty mountain & ridge silhouette ring (eliminates any flat horizon seam!)
+  const ridgeGeo = new THREE.CylinderGeometry(64, 68, 28, 64, 1, true);
+  const ridgeMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uFogColor: { value: new THREE.Color(FOG_COL) },
+    },
+    transparent: true,
+    side: THREE.BackSide,
+    depthWrite: false,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vDir;
+      void main() {
+        vUv = uv;
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uFogColor;
+      varying vec2 vUv;
+      varying vec3 vDir;
+      void main() {
+        float ang = atan(vDir.x, -vDir.z);
+        float peak1 = 0.42 + 0.16 * sin(ang * 5.0 + 0.8) + 0.09 * cos(ang * 11.0 - 0.3) + 0.05 * sin(ang * 19.0);
+        float peak2 = 0.28 + 0.11 * cos(ang * 7.0 + 1.4) + 0.06 * sin(ang * 15.0 + 0.6);
+        float m1 = smoothstep(peak1 + 0.04, peak1 - 0.03, vUv.y);
+        float m2 = smoothstep(peak2 + 0.04, peak2 - 0.03, vUv.y);
+        vec3 farCol = mix(vec3(0.46, 0.64, 0.62), uFogColor, 0.52);
+        vec3 nearCol = mix(vec3(0.28, 0.46, 0.38), uFogColor, 0.34);
+        vec3 col = mix(farCol, nearCol, m2);
+        float alpha = max(m1 * 0.86, m2 * 0.96);
+        // Smooth vertical base fade into terrain
+        alpha *= smoothstep(0.0, 0.12, vUv.y + 0.08);
+        if (alpha < 0.02) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+  const ridgeMesh = new THREE.Mesh(ridgeGeo, ridgeMat);
+  ridgeMesh.position.y = 8.5;
+  worldGroup.add(ridgeMesh);
+
+  // 2. Sculpted vertex-blended PBR terrain (108×108, grass <-> stone + Sobel normals)
+  const TERRAIN_SZ = 108;
+  const SEG = 128;
   const tGeo = new THREE.PlaneGeometry(TERRAIN_SZ, TERRAIN_SZ, SEG, SEG);
   tGeo.rotateX(-Math.PI * 0.5);
   const posAttr = tGeo.attributes.position;
@@ -152,20 +264,16 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     const y = getTerrainHeight(x, z);
     posAttr.setY(i, y);
 
-    // Stone mask: Sanctuary Arena + Ruins Courtyard + Ramp + Stepping path
     const distA = Math.hypot(x, z + 21);
     const arenaStone = 1.0 - smoothstep(8.2, 10.6, distA);
-    const ruinStone = (1.0 - smoothstep(5.4, 8.8, Math.abs(x))) * (1.0 - smoothstep(-10.0, -13.0, z)) * smoothstep(-13.0, -10.0, z + 0.1);
-    const ruinsBox = (1.0 - smoothstep(4.8, 8.5, Math.abs(x))) * (1.0 - smoothstep(5.0, 8.6, Math.abs(z - 0.5)));
+    const ruinsBox = (1.0 - smoothstep(4.8, 9.2, Math.abs(x))) * (1.0 - smoothstep(5.4, 9.2, Math.abs(z - 0.4)));
     const rampStone = (1.0 - smoothstep(2.4, 3.8, Math.abs(x))) * smoothstep(-8.2, -9.8, z) * (1.0 - smoothstep(-13.4, -14.8, z));
-    const meadowPath = (1.0 - smoothstep(1.3, 2.7, Math.abs(x))) * smoothstep(14.0, 15.8, z) * (1.0 - smoothstep(26.0, 29.0, z));
-    const stoneW = Math.min(1.0, Math.max(arenaStone, ruinsBox * 0.92, rampStone * 0.95, meadowPath * 0.58, ruinStone * 0.0));
+    const meadowPath = (1.0 - smoothstep(1.4, 2.9, Math.abs(x))) * smoothstep(14.0, 15.8, z) * (1.0 - smoothstep(27.5, 30.5, z));
+    const villageSq = 1.0 - smoothstep(3.8, 7.6, Math.hypot(x, z - 25.8));
+    const stoneW = Math.min(1.0, Math.max(arenaStone, ruinsBox * 0.92, rampStone * 0.95, meadowPath * 0.68, villageSq * 0.72));
 
-    // River sandy bank
     const rDist = Math.abs(z - riverCenterZ(x));
-    const bankW = 1.0 - smoothstep(1.5, 3.5, rDist);
-
-    // Dappled sunlight meadow warmth
+    const bankW = 1.0 - smoothstep(1.5, 3.7, rDist);
     const mossW = 0.5 + 0.5 * Math.sin(x * 0.14) * Math.cos(z * 0.11);
 
     weights[i * 3] = stoneW;
@@ -184,8 +292,8 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
       uSunDir: { value: new THREE.Vector3(0.55, 0.78, -0.35).normalize() },
       uSunCol: { value: new THREE.Color('#fff0c8') },
       uAmbCol: { value: new THREE.Color('#5a7e6e') },
-      uFogColor: { value: new THREE.Color('#c8e4d8') },
-      uFogDensity: { value: 0.0085 },
+      uFogColor: { value: new THREE.Color(FOG_COL) },
+      uFogDensity: { value: 0.0115 },
       uTime: { value: 0 },
     },
     vertexShader: /* glsl */ `
@@ -195,7 +303,7 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
       varying vec3 vPosW;
       varying vec3 vWeight;
       void main() {
-        vUv = uv * 11.5;
+        vUv = uv * 14.5;
         vWeight = aWeight;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vPosW = wp.xyz;
@@ -230,42 +338,38 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
         vec3 sN = texture2D(uStoneNrm, vUv * 0.92).rgb * 2.0 - 1.0;
 
         vec3 albedo = mix(gCol, sCol, wStone);
-        // Subtle warm golden-sand tint along river banks
-        vec3 bankCol = vec3(0.68, 0.59, 0.42);
-        albedo = mix(albedo, mix(albedo, bankCol, 0.58), wBank * (1.0 - wStone * 0.7));
-        // Subtle dappled canopy light variation
+        vec3 bankCol = vec3(0.66, 0.57, 0.40);
+        albedo = mix(albedo, mix(albedo, bankCol, 0.58), wBank * (1.0 - wStone * 0.72));
         albedo *= mix(0.88, 1.08, wMoss * 0.7 + 0.3 * sin(vPosW.x * 0.22 + uTime * 0.25));
 
         vec3 tn = mix(gN, sN, wStone);
-        vec3 N = normalize(vNormalW + vec3(tn.x * 0.42, 0.0, -tn.y * 0.42));
+        vec3 N = normalize(vNormalW + vec3(tn.x * 0.44, 0.0, -tn.y * 0.44));
         float ndl = max(dot(N, uSunDir), 0.0);
-        // Subtle rim sun scatter along grassy ridges
         vec3 V = normalize(cameraPosition - vPosW);
         float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-        vec3 col = albedo * (uAmbCol * 0.78 + uSunCol * (0.28 + 0.72 * ndl));
-        col += vec3(0.16, 0.22, 0.08) * fres * (1.0 - wStone) * 0.35;
+        vec3 col = albedo * (uAmbCol * 0.78 + uSunCol * (0.28 + 0.74 * ndl));
+        col += vec3(0.14, 0.20, 0.08) * fres * (1.0 - wStone) * 0.35;
 
-        // Golden sanctuary mana rune circle inlaid around (0, -21)
+        // Golden-teal inlaid sanctuary mana rune circles around (0, -21)
         float distA = length(vPosW.xz - vec2(0.0, -21.0));
-        float ring1 = smoothstep(0.16, 0.0, abs(distA - 8.4));
+        float ring1 = smoothstep(0.17, 0.0, abs(distA - 8.4));
         float ring2 = smoothstep(0.12, 0.0, abs(distA - 5.2));
-        float runeGlow = (ring1 + ring2 * 0.7) * (0.65 + 0.35 * sin(uTime * 2.2 + distA));
-        col += vec3(0.18, 0.85, 0.78) * runeGlow * 0.55;
+        float runeGlow = (ring1 + ring2 * 0.72) * (0.65 + 0.35 * sin(uTime * 2.2 + distA));
+        col += vec3(0.18, 0.88, 0.78) * runeGlow * 0.55;
 
-        // Aerial perspective fog (Secret of Mana turquoise golden mist)
+        // Aerial perspective fog (smooth transition into misty hills & sky)
         float dist = length(cameraPosition - vPosW);
-        float fogF = 1.0 - exp(-pow(dist * uFogDensity, 1.65));
-        col = mix(col, uFogColor, clamp(fogF, 0.0, 0.78));
+        float fogF = 1.0 - exp(-pow(dist * uFogDensity, 1.62));
+        col = mix(col, uFogColor, clamp(fogF, 0.0, 0.86));
 
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
-  const terrainMesh = new THREE.Mesh(tGeo, terrainMat);
-  worldGroup.add(terrainMesh);
+  worldGroup.add(new THREE.Mesh(tGeo, terrainMat));
 
-  // 3. Sparkling GLSL Mana River (caustics + Fresnel sky + foam banks!)
-  const rGeo = new THREE.PlaneGeometry(80, 6.2, 72, 12);
+  // 3. Sparkling GLSL Mana River (dual-wave caustics + Fresnel sheen + animated foam banks)
+  const rGeo = new THREE.PlaneGeometry(96, 6.4, 84, 14);
   rGeo.rotateX(-Math.PI * 0.5);
   const rp = rGeo.attributes.position;
   for (let i = 0; i < rp.count; i++) {
@@ -276,7 +380,7 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   }
   rGeo.computeVertexNormals();
   const riverMat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uFogColor: { value: new THREE.Color(FOG_COL) } },
     transparent: true,
     depthWrite: false,
     vertexShader: /* glsl */ `
@@ -291,21 +395,30 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform vec3 uFogColor;
       varying vec2 vUv;
       varying vec3 vPosW;
       void main() {
-        vec2 p = vec2(vPosW.x * 0.42 - uTime * 0.72, vPosW.z * 0.55);
-        float w1 = sin(p.x * 3.1 + sin(p.y * 4.2 + uTime));
-        float w2 = cos(p.y * 5.3 - p.x * 2.4 + uTime * 1.4);
-        float caust = pow(max(0.0, (w1 + w2) * 0.5), 2.5);
+        vec2 p = vec2(vPosW.x * 0.44 - uTime * 0.82, vPosW.z * 0.58);
+        float w1 = sin(p.x * 3.1 + sin(p.y * 4.4 + uTime * 1.1));
+        float w2 = cos(p.y * 5.5 - p.x * 2.6 + uTime * 1.6);
+        float w3 = sin((p.x + p.y) * 6.2 - uTime * 2.1);
+        float caust = pow(max(0.0, (w1 + w2) * 0.5), 2.3) + pow(max(0.0, w3), 6.0) * 0.35;
         float edge = abs(vUv.y - 0.5) * 2.0;
-        float foam = smoothstep(0.68, 0.94, edge + 0.14 * w1) * (1.0 - smoothstep(0.96, 1.0, edge));
-        vec3 deep = vec3(0.06, 0.42, 0.58);
-        vec3 shallow = vec3(0.24, 0.78, 0.78);
-        vec3 col = mix(deep, shallow, 0.45 + 0.35 * edge);
-        col += vec3(0.55, 0.96, 1.0) * caust * 0.55;
-        col = mix(col, vec3(0.94, 0.99, 1.0), foam * 0.78);
-        float alpha = mix(0.84, 0.0, smoothstep(0.84, 1.0, edge));
+        float foam = smoothstep(0.66, 0.94, edge + 0.14 * w1) * (1.0 - smoothstep(0.96, 1.0, edge));
+        vec3 deep = vec3(0.04, 0.30, 0.48);
+        vec3 shallow = vec3(0.14, 0.62, 0.68);
+        vec3 col = mix(deep, shallow, 0.38 + 0.32 * edge);
+        col += vec3(0.55, 0.96, 1.0) * caust * 0.48;
+        col = mix(col, vec3(0.92, 0.99, 1.0), foam * 0.68);
+        // Subtle Fresnel sky tint
+        vec3 V = normalize(cameraPosition - vPosW);
+        float fres = pow(1.0 - max(V.y, 0.0), 3.0);
+        col = mix(col, vec3(0.76, 0.91, 0.94), fres * 0.32);
+        float dist = length(cameraPosition - vPosW);
+        float fogF = 1.0 - exp(-pow(dist * 0.011, 1.6));
+        col = mix(col, uFogColor, clamp(fogF, 0.0, 0.68));
+        float alpha = mix(0.92, 0.0, smoothstep(0.84, 1.0, edge));
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -314,41 +427,132 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   riverMesh.renderOrder = 1;
   worldGroup.add(riverMesh);
 
-  // 4. Timber Bridge across Mana River
+  // 4. Timber Bridge textured with real painted wood PBR + Sobel normals + stone abutments & lanterns
   const bridge = new THREE.Group();
-  const woodMat = new THREE.MeshStandardMaterial({ color: '#7c5332', roughness: 0.85, metalness: 0.04 });
-  const ropeMat = new THREE.MeshStandardMaterial({ color: '#c49a56', roughness: 0.8 });
-  const nPlanks = 14;
-  for (let i = 0; i < nPlanks; i++) {
-    const t = i / (nPlanks - 1);
-    const z = 9.5 + t * 5.5;
-    const arch = Math.cos((t - 0.5) * Math.PI) * 0.34;
-    const plank = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.16, 0.36), woodMat);
-    plank.position.set(0, 0.28 + arch, z);
-    bridge.add(plank);
-  }
-  for (const sx of [-2.65, 2.65]) {
-    for (let i = 0; i <= 4; i++) {
-      const z = 9.6 + i * 1.32;
-      const arch = Math.cos(((z - 12.25) / 5.5) * Math.PI) * 0.34;
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.35, 7), woodMat);
-      post.position.set(sx, 0.72 + arch, z);
-      bridge.add(post);
-    }
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 5.5), ropeMat);
-    rail.position.set(sx, 1.36, 12.25);
-    bridge.add(rail);
-  }
-  worldGroup.add(bridge);
-
-  // 5. Ancient Mossy Ruins Pillars & Sanctuary Gate Obelisks (unobstructed boss vista!)
+  const woodMat = new THREE.MeshStandardMaterial({
+    map: woodCol, normalMap: woodNrm, normalScale: new THREE.Vector2(0.9, 0.9),
+    roughness: 0.82, metalness: 0.05,
+  });
+  const darkWoodMat = new THREE.MeshStandardMaterial({ color: '#3b2618', roughness: 0.92 });
   const pillarMat = new THREE.MeshStandardMaterial({
     map: stoneCol, normalMap: stoneNrm, normalScale: new THREE.Vector2(0.85, 0.85),
     roughness: 0.86, metalness: 0.04,
   });
+  const lanternGlowMat = new THREE.MeshStandardMaterial({
+    color: '#ffe494', emissive: '#ffaa28', emissiveIntensity: 1.6, roughness: 0.25,
+  });
+  const ropeMat = new THREE.MeshStandardMaterial({ color: '#b99252', roughness: 0.86 });
+
+  const nPlanks = 15;
+  for (let i = 0; i < nPlanks; i++) {
+    const t = i / (nPlanks - 1);
+    const z = 9.45 + t * 5.6;
+    const arch = Math.cos((t - 0.5) * Math.PI) * 0.36;
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.16, 0.34), woodMat);
+    plank.position.set(0, 0.30 + arch, z);
+    bridge.add(plank);
+    // Dark seam deck beneath for crisp plank gap definition
+    const under = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.12, 0.42), darkWoodMat);
+    under.position.set(0, 0.16 + arch, z);
+    bridge.add(under);
+  }
+  for (const sx of [-2.68, 2.68]) {
+    for (let i = 0; i <= 4; i++) {
+      const z = 9.5 + i * 1.375;
+      const arch = Math.cos(((z - 12.25) / 5.6) * Math.PI) * 0.36;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 1.38, 8), woodMat);
+      post.position.set(sx, 0.72 + arch, z);
+      bridge.add(post);
+      // Warm amber lantern on bridge corner posts
+      if (i === 0 || i === 4) {
+        const bulb = new THREE.Mesh(new THREE.OctahedronGeometry(0.17, 0), lanternGlowMat);
+        bulb.position.set(sx, 1.56 + arch, z);
+        bridge.add(bulb);
+      }
+    }
+    // Stone bridge abutments anchoring deck cleanly into grass banks
+    for (const sz of [9.32, 15.18]) {
+      const abut = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.15, 0.85), pillarMat);
+      abut.position.set(sx, 0.18, sz);
+      bridge.add(abut);
+    }
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 5.65), ropeMat);
+    rail.position.set(sx, 1.38, 12.25);
+    bridge.add(rail);
+  }
+  worldGroup.add(bridge);
+  const bridgeLight = new THREE.PointLight('#ffca66', 2.4, 12);
+  bridgeLight.position.set(0, 2.4, 12.25);
+  worldGroup.add(bridgeLight);
+
+  // 5. ZONE 1 — Hameau de Levier (2× painted cottages framing spawn, lanterns & Maître Alric NPC)
+  const sssSprites = [];
+  const cottages = [
+    { x: -8.4, z: 21.8, h: 5.8, flip: 0 },
+    { x: 8.6, z: 21.8, h: 5.8, flip: 1 },
+  ];
+  for (const c of cottages) {
+    const cy = getTerrainHeight(c.x, c.z);
+    const cEnt = createBillboardEntity(cottageTex, c.h, 768 / 576, {
+      sssStrength: 0.38, sssColor: '#ffd886', flip: c.flip, shadowRadius: 3.1, shadowOpacity: 0.56,
+    });
+    cEnt.group.position.set(c.x, cy - 0.12, c.z);
+    worldGroup.add(cEnt.group);
+    sssSprites.push(cEnt.mat);
+    const wLight = new THREE.PointLight('#ffbb54', 3.4, 11);
+    wLight.position.set(c.x + (c.flip ? -1.2 : 1.2), cy + 1.8, c.z - 2.2);
+    worldGroup.add(wLight);
+  }
+
+  // Lantern posts lining village square to bridge path
+  const lanternCoords = [
+    [-3.8, 23.2, 0.2], [3.8, 22.8, Math.PI - 0.2],
+    [-3.4, 17.5, 0.0], [3.4, 17.5, Math.PI],
+  ];
+  for (const [lx, lz, ry] of lanternCoords) {
+    const lp = makeLanternPost(woodMat, lanternGlowMat);
+    lp.position.set(lx, getTerrainHeight(lx, lz), lz);
+    lp.rotation.y = ry;
+    worldGroup.add(lp);
+  }
+
+  // Maître Alric NPC + bobbing golden quest crystal
+  const elderEnt = createBillboardEntity(elderTex, 2.38, 1.0, {
+    sssStrength: 0.52, sssColor: '#ffd878', shadowRadius: 0.78,
+  });
+  elderEnt.group.position.set(ELDER_POS.x, getWalkHeight(ELDER_POS.x, ELDER_POS.z), ELDER_POS.z);
+  worldGroup.add(elderEnt.group);
+  sssSprites.push(elderEnt.mat);
+  const questMarker = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.24, 0),
+    new THREE.MeshBasicMaterial({ color: '#ffe866' })
+  );
+  questMarker.position.set(ELDER_POS.x, elderEnt.group.position.y + 2.85, ELDER_POS.z);
+  worldGroup.add(questMarker);
+
+  // 6. Mossy river boulder clusters (painted rock-cluster.webp)
+  const rockCoords = [
+    [-6.6, 14.2, 2.0], [6.4, 14.0, 2.2], [-10.2, 10.6, 2.5], [10.4, 11.4, 2.1],
+    [-13.8, 12.2, 2.9], [14.5, 13.8, 2.6], [-5.2, 9.6, 1.65], [5.4, 9.4, 1.75],
+    [-11.8, -1.2, 2.2], [11.6, -0.8, 2.1],
+  ];
+  const rocks = [];
+  rockCoords.forEach(([rx, rz, rh], idx) => {
+    const ry = getTerrainHeight(rx, rz);
+    const rEnt = createBillboardEntity(rockTex, rh, 512 / 384, {
+      sssStrength: 0.42, sssColor: '#48f5e2', flip: idx % 2 === 1,
+      shadowRadius: rh * 0.46, shadowOpacity: 0.48,
+    });
+    rEnt.group.position.set(rx, ry - 0.14, rz);
+    worldGroup.add(rEnt.group);
+    sssSprites.push(rEnt.mat);
+    rocks.push(rEnt);
+  });
+
+  // 7. Ancient Mossy Ruins Pillars & Flanking Sanctuary Gate Obelisks
   const pillarCoords = [
-    [-8.4, 5.2, 4.8], [8.4, 5.2, 4.2],
-    [-9.2, -4.4, 5.4], [9.2, -4.4, 4.8],
+    [-8.6, 5.4, 4.8], [8.6, 5.4, 4.4],
+    [-10.4, -4.8, 5.4], [10.4, -4.8, 4.8],
     [-7.8, -11.5, 6.2], [7.8, -11.5, 6.2],
     [-11.8, -17.5, 5.2], [11.8, -17.5, 5.2],
   ];
@@ -361,58 +565,115 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     cap.position.set(px, py + ph - 0.1, pz);
     worldGroup.add(cap);
   }
-  // Ornate gilded finials & horizontal banner arms on the flanking Sanctuary obelisks (zero camera obstruction!)
   const finialMat = new THREE.MeshStandardMaterial({ color: '#f0b942', roughness: 0.35, metalness: 0.75 });
+  const obeliskOrbs = [];
   for (const sx of [-7.8, 7.8]) {
     const py = getTerrainHeight(sx, -11.5);
-    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.52, 1), new THREE.MeshStandardMaterial({
+    const oMat = new THREE.MeshStandardMaterial({
       color: '#46f5e6', emissive: '#18a8a0', emissiveIntensity: 0.85, roughness: 0.2,
-    }));
+    });
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.52, 1), oMat);
     orb.position.set(sx, py + 6.95, -11.5);
     worldGroup.add(orb);
+    obeliskOrbs.push(orb);
     const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.75, 8), finialMat);
     arm.rotation.z = Math.PI * 0.5;
     arm.position.set(sx, py + 5.45, -10.75);
     worldGroup.add(arm);
   }
 
-  // 6. Real painted Mana Shrine Altar (heal station!) + Gilded 3D Treasure Chest
-  const shrinePos = { x: -5.2, z: 1.4 };
-  const shrineEnt = createBillboardEntity(shrineTex, 3.8, 1.0, {
+  // 8. Painted Mana Shrine Altar (heal station) + Painted Treasure Chest (NO box primitive!)
+  const shrineEnt = createBillboardEntity(shrineTex, 3.85, 1.0, {
     sssStrength: 0.62, sssColor: '#36f0e2', shadowRadius: 1.5,
   });
-  shrineEnt.group.position.set(shrinePos.x, getTerrainHeight(shrinePos.x, shrinePos.z), shrinePos.z);
+  shrineEnt.group.position.set(SHRINE_POS.x, getTerrainHeight(SHRINE_POS.x, SHRINE_POS.z), SHRINE_POS.z);
   worldGroup.add(shrineEnt.group);
+  sssSprites.push(shrineEnt.mat);
   const shrineLight = new THREE.PointLight('#38f5e6', 4.5, 11);
-  shrineLight.position.set(shrinePos.x, shrineEnt.group.position.y + 2.3, shrinePos.z + 0.5);
+  shrineLight.position.set(SHRINE_POS.x, shrineEnt.group.position.y + 2.3, SHRINE_POS.z + 0.5);
   worldGroup.add(shrineLight);
 
-  const chestPos = { x: 5.4, z: 1.2 };
-  const chestGroup = new THREE.Group();
-  const goldMat = new THREE.MeshStandardMaterial({ color: '#f0b942', roughness: 0.34, metalness: 0.78 });
-  const chestWood = new THREE.MeshStandardMaterial({ color: '#6b3820', roughness: 0.78, metalness: 0.08 });
-  const chestBase = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.62, 0.78), chestWood);
-  chestBase.position.y = 0.31;
-  const chestBand = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.14, 0.82), goldMat);
-  chestBand.position.y = 0.56;
-  const chestLid = new THREE.Group();
-  chestLid.position.set(0, 0.62, -0.39);
-  const lidMesh = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.32, 0.8), chestWood);
-  lidMesh.position.set(0, 0.16, 0.39);
-  const lidTrim = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.08, 0.84), goldMat);
-  lidTrim.position.set(0, 0.31, 0.39);
-  chestLid.add(lidMesh, lidTrim);
-  chestGroup.add(chestBase, chestBand, chestLid);
-  chestGroup.position.set(chestPos.x, getTerrainHeight(chestPos.x, chestPos.z), chestPos.z);
-  worldGroup.add(chestGroup);
+  const chestEnt = createBillboardEntity(chestTex, 1.85, 1.0, {
+    sssStrength: 0.55, sssColor: '#ffe078', shadowRadius: 0.85,
+  });
+  chestEnt.group.position.set(CHEST_POS.x, getTerrainHeight(CHEST_POS.x, CHEST_POS.z), CHEST_POS.z);
+  worldGroup.add(chestEnt.group);
+  sssSprites.push(chestEnt.mat);
+  const chestLight = new THREE.PointLight('#ffcf5c', 2.8, 7.5);
+  chestLight.position.set(CHEST_POS.x, chestEnt.group.position.y + 1.2, CHEST_POS.z + 0.3);
+  worldGroup.add(chestLight);
 
-  // 7. Two Native XPBD Cloth Sanctuary Banners (engine/cloth.mjs!)
-  const bannerTex = makeBannerTexture();
+  // 9. Two Interactive Runic Seal Pillars + Ground Runes + Energy Conduit Beams + Arcane Barrier
+  const seals = [];
+  const conduitBeams = [];
+  SEAL_POSITIONS.forEach((sp, idx) => {
+    const sy = getTerrainHeight(sp.x, sp.z);
+    const ent = createBillboardEntity(sealTex, 3.5, 1.0, {
+      sssStrength: 0.58, sssColor: '#48f5e6', shadowRadius: 1.25,
+    });
+    ent.group.position.set(sp.x, sy, sp.z);
+    worldGroup.add(ent.group);
+    sssSprites.push(ent.mat);
+
+    const ringGeo = new THREE.RingGeometry(1.1, 1.55, 32);
+    ringGeo.rotateX(-Math.PI * 0.5);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: '#ff9c42', transparent: true, opacity: 0.65, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.set(sp.x, sy + 0.09, sp.z);
+    worldGroup.add(ring);
+
+    const light = new THREE.PointLight('#ffae42', 1.8, 10);
+    light.position.set(sp.x, sy + 2.4, sp.z + 0.4);
+    worldGroup.add(light);
+
+    const targetX = idx === 0 ? -7.8 : 7.8;
+    const beam = makeBeamBetween([sp.x, sy + 2.9, sp.z], [targetX, getTerrainHeight(targetX, -11.5) + 6.95, -11.5], '#46f5e6');
+    worldGroup.add(beam);
+    conduitBeams.push(beam);
+
+    seals.push({ x: sp.x, y: sy, z: sp.z, label: sp.label, active: false, ent, ring, ringMat, light, beam });
+  });
+
+  // Shimmering Arcane Barrier sealing the Sanctuary ramp until 2/2 seals active
+  const barrierGeo = new THREE.PlaneGeometry(15.2, 5.6, 1, 1);
+  const barrierMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0.92 } },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      void main() {
+        float h = sin(vUv.x * 28.0 + uTime * 2.2) * sin(vUv.y * 16.0 - uTime * 1.6);
+        float hex = smoothstep(0.15, 0.85, abs(h));
+        float band = pow(0.5 + 0.5 * sin(vUv.y * 14.0 - uTime * 3.8), 2.0);
+        float cols = pow(0.5 + 0.5 * sin(vUv.x * 16.0), 6.0);
+        float baseGlow = smoothstep(0.22, 0.0, vUv.y);
+        float edgeX = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+        float edgeY = smoothstep(0.0, 0.08, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
+        vec3 col = mix(vec3(0.18, 0.92, 1.0), vec3(1.0, 0.84, 0.35), band * 0.55 + baseGlow * 0.45);
+        float a = (0.28 + hex * 0.36 + band * 0.22 + cols * 0.24 + baseGlow * 0.45) * edgeX * edgeY * uOpacity;
+        gl_FragColor = vec4(col, a);
+      }
+    `,
+  });
+  const barrierMesh = new THREE.Mesh(barrierGeo, barrierMat);
+  barrierMesh.position.set(0, 3.0, -11.35);
+  worldGroup.add(barrierMesh);
+
+  // 10. Two Native XPBD Cloth Sanctuary Banners textured with real painted banner-tapestry.webp!
   const banners = [];
   for (const bx of [-7.8, 7.8]) {
     const by = getTerrainHeight(bx, -11.5) + 5.42;
     const cloth = createClothGrid({
-      cols: 8, rows: 10, width: 1.48, height: 3.4,
+      cols: 8, rows: 10, width: 1.56, height: 3.45,
       origin: [bx, by, -10.75],
       pins: 'top-row',
       compliance: 2e-4, bendCompliance: 8e-3,
@@ -423,32 +684,30 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     bGeo.setAttribute('uv', new THREE.BufferAttribute(cloth.uvs, 2));
     bGeo.setIndex(new THREE.BufferAttribute(cloth.indices, 1));
     const bMat = createSssSpriteMaterial(bannerTex, {
-      sssStrength: 0.72, sssColor: '#ff3d47', alphaTest: 0.1,
+      sssStrength: 0.62, sssColor: '#ffb84a', alphaTest: 0.08,
       sway: 0, ambient: '#846266', sunColor: '#ffe0a8',
     });
     const bMesh = new THREE.Mesh(bGeo, bMat);
     worldGroup.add(bMesh);
     banners.push({ cloth, geo: bGeo, mat: bMat, mesh: bMesh });
+    sssSprites.push(bMat);
   }
 
-  // 8. Colossal Sacred Mana Tree (centerpiece behind boss arena!)
-  const heroTree = createBillboardEntity(manaTreeTex, 18.5, 4 / 3, {
+  // 11. Colossal Sacred Arbre Levier-IA + Volumetric Golden God-Ray Shafts
+  const heroTree = createBillboardEntity(manaTreeTex, 19.2, 4 / 3, {
     sssStrength: 0.65, sssColor: '#ffe066', sway: 0.18, swayMask: 0.42,
-    shadow: false, alphaTest: 0.24,
+    shadow: false, alphaTest: 0.24, fogDensity: 0.0055, fogColor: FOG_COL,
   });
-  heroTree.group.position.set(0, 0.9, -30.5);
+  heroTree.group.position.set(0, 0.85, -30.5);
   worldGroup.add(heroTree.group);
+  sssSprites.push(heroTree.mat);
 
-  // Volumetric golden god-ray shafts slanting down through the Mana Tree canopy!
   const shafts = [];
-  const shaftGeo = new THREE.PlaneGeometry(3.8, 22);
+  const shaftGeo = new THREE.PlaneGeometry(4.0, 23);
   for (let i = 0; i < 4; i++) {
     const sMat = new THREE.ShaderMaterial({
       uniforms: { uTime: { value: 0 }, uSeed: { value: i * 1.7 } },
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
       fragmentShader: `
         uniform float uTime; uniform float uSeed; varying vec2 vUv;
@@ -456,50 +715,65 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
           float xFade = sin(vUv.x * 3.14159);
           float yFade = smoothstep(0.0, 0.28, vUv.y) * smoothstep(1.0, 0.55, vUv.y);
           float shimmer = 0.72 + 0.28 * sin(uTime * 0.9 + uSeed + vUv.y * 2.5);
-          float a = xFade * xFade * yFade * 0.12 * shimmer;
+          float a = xFade * xFade * yFade * 0.13 * shimmer;
           gl_FragColor = vec4(1.0, 0.90, 0.55, a);
         }
       `,
     });
     const m = new THREE.Mesh(shaftGeo, sMat);
-    m.position.set(-7.5 + i * 5.0, 9.2, -23.5 - (i % 2) * 2.2);
+    m.position.set(-7.5 + i * 5.0, 9.4, -23.5 - (i % 2) * 2.2);
     m.rotation.z = -0.32;
     m.rotation.y = 0.12 * (i - 1.5);
     worldGroup.add(m);
     shafts.push(m);
   }
 
-  // 9. Layered Painted Forest Perimeter (canopy trees with wind-sway + SSS glow!)
+  // 12. Layered Painted Forest Perimeter + 360° Distant Canopy Treeline Collar (zero horizon seam!)
   const treePositions = [
-    [-16, 24, 9.5], [16, 25, 10.2], [-20, 17, 10.5], [19, 17.5, 9.8],
-    [-17, 6, 10.8], [16.5, 5, 10.0], [-19, -5, 11.2], [18.5, -5.5, 10.8],
-    [-16, -15, 11.5], [16.2, -15.5, 11.2], [-15.5, -24, 12.2], [15.5, -24.5, 12.0],
-    [-11, 29.5, 9.8], [11.5, 29.5, 9.5], [-24, -10, 12.5], [24, -10, 12.5],
-    [-19, -29, 13.0], [19, -29, 12.8], [-25, 12, 11.2], [25, 12, 11.5],
+    // Inner forest framing play zones
+    [-16.5, 25, 9.8], [16.5, 25.5, 10.4], [-20.5, 17, 10.6], [19.5, 17.5, 10.0],
+    [-17.2, 6, 10.8], [16.8, 5, 10.2], [-19.2, -5, 11.4], [18.8, -5.5, 11.0],
+    [-16.0, -15, 11.5], [16.2, -15.5, 11.2], [-15.2, -24, 12.4], [15.4, -24.5, 12.2],
+    [-12.5, 31.5, 10.2], [12.5, 31.5, 9.8], [-24, -10, 12.8], [24, -10, 12.8],
+    [-19, -29, 13.5], [19, -29, 13.2], [-25, 12, 11.4], [25, 12, 11.8],
+    // Dense northern/backdrop amphitheater behind Mana Tree & Boss Arena
+    [-11.5, -34.5, 14.5], [11.5, -34.5, 14.2], [-22.5, -35.5, 15.0], [22.5, -35.5, 15.2],
+    [-31.0, -28.0, 15.8], [31.0, -28.0, 15.5], [-33.0, -18.0, 14.8], [33.0, -18.0, 14.6],
+    [-6.5, -39.0, 15.5], [6.5, -39.0, 15.5], [0.0, -41.5, 16.0],
   ];
-  const sssSprites = [shrineEnt.mat, heroTree.mat, ...banners.map(b => b.mat)];
+  // Outer continuous 360° misty treeline collar
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    const rad = 39 + (i % 3) * 4.5;
+    const tx = Math.cos(a) * rad;
+    const tz = Math.sin(a) * rad - 4;
+    // Leave small gap directly behind spawn south camera so view isn't blocked if looking south
+    if (tz > 34 && Math.abs(tx) < 10) continue;
+    treePositions.push([tx, tz, 14.8 + (i % 4) * 1.6]);
+  }
   const trees = [];
   treePositions.forEach(([tx, tz, th], idx) => {
     const ty = getTerrainHeight(tx, tz);
+    const far = Math.hypot(tx, tz + 4) > 26;
     const tEnt = createBillboardEntity(canopyTex, th, 1.0, {
-      sssStrength: 0.56, sssColor: '#b9f566', sway: 0.16, swayMask: 0.36,
-      flip: idx % 2 === 1, shadowRadius: th * 0.28, shadowOpacity: 0.52,
-      alphaTest: 0.26,
+      sssStrength: far ? 0.32 : 0.56, sssColor: '#b9f566', sway: far ? 0.08 : 0.16, swayMask: 0.36,
+      flip: idx % 2 === 1, shadow: !far, shadowRadius: th * 0.28, shadowOpacity: 0.48,
+      alphaTest: 0.25, fogDensity: far ? 0.014 : 0.0085, fogColor: FOG_COL,
     });
-    tEnt.group.position.set(tx, ty - 0.15, tz);
+    tEnt.group.position.set(tx, ty - 0.35, tz);
     worldGroup.add(tEnt.group);
     sssSprites.push(tEnt.mat);
     trees.push(tEnt);
   });
 
-  // 10. Instanced swaying SSS Meadow Grass Blades & Wildflowers (1 draw call!)
-  const GRASS_COUNT = 520;
-  const gGeo = new THREE.PlaneGeometry(0.42, 0.56, 1, 1);
-  gGeo.translate(0, 0.28, 0);
+  // 13. Soft painterly grass tufts matching tex-grass-col olive/emerald/gold palette
+  const GRASS_COUNT = 340;
+  const gGeo = new THREE.PlaneGeometry(0.56, 0.44, 1, 1);
+  gGeo.translate(0, 0.22, 0);
   const gMat = new THREE.MeshBasicMaterial({
     color: '#ffffff',
     map: makeGrassTuftTex(),
-    alphaTest: 0.3,
+    alphaTest: 0.26,
     side: THREE.DoubleSide,
   });
   const grassInst = new THREE.InstancedMesh(gGeo, gMat, GRASS_COUNT);
@@ -509,20 +783,22 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   let seed = 4242;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   while (placed < GRASS_COUNT) {
-    const gx = (rnd() - 0.5) * 42;
-    const gz = (rnd() - 0.5) * 52 + 2;
-    if (Math.abs(gz - riverCenterZ(gx)) < 2.6) continue;
-    if (Math.hypot(gx, gz + 21) < 9.5) continue; // keep stone boss arena clear
-    if (Math.abs(gx) < 3.6 && gz > 14.5 && gz < 26) continue; // keep meadow path clear
-    if (Math.abs(gx) < 5.0 && Math.abs(gz - 0.5) < 4.5) continue; // keep center courtyard readable
+    const gx = (rnd() - 0.5) * 44;
+    const gz = (rnd() - 0.5) * 56 + 2;
+    if (Math.abs(gz - riverCenterZ(gx)) < 2.9) continue;
+    if (Math.hypot(gx, gz + 21) < 9.8) continue;
+    if (Math.hypot(gx, gz - 25.8) < 5.0) continue;
+    if (Math.abs(gx) < 3.6 && gz > 14.0 && gz < 26.8) continue;
+    if (Math.abs(gx) < 8.6 && Math.abs(gz - 0.5) < 8.2) continue; // keep stone ruins courtyard clean
     const gy = getTerrainHeight(gx, gz);
     dummy.position.set(gx, gy - 0.04, gz);
     dummy.rotation.set(0, rnd() * Math.PI, 0);
-    const sc = 0.72 + rnd() * 0.75;
-    dummy.scale.set(sc, sc * (0.85 + rnd() * 0.4), sc);
+    const sc = 0.68 + rnd() * 0.64;
+    dummy.scale.set(sc, sc * (0.76 + rnd() * 0.34), sc);
     dummy.updateMatrix();
     grassInst.setMatrixAt(placed, dummy.matrix);
-    cTmp.setHSL(0.25 + rnd() * 0.08, 0.55 + rnd() * 0.18, 0.58 + rnd() * 0.16);
+    // Warm sunlit olive-lime matching tex-grass-col (never dark spiky pins!)
+    cTmp.setHSL(0.20 + rnd() * 0.07, 0.32 + rnd() * 0.14, 0.64 + rnd() * 0.14);
     grassInst.setColorAt(placed, cTmp);
     placed++;
   }
@@ -530,69 +806,160 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
   worldGroup.add(grassInst);
 
-  // 11. Slashable Painted Flowering Bushes (drop Candy / Walnut / Gold!)
+  // 14. Slashable Painted Flowering Bushes (real bush.webp sprite!)
   const bushes = [];
   const bushCoords = [
-    [-4.8, 22.0], [4.6, 21.2], [-6.5, 17.8], [6.2, 18.2],
-    [-8.0, 2.2], [8.2, 3.0], [-7.2, -3.2], [7.5, -2.5],
+    [-4.8, 22.0], [4.6, 21.2], [-6.6, 17.6], [6.4, 18.2],
+    [-8.4, 2.2], [8.5, 3.0], [-5.2, -5.8], [5.4, -5.5],
   ];
-  const bushMat = createSssSpriteMaterial(makeBushTex(), {
-    sssStrength: 0.55, sssColor: '#c2f768', sway: 0.08, swayMask: 0.25, alphaTest: 0.3,
-  });
+  const bushMats = [];
   for (let i = 0; i < bushCoords.length; i++) {
     const [bx, bz] = bushCoords[i];
     const by = getTerrainHeight(bx, bz);
-    const geo = new THREE.PlaneGeometry(1.95, 1.48);
-    geo.translate(0, 0.68, 0);
-    const m = new THREE.Mesh(geo, bushMat);
-    m.position.set(bx, by, bz);
-    m.rotation.y = (i % 2 === 0 ? 0.12 : -0.14);
-    worldGroup.add(m);
-    bushes.push({ x: bx, y: by + 0.45, z: bz, radius: 0.85, alive: true, respawnT: 0, mesh: m });
+    const bEnt = createBillboardEntity(bushTex, 1.65, 1.0, {
+      sssStrength: 0.48, sssColor: '#c2f768', sway: 0.09, swayMask: 0.25,
+      flip: i % 2 === 1, shadowRadius: 0.78, shadowOpacity: 0.46, alphaTest: 0.28,
+    });
+    bEnt.group.position.set(bx, by - 0.08, bz);
+    worldGroup.add(bEnt.group);
+    bushMats.push(bEnt.mat);
+    sssSprites.push(bEnt.mat);
+    bushes.push({ x: bx, y: by + 0.45, z: bz, radius: 0.85, alive: true, respawnT: 0, mesh: bEnt.group });
   }
-  const extraSssMats = [bushMat];
+
+  // 15. Golden 3D Ground Waypoint Arrow guiding player toward current narrative objective
+  const waypoint = new THREE.Group();
+  const wpRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.46, 0.58, 28).rotateX(-Math.PI * 0.5),
+    new THREE.MeshBasicMaterial({
+      color: '#f5c542', transparent: true, opacity: 0.52, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    })
+  );
+  const wpArrow = new THREE.Mesh(
+    new THREE.ConeGeometry(0.24, 0.68, 4).rotateX(Math.PI * 0.5),
+    new THREE.MeshBasicMaterial({
+      color: '#ffe98a', transparent: true, opacity: 0.78,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    })
+  );
+  wpArrow.position.set(0, 0.22, 1.32);
+  waypoint.add(wpRing, wpArrow);
+  waypoint.visible = false;
+  worldGroup.add(waypoint);
 
   return {
     worldGroup,
-    shrinePos,
+    elderPos: ELDER_POS,
+    elderEnt,
+    shrinePos: SHRINE_POS,
     shrineEnt,
     shrineLight,
-    chestPos,
-    chestGroup,
-    chestLid,
+    chestPos: CHEST_POS,
+    chestEnt,
+    chestLight,
     chestOpened: false,
+    seals,
+    barrierMesh,
     bushes,
     trees,
+    rocks,
     heroTree,
     banners,
     sssSprites,
+    setSealActive(idx, on) {
+      const s = seals[idx];
+      if (!s) return;
+      s.active = Boolean(on);
+      s.ringMat.color.set(s.active ? '#48f5e6' : '#ff9c42');
+      s.light.color.set(s.active ? '#48f5e6' : '#ffae42');
+      s.light.intensity = s.active ? 5.2 : 1.8;
+      s.ent.mat.uniforms.uAuraColor.value.set(s.active ? '#48f5e6' : '#ffb84a');
+      s.ent.mat.uniforms.uAuraStrength.value = s.active ? 0.72 : 0.0;
+      s.beam.visible = s.active;
+      s.beam.material.opacity = s.active ? 0.55 : 0.0;
+    },
+    setBarrierOpen(open) {
+      barrierMesh.visible = !open;
+      for (const orb of obeliskOrbs) {
+        orb.material.color.set(open ? '#ffe878' : '#46f5e6');
+        orb.material.emissive.set(open ? '#d98a1c' : '#18a8a0');
+      }
+    },
+    setChestOpened(open) {
+      this.chestOpened = Boolean(open);
+      chestEnt.mat.uniforms.uOpacity.value = this.chestOpened ? 0.78 : 1.0;
+      chestEnt.mat.uniforms.uAuraStrength.value = this.chestOpened ? 0.0 : 0.35;
+      chestLight.intensity = this.chestOpened ? 0.6 : 2.8;
+    },
     setSSS(enabled) {
       const mul = enabled ? 1.0 : 0.0;
       shrineEnt.mat.uniforms.uSssStrength.value = 0.62 * mul;
+      chestEnt.mat.uniforms.uSssStrength.value = 0.55 * mul;
+      elderEnt.mat.uniforms.uSssStrength.value = 0.52 * mul;
       heroTree.mat.uniforms.uSssStrength.value = 0.65 * mul;
-      for (const b of banners) b.mat.uniforms.uSssStrength.value = 0.72 * mul;
-      for (const t of trees) t.mat.uniforms.uSssStrength.value = 0.56 * mul;
-      for (const m of extraSssMats) m.uniforms.uSssStrength.value = 0.55 * mul;
+      for (const b of banners) b.mat.uniforms.uSssStrength.value = 0.62 * mul;
+      for (const t of trees) t.mat.uniforms.uSssStrength.value = 0.45 * mul;
+      for (const s of seals) s.ent.mat.uniforms.uSssStrength.value = 0.58 * mul;
+      for (const r of rocks) r.mat.uniforms.uSssStrength.value = 0.42 * mul;
+      for (const m of bushMats) m.uniforms.uSssStrength.value = 0.48 * mul;
     },
-    update(t, dt, camPos) {
+    update(t, dt, camPos, heroPos, objectiveTarget, showWaypoint = true) {
       skyMat.uniforms.uTime.value = t;
       terrainMat.uniforms.uTime.value = t;
       riverMat.uniforms.uTime.value = t;
+      barrierMat.uniforms.uTime.value = t;
       for (const m of sssSprites) m.uniforms.uTime.value = t;
-      for (const m of extraSssMats) m.uniforms.uTime.value = t;
       for (const s of shafts) s.material.uniforms.uTime.value = t;
 
-      // Keep billboard trees facing camera horizontally
+      // Bobbing quest crystal & obelisk orbs
+      questMarker.position.y = elderEnt.group.position.y + 2.85 + Math.sin(t * 3.4) * 0.14;
+      questMarker.rotation.y += dt * 2.2;
+      questMarker.visible = showWaypoint;
+      for (const orb of obeliskOrbs) orb.rotation.y += dt * 1.1;
+      for (let i = 0; i < seals.length; i++) {
+        const s = seals[i];
+        s.ring.rotation.z = t * (s.active ? 1.4 : 0.4);
+        s.ringMat.opacity = (s.active ? 0.72 : 0.42) + 0.18 * Math.sin(t * 3.5 + i);
+        if (s.active) s.beam.material.opacity = 0.42 + 0.18 * Math.sin(t * 5.0 + i);
+      }
+
+      // Billboards face camera gently
       if (camPos) {
-        const yawHero = Math.atan2(camPos.x - heroTree.group.position.x, camPos.z - heroTree.group.position.z);
-        heroTree.mesh.rotation.y = yawHero * 0.25;
+        heroTree.mesh.rotation.y = Math.atan2(camPos.x - heroTree.group.position.x, camPos.z - heroTree.group.position.z) * 0.25;
+        elderEnt.mesh.rotation.y = Math.atan2(camPos.x - ELDER_POS.x, camPos.z - ELDER_POS.z) * 0.35;
+        shrineEnt.mesh.rotation.y = Math.atan2(camPos.x - SHRINE_POS.x, camPos.z - SHRINE_POS.z) * 0.4;
+        chestEnt.mesh.rotation.y = Math.atan2(camPos.x - CHEST_POS.x, camPos.z - CHEST_POS.z) * 0.3;
         for (const tr of trees) {
           tr.mesh.rotation.y = Math.atan2(camPos.x - tr.group.position.x, camPos.z - tr.group.position.z) * 0.35;
         }
-        shrineEnt.mesh.rotation.y = Math.atan2(camPos.x - shrineEnt.group.position.x, camPos.z - shrineEnt.group.position.z) * 0.45;
+        for (const s of seals) {
+          s.ent.mesh.rotation.y = Math.atan2(camPos.x - s.x, camPos.z - s.z) * 0.32;
+        }
       }
 
       shrineLight.intensity = 4.2 + Math.sin(t * 2.8) * 1.1;
+      if (!this.chestOpened) {
+        chestEnt.mat.uniforms.uAuraColor.value.set('#ffe27a');
+        chestEnt.mat.uniforms.uAuraStrength.value = 0.25 + 0.15 * Math.sin(t * 3.0);
+      }
+
+      // Waypoint ground arrow toward current objective
+      if (showWaypoint && heroPos && objectiveTarget) {
+        const dx = objectiveTarget[0] - heroPos.x;
+        const dz = objectiveTarget[1] - heroPos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 3.8 && heroPos.z > -12.5) {
+          waypoint.visible = true;
+          waypoint.position.set(heroPos.x, heroPos.y + 0.14, heroPos.z);
+          waypoint.rotation.y = Math.atan2(dx, dz);
+          wpArrow.position.z = 1.25 + Math.sin(t * 4.5) * 0.12;
+        } else {
+          waypoint.visible = false;
+        }
+      } else {
+        waypoint.visible = false;
+      }
 
       // Step native XPBD cloth sanctuary banners!
       for (let i = 0; i < banners.length; i++) {
@@ -606,11 +973,6 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
         });
         b.geo.attributes.position.needsUpdate = true;
         b.geo.attributes.normal.needsUpdate = true;
-      }
-
-      // Open chest lid smoothly once looted
-      if (this.chestOpened && chestLid.rotation.x > -1.85) {
-        chestLid.rotation.x = Math.max(-1.85, chestLid.rotation.x - dt * 5.2);
       }
 
       // Bush respawn timer
@@ -631,89 +993,36 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   };
 }
 
-function makeBannerTexture() {
-  const c = document.createElement('canvas');
-  c.width = 128; c.height = 256;
-  const g = c.getContext('2d');
-  const grad = g.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#8f1628');
-  grad.addColorStop(0.65, '#c42436');
-  grad.addColorStop(1, '#781020');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 128, 256);
-  // Gold embroidered border
-  g.strokeStyle = '#f2c14e';
-  g.lineWidth = 8;
-  g.strokeRect(8, 8, 112, 240);
-  // Mana Tree emblem
-  g.fillStyle = '#ffe082';
-  g.beginPath();
-  g.arc(64, 96, 26, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = '#36f0e2';
-  g.beginPath();
-  g.moveTo(64, 70); g.lineTo(78, 96); g.lineTo(64, 122); g.lineTo(50, 96); g.closePath();
-  g.fill();
-  g.fillStyle = '#f2c14e';
-  g.fillRect(58, 124, 12, 58);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
 function makeGrassTuftTex() {
   const c = document.createElement('canvas');
   c.width = 64; c.height = 64;
   const g = c.getContext('2d');
   g.clearRect(0, 0, 64, 64);
-  const blades = [[14, 64, 6, 16], [24, 64, 18, 6], [32, 64, 34, 4], [42, 64, 48, 12], [50, 64, 58, 22]];
+  const blades = [
+    [12, 64, 4, 24], [20, 64, 12, 16], [28, 64, 24, 14],
+    [36, 64, 38, 12], [44, 64, 52, 18], [52, 64, 60, 28],
+  ];
   g.lineCap = 'round';
   for (const [x0, y0, x1, y1] of blades) {
     const gr = g.createLinearGradient(x0, y0, x1, y1);
-    gr.addColorStop(0, '#2d6a32');
-    gr.addColorStop(1, '#9de35e');
+    gr.addColorStop(0, '#5f8c3c');
+    gr.addColorStop(1, '#c8df78');
     g.strokeStyle = gr;
-    g.lineWidth = 5;
+    g.lineWidth = 6.2;
     g.beginPath();
     g.moveTo(x0, y0);
-    g.quadraticCurveTo((x0 + x1) * 0.5, y1 + 18, x1, y1);
+    g.quadraticCurveTo((x0 + x1) * 0.5 + (x1 - x0) * 0.2, y1 + 16, x1, y1);
     g.stroke();
   }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-function makeBushTex() {
-  const c = document.createElement('canvas');
-  c.width = 160; c.height = 128;
-  const g = c.getContext('2d');
-  g.clearRect(0, 0, 160, 128);
-  // Soft shadow base
-  g.fillStyle = 'rgba(20, 44, 24, 0.32)';
-  g.beginPath(); g.ellipse(80, 114, 58, 12, 0, 0, Math.PI * 2); g.fill();
-  // Layered gouache leaf lobes (dark back -> mid emerald -> sunlit lime highlights)
-  const drawLobes = (lobes, fill, stroke) => {
-    for (const [x, y, r] of lobes) {
-      g.fillStyle = fill;
-      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-      if (stroke) { g.strokeStyle = stroke; g.lineWidth = 2.5; g.stroke(); }
-    }
-  };
-  drawLobes([[48, 86, 26], [112, 86, 26], [80, 74, 34], [62, 62, 24], [98, 62, 24]], '#26582c', '#1a381d');
-  drawLobes([[52, 82, 21], [108, 82, 21], [80, 68, 28], [66, 58, 19], [95, 58, 19]], '#3e853c', null);
-  drawLobes([[56, 72, 13], [80, 56, 17], [98, 62, 12], [68, 52, 11]], '#80c84b', null);
-  drawLobes([[76, 48, 7], [58, 66, 6], [100, 56, 5]], '#b8e878', null);
-  // Tiny buttercup & white clover flowers matching tex-grass!
-  const flowers = [[52, 74, '#fff9d6'], [88, 54, '#ffe052'], [104, 72, '#fff9d6'], [69, 64, '#ffe052'], [92, 76, '#ff9ec2']];
-  for (const [fx, fy, col] of flowers) {
+  // Tiny subtle wildflower dots blending into meadow palette
+  const dots = [[14, 28, '#fff7cc'], [38, 22, '#ffe066'], [50, 30, '#fff7d9']];
+  for (const [fx, fy, col] of dots) {
     g.fillStyle = col;
-    g.beginPath(); g.arc(fx, fy, 4.2, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#d98a1c';
-    g.beginPath(); g.arc(fx, fy, 1.5, 0, Math.PI * 2); g.fill();
+    g.beginPath();
+    g.arc(fx, fy, 2.2, 0, Math.PI * 2);
+    g.fill();
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-

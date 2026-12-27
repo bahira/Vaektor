@@ -1,4 +1,4 @@
-// HD-2D Painterly SSS Sprite Shader & grounded billboard factory for Echoes of Mana.
+// HD-2D Painterly SSS Sprite Shader & grounded billboard factory for Secret of Levier-IA.
 import * as THREE from '../vendor/three.module.js';
 
 const SPRITE_VS = /* glsl */ `
@@ -27,6 +27,7 @@ const SPRITE_FS = /* glsl */ `
   uniform vec3 uSunDir;
   uniform vec3 uSunColor;
   uniform vec3 uAmbient;
+  uniform vec3 uBounceColor;
   uniform vec3 uSssColor;
   uniform float uSssStrength;
   uniform vec3 uAuraColor;
@@ -36,6 +37,8 @@ const SPRITE_FS = /* glsl */ `
   uniform float uOpacity;
   uniform float uTint;
   uniform vec3 uTintColor;
+  uniform float uFogDensity;
+  uniform vec3 uFogColor;
   uniform float uTime;
   varying vec2 vUv;
   varying vec3 vWorldPos;
@@ -45,34 +48,42 @@ const SPRITE_FS = /* glsl */ `
     if (tex.a < uAlphaTest) discard;
 
     vec3 col = tex.rgb;
-    // Soft warm-gold directional shading + edge-detect backlit Subsurface Scattering (SSS)
-    float aL = texture2D(uMap, vUv + vec2(-0.009, 0.0)).a;
-    float aR = texture2D(uMap, vUv + vec2( 0.009, 0.0)).a;
-    float aU = texture2D(uMap, vUv + vec2( 0.0,  0.009)).a;
-    float aD = texture2D(uMap, vUv + vec2( 0.0, -0.009)).a;
+    // Soft warm-gold directional shading + refined 4-tap backlit Subsurface Scattering (SSS)
+    float aL = texture2D(uMap, vUv + vec2(-0.0075, 0.0)).a;
+    float aR = texture2D(uMap, vUv + vec2( 0.0075, 0.0)).a;
+    float aU = texture2D(uMap, vUv + vec2( 0.0,  0.0075)).a;
+    float aD = texture2D(uMap, vUv + vec2( 0.0, -0.0075)).a;
     float edgeMask = clamp(1.0 - (aL * aR * aU * aD), 0.0, 1.0);
 
-    // Subtle sunlit top-to-bottom canopy gradient for 3D depth inside the painted sprite
-    float heightLight = 0.86 + 0.22 * vUv.y;
-    vec3 lit = col * (uAmbient + uSunColor * 0.42 * heightLight);
+    // Subtle sunlit top-to-bottom canopy gradient + warm ground-bounce tint near feet
+    float heightLight = 0.85 + 0.24 * vUv.y;
+    float bounceMask = (1.0 - smoothstep(0.0, 0.42, vUv.y)) * 0.22;
+    vec3 lit = col * (uAmbient + uSunColor * 0.44 * heightLight) + col * uBounceColor * bounceMask;
 
-    // Painterly backlit SSS glow along thin edges, leaves, scarf & wings
+    // Painterly backlit SSS rim glow along thin edges, leaves, scarf, hair & wings
     if (uSssStrength > 0.001) {
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
-      float translucency = smoothstep(0.18, 0.85, lum);
-      float sunWrap = 0.45 + 0.55 * vUv.y;
-      vec3 sss = uSssColor * uSssStrength * (edgeMask * 0.72 + translucency * 0.28) * sunWrap;
-      lit += sss * (0.55 + 0.45 * col);
+      float translucency = smoothstep(0.16, 0.86, lum);
+      float sunWrap = 0.42 + 0.58 * vUv.y;
+      vec3 sss = uSssColor * uSssStrength * (edgeMask * 0.78 + translucency * 0.22) * sunWrap;
+      lit += sss * (0.58 + 0.42 * col);
     }
 
-    // Aura rim pulse (charge tiers, boss phase, healing glow)
+    // Aura rim pulse (charge tiers, leader swap, boss phase, seal glow)
     if (uAuraStrength > 0.001) {
       float pulse = 0.78 + 0.22 * sin(uTime * 11.0 + vUv.y * 8.0);
-      lit += uAuraColor * (edgeMask * 1.15 + 0.18) * uAuraStrength * pulse;
+      lit += uAuraColor * (edgeMask * 1.2 + 0.16) * uAuraStrength * pulse;
     }
 
     lit = mix(lit, uTintColor, uTint);
     lit = mix(lit, vec3(1.0, 0.96, 0.86), uFlash);
+
+    // Optional soft aerial perspective fog (helps distant treeline melt cleanly into horizon)
+    if (uFogDensity > 0.0001) {
+      float dist = length(cameraPosition - vWorldPos);
+      float fogF = 1.0 - exp(-pow(dist * uFogDensity, 1.55));
+      lit = mix(lit, uFogColor, clamp(fogF, 0.0, 0.82));
+    }
 
     gl_FragColor = vec4(lit, tex.a * uOpacity);
   }
@@ -89,6 +100,7 @@ export function createSssSpriteMaterial(tex, opts = {}) {
       uSunDir: { value: new THREE.Vector3(0.55, 0.78, -0.4).normalize() },
       uSunColor: { value: new THREE.Color(opts.sunColor || '#ffe4b0') },
       uAmbient: { value: new THREE.Color(opts.ambient || '#92ab9d') },
+      uBounceColor: { value: new THREE.Color(opts.bounceColor || '#6c8d52') },
       uSssColor: { value: new THREE.Color(opts.sssColor || '#ffb95e') },
       uSssStrength: { value: opts.sssStrength ?? 0.45 },
       uAuraColor: { value: new THREE.Color('#ffd34e') },
@@ -96,8 +108,10 @@ export function createSssSpriteMaterial(tex, opts = {}) {
       uFlash: { value: 0.0 },
       uAlphaTest: { value: opts.alphaTest ?? 0.28 },
       uOpacity: { value: opts.opacity ?? 1.0 },
-      uTint: { value: 0.0 },
-      uTintColor: { value: new THREE.Color('#ffffff') },
+      uTint: { value: opts.tint ?? 0.0 },
+      uTintColor: { value: new THREE.Color(opts.tintColor || '#ffffff') },
+      uFogDensity: { value: opts.fogDensity ?? 0.0 },
+      uFogColor: { value: new THREE.Color(opts.fogColor || '#cce6da') },
     },
     vertexShader: SPRITE_VS,
     fragmentShader: SPRITE_FS,

@@ -1,9 +1,9 @@
-// Particles (native engine/particles.mjs SoA pool) + 3D Mana Spell & Combat FX + floating damage numbers.
+// Particles (native engine/particles.mjs SoA pool) + 3D Mana Spell & Chapter I FX + camera shake / hit-stop hooks.
 import * as THREE from '../vendor/three.module.js';
 import { createParticleSystem, emitParticleBurst, stepParticleSystem } from '../engine/particles.mjs';
 
 export function createManaFX(scene, popupLayer) {
-  const MAX_P = 768;
+  const MAX_P = 960;
   const sys = createParticleSystem({ maxParticles: MAX_P, seed: 2027 });
 
   const pGeo = new THREE.BufferGeometry();
@@ -25,7 +25,7 @@ export function createManaFX(scene, popupLayer) {
       void main() {
         vColor = color;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp(aSize * (340.0 / max(-mv.z, 0.5)), 2.0, 42.0);
+        gl_PointSize = clamp(aSize * (340.0 / max(-mv.z, 0.5)), 2.0, 44.0);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -45,6 +45,10 @@ export function createManaFX(scene, popupLayer) {
 
   const activeEffects = [];
   const moteTimer = { acc: 0 };
+  const mistTimer = { acc: 0 };
+  let shakeAmp = 0;
+  let shakeT = 0;
+  let hitStopT = 0;
 
   function spawnMeshFx(mesh, life, updateFn) {
     scene.add(mesh);
@@ -64,7 +68,16 @@ export function createManaFX(scene, popupLayer) {
     el.style.top = `${y.toFixed(1)}px`;
     el.style.color = color;
     popupLayer.appendChild(el);
-    setTimeout(() => el.remove(), 920);
+    setTimeout(() => el.remove(), 960);
+  }
+
+  function addShake(amp = 0.28, dur = 0.2) {
+    shakeAmp = Math.max(shakeAmp, amp);
+    shakeT = Math.max(shakeT, dur);
+  }
+
+  function addHitStop(dur = 0.045) {
+    hitStopT = Math.max(hitStopT, dur);
   }
 
   return {
@@ -72,8 +85,26 @@ export function createManaFX(scene, popupLayer) {
     burst(origin, opts = {}) {
       emitParticleBurst(sys, { origin, ...opts });
     },
+    screenShake: addShake,
+    hitStop: addHitStop,
+    consumeHitStop(rawDt) {
+      if (hitStopT > 0) {
+        hitStopT = Math.max(0, hitStopT - rawDt);
+        return true;
+      }
+      return false;
+    },
+    getShakeOffset() {
+      if (shakeT <= 0) return [0, 0, 0];
+      const s = shakeAmp * Math.min(1, shakeT * 7.5);
+      return [
+        (Math.random() - 0.5) * 2 * s,
+        (Math.random() - 0.5) * 1.4 * s,
+        (Math.random() - 0.5) * s,
+      ];
+    },
     slashArc(pos, yaw, color = '#6ef7ff', scale = 1.0) {
-      const geo = new THREE.RingGeometry(0.9 * scale, 1.85 * scale, 22, 1, -1.2, 2.4);
+      const geo = new THREE.RingGeometry(0.9 * scale, 1.88 * scale, 22, 1, -1.2, 2.4);
       geo.rotateX(-Math.PI * 0.5);
       const mat = new THREE.MeshBasicMaterial({
         color, transparent: true, opacity: 0.92, side: THREE.DoubleSide,
@@ -87,6 +118,146 @@ export function createManaFX(scene, popupLayer) {
         fx.mesh.scale.setScalar(1.0 + k * 0.35);
         fx.mesh.material.opacity = (1.0 - k) * 0.92;
       });
+    },
+    parryRing(x, y, z) {
+      const rGeo = new THREE.RingGeometry(0.55, 0.92, 32);
+      rGeo.rotateX(-Math.PI * 0.5);
+      const m = new THREE.Mesh(rGeo, new THREE.MeshBasicMaterial({
+        color: '#fff19a', transparent: true, opacity: 0.95, side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      m.position.set(x, y + 1.05, z);
+      spawnMeshFx(m, 0.36, (fx, k) => {
+        fx.mesh.scale.setScalar(0.8 + k * 2.5);
+        fx.mesh.material.opacity = (1.0 - k) * 0.95;
+      });
+      const sGeo = new THREE.TorusGeometry(1.1, 0.08, 8, 28);
+      const sMesh = new THREE.Mesh(sGeo, new THREE.MeshBasicMaterial({
+        color: '#5ef2ff', transparent: true, opacity: 0.9,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      sMesh.position.set(x, y + 1.15, z);
+      spawnMeshFx(sMesh, 0.34, (fx, k) => {
+        fx.mesh.scale.setScalar(0.75 + k * 1.6);
+        fx.mesh.material.opacity = (1.0 - k) * 0.9;
+      });
+      emitParticleBurst(sys, {
+        origin: [x, y + 1.1, z], count: 36, spread: Math.PI,
+        speedMin: 3.0, speedMax: 8.5, lifeMin: 0.2, lifeMax: 0.55,
+        sizeMin: 0.14, sizeMax: 0.28, colorStart: [1.0, 0.98, 0.6], colorEnd: [0.35, 0.95, 1.0],
+      });
+      addShake(0.32, 0.18);
+      addHitStop(0.055);
+    },
+    swapSwirl(x, y, z, color = '#4af5e8') {
+      const grp = new THREE.Group();
+      for (let i = 0; i < 2; i++) {
+        const g = new THREE.TorusGeometry(0.75 + i * 0.35, 0.055, 8, 26);
+        g.rotateX(Math.PI * 0.5);
+        const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+          color, transparent: true, opacity: 0.85,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        }));
+        mesh.position.y = 0.4 + i * 0.85;
+        grp.add(mesh);
+      }
+      grp.position.set(x, y, z);
+      spawnMeshFx(grp, 0.42, (fx, k) => {
+        fx.mesh.rotation.y += 0.32;
+        fx.mesh.scale.setScalar(0.85 + k * 0.75);
+        fx.mesh.children.forEach((c) => { c.material.opacity = (1.0 - k) * 0.85; });
+      });
+      emitParticleBurst(sys, {
+        origin: [x, y + 0.9, z], count: 22, direction: [0, 1, 0], spread: 1.0,
+        speedMin: 1.5, speedMax: 4.5, lifeMin: 0.25, lifeMax: 0.55,
+        sizeMin: 0.12, sizeMax: 0.24, colorStart: [1.0, 0.95, 0.6], colorEnd: [0.25, 0.95, 0.95],
+      });
+    },
+    sealBeam(x, y, z, color = '#48f5e6') {
+      const geo = new THREE.CylinderGeometry(0.55, 1.35, 22, 20, 1, true);
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+        color, transparent: true, opacity: 0.88, side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      m.position.set(x, y + 10.5, z);
+      spawnMeshFx(m, 1.25, (fx, k) => {
+        const s = 1.0 + Math.sin(k * Math.PI) * 0.35 - k * 0.3;
+        fx.mesh.scale.set(s, 1.0, s);
+        fx.mesh.material.opacity = (1.0 - k * k) * 0.9;
+      });
+      const rGeo = new THREE.RingGeometry(1.1, 1.55, 32);
+      rGeo.rotateX(-Math.PI * 0.5);
+      const r = new THREE.Mesh(rGeo, new THREE.MeshBasicMaterial({
+        color: '#ffe878', transparent: true, opacity: 0.9, side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      r.position.set(x, y + 0.15, z);
+      spawnMeshFx(r, 1.15, (fx, k) => {
+        fx.mesh.scale.setScalar(1.0 + k * 2.1);
+        fx.mesh.material.opacity = (1.0 - k) * 0.9;
+      });
+      emitParticleBurst(sys, {
+        origin: [x, y + 1.2, z], count: 64, direction: [0, 1, 0], spread: 0.75,
+        speedMin: 2.5, speedMax: 7.5, lifeMin: 0.5, lifeMax: 1.2,
+        sizeMin: 0.16, sizeMax: 0.34, colorStart: [0.35, 1.0, 0.96], colorEnd: [1.0, 0.92, 0.45],
+      });
+      addShake(0.24, 0.35);
+    },
+    barrierShatter(x, y, z) {
+      const grp = new THREE.Group();
+      for (let i = 0; i < 18; i++) {
+        const s = 0.35 + Math.random() * 0.55;
+        const m = new THREE.Mesh(
+          new THREE.OctahedronGeometry(s, 0),
+          new THREE.MeshBasicMaterial({
+            color: i % 2 === 0 ? '#5ef5ff' : '#ffe88a',
+            transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false,
+          })
+        );
+        const vx = (Math.random() - 0.5) * 9.5;
+        const vy = 1.5 + Math.random() * 6.0;
+        const vz = (Math.random() - 0.5) * 6.5;
+        m.position.set((Math.random() - 0.5) * 6.2, 0.8 + Math.random() * 3.6, 0);
+        m.userData = { vx, vy, vz };
+        grp.add(m);
+      }
+      grp.position.set(x, y, z);
+      spawnMeshFx(grp, 1.25, (fx, k) => {
+        const dtS = 0.016;
+        fx.mesh.children.forEach((c) => {
+          c.position.x += c.userData.vx * dtS;
+          c.position.y += (c.userData.vy - k * 8.0) * dtS;
+          c.position.z += c.userData.vz * dtS;
+          c.rotation.x += 0.14;
+          c.rotation.y += 0.18;
+          c.material.opacity = (1.0 - k) * 0.92;
+        });
+      });
+      emitParticleBurst(sys, {
+        origin: [x, y + 2.2, z], count: 96, spread: Math.PI,
+        speedMin: 3.0, speedMax: 10.5, lifeMin: 0.45, lifeMax: 1.2,
+        sizeMin: 0.18, sizeMax: 0.42, colorStart: [0.4, 0.98, 1.0], colorEnd: [1.0, 0.92, 0.45],
+      });
+      addShake(0.45, 0.55);
+    },
+    crystalNova(x, y, z, color = '#68ffaa') {
+      const sGeo = new THREE.IcosahedronGeometry(1.1, 1);
+      const s = new THREE.Mesh(sGeo, new THREE.MeshBasicMaterial({
+        color, transparent: true, opacity: 0.85, wireframe: true,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      s.position.set(x, y + 1.4, z);
+      spawnMeshFx(s, 0.68, (fx, k) => {
+        fx.mesh.rotation.y += 0.18;
+        fx.mesh.scale.setScalar(0.6 + k * 3.8);
+        fx.mesh.material.opacity = (1.0 - k) * 0.85;
+      });
+      emitParticleBurst(sys, {
+        origin: [x, y + 1.2, z], count: 56, spread: Math.PI,
+        speedMin: 2.6, speedMax: 7.5, lifeMin: 0.35, lifeMax: 0.9,
+        sizeMin: 0.15, sizeMax: 0.34, colorStart: [0.45, 1.0, 0.72], colorEnd: [1.0, 0.32, 0.52],
+      });
+      addShake(0.32, 0.28);
     },
     dangerRing(x, y, z, radius, duration = 0.72, color = '#ff3344') {
       const geo = new THREE.RingGeometry(radius * 0.78, radius, 36);
@@ -150,6 +321,7 @@ export function createManaFX(scene, popupLayer) {
         speedMin: 2.5, speedMax: 7.5, lifeMin: 0.35, lifeMax: 0.95,
         sizeMin: 0.18, sizeMax: 0.42, colorStart: [1.0, 0.85, 0.25], colorEnd: [1.0, 0.18, 0.06],
       });
+      if (radius >= 3.2) addShake(0.28, 0.25);
     },
     windCyclone(x, y, z) {
       const grp = new THREE.Group();
@@ -176,38 +348,55 @@ export function createManaFX(scene, popupLayer) {
       });
     },
     lucentBeam(x, y, z) {
-      const geo = new THREE.CylinderGeometry(1.15, 2.1, 24, 24, 1, true);
-      const mat = new THREE.MeshBasicMaterial({
-        color: '#fff08a', transparent: true, opacity: 0.92,
-        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
-      });
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(x, y + 11.5, z);
-      spawnMeshFx(m, 0.85, (fx, k) => {
-        const s = 1.0 - k * 0.55;
+      const grp = new THREE.Group();
+      const core = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.42, 0.72, 24, 20, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: '#fff6b8', transparent: true, opacity: 0.62,
+          side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+        })
+      );
+      const outer = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.15, 1.85, 24, 24, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: '#ffd95e', transparent: true, opacity: 0.28,
+          side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+        })
+      );
+      grp.add(core, outer);
+      grp.position.set(x, y + 11.5, z);
+      spawnMeshFx(grp, 0.85, (fx, k) => {
+        const s = 1.0 - k * 0.45;
         fx.mesh.scale.set(s, 1.0, s);
-        fx.mesh.material.opacity = (1.0 - k * k) * 0.95;
+        fx.mesh.children[0].material.opacity = (1.0 - k * k) * 0.62;
+        fx.mesh.children[1].material.opacity = (1.0 - k * k) * 0.28;
       });
       const sigGeo = new THREE.RingGeometry(1.9, 2.35, 36);
       sigGeo.rotateX(-Math.PI * 0.5);
       const sig = new THREE.Mesh(sigGeo, new THREE.MeshBasicMaterial({
-        color: '#ffe57f', transparent: true, opacity: 0.92, side: THREE.DoubleSide,
+        color: '#ffe57f', transparent: true, opacity: 0.9, side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending, depthWrite: false,
       }));
       sig.position.set(x, y + 0.12, z);
       spawnMeshFx(sig, 0.85, (fx, k) => {
         fx.mesh.rotation.z += 0.12;
         fx.mesh.scale.setScalar(1.0 + k * 0.85);
-        fx.mesh.material.opacity = (1.0 - k) * 0.92;
+        fx.mesh.material.opacity = (1.0 - k) * 0.9;
       });
       emitParticleBurst(sys, {
         origin: [x, y + 1.0, z], count: 80, spread: Math.PI,
         speedMin: 2.0, speedMax: 8.0, lifeMin: 0.45, lifeMax: 1.15,
         sizeMin: 0.16, sizeMax: 0.36, colorStart: [1.0, 0.98, 0.65], colorEnd: [0.65, 0.9, 1.0],
       });
+      addShake(0.38, 0.32);
     },
     popup: spawnPopup,
     update(t, dt, heroPos) {
+      if (shakeT > 0) {
+        shakeT = Math.max(0, shakeT - dt);
+        if (shakeT <= 0) shakeAmp = 0;
+      }
+
       // Ambient golden Mana motes drifting across the forest & sanctuary
       moteTimer.acc += dt;
       if (moteTimer.acc > 0.14 && heroPos) {
@@ -226,6 +415,23 @@ export function createManaFX(scene, popupLayer) {
           sizeMin: 0.12, sizeMax: 0.24,
           colorStart: [1.0, 0.92, 0.52], colorEnd: [0.45, 1.0, 0.88],
           alpha: 0.85,
+        });
+      }
+
+      // Gentle waterfall / river bank mist on the west bend of the river
+      mistTimer.acc += dt;
+      if (mistTimer.acc > 0.26) {
+        mistTimer.acc = 0;
+        emitParticleBurst(sys, {
+          origin: [-14.2 + Math.random() * 2.4, 0.15, 10.6 + Math.random() * 2.4],
+          count: 2,
+          direction: [0.5, 1.0, 0],
+          spread: 0.7,
+          speedMin: 0.3, speedMax: 0.9,
+          lifeMin: 1.2, lifeMax: 2.2,
+          sizeMin: 0.32, sizeMax: 0.58,
+          colorStart: [0.85, 0.98, 1.0], colorEnd: [0.55, 0.9, 0.92],
+          alpha: 0.45,
         });
       }
 

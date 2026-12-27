@@ -1,12 +1,15 @@
-// Zero-dependency Web Audio engine: Mana Sanctuary OST (ducking) + 4 JP spell voices + SNES-inspired SFX.
+// Zero-dependency Web Audio engine: Dual crossfading orchestral OSTs (Sanctuary <-> Boss) + 4 JP voices + rich RPG SFX.
 export function createManaAudio(baseUrl = './assets/levier-ia/') {
   let ctx = null;
   let master = null;
-  let ostGain = null;
+  let ostBus = null;
+  let sanctuaryGain = null;
+  let bossGain = null;
   let sfxGain = null;
-  let ostBuffer = null;
-  let ostSource = null;
+  const buffers = { sanctuary: null, boss: null };
+  const sources = { sanctuary: null, boss: null };
   const voices = {};
+  let currentTrack = 'sanctuary';
   let enabled = true;
   let loaded = false;
   let voiceActive = 0;
@@ -19,13 +22,23 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
         if (!AC) return false;
         ctx = new AC();
         master = ctx.createGain();
-        master.gain.value = 0.85;
+        master.gain.value = 0.86;
         master.connect(ctx.destination);
-        ostGain = ctx.createGain();
-        ostGain.gain.value = 0.36;
-        ostGain.connect(master);
+
+        ostBus = ctx.createGain();
+        ostBus.gain.value = 0.38;
+        ostBus.connect(master);
+
+        sanctuaryGain = ctx.createGain();
+        sanctuaryGain.gain.value = currentTrack === 'sanctuary' ? 1.0 : 0.0;
+        sanctuaryGain.connect(ostBus);
+
+        bossGain = ctx.createGain();
+        bossGain.gain.value = currentTrack === 'boss' ? 1.0 : 0.0;
+        bossGain.connect(ostBus);
+
         sfxGain = ctx.createGain();
-        sfxGain.gain.value = 0.72;
+        sfxGain.gain.value = 0.74;
         sfxGain.connect(master);
       }
       if (ctx.state === 'suspended') await ctx.resume();
@@ -48,29 +61,43 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
   }
 
   async function loadBuffers() {
-    const [ost, slash, heal, fire, lucent] = await Promise.all([
+    const [ost, boss, slash, heal, fire, lucent] = await Promise.all([
       fetchBuf('ost-levier-sanctuary.mp3'),
+      fetchBuf('ost-levier-boss.mp3'),
       fetchBuf('voice-yoann-slash.mp3'),
       fetchBuf('voice-romain-heal.mp3'),
       fetchBuf('voice-romain-fire.mp3'),
       fetchBuf('voice-romain-lucent.mp3'),
     ]);
-    ostBuffer = ost;
+    buffers.sanctuary = ost;
+    buffers.boss = boss;
     if (slash) voices.slash = slash;
     if (heal) voices.heal = heal;
     if (fire) voices.fire = fire;
     if (lucent) voices.lucent = lucent;
-    if (enabled && ostBuffer && !ostSource) startOST();
+    if (enabled) startTrack(currentTrack);
   }
 
-  function startOST() {
-    if (!ctx || !ostBuffer || ostSource) return;
+  function startTrack(name) {
+    if (!ctx || !buffers[name] || sources[name]) return;
     const src = ctx.createBufferSource();
-    src.buffer = ostBuffer;
+    src.buffer = buffers[name];
     src.loop = true;
-    src.connect(ostGain);
+    src.connect(name === 'boss' ? bossGain : sanctuaryGain);
     src.start(0);
-    ostSource = src;
+    sources[name] = src;
+  }
+
+  function setTrack(name) {
+    if (name !== 'sanctuary' && name !== 'boss') return;
+    currentTrack = name;
+    if (!ctx) return;
+    startTrack(name);
+    const now = ctx.currentTime;
+    sanctuaryGain.gain.cancelScheduledValues(now);
+    bossGain.gain.cancelScheduledValues(now);
+    sanctuaryGain.gain.setTargetAtTime(name === 'sanctuary' ? 1.0 : 0.0, now, 0.45);
+    bossGain.gain.setTargetAtTime(name === 'boss' ? 1.0 : 0.0, now, 0.45);
   }
 
   function playVoice(key, vol = 0.92) {
@@ -85,12 +112,12 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
     g.connect(sfxGain);
     voiceActive++;
     const now = ctx.currentTime;
-    ostGain.gain.cancelScheduledValues(now);
-    ostGain.gain.setTargetAtTime(0.15, now, 0.04); // 0.42x ducking
+    ostBus.gain.cancelScheduledValues(now);
+    ostBus.gain.setTargetAtTime(0.16, now, 0.04); // 0.42x ducking
     src.onended = () => {
       voiceActive = Math.max(0, voiceActive - 1);
       if (voiceActive === 0 && ctx) {
-        ostGain.gain.setTargetAtTime(enabled ? 0.36 : 0.0, ctx.currentTime, 0.18);
+        ostBus.gain.setTargetAtTime(enabled ? 0.38 : 0.0, ctx.currentTime, 0.2);
       }
     };
     src.start(0);
@@ -134,23 +161,37 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
 
   return {
     unlock: ensureUnlocked,
+    setTrack,
+    getTrack: () => currentTrack,
     isEnabled: () => enabled,
     setEnabled(on) {
       enabled = Boolean(on);
       if (!ctx) return;
-      const now = ctx.currentTime;
-      master.gain.setTargetAtTime(enabled ? 0.85 : 0.0, now, 0.04);
-      if (enabled && ostBuffer && !ostSource) startOST();
+      master.gain.setTargetAtTime(enabled ? 0.86 : 0.0, ctx.currentTime, 0.04);
+      if (enabled) startTrack(currentTrack);
     },
     playVoice,
     sfxSwing(power = 1) {
       noiseBurst(0.14, 2400 + power * 600, 0.16);
       tone(520 + power * 120, 180, 0.13, 'sawtooth', 0.08);
     },
+    sfxArcaneBolt() {
+      tone(660, 1320, 0.11, 'sine', 0.11);
+      tone(990, 440, 0.14, 'triangle', 0.07, 0.03);
+    },
     sfxHit(crit = false) {
       noiseBurst(0.11, crit ? 3200 : 1400, crit ? 0.24 : 0.17);
       tone(crit ? 220 : 155, 52, 0.16, 'square', crit ? 0.16 : 0.11);
       if (crit) tone(880, 1320, 0.18, 'triangle', 0.11, 0.02);
+    },
+    sfxParry() {
+      tone(1046.5, 2093, 0.18, 'triangle', 0.18);
+      tone(1568, 2637, 0.22, 'sine', 0.14, 0.02);
+      noiseBurst(0.08, 4200, 0.2);
+    },
+    sfxSwap() {
+      tone(440, 660, 0.1, 'triangle', 0.1);
+      tone(660, 880, 0.12, 'sine', 0.09, 0.04);
     },
     sfxStaminaReady() {
       tone(784, 784, 0.09, 'sine', 0.09);
@@ -164,9 +205,7 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
     sfxRingOpen() {
       [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, f, 0.12, 'triangle', 0.09, i * 0.032));
     },
-    sfxRingMove() {
-      tone(660, 740, 0.06, 'sine', 0.08);
-    },
+    sfxRingMove() { tone(660, 740, 0.06, 'sine', 0.08); },
     sfxRingSelect() {
       tone(784, 1175, 0.12, 'triangle', 0.12);
       tone(1568, 1568, 0.18, 'sine', 0.08, 0.05);
@@ -193,11 +232,28 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
       noiseBurst(0.16, 1600, 0.14);
       tone(290, 520, 0.12, 'sine', 0.08);
     },
+    sfxSealActivate() {
+      [392, 523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(f, f, 0.42, 'triangle', 0.12, i * 0.08));
+    },
+    sfxBarrierShatter() {
+      noiseBurst(0.65, 3600, 0.32);
+      [880, 1318.5, 1760, 2093].forEach((f, i) => tone(f, f * 0.55, 0.5, 'sawtooth', 0.09, i * 0.05));
+    },
+    sfxDialogueBlip() {
+      tone(580, 620, 0.04, 'triangle', 0.05);
+    },
     sfxChest() {
       [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(f, f, 0.28, 'triangle', 0.13, i * 0.08));
     },
     sfxLevelUp() {
       [392, 523.25, 659.25, 783.99, 1046.5, 1318.5, 1568].forEach((f, i) => tone(f, f, i === 6 ? 0.65 : 0.18, 'triangle', 0.12, i * 0.075));
+    },
+    sfxVictoryFanfare() {
+      const seq = [[523.25,0,0.11],[523.25,0.12,0.11],[523.25,0.24,0.11],[523.25,0.36,0.28],[415.30,0.68,0.28],[466.16,0.98,0.28],[523.25,1.28,0.18],[466.16,1.46,0.10],[523.25,1.58,0.85]];
+      seq.forEach(([f, off, d]) => {
+        tone(f, f, d, 'triangle', 0.14, off);
+        tone(f * 0.5, f * 0.5, d, 'sine', 0.11, off);
+      });
     },
   };
 }
