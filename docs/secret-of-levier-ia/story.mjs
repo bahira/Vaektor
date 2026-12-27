@@ -6,6 +6,10 @@ const PORTRAITS = {
   yoann: './assets/levier-ia/portrait-yoann.webp',
   romain: './assets/levier-ia/portrait-romain.webp',
   vespera: './assets/levier-ia/portrait-vespera.webp',
+  borin: './assets/levier-ia/portrait-borin.webp',
+  lyra: './assets/levier-ia/portrait-lyra.webp',
+  archon: './assets/levier-ia/portrait-archon.webp',
+  aria: './assets/levier-ia/portrait-aria.webp',
 };
 
 export function getDialogueScripts(isTouch = false) {
@@ -148,6 +152,31 @@ export const BANTER_BEATS = {
     speaker: 'Romain',
     portrait: PORTRAITS.romain,
     text: "Bien joué ! La résonance se retourne directement contre Vespera !",
+  },
+  enterForge: {
+    speaker: 'Borin',
+    portrait: PORTRAITS.borin,
+    text: "Bienvenue à la Forge d'Éther ! Apporte des Éclats Runiques pour tremper vos lames.",
+  },
+  enterInn: {
+    speaker: 'Lyra',
+    portrait: PORTRAITS.lyra,
+    text: "Installez-vous près du feu ! Un repos efface tout RISK et les Primes paient rubis sur l'ongle.",
+  },
+  enterDungeon: {
+    speaker: 'Romain',
+    portrait: PORTRAITS.romain,
+    text: "Les Catacombes du Noyau… Active les deux cristaux et méfie-toi des dalles piégées !",
+  },
+  partBreak: {
+    speaker: 'Yoann',
+    portrait: PORTRAITS.yoann,
+    text: "Partie brisée ! Son armure vole en éclats — on enchaîne !",
+  },
+  coopJoin: {
+    speaker: 'Aria',
+    portrait: PORTRAITS.aria,
+    text: "Lame Astrale en position ! Synchronisation SE(3) verrouillée.",
   },
 };
 

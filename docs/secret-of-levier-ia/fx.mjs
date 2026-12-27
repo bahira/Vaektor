@@ -49,6 +49,7 @@ export function createManaFX(scene, popupLayer) {
   let shakeAmp = 0;
   let shakeT = 0;
   let hitStopT = 0;
+  let chromaAmp = 0;
 
   function spawnMeshFx(mesh, life, updateFn) {
     scene.add(mesh);
@@ -87,6 +88,76 @@ export function createManaFX(scene, popupLayer) {
     },
     screenShake: addShake,
     hitStop: addHitStop,
+    triggerChroma(strength = 0.008) { chromaAmp = Math.max(chromaAmp, strength); },
+    consumeChroma(rawDt) {
+      if (chromaAmp <= 0.0002) { chromaAmp = 0; return 0; }
+      const val = chromaAmp;
+      chromaAmp = Math.max(0, chromaAmp - rawDt * 0.036);
+      return val;
+    },
+    partBreakBurst(x, y, z) {
+      addHitStop(0.085);
+      addShake(0.55, 0.36);
+      chromaAmp = Math.max(chromaAmp, 0.012);
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.6, 0.14, 8, 28),
+        new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      ring.rotation.x = Math.PI * 0.5;
+      ring.position.set(x, y + 1.6, z);
+      spawnMeshFx(ring, 0.48, (fx, k) => {
+        fx.mesh.scale.setScalar(1 + k * 5.2);
+        fx.mesh.material.opacity = (1 - k) * 0.95;
+      });
+      emitParticleBurst(sys, {
+        origin: [x, y + 1.6, z], count: 48, direction: [0, 1, 0], spread: 1.8,
+        speedMin: 3.2, speedMax: 8.5, lifeMin: 0.4, lifeMax: 0.9,
+        sizeMin: 0.14, sizeMax: 0.36, colorStart: [1, 0.92, 0.45], colorEnd: [1, 0.25, 0.4], alpha: 1,
+      });
+    },
+    levelUpPillar(x, y, z) {
+      const col = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.1, 1.5, 11, 20, 1, true),
+        new THREE.MeshBasicMaterial({ color: '#ffe985', transparent: true, opacity: 0.62, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      col.position.set(x, y + 5.5, z);
+      spawnMeshFx(col, 0.95, (fx, k) => {
+        fx.mesh.scale.set(1 + k * 0.5, 1, 1 + k * 0.5);
+        fx.mesh.material.opacity = (1 - k) * 0.62;
+      });
+      emitParticleBurst(sys, {
+        origin: [x, y + 0.5, z], count: 40, direction: [0, 1, 0], spread: 0.8,
+        speedMin: 2.5, speedMax: 6.5, lifeMin: 0.5, lifeMax: 1.1,
+        sizeMin: 0.12, sizeMax: 0.28, colorStart: [1, 0.95, 0.55], colorEnd: [0.35, 1, 0.85], alpha: 1,
+      });
+    },
+    chainFlash(x, y, z, color = '#6ef7ff') {
+      chromaAmp = Math.max(chromaAmp, 0.008);
+      const star = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.95, 0),
+        new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      star.position.set(x, y + 1.25, z);
+      spawnMeshFx(star, 0.3, (fx, k) => {
+        fx.mesh.rotation.y += 0.32;
+        fx.mesh.rotation.x += 0.2;
+        fx.mesh.scale.setScalar(1 + k * 1.9);
+        fx.mesh.material.opacity = (1 - k) * 0.9;
+      });
+    },
+    portalFlash(x, y, z, color = '#5ef5eb') {
+      const sp = new THREE.Mesh(
+        new THREE.TorusGeometry(0.9, 0.12, 8, 28),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      sp.rotation.x = Math.PI * 0.5;
+      sp.position.set(x, y + 0.5, z);
+      spawnMeshFx(sp, 0.5, (fx, k) => {
+        fx.mesh.position.y += 0.08;
+        fx.mesh.scale.setScalar(1 + k * 2.4);
+        fx.mesh.material.opacity = (1 - k) * 0.9;
+      });
+    },
     consumeHitStop(rawDt) {
       if (hitStopT > 0) {
         hitStopT = Math.max(0, hitStopT - rawDt);

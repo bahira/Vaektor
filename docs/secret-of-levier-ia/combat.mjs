@@ -18,6 +18,8 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
   const rabiteTex = loadSpriteTex(assetsDir + 'rabite.webp');
   const golemTex = loadSpriteTex(assetsDir + 'golem.webp');
   const bossTex = loadSpriteTex(assetsDir + 'boss-mantis.webp');
+  const wraithTex = loadSpriteTex(assetsDir + 'dungeon-wraith.webp');
+  const archonTex = loadSpriteTex(assetsDir + 'archon-boss.webp');
 
   const entityGroup = new THREE.Group();
   scene.add(entityGroup);
@@ -38,8 +40,20 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     x: 0.6, y: 0, z: 25.2,
     yaw: Math.PI, flip: 0,
     hp: 190, maxHp: 190, mp: 60, maxMp: 60,
-    lv: 1, exp: 0, expNext: 80, gold: 0,
-    candy: 3, walnut: 2,
+    lv: 1, exp: 0, expNext: 80, gold: 120,
+    shards: 2, candy: 3, walnut: 2, veraRoot: 2, elixir: 1,
+    risk: 0, weaponLevels: [1, 1, 1], armorTier: 0, relicId: 'none',
+    tacticsMode: 'balanced',
+    bestiary: { rabite: 0, golem: 0, wraith: 0, boss: 0, archon: 0 },
+    bounties: [
+      { id: 'rabite', label: 'Chasse aux Lapynx', need: 4, rewardGold: 140, rewardShards: 1, claimed: false },
+      { id: 'golem',  label: 'Golems des Ruines', need: 2, rewardGold: 220, rewardShards: 2, claimed: false },
+      { id: 'archon', label: "Archonte d'Obsidienne", need: 1, rewardGold: 500, rewardShards: 3, claimed: false },
+    ],
+    discoveredZones: new Set(['Hameau de Levier']),
+    dungeonSwitches: [false, false],
+    dungeonChests: { dungeon1: false, dungeon2: false },
+    dungeonCleared: false,
     stamina: 100, chargeT: 0, chargeTier: 0, charging: false,
     weaponIdx: 0, unlockedAll: false,
     attackT: 0, attackComboParity: 0, dodgeT: 0, parryT: 0, parryCd: 0, invulnT: 0, flashT: 0,
@@ -282,48 +296,140 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     if (combo > maxCombo) maxCombo = combo;
   }
 
-  function damageEnemy(en, rawDmg, camera, isCrit = false) {
+  // Physical magnetic loot orbs spawned by defeated enemies & broken parts
+  const lootDrops = [];
+  let lootCount = 0;
+  function spawnLootOrb(x, y, z, kind = 'gold', value = 25) {
+    const color = kind === 'shard' ? '#c47dff' : kind === 'mana' ? '#46f5e6' : '#ffe066';
+    const mesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(kind === 'shard' ? 0.34 : 0.26, 0),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    mesh.position.set(x, y + 0.8, z);
+    entityGroup.add(mesh);
+    lootDrops.push({
+      x, y: y + 0.8, z, vy: 4.5 + Math.random() * 2.0,
+      vx: (Math.random() - 0.5) * 3.2, vz: (Math.random() - 0.5) * 3.2,
+      kind, value, age: 0, mesh,
+    });
+  }
+
+  let activeRoomId = null;
+  let roomEnemies = [];
+  let tacticsHook = null;
+  let roomClampFn = null;
+  const roomEnemyGroup = new THREE.Group();
+  roomEnemyGroup.visible = false;
+  scene.add(roomEnemyGroup);
+
+  function spawnRoomEnemies(roomId) {
+    while (roomEnemies.length) {
+      const re = roomEnemies.pop();
+      roomEnemyGroup.remove(re.ent.group);
+    }
+    const defs = roomId === 'dungeon1'
+      ? [{ type: 'wraith', x: -3.2, z: -2.0 }, { type: 'wraith', x: 3.4, z: -3.2 }, { type: 'golem', x: 0, z: -6.8 }]
+      : roomId === 'dungeon2'
+        ? [{ type: 'wraith', x: -4.6, z: -2.4 }, { type: 'wraith', x: 4.6, z: -2.4 }, { type: 'golem', x: 0, z: -7.5 }]
+        : roomId === 'dungeon3'
+          ? [{ type: 'archon', x: 0, z: -5.2 }]
+          : [];
+    for (const d of defs) {
+      const isArchon = d.type === 'archon';
+      const isGolem = d.type === 'golem';
+      const tex = isArchon ? archonTex : isGolem ? golemTex : wraithTex;
+      const h = isArchon ? 5.65 : isGolem ? 3.05 : 2.55;
+      const ent = createBillboardEntity(tex, h, 1.0, {
+        sssStrength: isArchon ? 0.72 : 0.56,
+        sssColor: isArchon ? '#64ffd8' : isGolem ? '#5cf2ff' : '#c47dff',
+        shadowRadius: isArchon ? 2.2 : 1.05,
+        breath: isArchon ? 0.018 : 0.025,
+      });
+      ent.group.position.set(d.x, 0, d.z);
+      roomEnemyGroup.add(ent.group);
+      const maxHp = isArchon ? 920 : isGolem ? 210 : 120;
+      roomEnemies.push({
+        type: d.type, isBoss: isArchon, isArchon, inRoom: roomId,
+        x: d.x, y: 0, z: d.z, homeX: d.x, homeZ: d.z,
+        hp: maxHp, maxHp, state: 'idle', stateT: 1.0, atkCd: 1.8,
+        flashT: 0, hitStun: 0, hopPhase: Math.random() * 6, flip: 0, alive: true, respawnT: 9999,
+        expReward: isArchon ? 520 : isGolem ? 75 : 48,
+        goldReward: isArchon ? 800 : isGolem ? 65 : 42,
+        radius: isArchon ? 1.8 : isGolem ? 1.08 : 0.75,
+        hb: { type: 'sphere', radius: isArchon ? 1.9 : isGolem ? 1.05 : 0.8 },
+        ent,
+      });
+    }
+  }
+
+  function damageEnemy(en, rawDmg, camera, isCrit = false, partMul = 1.0) {
     if (!en.alive) return;
     addCombo();
+    const wLv = hero.weaponLevels[hero.weaponIdx] || 1;
+    const wBonus = 1 + (wLv - 1) * 0.28 + (hero.relicId === 'blade' ? 0.22 : 0);
+    const riskCritBonus = Math.min(0.45, hero.risk * 0.0045);
+    const actualCrit = isCrit || Math.random() < (0.08 + riskCritBonus);
+    const riskDmgMul = 1 + hero.risk * 0.004;
     const comboMul = 1.0 + Math.min(0.45, combo * 0.045);
-    const dmg = Math.max(1, Math.round(rawDmg * comboMul));
+    const dmg = Math.max(1, Math.round(rawDmg * wBonus * riskDmgMul * comboMul * partMul * (actualCrit ? 1.3 : 1.0)));
     en.hp -= dmg;
     en.flashT = 0.14;
-    en.hitStun = en.isBoss ? 0.06 : 0.24;
+    en.hitStun = en.isBoss || en.isArchon ? 0.06 : 0.24;
+    hero.risk = Math.min(100, hero.risk + (actualCrit ? 8 : 5));
+    tacticsHook?.addStyle(actualCrit ? 11 : 6);
 
     const ld = getLeader();
     const dx = en.x - ld.x, dz = en.z - ld.z;
     const dl = Math.hypot(dx, dz) || 1;
-    const kb = en.isBoss ? 0.22 : 1.02;
-    const [nx, nz] = clampWorldPos(en.x + (dx / dl) * kb, en.z + (dz / dl) * kb, en.radius, story.isBarrierOpen());
-    en.x = nx; en.z = nz;
+    const kb = en.isBoss || en.isArchon ? 0.2 : 0.95;
+    if (activeRoomId && roomClampFn) {
+      const [nx, nz] = roomClampFn(en.x + (dx / dl) * kb, en.z + (dz / dl) * kb, en.radius);
+      en.x = nx; en.z = nz;
+    } else {
+      const [nx, nz] = clampWorldPos(en.x + (dx / dl) * kb, en.z + (dz / dl) * kb, en.radius, story.isBarrierOpen());
+      en.x = nx; en.z = nz;
+    }
 
-    audio.sfxHit(isCrit);
-    if (isCrit) {
+    audio.sfxHit(actualCrit);
+    if (actualCrit) {
       fx.screenShake(0.24, 0.14);
       fx.hitStop(0.042);
+      fx.triggerChroma?.(0.007);
     }
     fx.burst([en.x, en.y + 0.9, en.z], {
-      count: isCrit ? 30 : 14, speedMin: 2.0, speedMax: isCrit ? 6.8 : 4.2,
+      count: actualCrit ? 30 : 14, speedMin: 2.0, speedMax: actualCrit ? 6.8 : 4.2,
       lifeMin: 0.25, lifeMax: 0.65, sizeMin: 0.12, sizeMax: 0.28,
-      colorStart: isCrit ? [1.0, 0.94, 0.35] : [0.5, 0.95, 1.0],
-      colorEnd: isCrit ? [1.0, 0.35, 0.1] : [1.0, 0.85, 0.4],
+      colorStart: actualCrit ? [1.0, 0.94, 0.35] : [0.5, 0.95, 1.0],
+      colorEnd: actualCrit ? [1.0, 0.35, 0.1] : [1.0, 0.85, 0.4],
     });
     fx.popup(
-      new THREE.Vector3(en.x, en.y + (en.isBoss ? 4.2 : 1.9), en.z),
-      isCrit ? `${dmg}!` : `${dmg}`,
-      isCrit ? '#ffe44d' : '#ffffff',
+      new THREE.Vector3(en.x, en.y + (en.isBoss || en.isArchon ? 4.2 : 1.9), en.z),
+      actualCrit ? `${dmg}!` : `${dmg}`,
+      actualCrit ? '#ffe44d' : '#ffffff',
       camera,
-      isCrit
+      actualCrit
     );
 
     if (en.hp <= 0) {
       en.alive = false;
       en.ent.group.visible = false;
-      en.respawnT = en.isBoss ? 9999 : 26.0;
-      fx.fireExplosion(en.x, en.y, en.z, en.isBoss ? 5.2 : 1.9);
-      gainExp(en.expReward, en.goldReward, camera);
-      if (en.isBoss && !victoryTriggered) {
+      en.respawnT = en.isBoss || en.isArchon || en.inRoom ? 9999 : 26.0;
+      const bKey = en.isArchon ? 'archon' : en.isBoss ? 'boss' : en.type;
+      if (hero.bestiary[bKey] !== undefined) hero.bestiary[bKey]++;
+      fx.fireExplosion(en.x, en.y, en.z, en.isBoss || en.isArchon ? 5.2 : 1.9);
+      spawnLootOrb(en.x, en.y, en.z, 'gold', en.goldReward);
+      if (en.type === 'golem' || en.type === 'wraith' || en.isBoss || en.isArchon) {
+        spawnLootOrb(en.x + 0.6, en.y, en.z - 0.4, 'shard', en.isArchon ? 3 : 1);
+      } else if (Math.random() < 0.35) {
+        spawnLootOrb(en.x - 0.4, en.y, en.z + 0.3, 'mana', 18);
+      }
+      gainExp(en.expReward, 0, camera);
+      if (en.isArchon && !hero.dungeonCleared) {
+        hero.dungeonCleared = true;
+        audio.sfxVictoryFanfare();
+        fx.levelUpPillar?.(en.x, en.y, en.z);
+        onMessage("L'Archonte d'Obsidienne est vaincu ! +3 Éclats · Titre Conquérant !");
+      } else if (en.isBoss && !en.isArchon && !victoryTriggered) {
         victoryTriggered = true;
         clearCrystalOrbs();
         audio.setTrack('sanctuary');
@@ -347,15 +453,19 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       fx.popup(new THREE.Vector3(ld.x, ld.y + 2.5, ld.z), 'PARRY!', '#fff19a', camera, true);
       return;
     }
-    const dmg = Math.max(1, Math.round(rawDmg));
+    const armorMul = Math.max(0.45, 1 - hero.armorTier * 0.14 - (hero.relicId === 'aegis' ? 0.15 : 0));
+    const riskVuln = 1 + hero.risk * 0.004;
+    const dmg = Math.max(1, Math.round(rawDmg * armorMul * riskVuln));
     ld.hp = Math.max(0, ld.hp - dmg);
     ld.flashT = 0.22;
     ld.invulnT = 0.55;
     combo = 0;
     comboTimer = 0;
+    tacticsHook?.penalizeStyle?.(18);
     story.addDamageTaken(dmg);
     audio.sfxHit(false);
     fx.screenShake(0.28, 0.16);
+    fx.triggerChroma?.(0.006);
     fx.popup(new THREE.Vector3(ld.x, ld.y + 2.3, ld.z), `-${dmg}`, '#ff5d6c', camera, true);
     if (ld.hp <= 0) {
       const other = getFollower();
@@ -415,7 +525,8 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       }
       let aimA = ld.yaw;
       let bestD = 14;
-      for (const en of enemies) {
+      const aimPool = activeRoomId ? roomEnemies : enemies;
+      for (const en of aimPool) {
         if (!en.alive) continue;
         const d = Math.hypot(en.x - ld.x, en.z - ld.z);
         if (d < bestD) { bestD = d; aimA = Math.atan2(en.x - ld.x, en.z - ld.z); }
@@ -452,28 +563,33 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     const atkPose = [1, 0, 0, 0, atkPos[0], atkPos[1], atkPos[2]];
     const atkHb = { type: 'sphere', radius: wp.range * 0.65 + ld.chargeTier * 0.48 };
 
-    for (const en of enemies) {
+    let connected = false;
+    const hitPool = activeRoomId ? roomEnemies : enemies;
+    for (const en of hitPool) {
       if (!en.alive) continue;
       if (testHitboxPair(atkHb, atkPose, en.hb, [1, 0, 0, 0, en.x, en.y + 0.9, en.z]).hit) {
         damageEnemy(en, baseDmg * (0.9 + Math.random() * 0.25), camera, isCrit);
+        connected = true;
       }
     }
+    if (connected) tacticsHook?.openChainWindow(Math.min(3, Math.floor(combo / 2)));
 
-    // Also allow meleeing destructible Crystal Orbs!
-    for (const orb of crystalOrbs) {
-      if (!orb.alive) continue;
-      if (testHitboxPair(atkHb, atkPose, orb.hb, [1, 0, 0, 0, orb.x, orb.y, orb.z]).hit) {
-        damageOrb(orb, baseDmg, camera);
+    // Also allow meleeing destructible Crystal Orbs (overworld boss only)!
+    if (!activeRoomId) {
+      for (const orb of crystalOrbs) {
+        if (!orb.alive) continue;
+        if (testHitboxPair(atkHb, atkPose, orb.hb, [1, 0, 0, 0, orb.x, orb.y, orb.z]).hit) {
+          damageOrb(orb, baseDmg, camera);
+        }
       }
-    }
 
-    // Slash flowering bushes for Candy / Walnut / Gold
-    for (const bs of world.bushes) {
-      if (!bs.alive) continue;
-      if (Math.hypot(bs.x - atkPos[0], bs.z - atkPos[2]) < atkHb.radius + bs.radius) {
-        bs.alive = false;
-        bs.mesh.visible = false;
-        bs.respawnT = 22;
+      // Slash flowering bushes for Candy / Walnut / Gold
+      for (const bs of world.bushes) {
+        if (!bs.alive) continue;
+        if (Math.hypot(bs.x - atkPos[0], bs.z - atkPos[2]) < atkHb.radius + bs.radius) {
+          bs.alive = false;
+          bs.mesh.visible = false;
+          bs.respawnT = 22;
         fx.burst([bs.x, bs.y, bs.z], {
           count: 16, colorStart: [0.35, 0.95, 0.35], colorEnd: [0.85, 0.95, 0.3],
           speedMin: 1.5, speedMax: 4.5, lifeMin: 0.35, lifeMax: 0.8, sizeMin: 0.14, sizeMax: 0.26,
@@ -482,6 +598,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         if (r < 0.32) { hero.candy++; fx.popup(new THREE.Vector3(bs.x, bs.y + 0.9, bs.z), '+1 Bonbon', '#ff8ec8', camera); }
         else if (r < 0.55) { hero.walnut++; fx.popup(new THREE.Vector3(bs.x, bs.y + 0.9, bs.z), '+1 Noix Fée', '#9ee8ff', camera); }
         else { hero.gold += 10; fx.popup(new THREE.Vector3(bs.x, bs.y + 0.9, bs.z), '+10 G', '#ffe066', camera); }
+        }
       }
     }
 
@@ -531,6 +648,9 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       fx.popup(new THREE.Vector3(ld.x, ld.y + 2.5, ld.z), `+${mmp} MP`, '#8be9ff', camera, true);
       return true;
     }
+    if (id === 'vera') return useVeraRoot(camera);
+    if (id === 'elixir') return useElixir(camera);
+    if (id === 'tactic') { cycleTacticsMode(); return true; }
     if (id === 'weapon') {
       hero.weaponIdx = (hero.weaponIdx + 1) % WEAPONS.length;
       audio.sfxRingSelect();
@@ -538,15 +658,16 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       return true;
     }
 
+    const hitPool = activeRoomId ? roomEnemies : enemies;
     let target = null, bestD = 18;
-    for (const en of enemies) {
+    for (const en of hitPool) {
       if (!en.alive) continue;
       const d = Math.hypot(en.x - ld.x, en.z - ld.z);
       if (d < bestD) { bestD = d; target = en; }
     }
     const tx = target ? target.x : ld.x + Math.sin(ld.yaw) * 4.5;
     const tz = target ? target.z : ld.z + Math.cos(ld.yaw) * 4.5;
-    const ty = getWalkHeight(tx, tz);
+    const ty = activeRoomId ? 0 : getWalkHeight(tx, tz);
 
     if (id === 'heal') {
       if (mage.mp < 10) { onMessage('PM insuffisants pour Cure Water (10 PM)'); return false; }
@@ -569,7 +690,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       audio.sfxFire();
       fx.castSigil(mage.x, mage.y, mage.z, '#ff7b38');
       fx.fireExplosion(tx, ty, tz, 3.8);
-      for (const en of enemies) {
+      for (const en of hitPool) {
         if (!en.alive) continue;
         if (Math.hypot(en.x - tx, en.z - tz) < 4.4 + en.radius) damageEnemy(en, 92 + hero.lv * 18, camera, true);
       }
@@ -581,7 +702,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       audio.sfxWind();
       fx.castSigil(mage.x, mage.y, mage.z, '#45f08f');
       fx.windCyclone(tx, ty, tz);
-      for (const en of enemies) {
+      for (const en of hitPool) {
         if (!en.alive) continue;
         if (Math.hypot(en.x - tx, en.z - tz) < 5.0 + en.radius) damageEnemy(en, 82 + hero.lv * 16, camera, true);
       }
@@ -594,7 +715,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       audio.sfxLucent();
       fx.castSigil(mage.x, mage.y, mage.z, '#ffe46b');
       fx.lucentBeam(tx, ty, tz);
-      for (const en of enemies) {
+      for (const en of hitPool) {
         if (!en.alive) continue;
         if (Math.hypot(en.x - tx, en.z - tz) < 5.2 + en.radius) damageEnemy(en, 145 + hero.lv * 28, camera, true);
       }
@@ -718,8 +839,12 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
   function restart() {
     leaderIdx = 0;
     combo = 0; maxCombo = 0; comboTimer = 0;
-    hero.lv = 1; hero.exp = 0; hero.expNext = 80; hero.gold = 0;
-    hero.candy = 3; hero.walnut = 2; hero.weaponIdx = 0; hero.unlockedAll = false;
+    hero.lv = 1; hero.exp = 0; hero.expNext = 80; hero.gold = 120; hero.shards = 2;
+    hero.candy = 3; hero.walnut = 2; hero.veraRoot = 2; hero.elixir = 1; hero.risk = 0;
+    hero.weaponIdx = 0; hero.unlockedAll = false;
+    hero.dungeonSwitches = [false, false];
+    hero.dungeonChests = { dungeon1: false, dungeon2: false };
+    hero.dungeonCleared = false;
     hero.maxHp = 190; hero.hp = 190; hero.maxMp = 60; hero.mp = 60;
     hero.stamina = 100; hero.chargeT = 0; hero.chargeTier = 0; hero.charging = false; hero.shear = 0;
     mage.maxHp = 150; mage.hp = 150; mage.maxMp = 90; mage.mp = 90;
@@ -768,14 +893,153 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     return null;
   }
 
+  function useVeraRoot(camera) {
+    if (hero.veraRoot <= 0) { onMessage('Plus de Racine Véra !'); return false; }
+    hero.veraRoot--; hero.risk = 0;
+    audio.sfxHeal();
+    const ld = getLeader();
+    fx.popup(new THREE.Vector3(ld.x, ld.y + 2.3, ld.z), 'RISK → 0', '#7dffb2', camera, true);
+    return true;
+  }
+  function useElixir(camera) {
+    if (hero.elixir <= 0) { onMessage("Plus d'Élixir Royal !"); return false; }
+    hero.elixir--;
+    hero.hp = hero.maxHp; hero.mp = hero.maxMp;
+    mage.hp = mage.maxHp; mage.mp = mage.maxMp; hero.risk = 0;
+    audio.sfxHeal();
+    const ld = getLeader();
+    fx.levelUpPillar?.(ld.x, ld.y, ld.z);
+    fx.popup(new THREE.Vector3(ld.x, ld.y + 2.4, ld.z), '100% HP/MP', '#ffe878', camera, true);
+    return true;
+  }
+  function cycleTacticsMode() {
+    const order = ['balanced', 'aggro', 'support'];
+    const labels = { balanced: 'Équilibré', aggro: 'Aggressif', support: 'Soin & Soutien' };
+    hero.tacticsMode = order[(order.indexOf(hero.tacticsMode) + 1) % order.length];
+    onMessage(`Tactique IA : ${labels[hero.tacticsMode]}`);
+    return hero.tacticsMode;
+  }
+
   return {
-    hero, mage, party, enemies, boss, projectiles, crystalOrbs, pendingHazards,
+    hero, mage, party, enemies, boss, projectiles, crystalOrbs, pendingHazards, roomEnemies, lootDrops,
     getLeader,
     getLeaderIdx: () => leaderIdx,
     getCombo: () => ({ combo, maxCombo, timer: comboTimer }),
+    getActiveEnemies: () => (activeRoomId ? roomEnemies : enemies),
     swapLeader,
     performParry,
     activateSeal: igniteSeal,
+    setTacticsHook(t) { tacticsHook = t; },
+    setRoomClamp(fn) { roomClampFn = fn; },
+    setRoomMode(roomId, spawnPos) {
+      pendingHazards.length = 0;
+      clearProjectiles();
+      activeRoomId = roomId;
+      roomEnemyGroup.visible = Boolean(roomId);
+      if (roomId) {
+        spawnRoomEnemies(roomId);
+      } else {
+        while (roomEnemies.length) {
+          const re = roomEnemies.pop();
+          roomEnemyGroup.remove(re.ent.group);
+        }
+      }
+      if (spawnPos) {
+        hero.x = spawnPos[0]; hero.z = spawnPos[1]; hero.y = roomId ? 0 : getWalkHeight(hero.x, hero.z);
+        mage.x = spawnPos[0] - 1.5; mage.z = spawnPos[1] + 0.4; mage.y = roomId ? 0 : getWalkHeight(mage.x, mage.z);
+      }
+    },
+    damageRoomEnemy(en, dmg, camera, isCrit = false, partMul = 1.0) { damageEnemy(en, dmg, camera, isCrit, partMul); },
+    damageHeroDirect(dmg, camera) { damageLeader(dmg, camera); },
+    grantGold(g) { hero.gold += g; },
+    grantShards(s) { hero.shards += s; },
+    useVeraRoot,
+    useElixir,
+    cycleTacticsMode,
+    upgradeWeapon(idx) {
+      const lv = hero.weaponLevels[idx] || 1;
+      if (lv >= 5) return { ok: false, msg: 'Niveau maximum (Lv.5)' };
+      const goldCost = lv * 90;
+      const shardCost = lv;
+      if (hero.gold < goldCost || hero.shards < shardCost) return { ok: false, msg: `Requis: ${goldCost} Or · ${shardCost} Éclat(s)` };
+      hero.gold -= goldCost; hero.shards -= shardCost;
+      hero.weaponLevels[idx] = lv + 1;
+      audio.sfxForgeHammer?.();
+      fx.levelUpPillar?.(hero.x, hero.y, hero.z);
+      return { ok: true, msg: `${WEAPONS[idx].name} → Lv.${lv + 1} (+28% DMG)` };
+    },
+    craftArmor() {
+      if (hero.armorTier >= 3) return { ok: false, msg: 'Armure Mythique déjà forgée' };
+      const goldCost = (hero.armorTier + 1) * 120;
+      const shardCost = hero.armorTier + 1;
+      if (hero.gold < goldCost || hero.shards < shardCost) return { ok: false, msg: `Requis: ${goldCost} Or · ${shardCost} Éclat(s)` };
+      hero.gold -= goldCost; hero.shards -= shardCost;
+      hero.armorTier++;
+      hero.maxHp += 40; hero.hp = hero.maxHp;
+      audio.sfxForgeHammer?.();
+      return { ok: true, msg: `Armure Rang ${hero.armorTier} (-${hero.armorTier * 14}% dégâts, +40 HP)` };
+    },
+    equipRelic(id) {
+      hero.relicId = id;
+      audio.sfxSealActivate();
+      return { ok: true, msg: `Relique équipée : ${id}` };
+    },
+    buyItem(kind) {
+      const prices = { candy: [35, 'candy', 'Bonbon'], walnut: [45, 'walnut', 'Noix Fée'], veraRoot: [55, 'veraRoot', 'Racine Véra'], elixir: [140, 'elixir', 'Élixir Royal'] };
+      const p = prices[kind];
+      if (!p) return { ok: false, msg: 'Article inconnu' };
+      if (hero.gold < p[0]) return { ok: false, msg: `Or insuffisant (${p[0]})` };
+      hero.gold -= p[0]; hero[p[1]]++;
+      audio.sfxCoinPickup?.(2);
+      return { ok: true, msg: `+1 ${p[2]} acheté !` };
+    },
+    restAtInn() {
+      hero.hp = hero.maxHp; hero.mp = hero.maxMp;
+      mage.hp = mage.maxHp; mage.mp = mage.maxMp;
+      hero.risk = 0;
+      audio.sfxHeal();
+      return { ok: true, msg: 'Repos paisible : HP/MP 100%, RISK → 0 !' };
+    },
+    claimBounty(id) {
+      const b = hero.bounties.find((x) => x.id === id);
+      if (!b || b.claimed) return { ok: false, msg: 'Prime indisponible' };
+      const have = hero.bestiary[id] || 0;
+      if (have < b.need) return { ok: false, msg: `Progression : ${have}/${b.need}` };
+      b.claimed = true; hero.gold += b.rewardGold; hero.shards += b.rewardShards;
+      audio.sfxVictoryFanfare();
+      return { ok: true, msg: `Prime validée ! +${b.rewardGold} Or, +${b.rewardShards} Éclat(s)` };
+    },
+    saveToStorage() {
+      try {
+        localStorage.setItem('levier_ia_save_v2', JSON.stringify({
+          lv: hero.lv, exp: hero.exp, gold: hero.gold, shards: hero.shards,
+          candy: hero.candy, walnut: hero.walnut, veraRoot: hero.veraRoot, elixir: hero.elixir,
+          weaponLevels: hero.weaponLevels, armorTier: hero.armorTier, relicId: hero.relicId,
+          bestiary: hero.bestiary, dungeonCleared: hero.dungeonCleared,
+          discoveredZones: Array.from(hero.discoveredZones),
+          claimedBounties: hero.bounties.filter((b) => b.claimed).map((b) => b.id),
+        }));
+      } catch {}
+    },
+    loadFromStorage() {
+      try {
+        const raw = localStorage.getItem('levier_ia_save_v2');
+        if (!raw) return false;
+        const d = JSON.parse(raw);
+        if (typeof d.gold === 'number') hero.gold = d.gold;
+        if (typeof d.shards === 'number') hero.shards = d.shards;
+        if (typeof d.lv === 'number' && d.lv > hero.lv) { hero.lv = d.lv; hero.maxHp = 190 + (d.lv - 1) * 32; hero.hp = hero.maxHp; }
+        if (Array.isArray(d.weaponLevels)) hero.weaponLevels = d.weaponLevels;
+        if (typeof d.armorTier === 'number') hero.armorTier = d.armorTier;
+        if (typeof d.relicId === 'string') hero.relicId = d.relicId;
+        if (d.bestiary) Object.assign(hero.bestiary, d.bestiary);
+        if (d.dungeonCleared) hero.dungeonCleared = true;
+        if (Array.isArray(d.discoveredZones)) d.discoveredZones.forEach((z) => hero.discoveredZones.add(z));
+        if (Array.isArray(d.claimedBounties)) hero.bounties.forEach((b) => { if (d.claimedBounties.includes(b.id)) b.claimed = true; });
+        return true;
+      } catch { return false; }
+    },
+    resetSave() { try { localStorage.removeItem('levier_ia_save_v2'); } catch {} },
     setCallbacks({ message, victory, bossEnter, bossPhase2, orbDestroyed, chestOpened, onGameOver: goCb }) {
       if (message) onMessage = message;
       if (victory) onVictory = victory;
@@ -792,6 +1056,10 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       mageEnt.mat.uniforms.uSssStrength.value = 0.52 * mul;
       for (const en of enemies) {
         const base = en.isBoss ? 0.68 : en.type === 'golem' ? 0.45 : 0.58;
+        en.ent.mat.uniforms.uSssStrength.value = base * mul;
+      }
+      for (const en of roomEnemies) {
+        const base = en.isArchon ? 0.72 : en.type === 'golem' ? 0.45 : 0.56;
         en.ent.mat.uniforms.uSssStrength.value = base * mul;
       }
     },
@@ -815,7 +1083,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       const info = getPromptInfo(isTouch);
       return info ? info.label : '';
     },
-    update(t, dt, moveX, moveZ, holdAtk, dodgePressed, parryPressed, camera, combatActive = true) {
+    update(t, dt, moveX, moveZ, holdAtk, dodgePressed, parryPressed, camera, combatActive = true, local2PInput = null) {
       if (comboTimer > 0) {
         comboTimer -= dt;
         if (comboTimer <= 0) combo = 0;
@@ -891,7 +1159,9 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       if (isMoving) {
         const nx = moveX / Math.max(1, mLen);
         const nz = moveZ / Math.max(1, mLen);
-        const [cx, cz] = clampWorldPos(ld.x + nx * speed * dt, ld.z + nz * speed * dt, 0.65, barrierOpen);
+        const [cx, cz] = activeRoomId && roomClampFn
+          ? roomClampFn(ld.x + nx * speed * dt, ld.z + nz * speed * dt, 0.65)
+          : clampWorldPos(ld.x + nx * speed * dt, ld.z + nz * speed * dt, 0.65, barrierOpen);
         ld.x = cx; ld.z = cz;
         ld.yaw = Math.atan2(nx, nz);
         if (Math.abs(nx) > 0.12) {
@@ -902,7 +1172,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         ld.stepAcc += dt;
         if (ld.stepAcc >= (ld.dodgeT > 0 ? 0.12 : 0.28) && combatActive) {
           ld.stepAcc = 0;
-          const surf = getSurfaceType(ld.x, ld.z);
+          const surf = activeRoomId ? 'stone' : getSurfaceType(ld.x, ld.z);
           fx.footDust(ld.x, ld.y, ld.z, surf);
           audio.sfxStep(surf);
         }
@@ -911,54 +1181,101 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         ld.leanZ *= 0.82;
         ld.stepAcc = 0.2;
       }
-      ld.y = getWalkHeight(ld.x, ld.z);
+      ld.y = activeRoomId ? 0 : getWalkHeight(ld.x, ld.z);
 
-      // Boss arena entry triggers pre-boss confrontation + boss OST crossfade
-      if (combatActive && barrierOpen && ld.z < -12.3 && boss && boss.alive && !story.state.bossIntroPlayed && !gameOver) {
+      // Boss arena entry triggers pre-boss confrontation + boss OST crossfade (overworld only)
+      if (!activeRoomId && combatActive && barrierOpen && ld.z < -12.3 && boss && boss.alive && !story.state.bossIntroPlayed && !gameOver) {
         audio.setTrack('boss');
         onBossEnter();
         story.triggerBossIntro();
       }
 
-      // Companion follow AI + smart support
-      const targetFx = ld.x - Math.sin(ld.yaw) * 2.2 + (ld.id === 'romain' ? 1.3 : -1.3);
-      const targetFz = ld.z - Math.cos(ld.yaw) * 2.2 + 0.9;
-      const dfx = targetFx - fl.x, dfz = targetFz - fl.z;
-      const dfDist = Math.hypot(dfx, dfz);
-      if (dfDist > 0.4) {
-        const ms = Math.min(7.5, dfDist * 2.6);
-        const [cfx, cfz] = clampWorldPos(fl.x + (dfx / dfDist) * ms * dt, fl.z + (dfz / dfDist) * ms * dt, 0.55, barrierOpen);
-        fl.x = cfx; fl.z = cfz;
-        if (Math.abs(dfx) > 0.1) {
-          fl.flip = fl.defaultFacesRight ? (dfx < 0 ? 1 : 0) : (dfx > 0 ? 1 : 0);
+      // Companion follow AI + Local 2P override + smart support
+      const activeEnemies = activeRoomId ? roomEnemies : enemies;
+      if (local2PInput && combatActive && !gameOver) {
+        const l2Len = Math.hypot(local2PInput.mx, local2PInput.mz);
+        if (l2Len > 0.05) {
+          const lnx = local2PInput.mx / Math.max(1, l2Len);
+          const lnz = local2PInput.mz / Math.max(1, l2Len);
+          const spd2 = fl.dodgeT > 0 ? 14.8 : 7.6;
+          const [cfx, cfz] = activeRoomId && roomClampFn
+            ? roomClampFn(fl.x + lnx * spd2 * dt, fl.z + lnz * spd2 * dt, 0.55)
+            : clampWorldPos(fl.x + lnx * spd2 * dt, fl.z + lnz * spd2 * dt, 0.55, barrierOpen);
+          fl.x = cfx; fl.z = cfz;
+          fl.yaw = Math.atan2(lnx, lnz);
+          if (Math.abs(lnx) > 0.1) fl.flip = fl.defaultFacesRight ? (lnx < 0 ? 1 : 0) : (lnx > 0 ? 1 : 0);
+          fl.hopY = Math.abs(Math.sin(t * 13.0)) * 0.16;
+          fl.leanZ = -lnx * 0.08;
+        } else {
+          fl.hopY *= 0.78;
+          fl.leanZ *= 0.82;
+        }
+        if (local2PInput.roll && fl.dodgeT <= 0) {
+          fl.dodgeT = 0.28;
+          audio.sfxDodge();
+        }
+        if (local2PInput.parry && fl.parryCd <= 0) {
+          fl.parryT = 0.34; fl.parryCd = 0.72;
+          fx.parryShieldDome(fl.x, fl.y, fl.z);
+        }
+        fl.aiCd -= dt;
+        if (local2PInput.atk && fl.aiCd <= 0) {
+          fl.aiCd = 0.38; fl.castT = 0.26;
+          let aimA = fl.yaw, bd = 14;
+          for (const en of activeEnemies) {
+            if (!en.alive) continue;
+            const d = Math.hypot(en.x - fl.x, en.z - fl.z);
+            if (d < bd) { bd = d; aimA = Math.atan2(en.x - fl.x, en.z - fl.z); }
+          }
+          spawnProjectile(fl, fl.x + Math.sin(aimA) * 12, fl.z + Math.cos(aimA) * 12, fl.id === 'romain' ? '#4af5e8' : '#ffd866', 13.8, 22 + hero.lv * 5, true, 0.38, 1.35);
+          audio.sfxArcaneBolt();
+        }
+      } else {
+        const targetFx = ld.x - Math.sin(ld.yaw) * 2.2 + (ld.id === 'romain' ? 1.3 : -1.3);
+        const targetFz = ld.z - Math.cos(ld.yaw) * 2.2 + 0.9;
+        const dfx = targetFx - fl.x, dfz = targetFz - fl.z;
+        const dfDist = Math.hypot(dfx, dfz);
+        if (dfDist > 0.4) {
+          const ms = Math.min(7.5, dfDist * 2.6);
+          const [cfx, cfz] = activeRoomId && roomClampFn
+            ? roomClampFn(fl.x + (dfx / dfDist) * ms * dt, fl.z + (dfz / dfDist) * ms * dt, 0.55)
+            : clampWorldPos(fl.x + (dfx / dfDist) * ms * dt, fl.z + (dfz / dfDist) * ms * dt, 0.55, barrierOpen);
+          fl.x = cfx; fl.z = cfz;
+          if (Math.abs(dfx) > 0.1) {
+            fl.flip = fl.defaultFacesRight ? (dfx < 0 ? 1 : 0) : (dfx > 0 ? 1 : 0);
+          }
         }
       }
-      fl.y = getWalkHeight(fl.x, fl.z);
+      fl.y = activeRoomId ? 0 : getWalkHeight(fl.x, fl.z);
 
       // Mana regen (faster when Romain is active!)
       mage.mp = Math.min(mage.maxMp, mage.mp + dt * (ld.id === 'romain' ? 5.8 : 2.6));
       if (mage.healCd > 0) mage.healCd -= dt;
 
-      // Auto-heal leader below 45% HP (only during active combat)
-      if (combatActive && !gameOver && ld.hp < ld.maxHp * 0.45 && mage.mp >= 10 && mage.healCd <= 0) {
-        mage.healCd = 8.5;
+      // Auto-heal leader (threshold tuned by tacticsMode, only during active combat)
+      const healThresh = hero.tacticsMode === 'support' ? 0.70 : 0.45;
+      if (combatActive && !gameOver && ld.hp < ld.maxHp * healThresh && mage.mp >= 10 && mage.healCd <= 0) {
+        mage.healCd = hero.tacticsMode === 'support' ? 6.5 : 8.5;
         castSpell('heal', camera);
       }
-      // Companion auto-attack nearest enemy (paused during title/dialogue/ring)
-      fl.aiCd -= dt;
-      if (combatActive && fl.aiCd <= 0 && !gameOver) {
-        let best = null, bd = 11.5;
-        for (const en of enemies) {
-          if (!en.alive) continue;
-          const d = Math.hypot(en.x - fl.x, en.z - fl.z);
-          if (d < bd) { bd = d; best = en; }
-        }
-        if (best) {
-          fl.aiCd = fl.id === 'romain' ? 2.4 : 2.1;
-          fl.castT = 0.35;
-          spawnProjectile(fl, best.x, best.z, fl.id === 'romain' ? '#4af5e8' : '#ffd866', 11.8, 16 + hero.lv * 4, true, 0.36, 1.4);
-        } else {
-          fl.aiCd = 0.5;
+      // Companion auto-attack nearest enemy (paused during title/dialogue/ring or local2P)
+      if (!local2PInput) {
+        fl.aiCd -= dt;
+        const holdForSupport = hero.tacticsMode === 'support' && mage.mp < 20;
+        if (combatActive && !holdForSupport && fl.aiCd <= 0 && !gameOver) {
+          let best = null, bd = 11.5;
+          for (const en of activeEnemies) {
+            if (!en.alive) continue;
+            const d = Math.hypot(en.x - fl.x, en.z - fl.z);
+            if (d < bd) { bd = d; best = en; }
+          }
+          if (best) {
+            fl.aiCd = hero.tacticsMode === 'aggro' ? 1.35 : (fl.id === 'romain' ? 2.4 : 2.1);
+            fl.castT = 0.35;
+            spawnProjectile(fl, best.x, best.z, fl.id === 'romain' ? '#4af5e8' : '#ffd866', 11.8, 16 + hero.lv * 4, true, 0.36, 1.4);
+          } else {
+            fl.aiCd = 0.5;
+          }
         }
       }
 
@@ -981,8 +1298,8 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         }
       }
 
-      // Enemies & 2-phase Boss Vespera AI
-      for (const en of enemies) {
+      // Enemies & 2-phase Boss Vespera AI (overworld only)
+      if (!activeRoomId) for (const en of enemies) {
         if (!en.alive) {
           en.respawnT -= dt;
           if (!en.isBoss && en.respawnT <= 0) {
@@ -1104,21 +1421,22 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         pr.age += dt;
         pr.x += pr.vx * dt;
         pr.z += pr.vz * dt;
-        pr.y = getWalkHeight(pr.x, pr.z) + 1.05;
+        pr.y = (activeRoomId ? 0 : getWalkHeight(pr.x, pr.z)) + 1.05;
         pr.mesh.position.set(pr.x, pr.y, pr.z);
         pr.mesh.rotation.y += 10 * dt;
         let hit = false;
         const pPose = [1, 0, 0, 0, pr.x, pr.y, pr.z];
         if (pr.friendly) {
-          for (const en of enemies) {
+          for (const en of activeEnemies) {
             if (!en.alive) continue;
             if (testHitboxPair(pr.hb, pPose, en.hb, [1, 0, 0, 0, en.x, en.y + 0.9, en.z]).hit) {
               damageEnemy(en, pr.dmg, camera, false);
+              if (getLeader().id === 'romain') tacticsHook?.openChainWindow(Math.min(3, Math.floor(combo / 2)));
               hit = true;
               break;
             }
           }
-          if (!hit) {
+          if (!hit && !activeRoomId) {
             for (const orb of crystalOrbs) {
               if (!orb.alive) continue;
               if (testHitboxPair(pr.hb, pPose, orb.hb, [1, 0, 0, 0, orb.x, orb.y, orb.z]).hit) {
@@ -1233,7 +1551,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         for (const m of hbMeshes) m.visible = false;
         let hi = 0;
         getDebugMesh(hi++, 0.65, hbWireMatHero).position.set(ld.x, ld.y + 0.9, ld.z);
-        aliveEnemies.forEach((en) => {
+        (activeRoomId ? roomEnemies.filter((e) => e.alive) : aliveEnemies).forEach((en) => {
           getDebugMesh(hi++, en.radius, hbWireMatEnemy).position.set(en.x, en.y + 0.95, en.z);
         });
         if (ld.attackT > 0 && ld.id === 'yoann') {
@@ -1243,6 +1561,76 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
             ld.y + 1.0,
             ld.z + Math.cos(ld.yaw) * wp.range * 0.52
           );
+        }
+      }
+
+      // Hide overworld enemies when inside a building or dungeon floor
+      for (const en of enemies) {
+        en.ent.group.visible = !activeRoomId && en.alive;
+      }
+
+      // Step & animate dungeon room enemies (Wraiths, Golems, Obsidian Archon)
+      if (activeRoomId && roomEnemies.length) {
+        for (const re of roomEnemies) {
+          if (!re.alive) continue;
+          if (re.flashT > 0) re.flashT -= dt;
+          if (re.hitStun > 0) re.hitStun -= dt;
+          if (re.atkCd > 0) re.atkCd -= dt;
+          const dx = ld.x - re.x, dz = ld.z - re.z;
+          const d = Math.hypot(dx, dz) || 1;
+          re.flip = dx < 0 ? 1 : 0;
+          if (combatActive && !gameOver && re.hitStun <= 0 && d < (re.isArchon ? 16 : 11)) {
+            const stopD = re.isArchon ? 3.2 : 1.9;
+            const spd = re.isArchon ? 2.4 : re.type === 'wraith' ? 3.1 : 2.1;
+            if (d > stopD) {
+              const nx = re.x + (dx / d) * spd * dt;
+              const nz = re.z + (dz / d) * spd * dt;
+              const [cx, cz] = roomClampFn ? roomClampFn(nx, nz, re.radius) : [nx, nz];
+              re.x = cx; re.z = cz;
+            } else if (re.atkCd <= 0) {
+              re.atkCd = re.isArchon ? 2.0 : 2.2;
+              damageLeader(re.isArchon ? 26 : re.type === 'golem' ? 18 : 14, camera);
+            }
+          }
+          re.ent.group.position.set(re.x, 0, re.z);
+          re.ent.mat.uniforms.uTime.value = t;
+          re.ent.mat.uniforms.uFlip.value = re.flip;
+          re.ent.mat.uniforms.uFlash.value = re.flashT > 0 ? 0.85 : 0;
+          re.ent.mat.uniforms.uFloatY.value = re.isArchon ? 0.25 + Math.sin(t * 2.2) * 0.18 : re.type === 'wraith' ? 0.14 + Math.sin(t * 3.0 + re.hopPhase) * 0.1 : 0;
+          if (camera) re.ent.mesh.rotation.y = Math.atan2(camera.position.x - re.x, camera.position.z - re.z) * 0.22;
+        }
+      }
+
+      // Passive companion/room RISK decay & Magnetic Loot Orbs
+      if (hero.risk > 0 && !combatActive) hero.risk = Math.max(0, hero.risk - dt * 10);
+      for (let i = lootDrops.length - 1; i >= 0; i--) {
+        const l = lootDrops[i];
+        l.age += dt;
+        l.vy -= 14 * dt;
+        l.x += l.vx * dt; l.z += l.vz * dt; l.y += l.vy * dt;
+        const floorY = activeRoomId ? 0.35 : getWalkHeight(l.x, l.z) + 0.35;
+        if (l.y < floorY) { l.y = floorY; l.vy = Math.abs(l.vy) * 0.35; l.vx *= 0.6; l.vz *= 0.6; }
+        const dx = ld.x - l.x, dy = (ld.y + 0.9) - l.y, dz = ld.z - l.z;
+        const d = Math.hypot(dx, dy, dz);
+        if (l.age > 0.35 && d < 6.5) {
+          const pull = Math.min(18, 8 + (6.5 - d) * 2.5);
+          l.x += (dx / Math.max(d, 0.05)) * pull * dt;
+          l.y += (dy / Math.max(d, 0.05)) * pull * dt;
+          l.z += (dz / Math.max(d, 0.05)) * pull * dt;
+        }
+        l.mesh.position.set(l.x, l.y, l.z);
+        l.mesh.rotation.y = t * 4.5 + i;
+        if (d < 1.05 || l.age > 12) {
+          if (d < 1.05) {
+            if (l.kind === 'gold') { hero.gold += l.value; fx.popup(new THREE.Vector3(ld.x, ld.y + 2.2, ld.z), `+${l.value} Or`, '#ffe066', camera); }
+            else if (l.kind === 'shard') { hero.shards += l.value; fx.popup(new THREE.Vector3(ld.x, ld.y + 2.4, ld.z), `+${l.value} Éclat`, '#d59bff', camera, true); }
+            else { ld.mp = Math.min(ld.maxMp, ld.mp + l.value); fx.popup(new THREE.Vector3(ld.x, ld.y + 2.2, ld.z), `+${l.value} MP`, '#5ef5eb', camera); }
+            audio.sfxCoinPickup?.(lootCount++);
+          }
+          entityGroup.remove(l.mesh);
+          l.mesh.geometry.dispose();
+          l.mesh.material.dispose();
+          lootDrops.splice(i, 1);
         }
       }
     },

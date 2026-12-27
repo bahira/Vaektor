@@ -26,10 +26,13 @@ export function getSurfaceType(x, z) {
   return 'grass';
 }
 
-export function getZoneName(z) {
+export function getZoneName(z, x = 0) {
   if (z < -11.5) return "Sanctuaire de l'Arbre Levier-IA";
+  if (x < -12.5 && z < 8.5) return 'Entrée des Catacombes';
   if (z < 9.4) return 'Ruines du Savoir';
-  if (z < 20.5) return 'Pont de la Rivière';
+  if (z < 20.5) return x > 10.5 ? 'Gué de la Rivière' : 'Pont de la Rivière';
+  if (x < -13.5) return "Bosquet d'Émeraude";
+  if (x > 15.5) return 'Camp des Voyageurs';
   return 'Hameau de Levier';
 }
 
@@ -63,10 +66,10 @@ export function getTerrainHeight(x, z) {
   if (z > -14.2 && z < -8.0) h = Math.max(h, rampH);
 
   // Sculpted amphitheater hillside collar (eliminates flat cliff/horizon seam!)
-  const bowlX = Math.max(0, Math.abs(x) - 21);
-  const bowlN = Math.max(0, -30.5 - z);
-  const bowlS = Math.max(0, z - 33.0);
-  if (bowlX > 0) h += bowlX * bowlX * 0.028 + bowlX * 0.12;
+  const bowlX = Math.max(0, Math.abs(x) - 34);
+  const bowlN = Math.max(0, -32.5 - z);
+  const bowlS = Math.max(0, z - 41.0);
+  if (bowlX > 0) h += bowlX * bowlX * 0.025 + bowlX * 0.14;
   if (bowlN > 0) h += bowlN * bowlN * 0.036 + bowlN * 0.24;
   if (bowlS > 0) h += bowlS * bowlS * 0.03 + bowlS * 0.14;
 
@@ -93,13 +96,14 @@ export function getWalkHeight(x, z) {
 }
 
 export function clampWorldPos(x, z, radius = 0.65, barrierOpen = true) {
-  let nx = Math.max(-21.0 + radius, Math.min(21.0 - radius, x));
-  let nz = Math.max(-27.8 + radius, Math.min(31.2 - radius, z));
+  let nx = Math.max(-34.0 + radius, Math.min(34.0 - radius, x));
+  let nz = Math.max(-29.2 + radius, Math.min(39.2 - radius, z));
 
-  // Keep player out of deep river unless crossing timber bridge
+  // Keep player out of deep river unless crossing timber bridge OR east stepping-stone ford
   const rz = riverCenterZ(nx);
   const onBridge = Math.abs(nx) <= 2.52;
-  if (!onBridge) {
+  const onEastFord = nx >= 12.6 && nx <= 16.8;
+  if (!onBridge && !onEastFord) {
     const dz = nz - rz;
     const minDist = 2.05 + radius;
     if (Math.abs(dz) < minDist) {
@@ -272,8 +276,8 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   ridgeMesh.position.y = 8.5;
   worldGroup.add(ridgeMesh);
 
-  // 2. Sculpted vertex-blended PBR terrain (108×108, grass <-> stone + Sobel normals)
-  const TERRAIN_SZ = 108;
+  // 2. Sculpted vertex-blended PBR terrain (168×168, grass <-> stone + Sobel normals)
+  const TERRAIN_SZ = 168;
   const SEG = 128;
   const tGeo = new THREE.PlaneGeometry(TERRAIN_SZ, TERRAIN_SZ, SEG, SEG);
   tGeo.rotateX(-Math.PI * 0.5);
@@ -513,6 +517,7 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   const cottages = [
     { x: -8.4, z: 21.8, h: 5.8, flip: 0 },
     { x: 8.6, z: 21.8, h: 5.8, flip: 1 },
+    { x: 14.0, z: 24.4, h: 6.2, flip: 1 },
   ];
   for (const c of cottages) {
     const cy = getTerrainHeight(c.x, c.z);
@@ -527,6 +532,93 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     worldGroup.add(wLight);
     hearthLights.push(wLight);
   }
+
+  // Glowing Enterable Portal Doorways (Forge, Inn, Archives) + Gothic Catacombs Entrance Portal
+  const overworldPortalMeshes = [];
+  const pDefs = [
+    { x: -8.2,  z: 25.4, color: '#ff9238', rad: 1.05 },
+    { x:  8.2,  z: 25.4, color: '#ffd86b', rad: 1.05 },
+    { x: 13.8,  z: 27.6, color: '#5ef5eb', rad: 1.05 },
+    { x: -15.5, z: -1.5, color: '#c47dff', rad: 1.85, gothic: true },
+  ];
+  for (const pd of pDefs) {
+    const py = getWalkHeight(pd.x, pd.z);
+    const pg = new THREE.Group();
+    pg.position.set(pd.x, py + 0.05, pd.z);
+    const pRing = new THREE.Mesh(
+      new THREE.RingGeometry(pd.rad * 0.65, pd.rad, 28),
+      new THREE.MeshBasicMaterial({ color: pd.color, transparent: true, opacity: 0.78, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    pRing.rotation.x = -Math.PI * 0.5;
+    const pDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(pd.rad * 0.66, 24),
+      new THREE.MeshBasicMaterial({ color: pd.color, transparent: true, opacity: 0.25, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    pDisc.rotation.x = -Math.PI * 0.5;
+    pDisc.position.y = 0.02;
+    pg.add(pRing, pDisc);
+    if (pd.gothic) {
+      const archMat = new THREE.MeshStandardMaterial({ map: stoneCol, normalMap: stoneNrm, color: '#847b96', roughness: 0.78, metalness: 0.14 });
+      const pilL = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.62, 3.3, 6), archMat);
+      pilL.position.set(-1.9, 1.65, 0);
+      const pilR = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.62, 3.3, 6), archMat);
+      pilR.position.set(1.9, 1.65, 0);
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.65, 0.95), archMat);
+      lintel.position.set(0, 3.55, 0);
+      const runeOuter = new THREE.Mesh(
+        new THREE.TorusGeometry(1.5, 0.06, 8, 32),
+        new THREE.MeshBasicMaterial({ color: '#c48eff', transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      runeOuter.position.set(0, 1.85, 0.08);
+      const runeInner = new THREE.Mesh(
+        new THREE.TorusGeometry(1.02, 0.045, 8, 28),
+        new THREE.MeshBasicMaterial({ color: '#7af5eb', transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      runeInner.position.set(0, 1.85, 0.12);
+      const vortex = new THREE.Mesh(
+        new THREE.CircleGeometry(1.48, 28),
+        new THREE.MeshBasicMaterial({ color: '#9c5cff', transparent: true, opacity: 0.28, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      vortex.position.set(0, 1.85, 0.04);
+      const dLight = new THREE.PointLight('#b87dff', 5.2, 14);
+      dLight.position.set(0, 2.2, 1.4);
+      pg.add(pilL, pilR, lintel, runeOuter, runeInner, vortex, dLight);
+      pg.userData.vortex = vortex;
+      pg.userData.runeOuter = runeOuter;
+      pg.userData.runeInner = runeInner;
+    }
+    worldGroup.add(pg);
+    overworldPortalMeshes.push({ grp: pg, ring: pRing, vortex: pg.userData.vortex });
+  }
+
+  // East Stepping-Stone River Ford (x in [13.0..16.4])
+  const fordMat = new THREE.MeshStandardMaterial({ map: stoneCol, normalMap: stoneNrm, color: '#9eb0a8', roughness: 0.78 });
+  for (let i = 0; i < 6; i++) {
+    const fx = 13.5 + (i % 2) * 1.4;
+    const fz = riverCenterZ(fx) - 2.3 + i * 0.92;
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.12, 0.42, 7), fordMat);
+    st.position.set(fx, -0.05, fz);
+    worldGroup.add(st);
+  }
+
+  // West Grove & East Camp bonus chests + Fast-Travel Crystal
+  const extraChests = [
+    { id: 'westChest', x: -19.5, z: 22.0, opened: false, gold: 120, shards: 2, label: "Coffre du Bosquet" },
+    { id: 'eastChest', x: 22.5, z: 24.5, opened: false, gold: 150, shards: 2, label: "Coffre du Camp" },
+  ];
+  for (const ec of extraChests) {
+    const ey = getWalkHeight(ec.x, ec.z);
+    const eEnt = createBillboardEntity(chestTex, 1.42, 1.0, { sssStrength: 0.52, sssColor: '#ffe078', shadowRadius: 0.62 });
+    eEnt.group.position.set(ec.x, ey, ec.z);
+    worldGroup.add(eEnt.group);
+    ec.ent = eEnt;
+  }
+  const campCrystal = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.75, 0),
+    new THREE.MeshBasicMaterial({ color: '#46f5e6', transparent: true, opacity: 0.9 })
+  );
+  campCrystal.position.set(19.0, getWalkHeight(19.0, 21.5) + 1.55, 21.5);
+  worldGroup.add(campCrystal);
 
   // Lantern posts lining village square to bridge path
   const lanternCoords = [
@@ -979,6 +1071,8 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     chestEnt,
     chestLight,
     chestOpened: false,
+    extraChests,
+    campCrystal,
     seals,
     barrierMesh,
     bushes,
@@ -1057,6 +1151,17 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
       steleRing.rotation.z = t * 0.85;
       steleRingMat.opacity = 0.45 + Math.sin(t * 3.1) * 0.18;
       steleLight.intensity = 1.7 + Math.sin(t * 2.6) * 0.45;
+      for (const pm of overworldPortalMeshes) {
+        pm.ring.rotation.z = t * 1.25;
+        if (pm.vortex) {
+          pm.vortex.rotation.z = -t * 1.8;
+          pm.vortex.material.opacity = 0.24 + Math.sin(t * 3.4) * 0.08;
+        }
+        if (pm.grp.userData.runeOuter) pm.grp.userData.runeOuter.rotation.z = t * 0.7;
+        if (pm.grp.userData.runeInner) pm.grp.userData.runeInner.rotation.z = -t * 1.2;
+      }
+      campCrystal.rotation.y = t * 1.7;
+      campCrystal.position.y = getWalkHeight(19.0, 21.5) + 1.55 + Math.sin(t * 2.8) * 0.18;
 
       // Fluttering meadow butterflies
       for (let i = 0; i < butterflies.length; i++) {

@@ -10,6 +10,9 @@ export const RING_ITEMS = [
   { id: 'lucent', label: 'Lucent Beam', sub: 'Éclat XENO · 20 MP', color: '#ffe46b', glyph: '✨', mp: 20 },
   { id: 'candy', label: 'Bonbon', sub: '+65% HP', color: '#ff8ec8', glyph: '🍬', item: 'candy' },
   { id: 'walnut', label: 'Noix Fée', sub: '+55% MP', color: '#9ee8ff', glyph: '🌰', item: 'walnut' },
+  { id: 'vera', label: 'Racine Véra', sub: 'RISK → 0', color: '#7dffb2', glyph: '🌿', item: 'veraRoot' },
+  { id: 'elixir', label: 'Élixir Royal', sub: '100% HP/MP', color: '#ffe878', glyph: '🧪', item: 'elixir' },
+  { id: 'tactic', label: 'Tactique IA', sub: 'Équil./Aggro/Soin', color: '#b89cff', glyph: '🧭' },
   { id: 'weapon', label: 'Arme', sub: 'Lame / Lance / Chakram', color: '#f5cb5c', glyph: '⚔' },
 ];
 

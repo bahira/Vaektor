@@ -565,6 +565,54 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
     sfxLevelUp() {
       [392, 523.25, 659.25, 783.99, 1046.5, 1318.5, 1568].forEach((f, i) => tone(f, f, i === 6 ? 0.65 : 0.18, 'triangle', 0.12, i * 0.075));
     },
+    setEnvironment(env = 'overworld') {
+      if (!ctx || !enabled) return;
+      if (env === 'boss') {
+        this.setTrack('boss');
+      } else if (env === 'interior') {
+        this.setTrack('sanctuary');
+        [293.66, 369.99, 440, 587.33].forEach((f, i) => tone(f, f, 0.55, 'triangle', 0.07, i * 0.06));
+      } else if (env === 'dungeon') {
+        this.setTrack('sanctuary');
+        tone(110, 108, 1.3, 'sawtooth', 0.05);
+        tone(164.81, 162, 1.2, 'triangle', 0.06, 0.08);
+        tone(261.63, 258, 0.9, 'sine', 0.045, 0.2);
+      } else {
+        this.setTrack('sanctuary');
+      }
+    },
+    sfxChainHit(step = 1) {
+      const base = 440 + step * 110;
+      tone(base, base * 1.48, 0.16, 'triangle', 0.13);
+      tone(base * 1.5, base * 2.0, 0.2, 'sine', 0.09, 0.03);
+      noiseBurst(0.11, 2600 + step * 400, 0.16);
+    },
+    sfxTacticsOpen() {
+      tone(330, 660, 0.22, 'sine', 0.10);
+      tone(495, 990, 0.26, 'triangle', 0.07, 0.04);
+    },
+    sfxPartBreak() {
+      noiseBurst(0.45, 2900, 0.34);
+      [660, 880, 1320, 1760].forEach((f, i) => tone(f, f * 0.65, 0.36, 'sawtooth', 0.09, i * 0.045));
+    },
+    sfxForgeHammer() {
+      noiseBurst(0.08, 4200, 0.24);
+      tone(1480, 920, 0.42, 'sine', 0.12);
+      tone(2220, 1980, 0.34, 'triangle', 0.07, 0.01);
+      tone(180, 60, 0.2, 'triangle', 0.14);
+    },
+    sfxCoinPickup(idx = 0) {
+      const f = 880 * Math.pow(1.06, idx % 10);
+      tone(f, f * 1.33, 0.14, 'sine', 0.09);
+    },
+    sfxDoorPortal() {
+      noiseBurst(0.28, 1200, 0.14);
+      [392, 523.25, 659.25].forEach((f, i) => tone(f, f * 1.15, 0.32, 'sine', 0.08, i * 0.05));
+    },
+    sfxTrapHit() {
+      noiseBurst(0.22, 1800, 0.28);
+      tone(160, 52, 0.26, 'sawtooth', 0.15);
+    },
     sfxVictoryFanfare() {
       const seq = [[523.25,0,0.11],[523.25,0.12,0.11],[523.25,0.24,0.11],[523.25,0.36,0.28],[415.30,0.68,0.28],[466.16,0.98,0.28],[523.25,1.28,0.18],[466.16,1.46,0.10],[523.25,1.58,0.85]];
       seq.forEach(([f, off, d]) => {
