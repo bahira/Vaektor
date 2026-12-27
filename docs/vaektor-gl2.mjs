@@ -1097,6 +1097,15 @@ export function createBackdrop(gl, opts = {}) {
 // Cook-Torrance GGX PBR + Procedural IBL + Micro-Normal Detail Instanced Mesh
 // 32 B/instance (colored=false) OR 48 B/instance (colored=true)
 // ---------------------------------------------------------------------------
+export const DETAIL_MODES = Object.freeze({
+  none: 0,
+  titanium: 1,
+  solar: 2,
+  kapton: 3,
+  carbon: 4,
+  emissive: 5,
+});
+
 export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
   const colored = Boolean(opts.colored);
   const floatsPerInst = colored ? 12 : 8; // 32 B or 48 B
