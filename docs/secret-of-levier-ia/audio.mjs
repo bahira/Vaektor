@@ -7,15 +7,21 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
   let ostBus = null;
   let sanctuaryGain = null;
   let bossGain = null;
+  let climatesGain = null;
+  let catacombsGain = null;
+  let prologueGain = null;
   let sfxGain = null;
   let ambienceGain = null;
   let waterGain = null;
+  let waterFilt = null;
   let breezeGain = null;
+  let breezeFilt = null;
   let humGain = null;
   let ambienceStarted = false;
 
-  const buffers = { sanctuary: null, boss: null };
-  const sources = { sanctuary: null, boss: null };
+  const buffers = { sanctuary: null, boss: null, climates: null, catacombs: null, prologue: null };
+  const sources = { sanctuary: null, boss: null, climates: null, catacombs: null, prologue: null };
+  const trackGains = () => ({ sanctuary: sanctuaryGain, boss: bossGain, climates: climatesGain, catacombs: catacombsGain, prologue: prologueGain });
   const voices = {};
   const narrations = {};
 
@@ -59,11 +65,11 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
       data[i] = Math.max(-1, Math.min(1, last * 2.8));
     }
 
-    // River murmur (bandpass ~460 Hz)
+    // River murmur / rain / magma rumble (filter shaped dynamically per climate!)
     const waterSrc = ctx.createBufferSource();
     waterSrc.buffer = noiseBuf;
     waterSrc.loop = true;
-    const waterFilt = ctx.createBiquadFilter();
+    waterFilt = ctx.createBiquadFilter();
     waterFilt.type = 'bandpass';
     waterFilt.frequency.value = 460;
     waterFilt.Q.value = 0.65;
@@ -74,11 +80,11 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
     waterGain.connect(ambienceGain);
     waterSrc.start(0);
 
-    // Soft valley breeze (lowpass ~290 Hz)
+    // Soft valley / desert / tundra wind (filter shaped dynamically per climate!)
     const breezeSrc = ctx.createBufferSource();
     breezeSrc.buffer = noiseBuf;
     breezeSrc.loop = true;
-    const breezeFilt = ctx.createBiquadFilter();
+    breezeFilt = ctx.createBiquadFilter();
     breezeFilt.type = 'lowpass';
     breezeFilt.frequency.value = 290;
     breezeGain = ctx.createGain();
@@ -88,7 +94,7 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
     breezeGain.connect(ambienceGain);
     breezeSrc.start(0);
 
-    // Subtle crystalline sanctuary harmonic hum (quiet D4/A4 sine pair)
+    // Subtle crystalline sanctuary / citadel harmonic hum (quiet D4/A4 sine pair)
     const humOsc1 = ctx.createOscillator();
     const humOsc2 = ctx.createOscillator();
     humOsc1.type = 'sine';
@@ -138,6 +144,18 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
         bossGain = ctx.createGain();
         bossGain.gain.value = currentTrack === 'boss' ? 1.0 : 0.0;
         bossGain.connect(ostBus);
+
+        climatesGain = ctx.createGain();
+        climatesGain.gain.value = currentTrack === 'climates' ? 1.0 : 0.0;
+        climatesGain.connect(ostBus);
+
+        catacombsGain = ctx.createGain();
+        catacombsGain.gain.value = currentTrack === 'catacombs' ? 1.0 : 0.0;
+        catacombsGain.connect(ostBus);
+
+        prologueGain = ctx.createGain();
+        prologueGain.gain.value = currentTrack === 'prologue' ? 1.0 : 0.0;
+        prologueGain.connect(ostBus);
 
         sfxGain = ctx.createGain();
         sfxGain.gain.value = 0.78;
@@ -216,9 +234,12 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
       }
     }));
 
-    // Tier 2: Boss OST + All 12 Combat & Story JP Voices (parallel non-blocking)
+    // Tier 2: Boss + Prologue + Catacombs + Climates OSTs + All 14 Combat & Story JP Voices (parallel non-blocking)
     const tier2 = [
       ['ost_boss', 'ost-levier-boss.mp3'],
+      ['ost_prologue', 'ost-levier-prologue.mp3'],
+      ['ost_catacombs', 'ost-levier-catacombs.mp3'],
+      ['ost_climates', 'ost-levier-climates.mp3'],
       ['slash', 'voice-yoann-slash.mp3'],
       ['heal', 'voice-romain-heal.mp3'],
       ['fire', 'voice-romain-fire.mp3'],
@@ -231,13 +252,16 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
       ['vesperaIntro', 'voice-vespera-intro.mp3'],
       ['vesperaPhase2', 'voice-vespera-phase2.mp3'],
       ['victoryEpilogue', 'voice-victory-epilogue.mp3'],
+      ['summonCall', 'voice-summon-call.mp3'],
+      ['prologueCall', 'voice-prologue-call.mp3'],
     ];
     await Promise.all(tier2.map(async ([k, file]) => {
       const buf = await fetchBuf(file);
       if (!buf) return;
-      if (k === 'ost_boss') {
-        buffers.boss = buf;
-        if (enabled && currentTrack === 'boss') startTrack('boss');
+      if (k.startsWith('ost_')) {
+        const tn = k.slice(4);
+        buffers[tn] = buf;
+        if (enabled && currentTrack === tn) startTrack(tn);
       } else {
         voices[k] = buf;
         flushPendingDialogue();
@@ -247,24 +271,28 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
 
   function startTrack(name) {
     if (!ctx || !buffers[name] || sources[name]) return;
+    const gMap = trackGains();
+    if (!gMap[name]) return;
     const src = ctx.createBufferSource();
     src.buffer = buffers[name];
     src.loop = true;
-    src.connect(name === 'boss' ? bossGain : sanctuaryGain);
+    src.connect(gMap[name]);
     src.start(0);
     sources[name] = src;
   }
 
   function setTrack(name) {
-    if (name !== 'sanctuary' && name !== 'boss') return;
+    if (!Object.prototype.hasOwnProperty.call(buffers, name)) return;
     currentTrack = name;
     if (!ctx) return;
     startTrack(name);
     const now = ctx.currentTime;
-    sanctuaryGain.gain.cancelScheduledValues(now);
-    bossGain.gain.cancelScheduledValues(now);
-    sanctuaryGain.gain.setTargetAtTime(name === 'sanctuary' ? 1.0 : 0.0, now, 0.45);
-    bossGain.gain.setTargetAtTime(name === 'boss' ? 1.0 : 0.0, now, 0.45);
+    const gMap = trackGains();
+    for (const [k, gn] of Object.entries(gMap)) {
+      if (!gn) continue;
+      gn.gain.cancelScheduledValues(now);
+      gn.gain.setTargetAtTime(k === name ? 1.0 : 0.0, now, 0.45);
+    }
   }
 
   function stopNarration() {
@@ -370,21 +398,30 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
     src.start(0);
   }
 
-  function updateAmbience(heroX = 0, heroZ = 25, inCutscene = false, inBoss = false) {
+  function updateAmbience(heroX = 0, heroZ = 25, inCutscene = false, inBoss = false, climate = 'temperate') {
     if (!ctx || !ambienceStarted || !enabled) return;
     const now = ctx.currentTime;
     const riverZ = 12.2 + Math.sin(heroX * 0.12) * 1.4;
     const riverDist = Math.abs(heroZ - riverZ);
     const riverProx = Math.max(0, 1.0 - riverDist / 12.0);
-    const inSanctuary = heroZ < -11.5;
+    const inSanctuary = heroZ < -11.5 || climate === 'citadel';
 
-    const targetWater = inCutscene ? 0.04 : (0.015 + riverProx * riverProx * 0.36);
-    const targetBreeze = inBoss ? 0.08 : 0.15;
-    const targetHum = inSanctuary ? (inBoss ? 0.12 : 0.08) : 0.0;
+    let wf = 460, wg = 0.015 + riverProx * riverProx * 0.36;
+    let bf = 290, bg = inBoss ? 0.08 : 0.15;
+    let hg = inSanctuary ? (inBoss ? 0.12 : 0.08) : 0.0;
 
-    waterGain.gain.setTargetAtTime(targetWater, now, 0.25);
-    breezeGain.gain.setTargetAtTime(targetBreeze, now, 0.35);
-    humGain.gain.setTargetAtTime(targetHum, now, 0.45);
+    if (climate === 'desert') { wf = 900; wg = 0.03; bf = 540; bg = 0.26; hg = 0.0; }
+    else if (climate === 'tundra') { wf = 1650; wg = 0.06; bf = 780; bg = 0.24; hg = 0.05; }
+    else if (climate === 'volcano') { wf = 110; wg = 0.32; bf = 170; bg = 0.18; hg = 0.02; }
+    else if (climate === 'storm') { wf = 1900; wg = 0.28; bf = 420; bg = 0.22; hg = 0.0; }
+    else if (climate === 'citadel') { wf = 620; wg = 0.04; bf = 380; bg = 0.10; hg = 0.16; }
+    if (inCutscene) { wg *= 0.22; bg *= 0.5; }
+
+    waterFilt?.frequency.setTargetAtTime(wf, now, 0.35);
+    breezeFilt?.frequency.setTargetAtTime(bf, now, 0.35);
+    waterGain.gain.setTargetAtTime(wg, now, 0.25);
+    breezeGain.gain.setTargetAtTime(bg, now, 0.35);
+    humGain.gain.setTargetAtTime(hg, now, 0.45);
   }
 
   function tone(f0, f1, dur, type = 'triangle', vol = 0.16, delay = 0) {
@@ -566,20 +603,47 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
       [392, 523.25, 659.25, 783.99, 1046.5, 1318.5, 1568].forEach((f, i) => tone(f, f, i === 6 ? 0.65 : 0.18, 'triangle', 0.12, i * 0.075));
     },
     setEnvironment(env = 'overworld') {
-      if (!ctx || !enabled) return;
-      if (env === 'boss') {
-        this.setTrack('boss');
-      } else if (env === 'interior') {
+      if (env === 'boss') this.setTrack('boss');
+      else if (env === 'prologue') this.setTrack('prologue');
+      else if (env === 'dungeon') {
+        this.setTrack('catacombs');
+        if (ctx && enabled) {
+          tone(110, 108, 1.3, 'sawtooth', 0.05);
+          tone(164.81, 162, 1.2, 'triangle', 0.06, 0.08);
+        }
+      } else if (env === 'climates') this.setTrack('climates');
+      else if (env === 'interior') {
         this.setTrack('sanctuary');
-        [293.66, 369.99, 440, 587.33].forEach((f, i) => tone(f, f, 0.55, 'triangle', 0.07, i * 0.06));
-      } else if (env === 'dungeon') {
-        this.setTrack('sanctuary');
-        tone(110, 108, 1.3, 'sawtooth', 0.05);
-        tone(164.81, 162, 1.2, 'triangle', 0.06, 0.08);
-        tone(261.63, 258, 0.9, 'sine', 0.045, 0.2);
+        if (ctx && enabled) [293.66, 369.99, 440, 587.33].forEach((f, i) => tone(f, f, 0.55, 'triangle', 0.07, i * 0.06));
       } else {
         this.setTrack('sanctuary');
       }
+    },
+    sfxSummonCall() {
+      this.playVoice('summonCall', 0.96);
+      [220, 329.63, 440, 659.25, 880].forEach((f, i) => {
+        tone(f, f * 1.03, 1.15, 'triangle', 0.09, i * 0.055);
+        tone(f * 0.5, f * 0.51, 1.2, 'sine', 0.07, i * 0.055);
+      });
+      noiseBurst(0.55, 1400, 0.16, 0.04);
+    },
+    sfxWeaponSkill(tier = 1) {
+      const b = 320 + tier * 95;
+      noiseBurst(0.32, 3200 + tier * 400, 0.24);
+      [b, b * 1.25, b * 1.5, b * 2.0].forEach((f, i) => tone(f, f * 0.88, 0.26, 'sawtooth', 0.08, i * 0.035));
+    },
+    sfxWeaponRankUp() {
+      [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((f, i) => {
+        tone(f, f, i === 5 ? 0.72 : 0.2, 'triangle', 0.11, i * 0.065);
+        tone(f * 0.5, f * 0.5, 0.25, 'sine', 0.07, i * 0.065);
+      });
+    },
+    sfxQuestComplete() {
+      [392, 493.88, 587.33, 783.99, 987.77].forEach((f, i) => tone(f, f, i === 4 ? 0.58 : 0.18, 'triangle', 0.12, i * 0.08));
+    },
+    sfxThunder() {
+      noiseBurst(1.15, 280, 0.28);
+      tone(72, 38, 0.9, 'sawtooth', 0.09);
     },
     sfxChainHit(step = 1) {
       const base = 440 + step * 110;

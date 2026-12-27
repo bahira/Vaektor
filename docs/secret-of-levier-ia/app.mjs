@@ -9,7 +9,7 @@ import { ShaderPass } from '../vendor/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from '../vendor/jsm/postprocessing/OutputPass.js';
 import { initSE3, getBackend, getWasmBytes, getBatchCount, resetBatchCount } from './se3.mjs';
 import { createManaAudio } from './audio.mjs';
-import { buildManaWorld, getZoneName } from './world.mjs';
+import { buildManaWorld, getZoneName, getClimateAt } from './world.mjs';
 import { createManaFX } from './fx.mjs';
 import { createRingMenu } from './ring-menu.mjs';
 import { createStoryManager } from './story.mjs';
@@ -19,6 +19,10 @@ import { OVERWORLD_PORTALS, INTERIOR_DEFS, createInteriorManager } from './inter
 import { createTacticsSystem } from './tactics.mjs';
 import { createMultiplayerSystem } from './multiplayer.mjs';
 import { createMinimap } from './minimap.mjs';
+import { createWeatherSystem } from './weather.mjs';
+import { createSummonSystem, SUMMON_DEFS } from './summons.mjs';
+import { createQuestSystem, MAIN_QUEST_STAGES } from './quests.mjs';
+import { WEAPON_SKINS, WEAPON_SKILLS, WEAPON_PASSIVES, getWeaponRank, getUnlockedSkills } from './weapons.mjs';
 
 const params = new URLSearchParams(location.search);
 const sceneParam = params.get('scene') || '';
@@ -139,6 +143,9 @@ const ring = createRingMenu(scene);
 const tactics = createTacticsSystem(scene);
 const multiplayer = createMultiplayerSystem(scene, './assets/levier-ia/');
 const minimap = createMinimap($('minimapCanvas'));
+const weather = createWeatherSystem(scene);
+const summons = createSummonSystem(scene, './assets/levier-ia/');
+const quests = createQuestSystem();
 
 // State
 const state = {
@@ -258,15 +265,32 @@ const story = createStoryManager({
     if (el) el.textContent = partial;
   },
   onBanter: (beat) => showBanterUI(beat),
-  onObjectiveChange: (obj) => renderObjectiveUI(obj),
+  onObjectiveChange: (obj) => renderObjectiveUI(quests.getTrackedObjective(obj)),
   onBarrierBreak: () => showToast('Barrière Arcanique brisée ! Sanctuaire ouvert', 3.4),
 }, { isTouch: isCoarse });
-renderObjectiveUI(story.getObjective());
+renderObjectiveUI(quests.getTrackedObjective(story.getObjective()));
 
 const combat = createCombatSystem(scene, world, fx, audio, story, './assets/levier-ia/');
 combat.setTacticsHook(tactics);
+combat.setQuestHook(quests);
 combat.setRoomClamp((x, z, r) => interiors.clampPos(x, z, r, combat.hero.dungeonSwitches[0] && combat.hero.dungeonSwitches[1]));
-if (!sceneParam) combat.loadFromStorage();
+
+function syncChestVisuals() {
+  const opened = combat.hero.openedChests || [];
+  world.setChestOpened(opened.includes('main'));
+  for (const ec of world.extraChests || []) {
+    world.setExtraChestOpened(ec.id, opened.includes(ec.id));
+  }
+  interiors.setDungeonChestOpened('dungeon1', Boolean(combat.hero.dungeonChests?.dungeon1 || opened.includes('dungeon1')));
+  interiors.setDungeonChestOpened('dungeon2', Boolean(combat.hero.dungeonChests?.dungeon2 || opened.includes('dungeon2')));
+}
+
+if (params.get('fresh') !== '1' && !['opening', 'prologue', 'victory', 'gameover', 'summon'].includes(sceneParam)) combat.loadFromStorage();
+syncChestVisuals();
+if (combat.hero.tundraCrystalLit && world.tundraCrystal) {
+  world.tundraCrystal.material.emissive.set('#46f5e6');
+  world.tundraCrystal.material.emissiveIntensity = 1.4;
+}
 world.setSSS(state.sss);
 combat.setSSS(state.sss);
 combat.setHitboxes(state.hitboxes);
@@ -324,17 +348,108 @@ function closeGameOverModal() {
   $('gameOverOverlay')?.classList.remove('open');
 }
 
+let prologueFinishing = false;
+function finishPrologue(skipped = false) {
+  if (prologueFinishing) return;
+  prologueFinishing = true;
+  combat.exitPrologueMode();
+  document.body.classList.remove('in-prologue');
+  quests.setMainStage(1);
+  if (interiors.isIndoors()) exitInterior({ x: 0, z: 25.0 });
+  combat.teleportZone('village');
+  syncChestVisuals();
+  combat.saveToStorage();
+  renderObjectiveUI(quests.getTrackedObjective(story.getObjective()));
+  state.camPos.set(0, 5.8, 36.2);
+  state.camLook.set(0, 1.4, 23.0);
+  if (!skipped) {
+    fx.barrierShatter(0, 1.2, 24.5);
+    audio.sfxBarrierShatter();
+    story.triggerPrologueShatter(() => {
+      showToast('Hameau de Levier · Chapitre I (Lv.1)', 2.8);
+    });
+  } else {
+    showToast('Hameau de Levier · Chapitre I (Lv.1)', 2.4);
+    if (!story.state.introPlayed) story.startIntro();
+  }
+  setTimeout(() => { prologueFinishing = false; }, 250);
+}
+
+function startPrologue() {
+  audio.unlock();
+  prologueFinishing = false;
+  state.started = true;
+  applyUIState();
+  document.body.classList.add('in-prologue');
+  enterInterior('prologue');
+  combat.enterPrologueMode();
+  quests.setMainStage(0);
+  renderObjectiveUI(quests.getTrackedObjective(story.getObjective()));
+  showToast("PROLOGUE · Citadelle Céleste d'Éther (Lv.50)", 3.2);
+  story.triggerPrologueIntro();
+}
+
+function triggerSummon(force = false) {
+  if (summons.isActive()) return false;
+  if (!force && combat.hero.summonGauge < 100) {
+    showToast(`Jauge Invocation : ${Math.floor(combat.hero.summonGauge)}/100%`, 1.8);
+    audio.sfxError();
+    return false;
+  }
+  const ld = combat.getLeader();
+  const sId = combat.hero.unlockedSummons.includes(combat.hero.activeSummon) ? combat.hero.activeSummon : 'phoenix';
+  const pool = combat.getActiveEnemies().filter((e) => e.alive);
+  pool.sort((a, b) => Math.hypot(a.x - ld.x, a.z - ld.z) - Math.hypot(b.x - ld.x, b.z - ld.z));
+  const tgt = pool[0] ? { x: pool[0].x, y: pool[0].y, z: pool[0].z } : { x: ld.x, y: ld.y, z: ld.z - 4.0 };
+  combat.hero.summonGauge = 0;
+  closeModals();
+  ring.open(false);
+  updateRingLabel();
+  audio.sfxSummonCall();
+  showToast(`🌟 ${SUMMON_DEFS[sId]?.name || sId} — ${SUMMON_DEFS[sId]?.title || ''} !`, 2.6);
+  return summons.invoke(sId, ld, tgt, {
+    onImpact: (def, cx, cy, cz) => {
+      fx.fireExplosion(cx, cy, cz, 6.2);
+      fx.screenShake(0.65, 0.42);
+      fx.triggerChroma?.(0.015);
+      const dmg = def.dmgBase * (combat.isPrologueMode() ? 2.4 : 1.0);
+      for (const en of combat.getActiveEnemies()) {
+        if (!en.alive) continue;
+        if (Math.hypot(en.x - cx, en.z - cz) < 12.0 + en.radius) {
+          combat.damageRoomEnemy(en, dmg, camera, true, 1.0);
+          if (def.stunSec) en.hitStun = Math.max(en.hitStun || 0, def.stunSec);
+        }
+      }
+      if (def.healPct) {
+        const hAmt = Math.round(combat.hero.maxHp * def.healPct);
+        const mAmt = Math.round(combat.mage.maxHp * def.healPct);
+        combat.hero.hp = Math.min(combat.hero.maxHp, combat.hero.hp + hAmt);
+        combat.mage.hp = Math.min(combat.mage.maxHp, combat.mage.hp + mAmt);
+        fx.healColumn(ld.x, ld.y, ld.z);
+      }
+      if (def.mpRestore) {
+        combat.hero.mp = combat.hero.maxMp;
+        combat.mage.mp = combat.mage.maxMp;
+      }
+      if (def.resetRisk) combat.hero.risk = 0;
+      if (!combat.isPrologueMode()) combat.grantWeaponXp('both', 18, camera);
+    },
+  });
+}
+
 combat.setCallbacks({
   message: (msg) => showToast(msg, 2.8),
-  bossEnter: () => showToast('Vespera · Souveraine du Sanctuaire', 3.0),
+  bossEnter: () => { quests.setMainStage(3); renderObjectiveUI(quests.getTrackedObjective(story.getObjective())); showToast('Vespera · Souveraine du Sanctuaire', 3.0); },
   bossPhase2: () => story.triggerBanter('bossPhase2'),
   orbDestroyed: () => story.triggerBanter('orbBreak'),
   chestOpened: () => story.triggerBanter('chestLoot'),
   onGameOver: () => openGameOverModal(),
-  victory: (rankInfo) => openVictoryModal(rankInfo),
+  onPrologueComplete: () => finishPrologue(false),
+  victory: (rankInfo) => { quests.setMainStage(5); openVictoryModal(rankInfo); },
 });
 
 function getRingAffordability() {
+  const ld = combat.getLeader();
   return {
     fire: combat.mage.mp >= 12,
     heal: combat.mage.mp >= 10,
@@ -346,6 +461,8 @@ function getRingAffordability() {
     elixir: combat.hero.elixir > 0,
     tactic: true,
     weapon: true,
+    skill: (ld.id === 'romain' ? combat.mage.mp : combat.hero.mp) >= 10,
+    summon: combat.hero.summonGauge >= 100,
   };
 }
 
@@ -381,16 +498,18 @@ function enterInterior(id) {
   world.worldGroup.visible = false;
   combat.setRoomMode(id, def.spawn);
   scene.background.set(def.bg);
-  scene.fog = new THREE.FogExp2(def.fog, def.isDungeon ? 0.022 : 0.016);
+  scene.fog = new THREE.FogExp2(def.fog, def.isPrologue ? 0.010 : def.isDungeon ? 0.014 : 0.016);
   sun.color.set(def.sunCol);
   sun.intensity = def.sunInt;
   hemi.color.set(def.hemiSky);
   hemi.groundColor.set(def.hemiGnd);
+  hemi.intensity = def.hemiInt || (def.isDungeon ? 1.85 : 1.35);
   bloom.strength = def.bloom;
   hd2dPass.uniforms.uTintColor.value.set(def.tint);
   hd2dPass.uniforms.uTintMix.value = def.tintMix;
   audio.setEnvironment(def.env);
   audio.sfxDoorPortal();
+  syncChestVisuals();
   fx.portalFlash(def.spawn[0], 0, def.spawn[1], def.sunCol);
   multiplayer.syncAriaRoom(combat.getLeader());
   state.camPos.set(def.spawn[0] * 0.6, 6.2, def.spawn[1] + 9.2);
@@ -404,11 +523,37 @@ function enterInterior(id) {
   return true;
 }
 
+function computeOverworldCamGoal(ld, curClimate, isPortrait) {
+  const inBoss = ld.z < -11.5 && curClimate === 'temperate';
+  const inVillage = ld.z > 21.5 && curClimate === 'temperate';
+  const dist = isPortrait ? (inBoss ? 15.6 : 14.0) : (inBoss ? 13.4 : inVillage ? 11.4 : 11.2);
+  const elev = isPortrait ? 7.6 : (inBoss ? 5.6 : inVillage ? 5.5 : 5.8);
+  const centerBias = Math.max(0, 1 - Math.abs(ld.x) / 18);
+  const camX = ld.x * (1 - 0.12 * centerBias);
+  const lookX = ld.x * (1 - 0.24 * centerBias);
+  return {
+    goalPos: new THREE.Vector3(camX, ld.y + elev, ld.z + dist),
+    goalLook: new THREE.Vector3(lookX, ld.y + (inBoss ? 2.8 : 1.4), ld.z - (inBoss ? 4.4 : 2.0)),
+  };
+}
+
+function snapOverworldCamera() {
+  const ld = combat.getLeader();
+  const isPortrait = window.innerHeight > window.innerWidth;
+  const curClimate = getClimateAt(ld.x, ld.z);
+  const { goalPos, goalLook } = computeOverworldCamGoal(ld, curClimate, isPortrait);
+  state.camPos.copy(goalPos);
+  state.camLook.copy(goalLook);
+  camera.position.copy(goalPos);
+  camera.lookAt(goalLook);
+}
+
 function exitInterior(returnOverride = null) {
   const prev = interiors.exit();
   if (!prev && !returnOverride) return false;
   closeModals();
   closeTactics();
+  document.body.classList.remove('in-prologue');
   world.worldGroup.visible = true;
   scene.background.copy(origBg);
   scene.fog = origFog;
@@ -424,9 +569,7 @@ function exitInterior(returnOverride = null) {
   audio.sfxDoorPortal();
   fx.portalFlash(rp.x, combat.getLeader().y, rp.z, '#5ef5eb');
   multiplayer.syncAriaRoom(combat.getLeader());
-  const ld = combat.getLeader();
-  state.camPos.set(ld.x * 0.88, ld.y + 5.6, ld.z + 11.4);
-  state.camLook.set(ld.x * 0.72, ld.y + 1.4, ld.z - 2.0);
+  snapOverworldCamera();
   state.lastZone = '';
   return true;
 }
@@ -509,6 +652,8 @@ function executeTacticalStrike() {
       part.broken = true;
       en.hitStun = Math.max(en.hitStun || 0, 1.35);
       combat.grantShards(1);
+      combat.grantWeaponXp('both', 22, camera);
+      if (quests.onPartBreak()) { audio.sfxQuestComplete?.(); showToast('Quête annexe prête : Chirurgien Tactique !', 2.8); }
       fx.partBreakBurst(en.x, en.y, en.z);
       audio.sfxPartBreak();
       story.triggerBanter('partBreak');
@@ -550,11 +695,11 @@ function tryTriggerChainHit() {
   return true;
 }
 
-// --- 4 Glass-Obsidian RPG Modals ---
+// --- 6 Glass-Obsidian RPG Modals (Arsenal, Quests, Map, Co-op, Forge, Inn) ---
 function closeModals() {
   state.activeModal = null;
   document.body.classList.remove('modal-open');
-  ['forgeModal', 'innModal', 'mapModal', 'coopModal'].forEach((id) => $(id)?.classList.remove('open'));
+  ['forgeModal', 'innModal', 'mapModal', 'coopModal', 'arsenalModal', 'questsModal'].forEach((id) => $(id)?.classList.remove('open'));
 }
 
 function renderForgeModal() {
@@ -576,7 +721,10 @@ function renderForgeModal() {
     btn.addEventListener('click', () => {
       const res = combat.upgradeWeapon(i);
       showToast(res.msg, 2.2);
-      if (res.ok) combat.saveToStorage();
+      if (res.ok) {
+        if (quests.onForge()) { audio.sfxQuestComplete?.(); showToast('Quête annexe prête : Trempe du Fondateur !', 2.8); }
+        combat.saveToStorage();
+      }
       renderForgeModal();
     });
     card.appendChild(btn);
@@ -597,7 +745,10 @@ function renderForgeModal() {
   aBtn.addEventListener('click', () => {
     const res = combat.craftArmor();
     showToast(res.msg, 2.4);
-    if (res.ok) combat.saveToStorage();
+    if (res.ok) {
+      if (quests.onForge()) { audio.sfxQuestComplete?.(); showToast('Quête annexe prête : Trempe du Fondateur !', 2.8); }
+      combat.saveToStorage();
+    }
     renderForgeModal();
   });
   aCard.appendChild(aBtn);
@@ -676,6 +827,175 @@ function renderInnModal() {
   });
 }
 
+function renderArsenalModal() {
+  const h = combat.hero;
+  const isPro = combat.isPrologueMode();
+  const wrap = $('arsenalWeapons');
+  wrap.innerHTML = '';
+  [
+    { key: 'yoann', title: '⚔ Yoann · Lame Levier', wxp: h.yoannWxp, skin: h.yoannSkin, skillIdx: h.yoannSkillIdx },
+    { key: 'romain', title: '✦ Romain · Sceptre XENO', wxp: h.romainWxp, skin: h.romainSkin, skillIdx: h.romainSkillIdx },
+  ].forEach((row) => {
+    const rk = getWeaponRank(isPro ? 600 : row.wxp);
+    const card = document.createElement('div');
+    card.className = 'rm-card';
+    card.innerHTML = `<strong>${row.title} — Maîtrise Lv.${rk.rank}/5</strong><span>WXP : ${rk.wxp}${rk.isMax ? ' (MAX)' : `/${rk.nextMin}`} (${rk.pct}%)</span><div class="ars-bar"><div style="width:${rk.pct}%"></div></div>`;
+
+    const skinSec = document.createElement('div');
+    skinSec.className = 'rm-row';
+    skinSec.style.marginTop = '4px';
+    WEAPON_SKINS.forEach((sk) => {
+      const locked = rk.rank < sk.reqRank && !isPro;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `rm-btn${row.skin === sk.id ? ' active' : ''}`;
+      b.disabled = locked;
+      b.innerHTML = `<span class="swatch" style="background:${sk.blade}"></span>${sk.name}${locked ? ` (Lv.${sk.reqRank})` : ''}`;
+      b.addEventListener('click', () => {
+        if (combat.setWeaponSkin(row.key, sk.id)) {
+          combat.saveToStorage();
+          showToast(`Apparence : ${sk.name}`, 1.8);
+          renderArsenalModal();
+        }
+      });
+      skinSec.appendChild(b);
+    });
+    card.appendChild(skinSec);
+
+    const skillSec = document.createElement('div');
+    skillSec.className = 'rm-row';
+    skillSec.style.marginTop = '6px';
+    (WEAPON_SKILLS[row.key] || []).forEach((sk, idx) => {
+      const locked = rk.rank < sk.reqRank && !isPro;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `rm-btn${row.skillIdx === idx ? ' active' : ''}`;
+      b.disabled = locked;
+      b.textContent = locked ? `🔒 ${sk.name} (Lv.${sk.reqRank})` : `⚡ ${sk.name} (${sk.mp} PM)`;
+      b.title = sk.desc;
+      b.addEventListener('click', () => {
+        if (combat.selectWeaponSkill(row.key, idx)) {
+          combat.saveToStorage();
+          showToast(`Skill actif [1] : ${sk.name}`, 1.8);
+          renderArsenalModal();
+        }
+      });
+      skillSec.appendChild(b);
+    });
+    card.appendChild(skillSec);
+
+    const pDiv = document.createElement('div');
+    pDiv.className = 'ars-passives';
+    (WEAPON_PASSIVES[row.key] || []).forEach((p) => {
+      const t = document.createElement('span');
+      t.className = `ars-tag${p.rank <= rk.rank ? '' : ' lock'}`;
+      t.textContent = `${p.rank <= rk.rank ? '✓' : '🔒'} Lv.${p.rank} ${p.name}`;
+      t.title = p.desc;
+      pDiv.appendChild(t);
+    });
+    card.appendChild(pDiv);
+    wrap.appendChild(card);
+  });
+
+  const sWrap = $('arsenalSummons');
+  sWrap.innerHTML = '';
+  Object.values(SUMMON_DEFS).forEach((def) => {
+    const unlocked = h.unlockedSummons.includes(def.id) || isPro;
+    const card = document.createElement('div');
+    card.className = 'rm-card';
+    card.innerHTML = `<strong>${def.name}</strong><span>${unlocked ? def.desc : 'À débloquer via quêtes / boss'}</span>`;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `rm-btn${h.activeSummon === def.id ? ' active' : ''}`;
+    b.disabled = !unlocked;
+    b.textContent = h.activeSummon === def.id ? 'Équipé ✓' : unlocked ? 'Choisir' : 'Verrouillé';
+    b.addEventListener('click', () => {
+      h.activeSummon = def.id;
+      audio.sfxRingSnap();
+      combat.saveToStorage();
+      renderArsenalModal();
+    });
+    card.appendChild(b);
+    sWrap.appendChild(card);
+  });
+  const gPct = Math.floor(h.summonGauge);
+  $('arsenalGaugeTxt').textContent = `Jauge Invocation : ${gPct}%`;
+  const invBtn = $('btnArsenalInvoke');
+  if (invBtn) {
+    invBtn.disabled = gPct < 100 || summons.isActive();
+    invBtn.textContent = gPct >= 100 ? '🌟 Invoquer !' : `Jauge ${gPct}%`;
+  }
+}
+
+function renderQuestsModal() {
+  const trackedId = quests.getTrackedId();
+  const mWrap = $('questsMain');
+  mWrap.innerHTML = '';
+  MAIN_QUEST_STAGES.forEach((st, idx) => {
+    const cur = quests.getMainStage();
+    const isCur = cur.id === st.id;
+    const done = MAIN_QUEST_STAGES.indexOf(cur) > idx;
+    const c = document.createElement('div');
+    c.className = `q-card${done ? ' done' : isCur ? ' active' : ''}`;
+    c.innerHTML = `<div class="q-info"><strong>${done ? '✓ ' : isCur ? '▸ ' : ''}${st.act} · ${st.title}</strong><span>${st.text}</span></div>`;
+    if (isCur) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `rm-btn${trackedId === 'main' ? ' active' : ''}`;
+      b.textContent = trackedId === 'main' ? 'Suivie ✓' : 'Suivre';
+      b.addEventListener('click', () => { quests.trackQuest('main'); renderObjectiveUI(quests.getTrackedObjective(story.getObjective())); renderQuestsModal(); });
+      c.appendChild(b);
+    }
+    mWrap.appendChild(c);
+  });
+
+  const sWrap = $('questsSide');
+  sWrap.innerHTML = '';
+  quests.getSideQuests().forEach((sq) => {
+    const c = document.createElement('div');
+    c.className = `q-card${sq.claimed ? ' done' : trackedId === sq.id ? ' active' : ''}`;
+    c.innerHTML = `<div class="q-info"><strong>${sq.claimed ? '✓ ' : ''}${sq.title} (${sq.prog}/${sq.need})</strong><span>${sq.desc} · +${sq.rewardGold}G, +${sq.rewardShards} Éclats, +${sq.rewardWxp} WXP${sq.unlockSummon ? ' · Léviathan-XENO' : ''}</span></div>`;
+    const btns = document.createElement('div');
+    btns.className = 'q-btns';
+    if (!sq.claimed) {
+      if (sq.done) {
+        const cb = document.createElement('button');
+        cb.type = 'button';
+        cb.className = 'rm-btn primary';
+        cb.textContent = 'Réclamer';
+        cb.addEventListener('click', () => {
+          const reward = quests.claimSideQuest(sq.id);
+          if (reward) {
+            combat.grantGold(reward.rewardGold);
+            combat.grantShards(reward.rewardShards);
+            combat.grantWeaponXp('both', reward.rewardWxp, camera);
+            if (reward.unlockSummon) combat.unlockSummon(reward.unlockSummon);
+            audio.sfxQuestComplete?.();
+            combat.saveToStorage();
+            showToast(`Quête validée : ${reward.title} !`, 2.8);
+            renderObjectiveUI(quests.getTrackedObjective(story.getObjective()));
+            renderQuestsModal();
+          }
+        });
+        btns.appendChild(cb);
+      } else {
+        const tb = document.createElement('button');
+        tb.type = 'button';
+        tb.className = `rm-btn${trackedId === sq.id ? ' active' : ''}`;
+        tb.textContent = trackedId === sq.id ? 'Suivie ✓' : 'Suivre';
+        tb.addEventListener('click', () => {
+          quests.trackQuest(sq.id);
+          renderObjectiveUI(quests.getTrackedObjective(story.getObjective()));
+          renderQuestsModal();
+        });
+        btns.appendChild(tb);
+      }
+    }
+    c.appendChild(btns);
+    sWrap.appendChild(c);
+  });
+}
+
 function renderMapModal() {
   const h = combat.hero;
   const ovWrap = $('mapOverworld');
@@ -685,15 +1005,21 @@ function renderMapModal() {
     ['bridge', 'Pont'],
     ['ruins', 'Ruines'],
     ['boss', 'Sanctuaire'],
+    ['desert', "Désert d'Ocre"],
+    ['tundra', 'Toundra Boréale'],
+    ['volcano', 'Caldeira'],
+    ['storm', 'Tempêtes'],
   ].forEach(([id, label]) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'rm-btn';
     b.textContent = label;
     b.addEventListener('click', () => {
+      if (combat.isPrologueMode()) combat.exitPrologueMode();
       if (interiors.isIndoors()) exitInterior();
       closeModals();
       combat.teleportZone(id);
+      snapOverworldCamera();
       if (id === 'boss') { story.state.bossIntroPlayed = true; story.skipDialogue(); }
       showToast(`Voyage : ${label}`, 2.0);
     });
@@ -709,12 +1035,19 @@ function renderMapModal() {
     ['dungeon1', 'Catacombes I'],
     ['dungeon2', 'Catacombes II'],
     ['dungeon3', 'Archonte III'],
+    ['prologue', 'Prologue Lv.50'],
   ].forEach(([id, label]) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = `rm-btn${interiors.getActiveId() === id ? ' active' : ''}`;
     b.textContent = label;
-    b.addEventListener('click', () => enterInterior(id));
+    b.addEventListener('click', () => {
+      if (id === 'prologue') startPrologue();
+      else {
+        if (combat.isPrologueMode()) combat.exitPrologueMode();
+        enterInterior(id);
+      }
+    });
     inWrap.appendChild(b);
   });
 
@@ -722,7 +1055,7 @@ function renderMapModal() {
   beWrap.innerHTML = '';
   [
     ['rabite', 'Lapynx'],
-    ['golem', 'Golem de Mousse'],
+    ['golem', 'Golem'],
     ['wraith', 'Spectre Runique'],
     ['boss', 'Vespera'],
     ['archon', "Archonte d'Obsidienne"],
@@ -732,7 +1065,7 @@ function renderMapModal() {
     c.innerHTML = `<strong>${label}</strong><span>Vaincus : ${h.bestiary[k] || 0}</span>`;
     beWrap.appendChild(c);
   });
-  $('mapStatus').textContent = `${h.discoveredZones.size} zones découvertes · ${h.dungeonCleared ? 'Catacombes conquises ✓' : 'Catacombes en cours'}`;
+  $('mapStatus').textContent = `${h.discoveredZones.size} zones · ${(h.openedChests || []).length} coffres ouverts · ${h.dungeonCleared ? 'Catacombes conquises ✓' : 'Catacombes en cours'}`;
 }
 
 function renderCoopModal() {
@@ -752,7 +1085,14 @@ function openModal(kind) {
   updateRingLabel();
   closeModals();
   clearAllInputs();
-  const map = { forge: ['forgeModal', renderForgeModal], inn: ['innModal', renderInnModal], map: ['mapModal', renderMapModal], coop: ['coopModal', renderCoopModal] };
+  const map = {
+    forge: ['forgeModal', renderForgeModal],
+    inn: ['innModal', renderInnModal],
+    map: ['mapModal', renderMapModal],
+    coop: ['coopModal', renderCoopModal],
+    arsenal: ['arsenalModal', renderArsenalModal],
+    quests: ['questsModal', renderQuestsModal],
+  };
   const entry = map[kind];
   if (!entry) return false;
   state.activeModal = kind;
@@ -825,7 +1165,8 @@ function getActivePromptInfo(isTouch = false) {
           label: isTouch ? 'Ouvrir Coffre Runique' : '[E] Ouvrir Coffre Runique',
           shortTag: 'COFFRE',
           action: () => {
-            combat.hero.dungeonChests.dungeon1 = true;
+            combat.markChestOpened('dungeon1');
+            interiors.setDungeonChestOpened('dungeon1', true);
             combat.grantGold(160); combat.grantShards(2); combat.hero.elixir++;
             audio.sfxChest();
             fx.levelUpPillar(6.4, 0, -6.4);
@@ -857,7 +1198,8 @@ function getActivePromptInfo(isTouch = false) {
           label: isTouch ? 'Ouvrir Coffre Abyssal' : '[E] Coffre Abyssal',
           shortTag: 'COFFRE',
           action: () => {
-            combat.hero.dungeonChests.dungeon2 = true;
+            combat.markChestOpened('dungeon2');
+            interiors.setDungeonChestOpened('dungeon2', true);
             combat.grantGold(220); combat.grantShards(2); combat.hero.veraRoot += 2;
             audio.sfxChest();
             fx.levelUpPillar(-7.0, 0, -7.2);
@@ -889,18 +1231,43 @@ function getActivePromptInfo(isTouch = false) {
           label: isTouch ? `Ouvrir ${ec.label}` : `[E] Ouvrir ${ec.label}`,
           shortTag: 'COFFRE',
           action: () => {
-            ec.opened = true;
+            world.setExtraChestOpened(ec.id, true);
+            combat.markChestOpened(ec.id);
             combat.grantGold(ec.gold); combat.grantShards(ec.shards);
+            combat.grantWeaponXp('both', 18, camera);
+            if (quests.onChest(ec.id)) {
+              audio.sfxQuestComplete?.();
+              showToast(`${ec.label} : Quête annexe prête !`, 2.8);
+            } else {
+              showToast(`${ec.label} : +${ec.gold} Or, +${ec.shards} Éclats !`, 2.6);
+            }
             audio.sfxChest();
             fx.levelUpPillar(ec.x, ld.y, ec.z);
-            if (ec.ent?.mat?.uniforms?.uAuraStrength) ec.ent.mat.uniforms.uAuraStrength.value = 0;
-            showToast(`${ec.label} : +${ec.gold} Or, +${ec.shards} Éclats !`, 2.6);
             combat.saveToStorage();
             return true;
           },
         };
       }
     }
+  }
+  // Tundra Boreal Crystal (unlocks Léviathan-XENO!)
+  if (!combat.hero.tundraCrystalLit && world.tundraCrystal && Math.hypot(ld.x + 34.0, ld.z + 14.0) < 3.8) {
+    return {
+      label: isTouch ? 'Éveiller Cristal Boréal' : '[E] Éveiller Cristal Boréal',
+      shortTag: 'CRISTAL',
+      action: () => {
+        combat.hero.tundraCrystalLit = true;
+        world.tundraCrystal.material.emissive.set('#46f5e6');
+        world.tundraCrystal.material.emissiveIntensity = 1.4;
+        quests.onTundraCrystal();
+        combat.unlockSummon('leviathan');
+        audio.sfxSealActivate();
+        fx.levelUpPillar(-34.0, ld.y, -14.0);
+        showToast('Cristal Boréal éveillé ! Léviathan-XENO débloqué !', 3.2);
+        combat.saveToStorage();
+        return true;
+      },
+    };
   }
   // Fast-travel camp crystal
   if (world.campCrystal && Math.hypot(ld.x - 19.0, ld.z - 21.5) < 3.0) {
@@ -950,27 +1317,61 @@ if (sceneParam === 'opening') {
   }
 } else if (sceneParam === 'village' || sceneParam === 'meadow') {
   combat.teleportZone('village');
+  snapOverworldCamera();
   story.startIntro();
 } else if (sceneParam === 'bridge') {
   combat.teleportZone('bridge');
+  snapOverworldCamera();
   story.state.introPlayed = true;
 } else if (sceneParam === 'ruins') {
   combat.teleportZone('ruins');
+  snapOverworldCamera();
   story.state.introPlayed = true;
   story.state.elderTalked = true;
-  renderObjectiveUI(story.getObjective());
+  renderObjectiveUI(quests.getTrackedObjective(story.getObjective()));
+} else if (['desert', 'tundra', 'volcano', 'storm'].includes(sceneParam)) {
+  combat.teleportZone(sceneParam);
+  snapOverworldCamera();
+  story.state.introPlayed = true;
+  renderObjectiveUI(quests.getTrackedObjective(story.getObjective()));
+} else if (sceneParam === 'prologue') {
+  story.state.introPlayed = true;
+  startPrologue();
+  story.skipDialogue();
+} else if (sceneParam === 'arsenal') {
+  combat.teleportZone('village');
+  snapOverworldCamera();
+  story.state.introPlayed = true;
+  openModal('arsenal');
+} else if (sceneParam === 'quests') {
+  combat.teleportZone('village');
+  snapOverworldCamera();
+  story.state.introPlayed = true;
+  openModal('quests');
+} else if (sceneParam === 'summon') {
+  combat.teleportZone('boss');
+  snapOverworldCamera();
+  story.state.introPlayed = true;
+  story.state.bossIntroPlayed = true;
+  combat.hero.activeSummon = 'valkyrie';
+  combat.hero.unlockedSummons = ['phoenix', 'leviathan', 'valkyrie'];
+  combat.hero.summonGauge = 100;
+  triggerSummon(true);
 } else if (sceneParam === 'boss') {
   combat.teleportZone('boss');
+  snapOverworldCamera();
   story.state.introPlayed = true;
   story.state.bossIntroPlayed = true;
   renderObjectiveUI(story.getObjective());
 } else if (sceneParam === 'ring') {
   combat.teleportZone('ruins');
+  snapOverworldCamera();
   story.state.introPlayed = true;
   ring.open(true);
   updateRingLabel();
 } else if (sceneParam === 'victory') {
   combat.teleportZone('boss');
+  snapOverworldCamera();
   story.state.introPlayed = true;
   story.state.bossIntroPlayed = true;
   story.state.act = 4;
@@ -978,11 +1379,13 @@ if (sceneParam === 'opening') {
   openVictoryModal(story.computeRank(12, 3));
 } else if (sceneParam === 'gameover') {
   combat.teleportZone('boss');
+  snapOverworldCamera();
   story.state.introPlayed = true;
   story.state.bossIntroPlayed = true;
   combat.setGameOverDemo();
 } else if (sceneParam === 'gameplay') {
   combat.teleportZone('village');
+  snapOverworldCamera();
   story.state.introPlayed = true;
   if (coopParam === 'join') showToast('Co-op multi-onglet connecté !', 2.4);
 } else if (['forge', 'inn', 'archives', 'dungeon1', 'dungeon2', 'dungeon3'].includes(sceneParam)) {
@@ -1017,8 +1420,13 @@ function startGame(skipOpening = false) {
   if (!story.state.introPlayed) story.startIntro();
 }
 
-$('btnStart').addEventListener('click', () => startGame(false));
+$('btnStart').addEventListener('click', () => {
+  if (!story.state.introPlayed && !sceneParam && !combat.hero.prologueDone) startPrologue();
+  else startGame(false);
+});
+$('btnOpening')?.addEventListener('click', () => startGame(false));
 $('btnSkipIntro')?.addEventListener('click', () => startGame(true));
+$('btnSkipPrologue')?.addEventListener('click', () => finishPrologue(true));
 $('btnCutsceneSkip')?.addEventListener('click', () => { audio.unlock(); cutscene.skip(); });
 $('btnReplayOpening')?.addEventListener('click', () => {
   audio.unlock();
@@ -1029,7 +1437,10 @@ $('btnReplayOpening')?.addEventListener('click', () => {
 });
 $('btnRestart')?.addEventListener('click', () => {
   closeGameOverModal();
+  document.body.classList.remove('in-prologue');
   combat.restart();
+  syncChestVisuals();
+  renderObjectiveUI(quests.getTrackedObjective(story.getObjective()));
   state.totalSe3 = 0;
   state.freeExplore = false;
   $('victoryOverlay')?.classList.remove('open');
@@ -1049,7 +1460,10 @@ $('btnRetryZone')?.addEventListener('click', () => {
 $('btnRetryAll')?.addEventListener('click', () => {
   audio.unlock();
   closeGameOverModal();
+  document.body.classList.remove('in-prologue');
   combat.restart();
+  syncChestVisuals();
+  renderObjectiveUI(quests.getTrackedObjective(story.getObjective()));
   state.totalSe3 = 0;
   state.freeExplore = false;
   showToast('Nouvelle partie · Chapitre I', 2.4);
@@ -1087,6 +1501,35 @@ $('cardRomain')?.addEventListener('click', () => {
 });
 
 // Utility buttons
+$('btnMenuMobile')?.addEventListener('click', () => {
+  audio.unlock();
+  if (!state.started) startGame(true);
+  state.activeModal ? closeModals() : openModal('arsenal');
+});
+$('btnArsenal')?.addEventListener('click', () => {
+  audio.unlock();
+  if (!state.started) startGame(true);
+  state.activeModal === 'arsenal' ? closeModals() : openModal('arsenal');
+});
+$('btnQuests')?.addEventListener('click', () => {
+  audio.unlock();
+  if (!state.started) startGame(true);
+  state.activeModal === 'quests' ? closeModals() : openModal('quests');
+});
+$('questBox')?.addEventListener('click', () => {
+  audio.unlock();
+  if (!state.started || cutscene.isActive()) return;
+  state.activeModal === 'quests' ? closeModals() : openModal('quests');
+});
+$('btnSkill')?.addEventListener('click', () => {
+  audio.unlock();
+  if (!cutscene.isActive() && !isOverlayBlocking() && !story.isDialogueOpen() && !ring.isOpen()) combat.castWeaponSkill(camera);
+});
+$('btnSummon')?.addEventListener('click', () => {
+  audio.unlock();
+  if (!cutscene.isActive() && !isOverlayBlocking() && !story.isDialogueOpen()) triggerSummon(false);
+});
+$('btnArsenalInvoke')?.addEventListener('click', () => { audio.unlock(); triggerSummon(false); });
 $('btnMap')?.addEventListener('click', () => {
   audio.unlock();
   if (!state.started) startGame(true);
@@ -1119,7 +1562,13 @@ $('tactStrike')?.addEventListener('click', () => { audio.unlock(); executeTactic
 
 // Modal controls
 document.querySelectorAll('[data-close-modal]').forEach((el) => el.addEventListener('click', closeModals));
-['forgeModal', 'innModal', 'mapModal', 'coopModal'].forEach((id) => {
+document.querySelectorAll('[data-open-modal]').forEach((el) => {
+  el.addEventListener('click', () => {
+    audio.unlock();
+    openModal(el.getAttribute('data-open-modal'));
+  });
+});
+['forgeModal', 'innModal', 'mapModal', 'coopModal', 'arsenalModal', 'questsModal'].forEach((id) => {
   $(id)?.addEventListener('click', (e) => { if (e.target.id === id) closeModals(); });
 });
 $('btnInnRest')?.addEventListener('click', () => {
@@ -1221,7 +1670,12 @@ $('btnHud').addEventListener('click', () => {
 // Ring bar click controls
 function tryCastSelectedRing() {
   const it = ring.getSelected();
-  if (combat.castSpell(it.id, camera)) {
+  const ok = it.id === 'skill'
+    ? combat.castWeaponSkill(camera)
+    : it.id === 'summon'
+      ? triggerSummon(false)
+      : combat.castSpell(it.id, camera);
+  if (ok) {
     audio.sfxRingSelect();
     ring.open(false);
     updateRingLabel();
@@ -1352,6 +1806,10 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyC') { combat.swapLeader(camera); }
   else if (e.code === 'KeyE') { performInteract(); }
   else if (e.code === 'KeyM') { openModal('map'); }
+  else if (e.code === 'KeyU') { openModal('arsenal'); }
+  else if (e.code === 'KeyL') { openModal('quests'); }
+  else if (e.code === 'Digit1') { combat.castWeaponSkill(camera); }
+  else if (e.code === 'KeyG') { triggerSummon(false); }
   else if (e.code === 'KeyV' || e.code === 'KeyT') { openTactics(); }
   else if (e.code === 'KeyH') { state.hitboxes = !state.hitboxes; combat.setHitboxes(state.hitboxes); applyUIState(); }
 });
@@ -1434,6 +1892,11 @@ $('mParry')?.addEventListener('pointerdown', (e) => {
   if (cutscene.isActive() || isOverlayBlocking() || story.isDialogueOpen() || ring.isOpen()) return;
   audio.unlock(); parryQueued = true;
 });
+$('mSkill')?.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (cutscene.isActive() || isOverlayBlocking() || story.isDialogueOpen() || ring.isOpen()) return;
+  audio.unlock(); combat.castWeaponSkill(camera);
+});
 $('mRing')?.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   if (cutscene.isActive() || isOverlayBlocking() || story.isDialogueOpen()) return;
@@ -1507,6 +1970,41 @@ function updateHUD() {
     mStFill.classList.toggle('ready', m.stamina >= 99);
   }
 
+  // Evolving Weapon Mastery Rank badges & WXP progress bars
+  const isPro = combat.isPrologueMode();
+  const yRk = getWeaponRank(isPro ? 600 : h.yoannWxp);
+  const rRk = getWeaponRank(isPro ? 600 : h.romainWxp);
+  if ($('yoannRank')) $('yoannRank').textContent = `M.${yRk.rank}`;
+  if ($('romainRank')) $('romainRank').textContent = `M.${rRk.rank}`;
+  if ($('yoannWxpFill')) $('yoannWxpFill').style.width = `${yRk.pct}%`;
+  if ($('romainWxpFill')) $('romainWxpFill').style.width = `${rRk.pct}%`;
+
+  // Climate Pill & Weapon Skill / Summon Quick Action Strip
+  const activeDef = interiors.getActive();
+  const curClimate = activeDef?.id === 'prologue' ? 'citadel' : activeDef ? 'temperate' : getClimateAt(ld.x, ld.z);
+  const clEl = $('climatePill');
+  if (clEl) {
+    const clMap = {
+      temperate: '🌿 Tempéré', desert: '☀ Désert', tundra: '❄ Toundra',
+      volcano: '🌋 Caldeira', storm: '⛈ Tempêtes', citadel: '✨ Citadelle',
+    };
+    clEl.textContent = clMap[curClimate] || '🌿 Tempéré';
+    clEl.className = curClimate === 'temperate' ? '' : curClimate;
+  }
+  const btnSk = $('btnSkill');
+  if (btnSk) {
+    const sKey = ld.id === 'romain' ? 'romain' : 'yoann';
+    const skIdx = ld.id === 'romain' ? h.romainSkillIdx : h.yoannSkillIdx;
+    const sk = (WEAPON_SKILLS[sKey] || [])[skIdx] || WEAPON_SKILLS[sKey][0];
+    btnSk.textContent = sk ? `⚡ ${sk.name.split(' ')[0]} [1] · ${sk.mp}` : '⚡ SKILL [1]';
+  }
+  const btnSum = $('btnSummon');
+  if (btnSum) {
+    const gPct = Math.floor(h.summonGauge);
+    btnSum.classList.toggle('ready', gPct >= 100 && !summons.isActive());
+    btnSum.textContent = gPct >= 100 ? '🌟 INVOQUER [G] !' : `🌟 INVOQUER [G] · ${gPct}%`;
+  }
+
   // Mobile radial stamina / charge ring around ATK button
   const atkRing = $('mAtkRingFill');
   if (atkRing) {
@@ -1561,16 +2059,17 @@ function updateHUD() {
     if (mUse) { mUse.textContent = 'ACT'; mUse.classList.remove('ready'); }
   }
 
-  // Boss HP Bar (overworld Vespera OR Catacombs Floor 3 Obsidian Archon)
-  const activeDef = interiors.getActive();
-  const archon = activeDef?.id === 'dungeon3' ? combat.roomEnemies.find((e) => e.isArchon && e.alive) : null;
+  // Boss HP Bar (overworld Vespera, Catacombs Floor 3 Obsidian Archon, OR Prologue Archonte Prime)
+  const archon = (activeDef?.id === 'dungeon3' || activeDef?.id === 'prologue')
+    ? combat.roomEnemies.find((e) => e.isArchon && e.alive)
+    : null;
   const showVespera = !activeDef && combat.boss && combat.boss.alive && ld.z < -10.5 && story.isBarrierOpen();
   const showBoss = Boolean(showVespera || archon);
   $('bossBar').classList.toggle('show', showBoss);
   document.body.classList.toggle('boss-active', showBoss);
   if (archon) {
     const bn = document.querySelector('#bossBar .boss-name');
-    if (bn) bn.textContent = "L'Archonte d'Obsidienne · Catacombes III";
+    if (bn) bn.textContent = archon.isArchonPrime ? 'Archonte Prime · Citadelle Céleste (Lv.50)' : "L'Archonte d'Obsidienne · Catacombes III";
     $('bossHpFill').style.width = `${Math.max(0, (archon.hp / archon.maxHp) * 100)}%`;
   } else if (showVespera) {
     const bn = document.querySelector('#bossBar .boss-name');
@@ -1607,6 +2106,15 @@ window.__levier = {
     location: interiors.getActiveId() || 'overworld',
     dungeonFloor: interiors.getActive()?.floor || 0,
     zone: interiors.getActive()?.name || getZoneName(combat.getLeader().z, combat.getLeader().x),
+    climate: interiors.getActiveId() === 'prologue' ? 'citadel' : interiors.isIndoors() ? 'temperate' : getClimateAt(combat.getLeader().x, combat.getLeader().z),
+    prologueMode: combat.isPrologueMode(),
+    summonGauge: Math.round(combat.hero.summonGauge),
+    summonActive: summons.isActive(),
+    unlockedSummons: combat.hero.unlockedSummons.slice(),
+    openedChests: (combat.hero.openedChests || []).slice(),
+    mainChestTex: world.chestEnt.mat.uniforms.uMap.value?.source?.data?.src || '',
+    yoannRank: getWeaponRank(combat.hero.yoannWxp).rank,
+    romainRank: getWeaponRank(combat.hero.romainWxp).rank,
     risk: combat.hero.risk,
     styleRank: tactics.getStyleRank().rank,
     gold: combat.hero.gold,
@@ -1660,6 +2168,7 @@ window.__levier = {
     state.started = true;
     applyUIState();
     combat.teleportZone(z);
+    snapOverworldCamera();
     if (z === 'boss') {
       story.state.bossIntroPlayed = true;
       story.skipDialogue();
@@ -1706,18 +2215,63 @@ window.__levier = {
     story.state.elapsed = Math.max(story.state.elapsed, 94);
     openVictoryModal(story.computeRank(Math.max(8, combat.getCombo().maxCombo), combat.hero.lv));
   },
+  startPrologue: () => startPrologue(),
+  finishPrologue: (skip = true) => finishPrologue(skip),
+  castWeaponSkill: () => combat.castWeaponSkill(camera),
+  triggerSummon: (force = true) => triggerSummon(force),
+  selectSummon: (id) => {
+    combat.hero.activeSummon = id;
+    if (!combat.hero.unlockedSummons.includes(id)) combat.hero.unlockedSummons.push(id);
+  },
+  grantWeaponXp: (who = 'both', amt = 100) => combat.grantWeaponXp(who, amt, camera),
+  setWeaponSkin: (who, id) => combat.setWeaponSkin(who, id),
+  openChestDemo: (id = 'main') => {
+    if (id === 'main') {
+      world.setChestOpened(true);
+      combat.markChestOpened('main');
+      combat.grantGold(250);
+    } else if (id === 'dungeon1' || id === 'dungeon2') {
+      combat.markChestOpened(id);
+      interiors.setDungeonChestOpened(id, true);
+      combat.grantGold(160);
+    } else {
+      world.setExtraChestOpened(id, true);
+      combat.markChestOpened(id);
+      quests.onChest(id);
+      combat.grantGold(240);
+    }
+    combat.saveToStorage();
+    return combat.hero.openedChests.slice();
+  },
+  teleportClimate: (c) => {
+    if (combat.isPrologueMode()) combat.exitPrologueMode();
+    if (interiors.isIndoors()) exitInterior();
+    state.started = true;
+    applyUIState();
+    combat.teleportZone(c);
+    renderObjectiveUI(quests.getTrackedObjective(story.getObjective()));
+  },
   restart: () => {
     closeGameOverModal();
     closeModals();
     closeTactics();
+    document.body.classList.remove('in-prologue');
     if (interiors.isIndoors()) exitInterior();
     $('victoryOverlay')?.classList.remove('open');
     combat.restart();
+    syncChestVisuals();
+    renderObjectiveUI(quests.getTrackedObjective(story.getObjective()));
     tactics.reset();
     state.totalSe3 = 0;
   },
 };
 window.__mana = window.__levier;
+
+// Climate atmosphere grading tints
+const tintDesert = new THREE.Color('#8a5a18');
+const tintTundra = new THREE.Color('#2d6b8a');
+const tintVolcano = new THREE.Color('#8a2810');
+const tintStorm = new THREE.Color('#20345c');
 
 // Main Loop
 let lastT = performance.now();
@@ -1756,7 +2310,8 @@ function loop(now) {
   const dlgOpen = story.isDialogueOpen();
   const ringOpen = ring.isOpen();
   const tactOpen = tactics.isOpen();
-  const timeScale = ringOpen || tactOpen ? 0.08 : dlgOpen || state.activeModal ? 0.16 : combat.isGameOver() ? 0.12 : 1.0;
+  const sumActive = summons.isActive();
+  const timeScale = sumActive ? 0.14 : ringOpen || tactOpen ? 0.08 : dlgOpen || state.activeModal ? 0.16 : combat.isGameOver() ? 0.12 : 1.0;
   const dt = rawDt * timeScale;
   state.time += dt;
 
@@ -1769,7 +2324,7 @@ function loop(now) {
   if (keys.KeyW || (!p2Active && keys.ArrowUp)) mz -= 1;
   if (keys.KeyS || (!p2Active && keys.ArrowDown)) mz += 1;
 
-  const active = state.started && !csActive && !ringOpen && !dlgOpen && !isOverlayBlocking();
+  const active = state.started && !csActive && !sumActive && !ringOpen && !dlgOpen && !isOverlayBlocking();
   const holdAtk = active && (Boolean(keys.Space) || Boolean(keys.KeyJ) || atkHoldBtn);
   const p2Input = active ? multiplayer.pollLocal2P(keys) : null;
   combat.update(state.time, active ? dt : dt * 0.25, active ? mx : 0, active ? mz : 0, holdAtk, active && dodgeQueued, active && parryQueued, camera, active, p2Input);
@@ -1780,6 +2335,8 @@ function loop(now) {
   const ld = combat.getLeader();
   const activeDef = interiors.getActive();
   const gateOpen = combat.hero.dungeonSwitches[0] && combat.hero.dungeonSwitches[1];
+  const curClimate = activeDef?.id === 'prologue' ? 'citadel' : activeDef ? 'temperate' : getClimateAt(ld.x, ld.z);
+  const trackedObj = quests.getTrackedObjective(story.getObjective());
 
   if (activeDef) {
     interiors.update(state.time, dt, camera.position, combat.hero.dungeonSwitches, gateOpen);
@@ -1816,10 +2373,11 @@ function loop(now) {
       }
     }
   } else {
-    const obj = story.getObjective();
-    world.update(state.time, rawDt * (ringOpen || tactOpen ? 0.25 : 1.0), camera.position, ld, obj?.target, state.started && !csActive && !dlgOpen && !ringOpen && !isOverlayBlocking() && state.hud);
+    world.update(state.time, rawDt * (ringOpen || tactOpen ? 0.25 : 1.0), camera.position, ld, trackedObj?.target || null, state.started && !csActive && !dlgOpen && !ringOpen && !isOverlayBlocking() && state.hud);
   }
 
+  weather.update(state.time, rawDt, curClimate, ld, Boolean(activeDef), () => audio.sfxThunder());
+  summons.update(rawDt, camera.position);
   tactics.update(state.time, rawDt, ld);
   fx.update(state.time, rawDt * (ringOpen || tactOpen ? 0.2 : 1.0), ld);
   ring.update(rawDt, ld, camera, ringOpen ? getRingAffordability() : null);
@@ -1846,10 +2404,10 @@ function loop(now) {
     }
   );
 
-  // Spatial river/breeze/sanctuary ambience
-  audio.updateAmbience(ld.x, ld.z, csActive || Boolean(activeDef), Boolean(!activeDef && ld.z < -11.5));
+  // Spatial river/breeze/sanctuary & dynamic climate ambience
+  audio.updateAmbience(ld.x, ld.z, csActive || (Boolean(activeDef) && activeDef.id !== 'prologue'), Boolean(!activeDef && ld.z < -11.5), curClimate);
 
-  // Zone change banner & non-blocking banter whispers (overworld)
+  // Zone change banner, climate OST crossfade & non-blocking banter whispers (overworld)
   if (!activeDef && state.started && !csActive && !dlgOpen && !isOverlayBlocking()) {
     const zName = getZoneName(ld.z, ld.x);
     if (zName !== state.lastZone) {
@@ -1857,11 +2415,21 @@ function loop(now) {
       combat.hero.discoveredZones.add(zName);
       showToast(zName, 2.3);
     }
-    if (ld.z < 16.5 && ld.z > 9.4) story.triggerBanter('bridgeEnter');
-    if (ld.z < 8.5 && ld.z > -9.0) story.triggerBanter('ruinsEnter');
+    if (curClimate === 'desert') story.triggerBanter('enterDesert');
+    else if (curClimate === 'tundra') story.triggerBanter('enterTundra');
+    else if (curClimate === 'volcano') story.triggerBanter('enterVolcano');
+    else if (curClimate === 'storm') story.triggerBanter('enterStorm');
+    if (ld.z < 16.5 && ld.z > 9.4 && Math.abs(ld.x) < 18) story.triggerBanter('bridgeEnter');
+    if (ld.z < 8.5 && ld.z > -9.0 && Math.abs(ld.x) < 18) story.triggerBanter('ruinsEnter');
+
+    const inActiveBoss = ld.z < -11.5 && Math.abs(ld.x) <= 22 && story.isBarrierOpen() && combat.boss?.alive;
+    if (!inActiveBoss) {
+      if (curClimate !== 'temperate' && audio.getTrack() !== 'climates') audio.setTrack('climates');
+      else if (curClimate === 'temperate' && audio.getTrack() === 'climates') audio.setTrack('sanctuary');
+    }
   }
 
-  // Camera choreography & Dynamic Zone Color Grading
+  // Camera choreography & Dynamic Zone/Climate Color Grading + Summon Cinematic
   if (csActive) {
     if (sceneParam === 'opening' && timeParam !== null && timeParam !== '') {
       cutscene.seek(parseFloat(timeParam), false);
@@ -1871,27 +2439,29 @@ function loop(now) {
   } else {
     const isPortrait = window.innerHeight > window.innerWidth;
     if (activeDef) {
-      const dist = isPortrait ? 13.8 : activeDef.id === 'dungeon3' ? 13.2 : 10.8;
-      const elev = isPortrait ? 7.2 : activeDef.id === 'dungeon3' ? 5.8 : 5.4;
+      const dist = isPortrait ? 13.8 : activeDef.id === 'dungeon3' || activeDef.id === 'prologue' ? 13.4 : 10.8;
+      const elev = isPortrait ? 7.2 : activeDef.id === 'dungeon3' || activeDef.id === 'prologue' ? 6.0 : 5.4;
       const goalPos = new THREE.Vector3(ld.x * 0.72, elev, Math.min(activeDef.d * 0.5 + 6.5, ld.z + dist));
-      const goalLook = new THREE.Vector3(ld.x * 0.48, activeDef.id === 'dungeon3' ? 2.4 : 1.4, ld.z - 3.6);
+      const goalLook = new THREE.Vector3(ld.x * 0.48, activeDef.id === 'dungeon3' || activeDef.id === 'prologue' ? 2.5 : 1.4, ld.z - 3.6);
       state.camPos.lerp(goalPos, Math.min(1, rawDt * 7.5));
       state.camLook.lerp(goalLook, Math.min(1, rawDt * 8.5));
     } else {
-      // Dynamic overworld zone lighting & atmospheric grading lerp
-      const inBoss = ld.z < -11.5;
-      const inRuins = !inBoss && ld.z < 9.4;
-      const purified = story.state.act === 4;
-      const targetSun = purified ? 1.85 : inBoss ? 1.25 : inRuins ? 1.48 : 1.65;
-      const targetHemi = purified ? 1.32 : inBoss ? 0.96 : 1.15;
-      const targetBloom = purified ? 0.34 : inBoss ? (combat.boss?.enraged ? 0.36 : 0.28) : 0.22;
-      const targetTintMix = purified ? 0.12 : inBoss ? (combat.boss?.enraged ? 0.26 : 0.16) : inRuins ? 0.08 : 0.0;
+      // Dynamic overworld zone/climate lighting & atmospheric grading lerp
+      const inBoss = ld.z < -11.5 && curClimate === 'temperate';
+      const inRuins = !inBoss && ld.z < 9.4 && curClimate === 'temperate';
+      const purified = story.state.act === 4 && curClimate === 'temperate';
+      const flash = weather.getLightningFlash();
+      const targetSun = (purified ? 1.85 : inBoss ? 1.25 : curClimate === 'desert' ? 1.9 : curClimate === 'tundra' ? 1.45 : curClimate === 'volcano' ? 1.35 : curClimate === 'storm' ? 0.95 : inRuins ? 1.48 : 1.65) + flash * 1.4;
+      const targetHemi = purified ? 1.32 : inBoss ? 0.96 : curClimate === 'storm' ? 0.85 : 1.15;
+      const targetBloom = purified ? 0.34 : inBoss ? (combat.boss?.enraged ? 0.36 : 0.28) : curClimate === 'volcano' ? 0.38 : 0.22;
+      const targetTintMix = purified ? 0.12 : inBoss ? (combat.boss?.enraged ? 0.26 : 0.16) : curClimate !== 'temperate' ? 0.14 : inRuins ? 0.08 : 0.0;
+      const targetTintCol = purified ? tintPurified : inBoss ? tintBoss : curClimate === 'desert' ? tintDesert : curClimate === 'tundra' ? tintTundra : curClimate === 'volcano' ? tintVolcano : curClimate === 'storm' ? tintStorm : tintRuins;
       const lerpK = Math.min(1, rawDt * 2.2);
       sun.intensity += (targetSun - sun.intensity) * lerpK;
       hemi.intensity += (targetHemi - hemi.intensity) * lerpK;
       bloom.strength += (targetBloom - bloom.strength) * lerpK;
       hd2dPass.uniforms.uTintMix.value += (targetTintMix - hd2dPass.uniforms.uTintMix.value) * lerpK;
-      hd2dPass.uniforms.uTintColor.value.lerp(purified ? tintPurified : inBoss ? tintBoss : tintRuins, lerpK);
+      hd2dPass.uniforms.uTintColor.value.lerp(targetTintCol, lerpK);
 
       if (!state.started) {
         const tx = Math.sin(state.time * 0.22) * 2.8;
@@ -1900,18 +2470,22 @@ function loop(now) {
         state.camPos.lerp(new THREE.Vector3(tx, ty, tz), 0.08);
         state.camLook.lerp(new THREE.Vector3(0, 4.6, -24.5), 0.08);
       } else {
-        const inVillage = ld.z > 21.5;
-        const dist = isPortrait ? (inBoss ? 15.6 : 14.0) : (inBoss ? 13.4 : inVillage ? 11.4 : 11.2);
-        const elev = isPortrait ? 7.6 : (inBoss ? 5.6 : inVillage ? 5.5 : 5.8);
-        const goalPos = new THREE.Vector3(ld.x * 0.88, ld.y + elev, ld.z + dist);
-        const goalLook = new THREE.Vector3(ld.x * 0.72, ld.y + (inBoss ? 2.8 : 1.4), ld.z - (inBoss ? 4.4 : 2.0));
+        const { goalPos, goalLook } = computeOverworldCamGoal(ld, curClimate, isPortrait);
         state.camPos.lerp(goalPos, Math.min(1, rawDt * 7.5));
         state.camLook.lerp(goalLook, Math.min(1, rawDt * 8.5));
       }
     }
+
+    const sCam = summons.getCameraOverride(state.camPos, state.camLook);
+    const usePos = sCam ? sCam.pos : state.camPos;
+    const useLook = sCam ? sCam.look : state.camLook;
+    if (sCam) {
+      hd2dPass.uniforms.uTintColor.value.set(sCam.tint);
+      hd2dPass.uniforms.uTintMix.value = Math.max(hd2dPass.uniforms.uTintMix.value, sCam.tintMix);
+    }
     const [sx, sy, sz] = fx.getShakeOffset();
-    camera.position.set(state.camPos.x + sx, state.camPos.y + sy, state.camPos.z + sz);
-    camera.lookAt(state.camLook);
+    camera.position.set(usePos.x + sx, usePos.y + sy, usePos.z + sz);
+    camera.lookAt(useLook);
   }
   state.totalSe3 += getBatchCount();
 
@@ -1930,6 +2504,7 @@ function loop(now) {
         aria: multiplayer.getAriaState(),
         seals: story.state.seals,
         chests: activeDef ? [] : [{ x: world.chestPos.x, z: world.chestPos.z, opened: world.chestOpened }, ...(world.extraChests || [])],
+        questTarget: activeDef ? null : (trackedObj?.target || null),
       });
     }
   }

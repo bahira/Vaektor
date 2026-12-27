@@ -26,9 +26,21 @@ export function getSurfaceType(x, z) {
   return 'grass';
 }
 
+export function getClimateAt(x, z) {
+  if (x > 22 && z >= 8) return 'desert';
+  if (x < -22 && z < 8) return 'tundra';
+  if (x < -22 && z >= 12) return 'volcano';
+  if (x > 22 && z < 5) return 'storm';
+  return 'temperate';
+}
+
 export function getZoneName(z, x = 0) {
+  if (x > 22 && z >= 8) return "Désert d'Ocre";
+  if (x < -22 && z < 8) return 'Toundra Boréale';
+  if (x < -22 && z >= 12) return "Caldeira d'Obsidienne";
+  if (x > 22 && z < 5) return 'Marais des Tempêtes';
   if (z < -11.5) return "Sanctuaire de l'Arbre Levier-IA";
-  if (x < -12.5 && z < 8.5) return 'Entrée des Catacombes';
+  if (x < -14.5 && z < 8.5) return 'Entrée des Catacombes';
   if (z < 9.4) return 'Ruines du Savoir';
   if (z < 20.5) return x > 10.5 ? 'Gué de la Rivière' : 'Pont de la Rivière';
   if (x < -13.5) return "Bosquet d'Émeraude";
@@ -65,10 +77,10 @@ export function getTerrainHeight(x, z) {
   h = Math.max(h * (1.0 - arenaMask), arenaMask * 1.05);
   if (z > -14.2 && z < -8.0) h = Math.max(h, rampH);
 
-  // Sculpted amphitheater hillside collar (eliminates flat cliff/horizon seam!)
-  const bowlX = Math.max(0, Math.abs(x) - 34);
-  const bowlN = Math.max(0, -32.5 - z);
-  const bowlS = Math.max(0, z - 41.0);
+  // Sculpted amphitheater hillside collar pushed outward beyond all 4 outer climate plains
+  const bowlX = Math.max(0, Math.abs(x) - 52);
+  const bowlN = Math.max(0, -44.0 - z);
+  const bowlS = Math.max(0, z - 48.0);
   if (bowlX > 0) h += bowlX * bowlX * 0.025 + bowlX * 0.14;
   if (bowlN > 0) h += bowlN * bowlN * 0.036 + bowlN * 0.24;
   if (bowlS > 0) h += bowlS * bowlS * 0.03 + bowlS * 0.14;
@@ -96,14 +108,15 @@ export function getWalkHeight(x, z) {
 }
 
 export function clampWorldPos(x, z, radius = 0.65, barrierOpen = true) {
-  let nx = Math.max(-34.0 + radius, Math.min(34.0 - radius, x));
-  let nz = Math.max(-29.2 + radius, Math.min(39.2 - radius, z));
+  let nx = Math.max(-52.0 + radius, Math.min(52.0 - radius, x));
+  let nz = Math.max(-42.0 + radius, Math.min(48.0 - radius, z));
 
-  // Keep player out of deep river unless crossing timber bridge OR east stepping-stone ford
+  // Keep player out of deep river unless crossing timber bridge, east ford, or outer biome crossings
   const rz = riverCenterZ(nx);
   const onBridge = Math.abs(nx) <= 2.52;
   const onEastFord = nx >= 12.6 && nx <= 16.8;
-  if (!onBridge && !onEastFord) {
+  const onOuterCrossing = Math.abs(nx) >= 25.0;
+  if (!onBridge && !onEastFord && !onOuterCrossing) {
     const dz = nz - rz;
     const minDist = 2.05 + radius;
     if (Math.abs(dz) < minDist) {
@@ -182,6 +195,12 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   const stoneNrm = loadSpriteTex(assetsDir + 'tex-stone-nrm.webp', false, true);
   const woodCol = loadSpriteTex(assetsDir + 'tex-wood-col.webp', true, true);
   const woodNrm = loadSpriteTex(assetsDir + 'tex-wood-nrm.webp', false, true);
+  const sandCol = loadSpriteTex(assetsDir + 'tex-sand-col.webp', true, true);
+  const sandNrm = loadSpriteTex(assetsDir + 'tex-sand-nrm.webp', false, true);
+  const snowCol = loadSpriteTex(assetsDir + 'tex-snow-col.webp', true, true);
+  const snowNrm = loadSpriteTex(assetsDir + 'tex-snow-nrm.webp', false, true);
+  const lavaCol = loadSpriteTex(assetsDir + 'tex-lava-col.webp', true, true);
+  const lavaNrm = loadSpriteTex(assetsDir + 'tex-lava-nrm.webp', false, true);
   const skyTex = loadSpriteTex(assetsDir + 'sky-horizon.jpg', true, false);
   const manaTreeTex = loadSpriteTex(assetsDir + 'mana-tree.webp', true, false);
   const canopyTex = loadSpriteTex(assetsDir + 'tree-canopy.webp', true, false);
@@ -189,6 +208,7 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   const cottageTex = loadSpriteTex(assetsDir + 'cottage.webp', true, false);
   const elderTex = loadSpriteTex(assetsDir + 'elder.webp', true, false);
   const chestTex = loadSpriteTex(assetsDir + 'chest.webp', true, false);
+  const chestOpenTex = loadSpriteTex(assetsDir + 'chest-open.webp', true, false);
   const bushTex = loadSpriteTex(assetsDir + 'bush.webp', true, false);
   const sealTex = loadSpriteTex(assetsDir + 'seal-pillar.webp', true, false);
   const rockTex = loadSpriteTex(assetsDir + 'rock-cluster.webp', true, false);
@@ -197,7 +217,7 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   const FOG_COL = '#c4dfd4';
 
   // 1. Panoramic Hiroo Isono watercolor sky dome
-  const skyGeo = new THREE.SphereGeometry(125, 36, 20);
+  const skyGeo = new THREE.SphereGeometry(165, 36, 20);
   const skyMat = new THREE.ShaderMaterial({
     uniforms: {
       uSky: { value: skyTex },
@@ -222,7 +242,6 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
         vec3 col = texture2D(uSky, vec2(u, v)).rgb;
         float horizonGlow = pow(max(0.0, 1.0 - abs(vDir.y - 0.05) * 2.6), 2.8);
         col += vec3(0.24, 0.17, 0.07) * horizonGlow;
-        // Blend bottom horizon edge softly into valley aerial fog
         float mistBand = 1.0 - smoothstep(-0.08, 0.16, vDir.y);
         col = mix(col, uFogColor, mistBand * 0.72);
         gl_FragColor = vec4(col, 1.0);
@@ -233,8 +252,8 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   });
   worldGroup.add(new THREE.Mesh(skyGeo, skyMat));
 
-  // 1b. Distant misty mountain & ridge silhouette ring (eliminates any flat horizon seam!)
-  const ridgeGeo = new THREE.CylinderGeometry(64, 68, 28, 64, 1, true);
+  // 1b. Distant misty mountain & ridge silhouette ring
+  const ridgeGeo = new THREE.CylinderGeometry(102, 108, 34, 64, 1, true);
   const ridgeMat = new THREE.ShaderMaterial({
     uniforms: {
       uFogColor: { value: new THREE.Color(FOG_COL) },
@@ -265,7 +284,6 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
         vec3 nearCol = mix(vec3(0.28, 0.46, 0.38), uFogColor, 0.34);
         vec3 col = mix(farCol, nearCol, m2);
         float alpha = max(m1 * 0.86, m2 * 0.96);
-        // Smooth vertical base fade into terrain
         alpha *= smoothstep(0.0, 0.12, vUv.y + 0.08);
         if (alpha < 0.02) discard;
         gl_FragColor = vec4(col, alpha);
@@ -273,16 +291,17 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     `,
   });
   const ridgeMesh = new THREE.Mesh(ridgeGeo, ridgeMat);
-  ridgeMesh.position.y = 8.5;
+  ridgeMesh.position.y = 10.0;
   worldGroup.add(ridgeMesh);
 
-  // 2. Sculpted vertex-blended PBR terrain (168×168, grass <-> stone + Sobel normals)
-  const TERRAIN_SZ = 168;
-  const SEG = 128;
+  // 2. Sculpted multi-biome vertex-blended PBR terrain (220×220: Grass, Stone, Desert Sand, Tundra Snow, Volcanic Lava, Storm Marsh)
+  const TERRAIN_SZ = 220;
+  const SEG = 156;
   const tGeo = new THREE.PlaneGeometry(TERRAIN_SZ, TERRAIN_SZ, SEG, SEG);
   tGeo.rotateX(-Math.PI * 0.5);
   const posAttr = tGeo.attributes.position;
   const weights = new Float32Array(posAttr.count * 3); // r=stone, g=sand/bank, b=sunlit moss
+  const biomes = new Float32Array(posAttr.count * 4);  // r=desert, g=tundra, b=volcano, a=storm
   for (let i = 0; i < posAttr.count; i++) {
     const x = posAttr.getX(i);
     const z = posAttr.getZ(i);
@@ -295,7 +314,8 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     const rampStone = (1.0 - smoothstep(2.4, 3.8, Math.abs(x))) * smoothstep(-8.2, -9.8, z) * (1.0 - smoothstep(-13.4, -14.8, z));
     const meadowPath = (1.0 - smoothstep(1.4, 2.9, Math.abs(x))) * smoothstep(14.0, 15.8, z) * (1.0 - smoothstep(27.5, 30.5, z));
     const villageSq = 1.0 - smoothstep(3.8, 7.6, Math.hypot(x, z - 25.8));
-    const stoneW = Math.min(1.0, Math.max(arenaStone, ruinsBox * 0.92, rampStone * 0.95, meadowPath * 0.68, villageSq * 0.72));
+    const cataPath = (1.0 - smoothstep(1.2, 2.8, Math.abs(z - 4.5))) * smoothstep(-8.0, -10.0, x) * (1.0 - smoothstep(-20.5, -23.5, x));
+    const stoneW = Math.min(1.0, Math.max(arenaStone, ruinsBox * 0.92, rampStone * 0.95, meadowPath * 0.68, villageSq * 0.72, cataPath * 0.8));
 
     const rDist = Math.abs(z - riverCenterZ(x));
     const bankW = 1.0 - smoothstep(1.5, 3.7, rDist);
@@ -304,8 +324,14 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     weights[i * 3] = stoneW;
     weights[i * 3 + 1] = bankW;
     weights[i * 3 + 2] = mossW;
+
+    biomes[i * 4]     = smoothstep(17.0, 24.0, x) * smoothstep(3.0, 11.0, z);       // Desert d'Ocre (SE)
+    biomes[i * 4 + 1] = smoothstep(-17.0, -24.0, x) * (1.0 - smoothstep(2.0, 9.0, z)); // Toundra Boréale (NW)
+    biomes[i * 4 + 2] = smoothstep(-17.0, -24.0, x) * smoothstep(9.0, 16.0, z);    // Caldeira d'Obsidienne (SW)
+    biomes[i * 4 + 3] = smoothstep(17.0, 24.0, x) * (1.0 - smoothstep(0.0, 7.5, z));   // Marais des Tempêtes (NE)
   }
   tGeo.setAttribute('aWeight', new THREE.BufferAttribute(weights, 3));
+  tGeo.setAttribute('aBiome', new THREE.BufferAttribute(biomes, 4));
   tGeo.computeVertexNormals();
 
   const terrainMat = new THREE.ShaderMaterial({
@@ -314,22 +340,31 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
       uGrassNrm: { value: grassNrm },
       uStoneCol: { value: stoneCol },
       uStoneNrm: { value: stoneNrm },
+      uSandCol: { value: sandCol },
+      uSandNrm: { value: sandNrm },
+      uSnowCol: { value: snowCol },
+      uSnowNrm: { value: snowNrm },
+      uLavaCol: { value: lavaCol },
+      uLavaNrm: { value: lavaNrm },
       uSunDir: { value: new THREE.Vector3(0.55, 0.78, -0.35).normalize() },
       uSunCol: { value: new THREE.Color('#fff0c8') },
       uAmbCol: { value: new THREE.Color('#5a7e6e') },
       uFogColor: { value: new THREE.Color(FOG_COL) },
-      uFogDensity: { value: 0.0115 },
+      uFogDensity: { value: 0.0085 },
       uTime: { value: 0 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 aWeight;
+      attribute vec4 aBiome;
       varying vec2 vUv;
       varying vec3 vNormalW;
       varying vec3 vPosW;
       varying vec3 vWeight;
+      varying vec4 vBiome;
       void main() {
-        vUv = uv * 14.5;
+        vUv = uv * 24.0;
         vWeight = aWeight;
+        vBiome = aBiome;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vPosW = wp.xyz;
         vNormalW = normalize(mat3(modelMatrix) * normal);
@@ -341,6 +376,12 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
       uniform sampler2D uGrassNrm;
       uniform sampler2D uStoneCol;
       uniform sampler2D uStoneNrm;
+      uniform sampler2D uSandCol;
+      uniform sampler2D uSandNrm;
+      uniform sampler2D uSnowCol;
+      uniform sampler2D uSnowNrm;
+      uniform sampler2D uLavaCol;
+      uniform sampler2D uLavaNrm;
       uniform vec3 uSunDir;
       uniform vec3 uSunCol;
       uniform vec3 uAmbCol;
@@ -351,6 +392,7 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
       varying vec3 vNormalW;
       varying vec3 vPosW;
       varying vec3 vWeight;
+      varying vec4 vBiome;
 
       void main() {
         float wStone = smoothstep(0.18, 0.78, vWeight.x);
@@ -363,17 +405,54 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
         vec3 sN = texture2D(uStoneNrm, vUv * 0.92).rgb * 2.0 - 1.0;
 
         vec3 albedo = mix(gCol, sCol, wStone);
+        vec3 tn = mix(gN, sN, wStone);
         vec3 bankCol = vec3(0.66, 0.57, 0.40);
         albedo = mix(albedo, mix(albedo, bankCol, 0.58), wBank * (1.0 - wStone * 0.72));
         albedo *= mix(0.88, 1.08, wMoss * 0.7 + 0.3 * sin(vPosW.x * 0.22 + uTime * 0.25));
 
-        vec3 tn = mix(gN, sN, wStone);
-        vec3 N = normalize(vNormalW + vec3(tn.x * 0.44, 0.0, -tn.y * 0.44));
+        // Multi-biome photorealistic seamless blending
+        float wDesert = vBiome.x * (1.0 - wStone * 0.65);
+        float wTundra = vBiome.y * (1.0 - wStone * 0.55);
+        float wLava   = vBiome.z * (1.0 - wStone * 0.5);
+        float wStorm  = vBiome.w * (1.0 - wStone * 0.55);
+        vec3 lavaGlow = vec3(0.0);
+
+        if (wDesert > 0.01) {
+          vec3 dc = texture2D(uSandCol, vUv * 0.85).rgb;
+          vec3 dn = texture2D(uSandNrm, vUv * 0.85).rgb * 2.0 - 1.0;
+          albedo = mix(albedo, dc, wDesert);
+          tn = mix(tn, dn, wDesert);
+        }
+        if (wTundra > 0.01) {
+          vec3 sc = texture2D(uSnowCol, vUv * 0.8).rgb;
+          vec3 sn = texture2D(uSnowNrm, vUv * 0.8).rgb * 2.0 - 1.0;
+          albedo = mix(albedo, sc, wTundra);
+          tn = mix(tn, sn, wTundra);
+        }
+        if (wLava > 0.01) {
+          vec3 lc = texture2D(uLavaCol, vUv * 0.95).rgb;
+          vec3 ln = texture2D(uLavaNrm, vUv * 0.95).rgb * 2.0 - 1.0;
+          albedo = mix(albedo, lc, wLava);
+          tn = mix(tn, ln, wLava);
+          float pulse = 0.75 + 0.25 * sin(uTime * 3.1 + vPosW.x * 0.3 + vPosW.z * 0.25);
+          lavaGlow = max(vec3(0.0), lc - vec3(0.45, 0.14, 0.05)) * wLava * pulse * 1.45;
+        }
+        if (wStorm > 0.01) {
+          vec3 mc = mix(sCol, gCol, 0.28) * vec3(0.30, 0.48, 0.62);
+          float vein = smoothstep(0.92, 0.99, sin(vPosW.x * 0.45 + vPosW.z * 0.35 + sin(vPosW.z * 0.2) * 2.0));
+          albedo = mix(albedo, mc, wStorm);
+          tn = mix(tn, sN * 1.15, wStorm * 0.8);
+          vec3 Vs = normalize(cameraPosition - vPosW);
+          float wetF = pow(1.0 - max(dot(normalize(vNormalW), Vs), 0.0), 3.0);
+          lavaGlow += (vec3(0.18, 0.62, 0.92) * wetF * 0.35 + vec3(0.24, 0.92, 1.0) * vein * 0.22) * wStorm;
+        }
+
+        vec3 N = normalize(vNormalW + vec3(tn.x * 0.48, 0.0, -tn.y * 0.48));
         float ndl = max(dot(N, uSunDir), 0.0);
         vec3 V = normalize(cameraPosition - vPosW);
         float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-        vec3 col = albedo * (uAmbCol * 0.78 + uSunCol * (0.28 + 0.74 * ndl));
-        col += vec3(0.14, 0.20, 0.08) * fres * (1.0 - wStone) * 0.35;
+        vec3 col = albedo * (uAmbCol * 0.82 + uSunCol * (0.30 + 0.74 * ndl)) + lavaGlow;
+        col += vec3(0.14, 0.20, 0.08) * fres * (1.0 - wStone) * 0.28;
 
         // Golden-teal inlaid sanctuary mana rune circles around (0, -21)
         float distA = length(vPosW.xz - vec2(0.0, -21.0));
@@ -382,10 +461,10 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
         float runeGlow = (ring1 + ring2 * 0.72) * (0.65 + 0.35 * sin(uTime * 2.2 + distA));
         col += vec3(0.18, 0.88, 0.78) * runeGlow * 0.55;
 
-        // Aerial perspective fog (smooth transition into misty hills & sky)
+        // Aerial perspective fog
         float dist = length(cameraPosition - vPosW);
         float fogF = 1.0 - exp(-pow(dist * uFogDensity, 1.62));
-        col = mix(col, uFogColor, clamp(fogF, 0.0, 0.86));
+        col = mix(col, uFogColor, clamp(fogF, 0.0, 0.82));
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -394,7 +473,7 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   worldGroup.add(new THREE.Mesh(tGeo, terrainMat));
 
   // 3. Sparkling GLSL Mana River (dual-wave caustics + Fresnel sheen + animated foam banks)
-  const rGeo = new THREE.PlaneGeometry(96, 6.4, 84, 14);
+  const rGeo = new THREE.PlaneGeometry(116, 6.4, 96, 14);
   rGeo.rotateX(-Math.PI * 0.5);
   const rp = rGeo.attributes.position;
   for (let i = 0; i < rp.count; i++) {
@@ -539,7 +618,7 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     { x: -8.2,  z: 25.4, color: '#ff9238', rad: 1.05 },
     { x:  8.2,  z: 25.4, color: '#ffd86b', rad: 1.05 },
     { x: 13.8,  z: 27.6, color: '#5ef5eb', rad: 1.05 },
-    { x: -15.5, z: -1.5, color: '#c47dff', rad: 1.85, gothic: true },
+    { x: -21.5, z: 4.5,  color: '#c47dff', rad: 1.85, gothic: true },
   ];
   for (const pd of pDefs) {
     const py = getWalkHeight(pd.x, pd.z);
@@ -601,18 +680,108 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     worldGroup.add(st);
   }
 
-  // West Grove & East Camp bonus chests + Fast-Travel Crystal
+  // Bonus Chests across Overworld + all 4 outer climate regions
   const extraChests = [
-    { id: 'westChest', x: -19.5, z: 22.0, opened: false, gold: 120, shards: 2, label: "Coffre du Bosquet" },
-    { id: 'eastChest', x: 22.5, z: 24.5, opened: false, gold: 150, shards: 2, label: "Coffre du Camp" },
+    { id: 'westChest',    x: -19.5, z:  22.0, opened: false, gold: 120, shards: 2, label: 'Coffre du Bosquet' },
+    { id: 'eastChest',    x:  22.5, z:  24.5, opened: false, gold: 150, shards: 2, label: 'Coffre du Camp' },
+    { id: 'desertChest',  x:  38.0, z:  25.0, opened: false, gold: 240, shards: 2, label: "Coffre du Désert d'Ocre" },
+    { id: 'tundraChest',  x: -40.0, z: -10.0, opened: false, gold: 260, shards: 2, label: 'Coffre Boréal' },
+    { id: 'volcanoChest', x: -36.0, z:  26.0, opened: false, gold: 280, shards: 3, label: 'Coffre de Lave' },
+    { id: 'stormChest',   x:  38.0, z: -12.0, opened: false, gold: 280, shards: 3, label: 'Coffre des Tempêtes' },
   ];
   for (const ec of extraChests) {
     const ey = getWalkHeight(ec.x, ec.z);
-    const eEnt = createBillboardEntity(chestTex, 1.42, 1.0, { sssStrength: 0.52, sssColor: '#ffe078', shadowRadius: 0.62 });
+    const eEnt = createBillboardEntity(chestTex, 1.48, 1.0, { sssStrength: 0.52, sssColor: '#ffe078', shadowRadius: 0.65 });
     eEnt.group.position.set(ec.x, ey, ec.z);
     worldGroup.add(eEnt.group);
+    sssSprites.push(eEnt.mat);
     ec.ent = eEnt;
   }
+
+  // Climate Landmarks: Stepped Sandstone Obelisks (Desert), Faceted Ice Clusters (Tundra), Obsidian Basalt Columns (Volcano), Rune Storm Monoliths (Marsh)
+  const sandObMat = new THREE.MeshStandardMaterial({ map: sandCol, normalMap: sandNrm, color: '#e8bd7b', roughness: 0.72 });
+  const goldCapMat = new THREE.MeshStandardMaterial({ color: '#ffd96b', emissive: '#99600e', emissiveIntensity: 0.35, roughness: 0.28, metalness: 0.8 });
+  for (const [ox, oz, oh] of [[32, 22, 5.4], [40, 19, 4.2], [35, 30, 3.6]]) {
+    const baseY = getWalkHeight(ox, oz);
+    const ped = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.55, 1.9), sandObMat);
+    ped.position.set(ox, baseY + 0.27, oz);
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.72, oh, 4), sandObMat);
+    col.position.set(ox, baseY + 0.55 + oh * 0.5, oz);
+    col.rotation.y = Math.PI * 0.25;
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.85, 4), goldCapMat);
+    cap.position.set(ox, baseY + 0.55 + oh + 0.42, oz);
+    cap.rotation.y = Math.PI * 0.25;
+    worldGroup.add(ped, col, cap);
+  }
+
+  const iceMat = new THREE.MeshStandardMaterial({ map: snowCol, normalMap: snowNrm, color: '#aef7ff', emissive: '#207fa3', emissiveIntensity: 0.6, roughness: 0.16, metalness: 0.25 });
+  const frostRockMat = new THREE.MeshStandardMaterial({ map: stoneCol, normalMap: stoneNrm, color: '#a8d3e8', roughness: 0.52, metalness: 0.12 });
+  const tBaseY = getWalkHeight(-34.0, -14.0);
+  const tundraCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(1.15, 0), iceMat);
+  tundraCrystal.position.set(-34.0, tBaseY + 2.25, -14.0);
+  const tundraRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.6, 2.05, 32).rotateX(-Math.PI * 0.5),
+    new THREE.MeshBasicMaterial({ color: '#6ef7ff', transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  tundraRing.position.set(-34.0, tBaseY + 0.08, -14.0);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI * 2) / 4 + 0.4;
+    const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.52, 0), iceMat);
+    shard.scale.set(0.65, 2.1, 0.65);
+    shard.position.set(-34.0 + Math.cos(a) * 1.45, tBaseY + 0.8, -14.0 + Math.sin(a) * 1.45);
+    shard.rotation.set(Math.sin(a) * 0.25, a, Math.cos(a) * 0.25);
+    worldGroup.add(shard);
+  }
+  const tundraLight = new THREE.PointLight('#64f0ff', 7.5, 18);
+  tundraLight.position.set(-34.0, tBaseY + 2.8, -14.0);
+  worldGroup.add(tundraCrystal, tundraRing, tundraLight);
+  for (const [bx, bz, bh] of [[-41, -18, 4.6], [-30, -19, 3.9], [-43, -5, 3.5]]) {
+    const baseY = getWalkHeight(bx, bz);
+    const rockBase = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 0), frostRockMat);
+    rockBase.scale.set(1.25, 0.65, 1.15);
+    rockBase.position.set(bx, baseY + 0.4, bz);
+    const spireMain = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.72, bh, 6), iceMat);
+    spireMain.position.set(bx, baseY + bh * 0.46, bz);
+    const spireSide = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.45, bh * 0.62, 6), iceMat);
+    spireSide.position.set(bx + 0.68, baseY + bh * 0.28, bz + 0.3);
+    spireSide.rotation.z = -0.28;
+    worldGroup.add(rockBase, spireMain, spireSide);
+  }
+
+  const basaltMat = new THREE.MeshStandardMaterial({
+    map: lavaCol, normalMap: lavaNrm, color: '#2b2528',
+    emissive: '#ff4810', emissiveMap: lavaCol, emissiveIntensity: 1.1,
+    roughness: 0.82, metalness: 0.12,
+  });
+  const magmaLight = new THREE.PointLight('#ff6420', 8.5, 22);
+  magmaLight.position.set(-34.0, getWalkHeight(-34.0, 23.0) + 3.2, 23.0);
+  worldGroup.add(magmaLight);
+  for (const [vx, vz, vh] of [[-31, 20, 5.2], [-39, 22, 6.2], [-33, 30, 4.4]]) {
+    const baseY = getWalkHeight(vx, vz);
+    const colMain = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 1.15, vh, 6), basaltMat);
+    colMain.position.set(vx, baseY + vh * 0.46, vz);
+    const colSide = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.82, vh * 0.58, 6), basaltMat);
+    colSide.position.set(vx + 0.85, baseY + vh * 0.26, vz + 0.42);
+    colSide.rotation.z = -0.14;
+    worldGroup.add(colMain, colSide);
+  }
+
+  const stormMat = new THREE.MeshStandardMaterial({ map: stoneCol, normalMap: stoneNrm, color: '#455f6e', emissive: '#103c54', emissiveIntensity: 0.45, roughness: 0.58, metalness: 0.25 });
+  const stormGlowMat = new THREE.MeshBasicMaterial({ color: '#6ef7ff', transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false });
+  const stormLight = new THREE.PointLight('#64d8ff', 6.5, 22);
+  stormLight.position.set(35.0, getWalkHeight(35.0, -12.0) + 3.4, -12.0);
+  worldGroup.add(stormLight);
+  for (const [sx, sz, sh] of [[32, -10, 5.0], [41, -16, 4.8], [35, -20, 3.8]]) {
+    const baseY = getWalkHeight(sx, sz);
+    const ob = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.72, sh, 6), stormMat);
+    ob.position.set(sx, baseY + sh * 0.48, sz);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.06, 6, 20).rotateX(Math.PI * 0.5), stormGlowMat);
+    collar.position.set(sx, baseY + sh * 0.74, sz);
+    const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), stormGlowMat);
+    finial.position.set(sx, baseY + sh + 0.65, sz);
+    worldGroup.add(ob, collar, finial);
+  }
+
   const campCrystal = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.75, 0),
     new THREE.MeshBasicMaterial({ color: '#46f5e6', transparent: true, opacity: 0.9 })
@@ -878,22 +1047,22 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     [-16.5, 25, 9.8], [16.5, 25.5, 10.4], [-20.5, 17, 10.6], [19.5, 17.5, 10.0],
     [-17.2, 6, 10.8], [16.8, 5, 10.2], [-19.2, -5, 11.4], [18.8, -5.5, 11.0],
     [-16.0, -15, 11.5], [16.2, -15.5, 11.2], [-15.2, -24, 12.4], [15.4, -24.5, 12.2],
-    [-12.5, 31.5, 10.2], [12.5, 31.5, 9.8], [-24, -10, 12.8], [24, -10, 12.8],
-    [-19, -29, 13.5], [19, -29, 13.2], [-25, 12, 11.4], [25, 12, 11.8],
+    [-12.5, 31.5, 10.2], [12.5, 31.5, 9.8],
+    [-19, -29, 13.5], [19, -29, 13.2],
     // Dense northern/backdrop amphitheater behind Mana Tree & Boss Arena
     [-11.5, -34.5, 14.5], [11.5, -34.5, 14.2], [-22.5, -35.5, 15.0], [22.5, -35.5, 15.2],
-    [-31.0, -28.0, 15.8], [31.0, -28.0, 15.5], [-33.0, -18.0, 14.8], [33.0, -18.0, 14.6],
     [-6.5, -39.0, 15.5], [6.5, -39.0, 15.5], [0.0, -41.5, 16.0],
   ];
-  // Outer continuous 360° misty treeline collar
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
-    const rad = 39 + (i % 3) * 4.5;
+  // Outer continuous misty treeline collar pushed outward beyond all 4 outer climate plains
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * Math.PI * 2;
+    const rad = 64 + (i % 3) * 4.5;
     const tx = Math.cos(a) * rad;
     const tz = Math.sin(a) * rad - 4;
-    // Leave small gap directly behind spawn south camera so view isn't blocked if looking south
-    if (tz > 34 && Math.abs(tx) < 10) continue;
-    treePositions.push([tx, tz, 14.8 + (i % 4) * 1.6]);
+    // Leave small gap behind spawn south camera and clear the 4 outer climate horizons
+    if (tz > 44 && Math.abs(tx) < 14) continue;
+    if (Math.abs(tx) > 22 && tz < 32) continue;
+    treePositions.push([tx, tz, 15.4 + (i % 4) * 1.6]);
   }
   const trees = [];
   treePositions.forEach(([tx, tz, th], idx) => {
@@ -1073,6 +1242,7 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     chestOpened: false,
     extraChests,
     campCrystal,
+    tundraCrystal,
     seals,
     barrierMesh,
     bushes,
@@ -1112,9 +1282,20 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     },
     setChestOpened(open) {
       this.chestOpened = Boolean(open);
-      chestEnt.mat.uniforms.uOpacity.value = this.chestOpened ? 0.78 : 1.0;
+      chestEnt.mat.uniforms.uMap.value = this.chestOpened ? chestOpenTex : chestTex;
+      chestEnt.mat.uniforms.uOpacity.value = 1.0;
       chestEnt.mat.uniforms.uAuraStrength.value = this.chestOpened ? 0.0 : 0.35;
-      chestLight.intensity = this.chestOpened ? 0.6 : 2.8;
+      chestLight.intensity = this.chestOpened ? 0.8 : 2.8;
+    },
+    setExtraChestOpened(id, open) {
+      const ec = extraChests.find((c) => c.id === id);
+      if (!ec) return;
+      ec.opened = Boolean(open);
+      if (ec.ent?.mat?.uniforms) {
+        ec.ent.mat.uniforms.uMap.value = ec.opened ? chestOpenTex : chestTex;
+        ec.ent.mat.uniforms.uOpacity.value = 1.0;
+        ec.ent.mat.uniforms.uAuraStrength.value = ec.opened ? 0.0 : 0.32;
+      }
     },
     setSSS(enabled) {
       const mul = enabled ? 1.0 : 0.0;
@@ -1127,6 +1308,9 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
       for (const s of seals) s.ent.mat.uniforms.uSssStrength.value = 0.58 * mul;
       for (const r of rocks) r.mat.uniforms.uSssStrength.value = 0.42 * mul;
       for (const m of bushMats) m.uniforms.uSssStrength.value = 0.48 * mul;
+      for (const ec of extraChests) {
+        if (ec.ent?.mat?.uniforms?.uSssStrength) ec.ent.mat.uniforms.uSssStrength.value = 0.52 * mul;
+      }
     },
     update(t, dt, camPos, heroPos, objectiveTarget, showWaypoint = true) {
       skyMat.uniforms.uTime.value = t;
@@ -1162,6 +1346,11 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
       }
       campCrystal.rotation.y = t * 1.7;
       campCrystal.position.y = getWalkHeight(19.0, 21.5) + 1.55 + Math.sin(t * 2.8) * 0.18;
+      if (tundraCrystal) {
+        tundraCrystal.rotation.y = -t * 1.35;
+        tundraCrystal.rotation.x = Math.sin(t * 1.1) * 0.08;
+        tundraCrystal.position.y = getWalkHeight(-34.0, -14.0) + 2.15 + Math.sin(t * 2.2) * 0.24;
+      }
 
       // Fluttering meadow butterflies
       for (let i = 0; i < butterflies.length; i++) {
@@ -1196,6 +1385,11 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
         elderEnt.mesh.rotation.y = Math.atan2(camPos.x - ELDER_POS.x, camPos.z - ELDER_POS.z) * 0.35;
         shrineEnt.mesh.rotation.y = Math.atan2(camPos.x - SHRINE_POS.x, camPos.z - SHRINE_POS.z) * 0.4;
         chestEnt.mesh.rotation.y = Math.atan2(camPos.x - CHEST_POS.x, camPos.z - CHEST_POS.z) * 0.3;
+        for (const ec of extraChests) {
+          if (ec.ent?.mesh) {
+            ec.ent.mesh.rotation.y = Math.atan2(camPos.x - ec.x, camPos.z - ec.z) * 0.3;
+          }
+        }
         for (const tr of trees) {
           tr.mesh.rotation.y = Math.atan2(camPos.x - tr.group.position.x, camPos.z - tr.group.position.z) * 0.35;
         }
@@ -1208,6 +1402,12 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
       if (!this.chestOpened) {
         chestEnt.mat.uniforms.uAuraColor.value.set('#ffe27a');
         chestEnt.mat.uniforms.uAuraStrength.value = 0.25 + 0.15 * Math.sin(t * 3.0);
+      }
+      for (const ec of extraChests) {
+        if (!ec.opened && ec.ent?.mat?.uniforms) {
+          ec.ent.mat.uniforms.uAuraColor.value.set('#ffe27a');
+          ec.ent.mat.uniforms.uAuraStrength.value = 0.24 + 0.14 * Math.sin(t * 3.0 + ec.x * 0.2);
+        }
       }
 
       // Waypoint ground arrow toward current objective

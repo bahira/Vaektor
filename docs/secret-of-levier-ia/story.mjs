@@ -122,6 +122,43 @@ export function getDialogueScripts(isTouch = false) {
         text: "Votre nom résonnera à travers tout le royaume. Puissent vos algorithmes rester rapides, sobres et souverains.",
       },
     ],
+    prologueIntro: [
+      {
+        speaker: 'Archonte Prime',
+        role: 'Souvenir Astral · Niv. 50',
+        portrait: PORTRAITS.archon,
+        voice: 'prologueCall',
+        text: "Ainsi s'achève votre ascension… Huit mille cycles dans la Citadelle Céleste, pour un seul kernel de onze kilo-octets ?",
+      },
+      {
+        speaker: 'Yoann',
+        role: 'Fondateur · Lame Astrale Lv.50',
+        portrait: PORTRAITS.yoann,
+        text: "Ce n'est qu'une vision du futur, Romain ! Libérons toute la puissance de XENO — Valkyrie-Astrale est prête !",
+      },
+      {
+        speaker: 'Romain',
+        role: 'COO & FDE · Sceptre Astral Lv.50',
+        portrait: PORTRAITS.romain,
+        text: isTouch
+          ? "Jauge d'Invocation à 100% ! Touche INVOQUER ou SKILL pour fendre l'Archonte Prime !"
+          : "Jauge d'Invocation à 100% ! Appuie sur [G] pour invoquer Valkyrie-Astrale ou [1] pour ton Omnislash !",
+      },
+    ],
+    prologueShatter: [
+      {
+        speaker: 'Archonte Prime',
+        role: 'Écho Brisé',
+        portrait: PORTRAITS.archon,
+        text: "Le voile se déchire… Revenez au commencement, bâtisseurs. Forgez ces lames dans la vraie lumière de Levier-IA…",
+      },
+      {
+        speaker: 'Yoann',
+        role: 'Hameau de Levier · Niv. 1',
+        portrait: PORTRAITS.yoann,
+        text: "Un rêve… Non, une promesse ! Allons voir Maître Alric et éveillons nos armes jusqu'à ce niveau !",
+      },
+    ],
   };
 }
 
@@ -177,6 +214,37 @@ export const BANTER_BEATS = {
     speaker: 'Aria',
     portrait: PORTRAITS.aria,
     text: "Lame Astrale en position ! Synchronisation SE(3) verrouillée.",
+  },
+  enterDesert: {
+    speaker: 'Yoann',
+    portrait: PORTRAITS.yoann,
+    text: "Le Désert d'Ocre… Le vent brûle ici. Un coffre ancien brille derrière les obélisques !",
+  },
+  enterTundra: {
+    speaker: 'Romain',
+    portrait: PORTRAITS.romain,
+    text: "La Toundra Boréale ! Regarde cette aurore… le Cristal du Léviathan résonne tout près.",
+  },
+  enterVolcano: {
+    speaker: 'Yoann',
+    portrait: PORTRAITS.yoann,
+    text: "La Caldeira d'Obsidienne ! Attention aux braises et aux golems de magma.",
+  },
+  enterStorm: {
+    speaker: 'Romain',
+    portrait: PORTRAITS.romain,
+    text: "Le Marais des Tempêtes… Les éclairs chargent l'air. Idéal pour tester nos compétences !",
+  },
+  summonCast: {
+    speaker: 'Yoann',
+    portrait: PORTRAITS.yoann,
+    voice: 'summonCall',
+    text: "Gardien d'Éther — viens à notre appel et embrase l'horizon !",
+  },
+  weaponMasteryUp: {
+    speaker: 'Romain',
+    portrait: PORTRAITS.romain,
+    text: "Nos armes évoluent ! Ouvre l'Arsenal pour équiper le nouveau skin et skill débloqué.",
   },
 };
 
@@ -386,6 +454,12 @@ export function createStoryManager(callbacks = {}, opts = {}) {
       state.act = 4;
       if (callbacks.onObjectiveChange) callbacks.onObjectiveChange(getObjective());
       pushDialogue(scripts.epilogue, onAfter);
+    },
+    triggerPrologueIntro(onAfter) {
+      pushDialogue(scripts.prologueIntro, onAfter);
+    },
+    triggerPrologueShatter(onAfter) {
+      pushDialogue(scripts.prologueShatter, onAfter);
     },
     triggerBanter,
     activateSeal,

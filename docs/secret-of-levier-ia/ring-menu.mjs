@@ -14,6 +14,8 @@ export const RING_ITEMS = [
   { id: 'elixir', label: 'Élixir Royal', sub: '100% HP/MP', color: '#ffe878', glyph: '🧪', item: 'elixir' },
   { id: 'tactic', label: 'Tactique IA', sub: 'Équil./Aggro/Soin', color: '#b89cff', glyph: '🧭' },
   { id: 'weapon', label: 'Arme', sub: 'Lame / Lance / Chakram', color: '#f5cb5c', glyph: '⚔' },
+  { id: 'skill',  label: "Skill d'Arme", sub: 'Technique Signature', color: '#7af5ff', glyph: '⚡' },
+  { id: 'summon', label: 'Invoquer', sub: 'Gardien (100% Jauge)', color: '#ffe478', glyph: '🌟' },
 ];
 
 const N = RING_ITEMS.length;
