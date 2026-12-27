@@ -478,8 +478,11 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 }
 .showcase-title { font-size: 1.04rem; font-weight: 800; letter-spacing: -0.02em; }
 .showcase-meta { font-family: var(--font-mono); font-size: 0.69rem; color: var(--text-muted); margin-top: 0.18rem; }
+.showcase-frame.featured { grid-column: 1 / -1; }
+.showcase-frame.featured .showcase-media { aspect-ratio: 21 / 9; }
 @media (max-width: 900px) {
   .showcase-grid { grid-template-columns: 1fr; }
+  .showcase-frame.featured .showcase-media { aspect-ratio: 16 / 9; }
 }
 
 /* Ledger / Strengths */
@@ -845,18 +848,32 @@ footer a:hover { color: var(--accent); }
       </div>
     </section>
 
-    <!-- ACT V: FLAGSHIP 3D SHOWCASE (4 LIVE DEMOS) -->
+    <!-- ACT V: FLAGSHIP 3D SHOWCASE (5 LIVE DEMOS) -->
     <section id="showcase" class="section">
       <div class="sec-meta">
-        <span>04 · Flagship Engine Demos (4 Live)</span>
-        <span class="right">3× Zero-Three.js Photoreal PBR/HDR + 1× Three.js r170 GLTF</span>
+        <span>04 · Flagship Engine Demos (5 Live)</span>
+        <span class="right">3× Zero-Three.js Photoreal PBR/HDR + 2× Three.js r170 · Mobile-First</span>
       </div>
-      <h2 class="sec-title">Four Real-Time Engines.<br>One 11 KB WASM Core.</h2>
+      <h2 class="sec-title">Five Real-Time Engines.<br>One 11 KB WASM Core.</h2>
       <p class="sec-lead">
-        Three zero-dependency Raw WebGL2 demos powered by <code>vaektor-gl2.mjs</code> (<strong>Cook-Torrance GGX PBR, analytical IBL, procedural micro-normals, 4× MSAA Linear HDR Bloom — 115.4 KB total, 11.3× lighter than Three.js r170</strong>) alongside the Three.js + Open JTalk Son Goku SS4 destruction showcase.
+        Three zero-dependency Raw WebGL2 demos powered by <code>vaektor-gl2.mjs</code> (<strong>Cook-Torrance GGX PBR, analytical IBL, procedural micro-normals, 4× MSAA Linear HDR Bloom — 115.4 KB total, 11.3× lighter than Three.js r170</strong>) alongside two Three.js r170 showcases with <strong>6 neural <code>ja-JP-KeitaNeural</code> voices, a 48.04 s Symphonic-Metal Boss OST (smart <code>0.46×</code> ducking), mobile-first HUDs (<code>7–15%</code>), and multi-touch pinch-to-zoom</strong>.
       </p>
 
       <div class="showcase-grid">
+        <a class="showcase-frame featured" href="goku-vs-biomech.html">
+          <div class="showcase-media">
+            <img src="assets/demo-goku-vs-biomech.png" alt="Son Goku SSJ4 unleashing x10 Crimson Kamehameha against the Bio-Mech 96-joint Colossus emerald reactor beam">
+            <span class="showcase-tag">BOSS BATTLE · 287 SE(3)/F · NEURAL JP + OST</span>
+          </div>
+          <div class="showcase-bar">
+            <div>
+              <div class="showcase-title">Goku SSJ4 vs Bio-Mech 96J Colossus</div>
+              <div class="showcase-meta">FighterZ face · 6×16 FABRIK · 6 neural JP voices · 48s Boss OST · 9% mobile HUD</div>
+            </div>
+            <span class="act-btn primary">Launch ↗</span>
+          </div>
+        </a>
+
         <a class="showcase-frame" href="raw-webgl2-arena.html">
           <div class="showcase-media">
             <img src="assets/demo-raw-arena.png" alt="16K Hyper-Swarm Arena running zero-Three.js Raw WebGL2 Cook-Torrance PBR and HDR Bloom with vaektor.wasm">
@@ -865,9 +882,9 @@ footer a:hover { color: var(--accent); }
           <div class="showcase-bar">
             <div>
               <div class="showcase-title">16K Hyper-Swarm Arena + A/B Bench</div>
-              <div class="showcase-meta">32 B/inst · 4× MSAA HDR Bloom · Live Raw WebGL2 vs Three.js r170</div>
+              <div class="showcase-meta">32 B/inst · 4× MSAA HDR Bloom · Pinch-zoom · 8% mobile HUD</div>
             </div>
-            <span class="act-btn primary">Launch ↗</span>
+            <span class="act-btn">Launch ↗</span>
           </div>
         </a>
 
@@ -879,7 +896,7 @@ footer a:hover { color: var(--accent); }
           <div class="showcase-bar">
             <div>
               <div class="showcase-title">Orbital Docking · J⁻¹ &amp; S³ Healer</div>
-              <div class="showcase-meta">Earth-from-LEO · Gold MLI · ‖J·J⁻¹−I‖ = 2.0e-16 · 5.3× VKP1</div>
+              <div class="showcase-meta">Earth-from-LEO · ‖J·J⁻¹−I‖ = 2.0e-16 · 5.3× VKP1 · 8% mobile HUD</div>
             </div>
             <span class="act-btn">Launch ↗</span>
           </div>
@@ -893,21 +910,7 @@ footer a:hover { color: var(--accent); }
           <div class="showcase-bar">
             <div>
               <div class="showcase-title">Bio-Mech 96-Joint IK · S2 Memory</div>
-              <div class="showcase-meta">Carbon/titanium 6×16 arms · Reflective floor · 90.6% pruned · 0 misses</div>
-            </div>
-            <span class="act-btn">Launch ↗</span>
-          </div>
-        </a>
-
-        <a class="showcase-frame" href="goku-vs-biomech.html">
-          <div class="showcase-media">
-            <img src="assets/demo-goku-vs-biomech.png" alt="Son Goku SSJ4 unleashing x10 Crimson Kamehameha against the Bio-Mech 96-joint Colossus emerald reactor beam">
-            <span class="showcase-tag">BOSS BATTLE · 287 SE(3)/F</span>
-          </div>
-          <div class="showcase-bar">
-            <div>
-              <div class="showcase-title">Goku SSJ4 vs Bio-Mech 96J Colossus</div>
-              <div class="showcase-meta">FighterZ face · 6×16 FABRIK arms · S² lock-on (0 misses) · Beam clash</div>
+              <div class="showcase-meta">Carbon/titanium 6×16 arms · 90.6% pruned · Pinch-zoom · 8% mobile HUD</div>
             </div>
             <span class="act-btn">Launch ↗</span>
           </div>
@@ -916,12 +919,12 @@ footer a:hover { color: var(--accent); }
         <a class="showcase-frame" href="goku-ss4.html">
           <div class="showcase-media">
             <img src="goku-ss4-preview.png" alt="Son Goku Super Saiyan 4 Kamehameha Three.js scene driven by VAEKTOR WASM">
-            <span class="showcase-tag">THREE.JS r170 · GLTF</span>
+            <span class="showcase-tag">THREE.JS r170 · GLTF · NEURAL JP</span>
           </div>
           <div class="showcase-bar">
             <div>
               <div class="showcase-title">Son Goku SS4 — ×10 Kamehameha</div>
-              <div class="showcase-meta">Upgraded FighterZ face · Ground destruction · JP voice · Bloom</div>
+              <div class="showcase-meta">FighterZ face · Ground destruction · Neural JP voices · 48s Boss OST · 7% mobile HUD</div>
             </div>
             <span class="act-btn">Launch ↗</span>
           </div>
@@ -974,12 +977,25 @@ footer a:hover { color: var(--accent); }
           <span class="ledger-desc">Real SHA-256 check across <code>301/301</code> entries in <code>SHA256SUMS</code>, canonical <code>receipt_sha256</code>, and <code>xeno-audit-cli</code> grounding.</span>
           <span class="ledger-stat">12/12 CLAIMS PASS</span>
         </div>
+        <div class="ledger-row">
+          <span class="ledger-idx">07</span>
+          <span class="ledger-name">Top 10 SE(3) Toolkit &amp; MCP <code>2025-06-18</code></span>
+          <span class="ledger-desc">Unified <code>engine/index.mjs</code> (B-spline, Fréchet mean, Horn/GN reg., N-link IK, EKF, pose-graph SLAM, Chasles screw, DQS, fuzzer, seekable <code>VKP1</code>) + zero-dep stdio MCP server (<code>mcp/vaektor-mcp.mjs</code>).</span>
+          <span class="ledger-stat">22 TOOLS · 10 RES · 509 FUZZ</span>
+        </div>
+        <div class="ledger-row">
+          <span class="ledger-idx">08</span>
+          <span class="ledger-name">Mobile-First HUDs &amp; Cinema Audio</span>
+          <span class="ledger-desc"><code>7–17%</code> mobile HUD coverage, eye/info toggles, pinch-to-zoom, adaptive portrait FOV, 6 neural <code>ja-JP-KeitaNeural</code> voices (<code>192 kbps</code>), and 48.04 s Boss OST with <code>0.46×</code> ducking.</span>
+          <span class="ledger-stat">42/42 PASS · 6/6 MOBILE</span>
+        </div>
       </div>
 
       <div class="split-2" style="margin-top:2.4rem">
         <div class="pane">
           <div class="tab-bar">
             <button class="c-tab active" type="button" data-ctab="js">JS / ESM</button>
+            <button class="c-tab" type="button" data-ctab="mcp">MCP / TOP 10</button>
             <button class="c-tab" type="button" data-ctab="c99">C99 / S2</button>
             <button class="c-tab" type="button" data-ctab="cuda">DGX SPARK CUDA</button>
             <button class="c-tab" type="button" data-ctab="xl">XL v1.8.0</button>
@@ -992,6 +1008,13 @@ const pose = exp(xi);           // [qw, qx, qy, qz, tx, ty, tz]
 const back = log(pose);         // round-trip &lt; 4.44e-16
 const J = jacobian(xi);         // 6x6 row-major Float64Array(36)
 const Ji = jacobianInverse(xi); // throws RangeError at 2*pi*k</code></pre>
+          </div>
+          <div class="code-pane" data-cpane="mcp">
+            <pre><code># Zero-dep MCP 2025-06-18 (22 tools, 10 resources, 5 prompts)
+npm run mcp &amp;&amp; npm run mcp:doctor
+npm run cert:fuzz  # 509 cases, 0 failures (~41 ms)
+
+import { se3Spline, se3Ekf, solvePoseGraph } from './engine/index.mjs';</code></pre>
           </div>
           <div class="code-pane" data-cpane="c99">
             <pre><code>#include "vaektor.h"
@@ -1049,9 +1072,11 @@ cc -std=c99 -O3 -Wall -Wextra -I../xeno-lang/runtime \
   </main>
 
   <footer>
-    <div><strong>VÆKTOR v3.12.0</strong> · 2026-12-26 · MIT · ZERO-CDN SWISS AEROSPACE OBSERVATORY</div>
+    <div><strong>VÆKTOR v3.12.0</strong> · 2026-12-27 · MIT · ZERO-CDN SWISS AEROSPACE OBSERVATORY</div>
     <div>
       <a href="https://github.com/bahira/Vaektor">GitHub</a>
+      <a href="https://github.com/bahira/Vaektor/blob/main/docs/TOP10_MUST_HAVES.md">Top 10 Must-Haves</a>
+      <a href="https://github.com/bahira/Vaektor/blob/main/docs/MCP_INTEGRATION_REPORT.md">MCP Report</a>
       <a href="https://github.com/bahira/Vaektor/blob/main/docs/DGX_SPARK_AGENT_BOOK.md">DGX Spark Book</a>
       <a href="https://github.com/bahira/Vaektor/blob/main/docs/CAVEATS_AND_ROADMAP.md">Caveats &amp; Top 25</a>
       <a href="https://github.com/bahira/Vaektor/blob/main/CHANGELOG.md">Changelog</a>

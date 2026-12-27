@@ -13,7 +13,7 @@
 [![GitHub Pages](https://img.shields.io/badge/Live_Lab-0--Import_WASM-0ea5e9?logo=github)](https://bahira.github.io/Vaektor/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-34d399.svg)](LICENSE)
 
-**[Live WASM Workbench](https://bahira.github.io/Vaektor/)** · **[Son Goku SS4 3D](https://bahira.github.io/Vaektor/goku-ss4.html)** · **[DGX Spark Agent Book](docs/DGX_SPARK_AGENT_BOOK.md)** · **[Caveats & Top 25](docs/CAVEATS_AND_ROADMAP.md)** · **[CHANGELOG](CHANGELOG.md)** · **[CODEX](CODEX.md)** · **[AUDIT](AUDIT.md)**
+**[Live WASM Workbench](https://bahira.github.io/Vaektor/)** · **[Goku vs Bio-Mech Boss](https://bahira.github.io/Vaektor/goku-vs-biomech.html)** · **[16K Raw WebGL2](https://bahira.github.io/Vaektor/raw-webgl2-arena.html)** · **[Son Goku SS4 3D](https://bahira.github.io/Vaektor/goku-ss4.html)** · **[Top 10 Must-Haves](docs/TOP10_MUST_HAVES.md)** · **[DGX Spark Agent Book](docs/DGX_SPARK_AGENT_BOOK.md)** · **[Caveats & Top 25](docs/CAVEATS_AND_ROADMAP.md)** · **[CHANGELOG](CHANGELOG.md)** · **[CODEX](CODEX.md)** · **[AUDIT](AUDIT.md)**
 
 </div>
 
@@ -97,12 +97,17 @@ npm run mcp:doctor
 
 | Demo | Engine | Highlights | Preview |
 | :--- | :--- | :--- | :---: |
-| **[Goku SSJ4 vs Bio-Mech 96J](https://bahira.github.io/Vaektor/goku-vs-biomech.html)** | **Three.js r170 + WASM SE(3)** | Upgraded FighterZ Goku SSJ4 (`31` bones) vs **6×16-joint carbon/titanium Colossus** (`96` joints) · `287` live `exp_batch` transforms/frame · `S²` lock-on (`0` misses) · melee parries · ×10 Crimson vs Emerald beam clash · core shatter | <a href="https://bahira.github.io/Vaektor/goku-vs-biomech.html"><img src="docs/assets/demo-goku-vs-biomech.png" width="220" alt="Goku SSJ4 vs Bio-Mech Colossus"/></a> |
-| **[16K Hyper-Swarm Arena](https://bahira.github.io/Vaektor/raw-webgl2-arena.html)** | **0-Three.js Raw WebGL2** (`vaektor-gl2.mjs`) | Cook-Torrance GGX PBR · **4× MSAA Linear HDR Bloom** · `32 B/inst` · beveled `geoAeroDartPro` · live A/B vs lazy-loaded Three.js r170 | <a href="https://bahira.github.io/Vaektor/raw-webgl2-arena.html"><img src="docs/assets/demo-raw-arena.png" width="220" alt="16K Hyper-Swarm Arena"/></a> |
-| **[Orbital Docking Control](https://bahira.github.io/Vaektor/orbital-docking.html)** | **0-Three.js Raw WebGL2** | Earth-from-LEO Rayleigh atmosphere + clouds · gold Kapton MLI · sapphire PV cells · `6×6 J⁻¹` (`‖J·J⁻¹−I‖ = 2.0e-16`) · `S³` healer (`31.8° → 3.6°`) · `5.3× VKP1` | <a href="https://bahira.github.io/Vaektor/orbital-docking.html"><img src="docs/assets/demo-orbital.png" width="220" alt="Orbital Docking Control"/></a> |
-| **[Bio-Mech 96-Joint IK + S2](https://bahira.github.io/Vaektor/biomech-ik-s2.html)** | **0-Three.js Raw WebGL2** | Reflective robotics studio · `6×16` carbon-fiber & titanium arms (`exp_batch(96)`) · `S2` B&B (`90.6%` pruned, `0` misses) · `XPv4-ADAPTIVE` fallback | <a href="https://bahira.github.io/Vaektor/biomech-ik-s2.html"><img src="docs/assets/demo-biomech.png" width="220" alt="Bio-Mech 96-Joint IK"/></a> |
-| **[Son Goku SS4 · Kamehameha](https://bahira.github.io/Vaektor/goku-ss4.html)** | **Three.js r170** + GLTF | Upgraded FighterZ face/hair sculpt · real-time ground destruction · dynamic crater · Open JTalk JP voice · bloom & custom energy shaders | <a href="https://bahira.github.io/Vaektor/goku-ss4.html"><img src="docs/goku-ss4-preview.png" width="220" alt="Son Goku SS4"/></a> |
-| **[SE(3) & 6×6 Jacobian Workbench](https://bahira.github.io/Vaektor/)** | Three.js r170 + WASM32 | Orbitable geodesic screw helix `exp(t·ξ)`, live 6×6 Jacobian heatmap, in-browser 16K WASM vs JS benchmark | — |
+| **[Goku SSJ4 vs Bio-Mech 96J](https://bahira.github.io/Vaektor/goku-vs-biomech.html)** | **Three.js r170 + WASM SE(3)** | FighterZ Goku SSJ4 (`31` bones) vs **6×16-joint Colossus** (`96` joints) · `287` `exp_batch`/fr · `S²` lock-on (`0` misses) · **6 neural `ja-JP-KeitaNeural` voices (`192 kbps`, `-13 LUFS`) + 48.04 s Symphonic-Metal Boss OST (`938.8 KB`, `160 BPM`, `0.46×` ducking, parry SFX)** · mobile HUD **`9%` / `15%`** + adaptive portrait FOV | <a href="https://bahira.github.io/Vaektor/goku-vs-biomech.html"><img src="docs/assets/demo-goku-vs-biomech.png" width="220" alt="Goku SSJ4 vs Bio-Mech Colossus"/></a> |
+| **[16K Hyper-Swarm Arena](https://bahira.github.io/Vaektor/raw-webgl2-arena.html)** | **0-Three.js Raw WebGL2** (`vaektor-gl2.mjs`) | Cook-Torrance GGX PBR · **4× MSAA Linear HDR Bloom** · `32 B/inst` · beveled `geoAeroDartPro` · live A/B vs lazy-loaded Three.js r170 · mobile-first **`8%` HUD** + pinch-zoom | <a href="https://bahira.github.io/Vaektor/raw-webgl2-arena.html"><img src="docs/assets/demo-raw-arena.png" width="220" alt="16K Hyper-Swarm Arena"/></a> |
+| **[Orbital Docking Control](https://bahira.github.io/Vaektor/orbital-docking.html)** | **0-Three.js Raw WebGL2** | Earth-from-LEO Rayleigh atmosphere + clouds · gold Kapton MLI · sapphire PV cells · `6×6 J⁻¹` (`‖J·J⁻¹−I‖ = 2.0e-16`) · `S³` healer (`31.8° → 3.6°`) · `5.3× VKP1` · mobile-first **`8%` HUD** + pinch-zoom | <a href="https://bahira.github.io/Vaektor/orbital-docking.html"><img src="docs/assets/demo-orbital.png" width="220" alt="Orbital Docking Control"/></a> |
+| **[Bio-Mech 96-Joint IK + S2](https://bahira.github.io/Vaektor/biomech-ik-s2.html)** | **0-Three.js Raw WebGL2** | Reflective robotics studio · `6×16` carbon-fiber & titanium arms (`exp_batch(96)`) · `S2` B&B (`90.6%` pruned, `0` misses) · `XPv4-ADAPTIVE` fallback · mobile-first **`8%` HUD** + pinch-zoom | <a href="https://bahira.github.io/Vaektor/biomech-ik-s2.html"><img src="docs/assets/demo-biomech.png" width="220" alt="Bio-Mech 96-Joint IK"/></a> |
+| **[Son Goku SS4 · Kamehameha](https://bahira.github.io/Vaektor/goku-ss4.html)** | **Three.js r170** + GLTF | FighterZ face/hair sculpt · real-time ground destruction · dynamic crater · **neural `ja-JP-KeitaNeural` voices + 48.04 s Boss OST toggle** · bloom & energy shaders · mobile HUD **`7%` / `16%`** | <a href="https://bahira.github.io/Vaektor/goku-ss4.html"><img src="docs/goku-ss4-preview.png" width="220" alt="Son Goku SS4"/></a> |
+| **[SE(3) & 6×6 Jacobian Workbench](https://bahira.github.io/Vaektor/)** | Three.js r170 + WASM32 | Orbitable geodesic screw helix `exp(t·ξ)`, live 6×6 Jacobian heatmap, in-browser 16K WASM vs JS benchmark · mobile hero **`17%` HUD** | — |
+
+### Mobile UX & Cinema Audio
+
+- **Mobile-first HUDs (`e3eb848`, Playwright verified, `0` console/page/HTTP errors, `0` horizontal overflow):** HUD coverage cut from `39% → 9%` portrait & `55% → 15%` landscape on Boss Battle, `35% → 16%` landscape on Goku SS4 (`7%` portrait), `29–35% → 8%` across all 3 Raw WebGL2 demos, and `67% → 17%` on `index.html`. Includes `100dvh`/`viewport-fit=cover`, one-tap eye toggle (`👁`) to hide the full HUD, collapsible telemetry popover (`ⓘ`), multi-touch **pinch-to-zoom**, adaptive portrait FOV/pullback framing both fighters, and `1.5×` DPR cap on coarse pointers.
+- **Neural JP Audio & Symphonic-Metal OST (`32d5edc`, Web Audio zero-dependency):** 6 studio-mastered `ja-JP-KeitaNeural` voicelines (`192 kbps` stereo MP3, `-13 LUFS`) + 48.04 s seamless-loop Symphonic-Metal Boss OST (`docs/assets/ost-ssj4-boss-battle.mp3`, `938.8 KB`, `160 kbps`, `160 BPM`, D minor / Phrygian dominant, `mean -16.7 dB` / `max -3.0 dB`) with automatic `0.46×` vocal ducking, titanium parry SFX, and reactive 6-bar meter.
 
 ### Raw WebGL2 (`vaektor-gl2.mjs`) vs Three.js r170 — Measured A/B
 
@@ -128,7 +133,10 @@ Measured via [`docs/raw-webgl2-arena.html`](docs/raw-webgl2-arena.html) (`window
 ## Quick Start
 
 ```bash
-# JS / WASM test suite, fair benchmark, cross-kernel validation & examples (21/21 PASS)
+# Root suite: engine (incl. Top 10 SE(3)), 22-tool MCP stdio server & examples (42/42 PASS)
+npm test
+
+# Release JS / WASM suite, fair benchmark, cross-kernel validation & examples (21/21 PASS)
 cd release && npm test && npm run benchmark && node validate_bench.cjs
 node verify_production_cert.mjs
 cd .. && node --test "examples/*.test.mjs"
@@ -145,7 +153,7 @@ cd release && bash build.sh
 bash cuda/dgx_spark_bench.sh
 ```
 
-### Examples (`21/21 PASS`)
+### Examples (`21/21 PASS` · Root `npm test` `42/42 PASS`)
 
 | Example | Measured Result |
 | :--- | :--- |
