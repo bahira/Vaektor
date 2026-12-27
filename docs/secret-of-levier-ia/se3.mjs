@@ -112,3 +112,130 @@ export function applyPoseToObject3D(obj, pose, scale = 1) {
   obj.quaternion.set(pose[1], pose[2], pose[3], pose[0]);
   if (scale !== 1) obj.scale.setScalar(scale);
 }
+
+export function canonicalQuat(q) {
+  const n = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+  let w = q[0] / n, x = q[1] / n, y = q[2] / n, z = q[3] / n;
+  if (w < 0 || (w === 0 && (x < 0 || (x === 0 && (y < 0 || (y === 0 && z < 0)))))) {
+    w = -w; x = -x; y = -y; z = -z;
+  }
+  return [w, x, y, z];
+}
+
+export function inversePose(p) {
+  // q^-1 = [w, -x, -y, -z], t_inv = -R(q^-1) * t
+  const w = p[0], x = -p[1], y = -p[2], z = -p[3];
+  const vx = -p[4], vy = -p[5], vz = -p[6];
+  const tx = 2 * (y * vz - z * vy);
+  const ty = 2 * (z * vx - x * vz);
+  const tz = 2 * (x * vy - y * vx);
+  return Float64Array.of(
+    w, x, y, z,
+    vx + w * tx + (y * tz - z * ty),
+    vy + w * ty + (z * tx - x * tz),
+    vz + w * tz + (x * ty - y * tx)
+  );
+}
+
+export function relativePose(a, b) {
+  return composePose(inversePose(a), b);
+}
+
+/**
+ * Builds a camera SE(3) pose [qw, qx, qy, qz, tx, ty, tz] matching Three.js camera convention (-Z forward, +Y up).
+ */
+export function lookAtPose(pos, target, up = [0, 1, 0]) {
+  // zAxis points from target -> pos (camera +Z is behind camera)
+  let zx = pos[0] - target[0], zy = pos[1] - target[1], zz = pos[2] - target[2];
+  const zl = Math.hypot(zx, zy, zz) || 1;
+  zx /= zl; zy /= zl; zz /= zl;
+  // xAxis = normalize(up x zAxis)
+  let xx = up[1] * zz - up[2] * zy;
+  let xy = up[2] * zx - up[0] * zz;
+  let xz = up[0] * zy - up[1] * zx;
+  const xl = Math.hypot(xx, xy, xz) || 1;
+  xx /= xl; xy /= xl; xz /= xl;
+  // yAxis = zAxis x xAxis
+  const yx = zy * xz - zz * xy;
+  const yy = zz * xx - zx * xz;
+  const yz = zx * xy - zy * xx;
+  // Rotation matrix columns = [xAxis, yAxis, zAxis] -> quaternion [w, x, y, z]
+  const m00 = xx, m01 = yx, m02 = zx;
+  const m10 = xy, m11 = yy, m12 = zy;
+  const m20 = xz, m21 = yz, m22 = zz;
+  const trace = m00 + m11 + m22;
+  let qw, qx, qy, qz;
+  if (trace > 0) {
+    const s = 0.5 / Math.sqrt(trace + 1.0);
+    qw = 0.25 / s;
+    qx = (m21 - m12) * s;
+    qy = (m02 - m20) * s;
+    qz = (m10 - m01) * s;
+  } else if (m00 > m11 && m00 > m22) {
+    const s = 2.0 * Math.sqrt(1.0 + m00 - m11 - m22);
+    qw = (m21 - m12) / s;
+    qx = 0.25 * s;
+    qy = (m01 + m10) / s;
+    qz = (m02 + m20) / s;
+  } else if (m11 > m22) {
+    const s = 2.0 * Math.sqrt(1.0 + m11 - m00 - m22);
+    qw = (m02 - m20) / s;
+    qx = (m01 + m10) / s;
+    qy = 0.25 * s;
+    qz = (m12 + m21) / s;
+  } else {
+    const s = 2.0 * Math.sqrt(1.0 + m22 - m00 - m11);
+    qw = (m10 - m01) / s;
+    qx = (m02 + m20) / s;
+    qy = (m12 + m21) / s;
+    qz = 0.25 * s;
+  }
+  const q = canonicalQuat([qw, qx, qy, qz]);
+  return Float64Array.of(q[0], q[1], q[2], q[3], pos[0], pos[1], pos[2]);
+}
+
+function normPoseSE3(p) {
+  const q = canonicalQuat(p);
+  return Float64Array.of(q[0], q[1], q[2], q[3], p[4], p[5], p[6]);
+}
+
+function scaleExp(xi, s) {
+  return exp([xi[0] * s, xi[1] * s, xi[2] * s], [xi[3] * s, xi[4] * s, xi[5] * s]);
+}
+
+/**
+ * Kim-Kim-Shin C^2 cumulative cubic B-spline on SE(3) backed by certified vaektor.wasm exp() & log().
+ * Parameter u in [0, poses.length - 1]; phantom-clamped endpoints guarantee exact start/end interpolation.
+ */
+export function evalSE3Spline(poses, u) {
+  const n = poses.length;
+  if (n < 2) return normPoseSE3(poses[0]);
+  const maxU = n - 1;
+  const uc = Math.max(0, Math.min(maxU, u));
+  if (uc === 0) return normPoseSE3(poses[0]);
+  if (uc === maxU) return normPoseSE3(poses[n - 1]);
+
+  const get = (idx) => poses[Math.max(0, Math.min(n - 1, idx))];
+  const seg = Math.min(n - 2, Math.floor(uc));
+  const t = uc - seg;
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const b1 = (5 + 3 * t - 3 * t2 + t3) / 6;
+  const b2 = (1 + 3 * t + 3 * t2 - 2 * t3) / 6;
+  const b3 = t3 / 6;
+
+  const p0 = get(seg - 1);
+  const p1 = get(seg);
+  const p2 = get(seg + 1);
+  const p3 = get(seg + 2);
+
+  const om1 = log(relativePose(p0, p1));
+  const om2 = log(relativePose(p1, p2));
+  const om3 = log(relativePose(p2, p3));
+
+  let out = composePose(normPoseSE3(p0), scaleExp(om1, b1));
+  out = composePose(out, scaleExp(om2, b2));
+  out = composePose(out, scaleExp(om3, b3));
+  _batchCalls += 3;
+  return normPoseSE3(out);
+}

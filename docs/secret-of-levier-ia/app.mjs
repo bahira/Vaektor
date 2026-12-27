@@ -13,9 +13,11 @@ import { createManaFX } from './fx.mjs';
 import { createRingMenu } from './ring-menu.mjs';
 import { createStoryManager } from './story.mjs';
 import { createCombatSystem, WEAPONS } from './combat.mjs';
+import { createOpeningCutscene } from './cutscene.mjs';
 
 const params = new URLSearchParams(location.search);
 const sceneParam = params.get('scene') || '';
+const timeParam = params.get('t');
 const hudHidden = params.get('hud') === '0';
 const initSss = params.get('sss') !== '0';
 const initHb = params.get('hitboxes') === '1';
@@ -44,7 +46,7 @@ const sun = new THREE.DirectionalLight('#fff0c4', 1.65);
 sun.position.set(22, 34, 16);
 scene.add(sun);
 
-// HD-2D Post-Processing: Render + Subtle Bloom + 5-tap Vertical Tilt-Shift DoF + Golden Grading + Vignette
+// HD-2D Post-Processing: Render + Subtle Bloom + 5-tap Vertical Tilt-Shift DoF + Golden/Twilight Grading + Fade
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(
@@ -60,6 +62,9 @@ const hd2dPass = new ShaderPass({
     uWarmth: { value: 0.09 },
     uVignette: { value: 0.22 },
     uDof: { value: 1.0 },
+    uTintColor: { value: new THREE.Color('#1a5c54') },
+    uTintMix: { value: 0.0 },
+    uFade: { value: 1.0 },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
@@ -68,6 +73,9 @@ const hd2dPass = new ShaderPass({
     uniform float uWarmth;
     uniform float uVignette;
     uniform float uDof;
+    uniform vec3 uTintColor;
+    uniform float uTintMix;
+    uniform float uFade;
     varying vec2 vUv;
     void main() {
       // Lightweight 5-tap vertical Tilt-Shift DoF (Octopath / HD-2D miniature feel)
@@ -90,9 +98,14 @@ const hd2dPass = new ShaderPass({
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(vec3(lum), col, 1.12);
       col *= vec3(1.0 + uWarmth * 0.52, 1.0 + uWarmth * 0.14, 1.0 - uWarmth * 0.22);
+      // Dynamic cinematic mood tint (used during Opening Cutscene twilight transition)
+      if (uTintMix > 0.001) {
+        vec3 tinted = mix(col, col * uTintColor * 2.15 + uTintColor * 0.12, 0.85);
+        col = mix(col, tinted, uTintMix);
+      }
       vec2 d = vUv - 0.5;
       float vig = 1.0 - dot(d, d) * uVignette * 2.1;
-      col *= clamp(vig, 0.74, 1.0);
+      col *= clamp(vig, 0.72, 1.0) * clamp(uFade, 0.0, 1.0);
       gl_FragColor = vec4(col, 1.0);
     }
   `,
@@ -196,8 +209,39 @@ combat.setCallbacks({
   victory: (rankInfo) => openVictoryModal(rankInfo),
 });
 
+const cutscene = createOpeningCutscene({
+  camera,
+  world,
+  fx,
+  audio,
+  hd2dPass,
+  lights: { sun, hemi },
+  bloom,
+  ui: {
+    mural: $('openingMural'),
+    progress: $('openingProgress'),
+    shotTag: $('openingTechTag'),
+    credit: $('openingCredit'),
+    chapterCard: $('openingChapterCard'),
+    subtitle: $('openingSubtitle'),
+  },
+  onComplete: ({ endPos, endLook }) => {
+    state.camPos.set(endPos[0], endPos[1], endPos[2]);
+    state.camLook.set(endLook[0], endLook[1], endLook[2]);
+    showToast('Hameau de Levier', 2.2);
+    if (!story.state.introPlayed) story.startIntro();
+  },
+});
+
 // Handle URL scene hooks
-if (sceneParam === 'village' || sceneParam === 'meadow') {
+if (sceneParam === 'opening') {
+  combat.teleportZone('village');
+  if (timeParam !== null && timeParam !== '') {
+    cutscene.seek(parseFloat(timeParam));
+  } else {
+    cutscene.start();
+  }
+} else if (sceneParam === 'village' || sceneParam === 'meadow') {
   combat.teleportZone('village');
   story.startIntro();
 } else if (sceneParam === 'bridge') {
@@ -250,14 +294,27 @@ function updateRingLabel() {
   bar.classList.add('open');
 }
 
-function startGame() {
+function startGame(skipOpening = false) {
   audio.unlock();
   state.started = true;
   applyUIState();
+  if (!skipOpening && !story.state.introPlayed && !sceneParam) {
+    combat.teleportZone('village');
+    cutscene.start();
+    return;
+  }
   showToast('Chapitre I · Hameau de Levier', 2.4);
   if (!story.state.introPlayed) story.startIntro();
 }
-$('btnStart').addEventListener('click', startGame);
+$('btnStart').addEventListener('click', () => startGame(false));
+$('btnSkipIntro')?.addEventListener('click', () => startGame(true));
+$('btnCutsceneSkip')?.addEventListener('click', () => { audio.unlock(); cutscene.skip(); });
+$('btnReplayOpening')?.addEventListener('click', () => {
+  audio.unlock();
+  $('victoryOverlay')?.classList.remove('open');
+  combat.teleportZone('village');
+  cutscene.start();
+});
 $('btnRestart')?.addEventListener('click', () => {
   combat.restart();
   state.totalSe3 = 0;
@@ -527,15 +584,35 @@ window.__levier = {
       +combat.boss.ent.group.position.z.toFixed(2),
     ] : null,
     camPos: [+camera.position.x.toFixed(2), +camera.position.y.toFixed(2), +camera.position.z.toFixed(2)],
+    cutscene: {
+      active: cutscene.isActive(),
+      shot: cutscene.getShot(),
+      time: +cutscene.getTime().toFixed(2),
+      duration: cutscene.duration,
+    },
     se3BatchPerFrame: getBatchCount(),
     totalSe3: state.totalSe3,
     weapon: WEAPONS[combat.hero.weaponIdx].id,
   }),
-  start: startGame,
+  start: (skipOpening = false) => startGame(skipOpening),
+  playOpening: () => {
+    state.started = true;
+    applyUIState();
+    combat.teleportZone('village');
+    cutscene.start();
+  },
+  seekOpening: (sec) => {
+    state.started = true;
+    applyUIState();
+    combat.teleportZone('village');
+    cutscene.seek(sec);
+  },
+  skipOpening: () => cutscene.skip(),
   advanceDialogue: () => story.advanceDialogue(),
   skipDialogue: () => story.skipDialogue(),
   swapLeader: () => combat.swapLeader(camera),
   teleportZone: (z) => {
+    if (cutscene.isActive()) cutscene.skip();
     state.started = true;
     applyUIState();
     combat.teleportZone(z);
@@ -586,6 +663,7 @@ function loop(now) {
     return;
   }
 
+  const csActive = cutscene.isActive();
   const dlgOpen = story.isDialogueOpen();
   const timeScale = ring.isOpen() ? 0.08 : dlgOpen ? 0.2 : 1.0;
   const dt = rawDt * timeScale;
@@ -600,22 +678,21 @@ function loop(now) {
   if (keys.KeyW || keys.ArrowUp) mz -= 1;
   if (keys.KeyS || keys.ArrowDown) mz += 1;
 
-  const active = state.started && !ring.isOpen() && !dlgOpen;
+  const active = state.started && !csActive && !ring.isOpen() && !dlgOpen;
   const holdAtk = active && (Boolean(keys.Space) || Boolean(keys.KeyJ) || atkHoldBtn);
   combat.update(state.time, active ? dt : dt * 0.25, active ? mx : 0, active ? mz : 0, holdAtk, active && dodgeQueued, active && parryQueued, camera, active);
   dodgeQueued = false;
   parryQueued = false;
-  state.totalSe3 += getBatchCount();
 
-  story.update(rawDt, audio);
+  if (!csActive) story.update(rawDt, audio);
   const ld = combat.getLeader();
   const obj = story.getObjective();
-  world.update(state.time, rawDt * (ring.isOpen() ? 0.25 : 1.0), camera.position, ld, obj?.target, state.started && !dlgOpen && !ring.isOpen() && state.hud);
+  world.update(state.time, rawDt * (ring.isOpen() ? 0.25 : 1.0), camera.position, ld, obj?.target, state.started && !csActive && !dlgOpen && !ring.isOpen() && state.hud);
   fx.update(state.time, rawDt * (ring.isOpen() ? 0.2 : 1.0), ld);
   ring.update(rawDt, ld, camera);
 
   // Zone change banner
-  if (state.started && !dlgOpen) {
+  if (state.started && !csActive && !dlgOpen) {
     const zName = getZoneName(ld.z);
     if (zName !== state.lastZone) {
       state.lastZone = zName;
@@ -624,28 +701,38 @@ function loop(now) {
   }
 
   // Camera choreography
-  const isPortrait = window.innerHeight > window.innerWidth;
-  if (!state.started) {
-    const tx = Math.sin(state.time * 0.22) * 2.8;
-    const ty = 6.2 + Math.sin(state.time * 0.35) * 0.35;
-    const tz = isPortrait ? -5.8 : -7.6;
-    state.camPos.lerp(new THREE.Vector3(tx, ty, tz), 0.08);
-    state.camLook.lerp(new THREE.Vector3(0, 4.6, -24.5), 0.08);
+  if (csActive) {
+    // Freeze timeline progression when ?scene=opening&t=<sec> deterministic preview is requested
+    if (sceneParam === 'opening' && timeParam !== null && timeParam !== '') {
+      cutscene.seek(parseFloat(timeParam), false);
+    } else {
+      cutscene.update(rawDt);
+    }
   } else {
-    const inBoss = ld.z < -12;
-    const inVillage = ld.z > 21.5;
-    const dist = isPortrait ? (inBoss ? 15.6 : 14.0) : (inBoss ? 13.4 : inVillage ? 11.4 : 11.2);
-    const elev = isPortrait ? 7.6 : (inBoss ? 5.6 : inVillage ? 5.5 : 5.8);
-    const goalPos = new THREE.Vector3(ld.x * 0.88, ld.y + elev, ld.z + dist);
-    const goalLook = new THREE.Vector3(ld.x * 0.72, ld.y + (inBoss ? 2.8 : 1.4), ld.z - (inBoss ? 4.4 : 2.0));
-    state.camPos.lerp(goalPos, Math.min(1, rawDt * 7.5));
-    state.camLook.lerp(goalLook, Math.min(1, rawDt * 8.5));
+    const isPortrait = window.innerHeight > window.innerWidth;
+    if (!state.started) {
+      const tx = Math.sin(state.time * 0.22) * 2.8;
+      const ty = 6.2 + Math.sin(state.time * 0.35) * 0.35;
+      const tz = isPortrait ? -5.8 : -7.6;
+      state.camPos.lerp(new THREE.Vector3(tx, ty, tz), 0.08);
+      state.camLook.lerp(new THREE.Vector3(0, 4.6, -24.5), 0.08);
+    } else {
+      const inBoss = ld.z < -12;
+      const inVillage = ld.z > 21.5;
+      const dist = isPortrait ? (inBoss ? 15.6 : 14.0) : (inBoss ? 13.4 : inVillage ? 11.4 : 11.2);
+      const elev = isPortrait ? 7.6 : (inBoss ? 5.6 : inVillage ? 5.5 : 5.8);
+      const goalPos = new THREE.Vector3(ld.x * 0.88, ld.y + elev, ld.z + dist);
+      const goalLook = new THREE.Vector3(ld.x * 0.72, ld.y + (inBoss ? 2.8 : 1.4), ld.z - (inBoss ? 4.4 : 2.0));
+      state.camPos.lerp(goalPos, Math.min(1, rawDt * 7.5));
+      state.camLook.lerp(goalLook, Math.min(1, rawDt * 8.5));
+    }
+    const [sx, sy, sz] = fx.getShakeOffset();
+    camera.position.set(state.camPos.x + sx, state.camPos.y + sy, state.camPos.z + sz);
+    camera.lookAt(state.camLook);
   }
-  const [sx, sy, sz] = fx.getShakeOffset();
-  camera.position.set(state.camPos.x + sx, state.camPos.y + sy, state.camPos.z + sz);
-  camera.lookAt(state.camLook);
+  state.totalSe3 += getBatchCount();
 
   composer.render();
-  if (state.started) updateHUD();
+  if (state.started && !csActive) updateHUD();
 }
 requestAnimationFrame(loop);

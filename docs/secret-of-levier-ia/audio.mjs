@@ -9,6 +9,8 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
   const buffers = { sanctuary: null, boss: null };
   const sources = { sanctuary: null, boss: null };
   const voices = {};
+  const narrations = {};
+  let activeNarration = null;
   let currentTrack = 'sanctuary';
   let enabled = true;
   let loaded = false;
@@ -61,13 +63,17 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
   }
 
   async function loadBuffers() {
-    const [ost, boss, slash, heal, fire, lucent] = await Promise.all([
+    const [ost, boss, slash, heal, fire, lucent, n1, n2, n3, n4] = await Promise.all([
       fetchBuf('ost-levier-sanctuary.mp3'),
       fetchBuf('ost-levier-boss.mp3'),
       fetchBuf('voice-yoann-slash.mp3'),
       fetchBuf('voice-romain-heal.mp3'),
       fetchBuf('voice-romain-fire.mp3'),
       fetchBuf('voice-romain-lucent.mp3'),
+      fetchBuf('narration-1.mp3'),
+      fetchBuf('narration-2.mp3'),
+      fetchBuf('narration-3.mp3'),
+      fetchBuf('narration-4.mp3'),
     ]);
     buffers.sanctuary = ost;
     buffers.boss = boss;
@@ -75,6 +81,10 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
     if (heal) voices.heal = heal;
     if (fire) voices.fire = fire;
     if (lucent) voices.lucent = lucent;
+    if (n1) narrations[1] = n1;
+    if (n2) narrations[2] = n2;
+    if (n3) narrations[3] = n3;
+    if (n4) narrations[4] = n4;
     if (enabled) startTrack(currentTrack);
   }
 
@@ -100,6 +110,49 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
     bossGain.gain.setTargetAtTime(name === 'boss' ? 1.0 : 0.0, now, 0.45);
   }
 
+  function stopNarration() {
+    if (activeNarration) {
+      try { activeNarration.stop(); } catch {}
+      activeNarration = null;
+    }
+    if (ctx && ostBus && voiceActive === 0) {
+      ostBus.gain.cancelScheduledValues(ctx.currentTime);
+      ostBus.gain.setTargetAtTime(enabled ? 0.38 : 0.0, ctx.currentTime, 0.25);
+    }
+  }
+
+  function playNarration(index, vol = 0.96) {
+    if (!enabled) return;
+    const run = () => {
+      if (!ctx || ctx.state !== 'running') return;
+      const buf = narrations[index];
+      if (!buf) return;
+      stopNarration();
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const g = ctx.createGain();
+      g.gain.value = vol;
+      src.connect(g);
+      g.connect(sfxGain);
+      activeNarration = src;
+      const now = ctx.currentTime;
+      ostBus.gain.cancelScheduledValues(now);
+      ostBus.gain.setTargetAtTime(0.15, now, 0.08); // ~0.39x ducking during Japanese VO
+      src.onended = () => {
+        if (activeNarration === src) activeNarration = null;
+        if (!activeNarration && voiceActive === 0 && ctx) {
+          ostBus.gain.setTargetAtTime(enabled ? 0.38 : 0.0, ctx.currentTime, 0.3);
+        }
+      };
+      src.start(0);
+    };
+    if (ctx && narrations[index]) run();
+    else {
+      // Retry shortly if opening starts right as MP3s finish decoding
+      setTimeout(run, 380);
+    }
+  }
+
   function playVoice(key, vol = 0.92) {
     if (!enabled || !ctx || ctx.state !== 'running') return;
     const buf = voices[key];
@@ -116,7 +169,7 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
     ostBus.gain.setTargetAtTime(0.16, now, 0.04); // 0.42x ducking
     src.onended = () => {
       voiceActive = Math.max(0, voiceActive - 1);
-      if (voiceActive === 0 && ctx) {
+      if (voiceActive === 0 && !activeNarration && ctx) {
         ostBus.gain.setTargetAtTime(enabled ? 0.38 : 0.0, ctx.currentTime, 0.2);
       }
     };
@@ -171,6 +224,25 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
       if (enabled) startTrack(currentTrack);
     },
     playVoice,
+    playNarration,
+    stopNarration,
+    sfxCinematicSwell() {
+      // Soft D-major warm swell + delicate harp shimmer
+      [146.83, 220.0, 369.99, 440.0].forEach((f, i) => tone(f, f * 1.004, 2.2, i === 0 ? 'sine' : 'triangle', 0.055, i * 0.09));
+      [587.33, 739.99, 880.0, 1174.66].forEach((f, i) => tone(f, f, 0.9, 'sine', 0.045, 0.35 + i * 0.14));
+    },
+    sfxShadowPulse() {
+      tone(110, 36, 1.15, 'sine', 0.24);
+      tone(164.81, 78, 0.85, 'sawtooth', 0.07);
+      noiseBurst(0.45, 920, 0.18, 0.04);
+      [622.25, 932.33, 1244.5].forEach((f, i) => tone(f, f * 0.96, 0.72, 'triangle', 0.06, i * 0.06));
+    },
+    sfxChapterChime() {
+      [587.33, 880.0, 1174.66, 1479.98].forEach((f, i) => {
+        tone(f, f, 1.25 - i * 0.12, 'triangle', 0.085, i * 0.11);
+        tone(f * 2, f * 2, 0.65, 'sine', 0.032, i * 0.11 + 0.02);
+      });
+    },
     sfxSwing(power = 1) {
       noiseBurst(0.14, 2400 + power * 600, 0.16);
       tone(520 + power * 120, 180, 0.13, 'sawtooth', 0.08);
