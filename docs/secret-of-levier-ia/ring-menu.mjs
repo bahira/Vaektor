@@ -3,13 +3,13 @@ import * as THREE from '../vendor/three.module.js';
 import { exp as se3Exp, applyPoseToObject3D } from './se3.mjs';
 
 export const RING_ITEMS = [
-  { id: 'fire', label: 'Exploder', sub: 'Salamando · 12 MP', color: '#ff6a2b', glyph: '🔥', mp: 12 },
-  { id: 'heal', label: 'Cure Water', sub: 'Undine · 10 MP', color: '#32e6d8', glyph: '💧', mp: 10 },
-  { id: 'wind', label: 'Cyclone', sub: 'Sylphid · 14 MP', color: '#45f08f', glyph: '🌪', mp: 14 },
-  { id: 'lucent', label: 'Lucent Beam', sub: 'Lumina · 20 MP', color: '#ffe46b', glyph: '✨', mp: 20 },
+  { id: 'fire', label: 'Exploder', sub: 'Agent Feu · 12 MP', color: '#ff6a2b', glyph: '🔥', mp: 12 },
+  { id: 'heal', label: 'Cure Water', sub: 'Mentor Soin · 10 MP', color: '#32e6d8', glyph: '💧', mp: 10 },
+  { id: 'wind', label: 'Cyclone', sub: 'Flux RAG · 14 MP', color: '#45f08f', glyph: '🌪', mp: 14 },
+  { id: 'lucent', label: 'Lucent Beam', sub: 'Éclat XENO · 20 MP', color: '#ffe46b', glyph: '✨', mp: 20 },
   { id: 'candy', label: 'Bonbon', sub: '+60% HP', color: '#ff8ec8', glyph: '🍬', item: 'candy' },
   { id: 'walnut', label: 'Noix Fée', sub: '+50% MP', color: '#9ee8ff', glyph: '🌰', item: 'walnut' },
-  { id: 'weapon', label: 'Arme', sub: 'Épée / Lance / Chakram', color: '#f5cb5c', glyph: '⚔' },
+  { id: 'weapon', label: 'Arme', sub: 'Lame / Lance / Chakram', color: '#f5cb5c', glyph: '⚔' },
 ];
 
 function makeEmblemTex(item) {

@@ -10,9 +10,9 @@ export function riverCenterZ(x) {
 }
 
 export function getZoneName(z) {
-  if (z < -11.5) return "Sanctuaire de l'Arbre Mana";
-  if (z < 9.8) return 'Ruines de Mousse';
-  return 'Prairie de Mana';
+  if (z < -11.5) return "Sanctuaire de l'Arbre Levier-IA";
+  if (z < 9.8) return 'Ruines du Savoir';
+  return 'Prairie de Levier';
 }
 
 export function getTerrainHeight(x, z) {
@@ -92,7 +92,7 @@ export function clampWorldPos(x, z, radius = 0.65) {
   return [nx, nz];
 }
 
-export function buildManaWorld(scene, assetsDir = './assets/mana/') {
+export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   const worldGroup = new THREE.Group();
   scene.add(worldGroup);
 

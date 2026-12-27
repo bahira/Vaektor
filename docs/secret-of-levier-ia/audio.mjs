@@ -1,5 +1,5 @@
 // Zero-dependency Web Audio engine: Mana Sanctuary OST (ducking) + 4 JP spell voices + SNES-inspired SFX.
-export function createManaAudio(baseUrl = './assets/mana/') {
+export function createManaAudio(baseUrl = './assets/levier-ia/') {
   let ctx = null;
   let master = null;
   let ostGain = null;
@@ -49,11 +49,11 @@ export function createManaAudio(baseUrl = './assets/mana/') {
 
   async function loadBuffers() {
     const [ost, slash, heal, fire, lucent] = await Promise.all([
-      fetchBuf('ost-mana-sanctuary.mp3'),
-      fetchBuf('voice-hero-slash.mp3'),
-      fetchBuf('voice-mage-heal.mp3'),
-      fetchBuf('voice-mage-fire.mp3'),
-      fetchBuf('voice-mage-lucent.mp3'),
+      fetchBuf('ost-levier-sanctuary.mp3'),
+      fetchBuf('voice-yoann-slash.mp3'),
+      fetchBuf('voice-romain-heal.mp3'),
+      fetchBuf('voice-romain-fire.mp3'),
+      fetchBuf('voice-romain-lucent.mp3'),
     ]);
     ostBuffer = ost;
     if (slash) voices.slash = slash;

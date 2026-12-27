@@ -6,14 +6,14 @@ import { createBillboardEntity, loadSpriteTex } from './sprites.mjs';
 import { getWalkHeight, clampWorldPos } from './world.mjs';
 
 export const WEAPONS = [
-  { id: 'sword', name: 'Épée Mana', range: 2.8, dmgMul: 1.0, arcColor: '#6ef7ff', icon: '⚔' },
-  { id: 'spear', name: 'Lance Ancienne', range: 3.7, dmgMul: 1.15, arcColor: '#7dffb2', icon: '🔱' },
-  { id: 'chakram', name: 'Chakram Solaire', range: 3.2, dmgMul: 0.95, arcColor: '#ffda59', icon: '❂', ranged: true },
+  { id: 'sword', name: 'Lame Levier', range: 2.8, dmgMul: 1.0, arcColor: '#6ef7ff', icon: '⚔' },
+  { id: 'spear', name: 'Lance Cloudflare', range: 3.7, dmgMul: 1.15, arcColor: '#7dffb2', icon: '🔱' },
+  { id: 'chakram', name: 'Chakram XENO', range: 3.2, dmgMul: 0.95, arcColor: '#ffda59', icon: '❂', ranged: true },
 ];
 
-export function createCombatSystem(scene, world, fx, audio, assetsDir = './assets/mana/') {
-  const heroTex = loadSpriteTex(assetsDir + 'hero.webp');
-  const mageTex = loadSpriteTex(assetsDir + 'companion.webp');
+export function createCombatSystem(scene, world, fx, audio, assetsDir = './assets/levier-ia/') {
+  const heroTex = loadSpriteTex(assetsDir + 'yoann.webp');
+  const mageTex = loadSpriteTex(assetsDir + 'romain.webp');
   const rabiteTex = loadSpriteTex(assetsDir + 'rabite.webp');
   const golemTex = loadSpriteTex(assetsDir + 'golem.webp');
   const bossTex = loadSpriteTex(assetsDir + 'boss-mantis.webp');
@@ -206,7 +206,7 @@ export function createCombatSystem(scene, world, fx, audio, assetsDir = './asset
       if (en.isBoss && !victoryTriggered) {
         victoryTriggered = true;
         audio.sfxLevelUp();
-        onMessage('VICTOIRE ! L’Arbre Mana brille à nouveau !');
+        onMessage('VICTOIRE ! Yoann & Romain ont sauvé l’Arbre Levier-IA !');
         onVictory();
       }
     }
@@ -512,7 +512,7 @@ export function createCombatSystem(scene, world, fx, audio, assetsDir = './asset
         const [cx, cz] = clampWorldPos(hero.x + nx * speed * dt, hero.z + nz * speed * dt, 0.65);
         hero.x = cx; hero.z = cz;
         hero.yaw = Math.atan2(nx, nz);
-        if (Math.abs(nx) > 0.12) hero.flip = nx > 0 ? 1 : 0; // hero sprite faces left by default!
+        if (Math.abs(nx) > 0.12) hero.flip = nx < 0 ? 1 : 0; // yoann sprite faces right by default!
         hero.hopY = Math.abs(Math.sin(t * 13.0)) * 0.18;
         hero.leanZ = -nx * 0.09;
       } else {
@@ -521,7 +521,7 @@ export function createCombatSystem(scene, world, fx, audio, assetsDir = './asset
       }
       hero.y = getWalkHeight(hero.x, hero.z);
 
-      // Lyra companion follow AI + auto support
+      // Romain companion follow AI + auto support
       const targetMx = hero.x - Math.sin(hero.yaw) * 2.2 - 1.3;
       const targetMz = hero.z - Math.cos(hero.yaw) * 2.2 + 0.9;
       const dmx = targetMx - mage.x, dmz = targetMz - mage.z;
@@ -530,7 +530,7 @@ export function createCombatSystem(scene, world, fx, audio, assetsDir = './asset
         const ms = Math.min(7.4, dmDist * 2.6);
         const [cmx, cmz] = clampWorldPos(mage.x + (dmx / dmDist) * ms * dt, mage.z + (dmz / dmDist) * ms * dt, 0.55);
         mage.x = cmx; mage.z = cmz;
-        if (Math.abs(dmx) > 0.1) mage.flip = dmx < 0 ? 1 : 0; // mage sprite faces right by default!
+        if (Math.abs(dmx) > 0.1) mage.flip = dmx > 0 ? 1 : 0; // romain sprite faces left by default!
       }
       mage.y = getWalkHeight(mage.x, mage.z);
       if (mage.castT > 0) mage.castT -= dt;

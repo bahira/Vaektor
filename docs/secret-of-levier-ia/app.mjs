@@ -80,11 +80,11 @@ composer.addPass(hd2dPass);
 composer.addPass(new OutputPass());
 
 await initSE3('./vaektor.wasm');
-const audio = createManaAudio('./assets/mana/');
-const world = buildManaWorld(scene, './assets/mana/');
+const audio = createManaAudio('./assets/levier-ia/');
+const world = buildManaWorld(scene, './assets/levier-ia/');
 const fx = createManaFX(scene, popupLayer);
 const ring = createRingMenu(scene);
-const combat = createCombatSystem(scene, world, fx, audio, './assets/mana/');
+const combat = createCombatSystem(scene, world, fx, audio, './assets/levier-ia/');
 
 // State
 const state = {
@@ -161,7 +161,7 @@ function startGame() {
   audio.unlock();
   state.started = true;
   applyUIState();
-  showToast('Prairie de Mana', 2.4);
+  showToast('Prairie de Levier', 2.4);
 }
 $('btnStart').addEventListener('click', startGame);
 $('btnRestart')?.addEventListener('click', () => {
@@ -375,6 +375,7 @@ window.__mana = {
   setHitboxes: (on) => { state.hitboxes = Boolean(on); combat.setHitboxes(state.hitboxes); applyUIState(); },
   triggerAttack: () => combat.performAttack(camera),
 };
+window.__levier = window.__mana;
 
 // Main Loop
 let lastT = performance.now();
