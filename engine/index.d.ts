@@ -42,6 +42,7 @@ export function loadVaektorWasm(source?: string | URL | Uint8Array | ArrayBuffer
 
 export const IDENTITY_POSE: Pose;
 export function normalizeQuat(q: ArrayLike<number>): Float64Array;
+export function canonicalQuat(q: ArrayLike<number>): Float64Array;
 export function quatToTwist(q: ArrayLike<number>): Float64Array;
 export function rotateVector(q: ArrayLike<number>, v: ArrayLike<number>): Float64Array;
 export function transformPoint(pose: ArrayLike<number>, p: ArrayLike<number>): Float64Array;
@@ -50,6 +51,14 @@ export function compose(a: ArrayLike<number>, b: ArrayLike<number>): Float64Arra
 export function relative(a: ArrayLike<number>, b: ArrayLike<number>): Float64Array;
 export function interpolate(a: ArrayLike<number>, b: ArrayLike<number>, t: number): Float64Array;
 export function geodesicDistance(a: ArrayLike<number>, b: ArrayLike<number>, rotWeight?: number): number;
+export function poseToMatrix4(pose: ArrayLike<number>, rowMajor?: boolean): Float64Array;
+export function matrix4ToPose(m: ArrayLike<number>, rowMajor?: boolean): Float64Array;
+export function eulerToQuat(angles: ArrayLike<number>, opts?: { order?: 'XYZ' | 'ZYX'; degrees?: boolean }): Float64Array;
+export function quatToEuler(q: ArrayLike<number>, opts?: { order?: 'XYZ' | 'ZYX'; degrees?: boolean }): Float64Array;
+export function axisAngleToQuat(axis: ArrayLike<number>, angle: number, degrees?: boolean): Float64Array;
+export function quatToAxisAngle(q: ArrayLike<number>, degrees?: boolean): { axis: number[]; angle: number };
+export function xyzwToPose(qXyzw: ArrayLike<number>, t?: ArrayLike<number>): Float64Array;
+export function poseToXyzw(pose: ArrayLike<number>): { quaternion: number[]; translation: number[] };
 
 export interface TwoBoneIKResult {
   upperQuat: number[];

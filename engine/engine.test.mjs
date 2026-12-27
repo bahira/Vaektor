@@ -5,6 +5,7 @@ import {
   loadVaektorWasm,
   IDENTITY_POSE,
   normalizeQuat,
+  canonicalQuat,
   quatToTwist,
   rotateVector,
   transformPoint,
@@ -13,6 +14,14 @@ import {
   relative,
   interpolate,
   geodesicDistance,
+  poseToMatrix4,
+  matrix4ToPose,
+  eulerToQuat,
+  quatToEuler,
+  axisAngleToQuat,
+  quatToAxisAngle,
+  xyzwToPose,
+  poseToXyzw,
   solveTwoBoneIK,
   forwardKinematics,
   encodePosesBase64,
@@ -209,3 +218,71 @@ test('verify getEngineInfo and runSelfCheck pass', async () => {
   assert.equal(check.pass, true, JSON.stringify(check.checks, null, 2));
   assert.equal(check.checks.length, 6);
 });
+
+test('se3-ops lossless pose & orientation converters', () => {
+  // canonicalQuat enforces q == -q sign
+  const c1 = canonicalQuat([-1, 0, 0, 0]);
+  assert.equal(c1[0], 1);
+  const cPi = canonicalQuat([0, -1, 0, 0]);
+  assert.equal(cPi[0], 0);
+  assert.equal(cPi[1], 1);
+
+  // poseToMatrix4 / matrix4ToPose (column-major & row-major)
+  const pose = ref.exp(Float64Array.of(1.2, -0.4, 2.5, 0.35, -0.72, 0.48));
+  const mCol = poseToMatrix4(pose, false);
+  const mRow = poseToMatrix4(pose, true);
+  assert.equal(mCol[12], pose[4]);
+  assert.equal(mRow[3], pose[4]);
+  const rtCol = matrix4ToPose(mCol, false);
+  const rtRow = matrix4ToPose(mRow, true);
+  for (let i = 0; i < 7; i++) {
+    assert.ok(Math.abs(rtCol[i] - pose[i]) < 1e-13, `col-major mismatch at ${i}`);
+    assert.ok(Math.abs(rtRow[i] - pose[i]) < 1e-13, `row-major mismatch at ${i}`);
+  }
+
+  // theta = pi branch (Shepperd non-trace branch)
+  const piPose = Float64Array.of(0, 0, 1, 0, -2, 3, 4);
+  const rtPi = matrix4ToPose(poseToMatrix4(piPose));
+  for (let i = 0; i < 7; i++) {
+    assert.ok(Math.abs(rtPi[i] - piPose[i]) < 1e-14);
+  }
+
+  // Reject non-orthogonal and reflected (det=-1) matrices
+  const badScale = poseToMatrix4(IDENTITY_POSE);
+  badScale[0] = 2;
+  assert.throws(() => matrix4ToPose(badScale), RangeError);
+  const badRefl = poseToMatrix4(IDENTITY_POSE);
+  badRefl[0] = -1;
+  assert.throws(() => matrix4ToPose(badRefl), RangeError);
+
+  // Euler XYZ & ZYX round-trip (rad & deg) + gimbal lock
+  for (const order of ['XYZ', 'ZYX']) {
+    const angDeg = [25, -40, 62];
+    const q = eulerToQuat(angDeg, { order, degrees: true });
+    const back = quatToEuler(q, { order, degrees: true });
+    for (let i = 0; i < 3; i++) {
+      assert.ok(Math.abs(back[i] - angDeg[i]) < 1e-11, `${order} deg mismatch[${i}]: ${back[i]} vs ${angDeg[i]}`);
+    }
+    const qGimbal = eulerToQuat([0.3, Math.PI / 2, 0.2], { order });
+    const gBack = quatToEuler(qGimbal, { order });
+    assert.ok(Number.isFinite(gBack[0]) && Number.isFinite(gBack[1]) && Number.isFinite(gBack[2]));
+    const qRebuilt = eulerToQuat(gBack, { order });
+    const dot = Math.abs(qGimbal[0] * qRebuilt[0] + qGimbal[1] * qRebuilt[1] + qGimbal[2] * qRebuilt[2] + qGimbal[3] * qRebuilt[3]);
+    assert.ok(Math.abs(dot - 1) < 1e-12, `${order} gimbal lock dot=${dot}`);
+  }
+
+  // Axis-angle round-trip
+  const qAA = axisAngleToQuat([0, 2, 0], 90, true);
+  const aa = quatToAxisAngle(qAA, true);
+  assert.ok(Math.abs(aa.angle - 90) < 1e-12);
+  assert.ok(Math.abs(aa.axis[1] - 1) < 1e-12);
+  assert.throws(() => axisAngleToQuat([0, 0, 0], 1), RangeError);
+
+  // xyzw <-> vaektor pose
+  const xyzw = poseToXyzw(pose);
+  const pBack = xyzwToPose(xyzw.quaternion, xyzw.translation);
+  for (let i = 0; i < 7; i++) {
+    assert.ok(Math.abs(pBack[i] - pose[i]) < 1e-14);
+  }
+});
+

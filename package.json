@@ -8,6 +8,7 @@
     ".": "./engine/index.mjs",
     "./engine": "./engine/index.mjs",
     "./mcp": "./mcp/vaektor-mcp.mjs",
+    "./mcp/setup": "./mcp/setup.mjs",
     "./release": "./release/index.mjs"
   },
   "bin": {
@@ -19,6 +20,9 @@
     "test:engine": "node --test \"engine/*.test.mjs\"",
     "test:mcp": "node --test \"mcp/*.test.mjs\"",
     "mcp": "node mcp/vaektor-mcp.mjs",
+    "mcp:doctor": "node mcp/setup.mjs --doctor",
+    "mcp:config": "node mcp/setup.mjs --config",
+    "mcp:selfcheck": "node mcp/vaektor-mcp.mjs --selfcheck",
     "demo:codec": "node examples/pose-codec.mjs",
     "demo:filter": "node examples/quaternion-filter.mjs"
   }

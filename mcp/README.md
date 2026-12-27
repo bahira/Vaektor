@@ -1,67 +1,63 @@
-# VÆKTOR MCP Server
+# VÆKTOR MCP Server (`v3.12.0` · MCP `2025-06-18`)
 
-Zero-dependency stdio **Model Context Protocol (JSON-RPC 2.0)** server backed by the real freestanding zero-import `release/vaektor.wasm` (`11 054 B`, FP64) and `engine/index.mjs`.
+Zero-dependency stdio **Model Context Protocol (JSON-RPC 2.0)** server backed by freestanding zero-import `release/vaektor.wasm` (`11 054 B`, FP64) and `engine/index.mjs`. Full audit & benchmark report: [`docs/MCP_INTEGRATION_REPORT.md`](../docs/MCP_INTEGRATION_REPORT.md).
 
-- Supports both **NDJSON** (`\n`-delimited, MCP `2025-03-26` / `2024-11-05`) and **`Content-Length`** framing automatically.
-- Loads `release/vaektor.wasm` once at startup; stdout carries JSON-RPC 2.0 exclusively.
-- Domain/singularity errors (e.g. `2π` Jacobian inverse) return `isError: true` cleanly without crashing the server.
+- Negotiates **`2025-06-18`** (with `2025-03-26` & `2024-11-05` fallback), emits `initialize.instructions`, `logging/setLevel`, `resources/templates/list`, `prompts/list`, and `prompts/get`.
+- Supports **NDJSON** (`\n`), **multi-header `Content-Length`** framing (any header order, e.g. `Content-Type` first), and **JSON-RPC 2.0 batch arrays**.
+- Emits **compact JSON** (`-29.7%` bytes on 1K-pose batch) plus `structuredContent` on every tool call.
+- Every tool carries `title`, read-only `annotations` (`readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false`), and `outputSchema`.
+- Domain/singularity errors return structured self-healing payloads (`{ error, code, hint, example }`, `isError: true`).
 
-## Run
+## Quick Start & Doctor
 
 ```bash
-node mcp/vaektor-mcp.mjs
-# or via npm script
+# Run server directly (or CLI flags)
 npm run mcp
+node mcp/vaektor-mcp.mjs --help
+node mcp/vaektor-mcp.mjs --version
+node mcp/vaektor-mcp.mjs --selfcheck
+
+# Universal health probe + latency & token benchmark
+npm run mcp:doctor
+node mcp/setup.mjs --doctor --json
+
+# Generate or safely merge client configs (antigravity, claude-code, claude-desktop, cursor, windsurf, vscode, codex, generic)
+node mcp/setup.mjs --config antigravity
+node mcp/setup.mjs --install cursor          # dry-run
+node mcp/setup.mjs --install cursor --write  # merge cleanly
 ```
 
-## Client Registration
+Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./mcp/vaektor-mcp.mjs`).
 
-Replace `<VAEKTOR_DIR>` with your clone path:
-
-### Antigravity (`~/.gemini/config/mcp_config.json`)
-
-```json
-{
-  "mcpServers": {
-    "vaektor": {
-      "command": "node",
-      "args": ["<VAEKTOR_DIR>/mcp/vaektor-mcp.mjs"]
-    }
-  }
-}
-```
-
-### Claude Desktop / Cursor
-
-Same `mcpServers.vaektor` entry in `claude_desktop_config.json` or `.cursor/mcp.json`.
-
-## Tools (`11`)
+## Tools (`14`)
 
 | Tool | Purpose |
 | :--- | :--- |
 | `vaektor_info` | Version, WASM size/SHA-256/exports, conventions, backends, receipt, claims |
 | `vaektor_se3_exp` | Scalar `twist[6]` or batch `twists[N][6]` (max `10 000`) on `vaektor.wasm` |
 | `vaektor_se3_log` | Scalar `pose[7]` or batch `poses[N][7]` (max `10 000`) on `vaektor.wasm` |
-| `vaektor_se3_jacobian` | `6×6` left Jacobian `J_l` or inverse `J_l⁻¹` (`2πk` singularity guard) |
-| `vaektor_se3_compose` | `compose`, `invert`, `relative` (`a⁻¹·b`), `transform_point` |
+| `vaektor_se3_jacobian` | `6×6` left Jacobian `J_l` or inverse `J_l⁻¹` (`SINGULARITY_2PI` guard) |
+| `vaektor_se3_compose` | `compose`, `invert`, `relative`, `transform_point`, `geodesic_distance` + batch arrays |
 | `vaektor_se3_interpolate` | Geodesic `SE(3)` interpolation for scalar or array `t` |
 | `vaektor_ik_2bone` | Analytic 3D two-bone IK returning quaternions, twists, elbow/end, error |
 | `vaektor_fk_chain` | Batched `SE(3)` forward kinematics over parent/child bone hierarchy |
 | `vaektor_pose_codec` | `VKP1` compact twist-delta codec encode/decode (base64) |
 | `vaektor_s2_nearest_pose` | Exact `S2` branch-and-bound nearest-pose search (`XPv4-ADAPTIVE`) |
+| `vaektor_s3_filter` | Geodesic `S³` quaternion outlier-healing filter (measurements or synthetic) |
+| `vaektor_convert_pose` | Lossless converter: `vaektor` ↔ `xyzw` ↔ `matrix4` ↔ `euler` (`XYZ`/`ZYX`) ↔ `axis_angle` |
+| `vaektor_pipeline` | Chain up to `32` tool calls in 1 round-trip via `$prev` / `$step[i].field` |
 | `vaektor_verify_selfcheck` | Live 6-point WASM/JS/IK self-check |
 
-## Resources (`4`)
+## Resources (`9`)
 
-| URI | Source |
-| :--- | :--- |
-| `vaektor://receipt` | `release/vaektor_receipt.json` |
-| `vaektor://claims` | `release/claims.json` |
-| `vaektor://abi` | `release/vaektor.h` |
-| `vaektor://skill` | `.agents/skills/vaektor-engine/SKILL.md` |
+`vaektor://receipt` · `vaektor://claims` · `vaektor://abi` · `vaektor://skill` · `vaektor://conventions` · `vaektor://engine-types` · `vaektor://readme` · `vaektor://gl2-engine` · `vaektor://examples`
+
+## Prompts (`5`)
+
+`se3_gauss_newton_docking` · `ik_fk_rig_pipeline` · `s3_imu_outlier_healing` · `s2_pose_memory_search` · `vaektor_audit_verify`
 
 ## Test
 
 ```bash
-node --test "mcp/*.test.mjs"
+npm run test:mcp
 ```

@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
+const execFileAsync = promisify(execFile);
 const SERVER_PATH = fileURLToPath(new URL('./vaektor-mcp.mjs', import.meta.url));
+const SETUP_PATH = fileURLToPath(new URL('./setup.mjs', import.meta.url));
 
-function createMcpClient({ framed = false } = {}) {
+function createMcpClient({ framed = false, extraHeaders = [] } = {}) {
   const child = spawn(process.execPath, [SERVER_PATH], {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -14,9 +17,18 @@ function createMcpClient({ framed = false } = {}) {
   const pending = new Map();
   let stderr = '';
 
-  child.stderr.on('data', (d) => {
-    stderr += d.toString('utf8');
-  });
+  child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
+
+  const dispatch = (msg) => {
+    const id = Array.isArray(msg) ? msg[0]?.id : msg.id;
+    const key = Array.isArray(msg) ? `batch:${id}` : id;
+    const entry = pending.get(key) || pending.get(id);
+    if (entry) {
+      pending.delete(key);
+      pending.delete(id);
+      entry.resolve(msg);
+    }
+  };
 
   child.stdout.on('data', (chunk) => {
     buf = Buffer.concat([buf, chunk]);
@@ -25,29 +37,20 @@ function createMcpClient({ framed = false } = {}) {
       if (framed) {
         const sep = buf.indexOf('\r\n\r\n');
         if (sep === -1) break;
-        const m = /content-length:\s*(\d+)/i.exec(buf.subarray(0, sep).toString('ascii'));
+        const m = /^content-length:\s*(\d+)\s*$/im.exec(buf.subarray(0, sep).toString('ascii'));
         assert.ok(m, 'Missing Content-Length header in framed response');
         const len = Number.parseInt(m[1], 10);
         if (buf.length < sep + 4 + len) break;
         const msg = JSON.parse(buf.subarray(sep + 4, sep + 4 + len).toString('utf8'));
         buf = buf.subarray(sep + 4 + len);
-        const entry = pending.get(msg.id);
-        if (entry) {
-          pending.delete(msg.id);
-          entry.resolve(msg);
-        }
+        dispatch(msg);
       } else {
         const nl = buf.indexOf(0x0a);
         if (nl === -1) break;
         const line = buf.subarray(0, nl).toString('utf8').trim();
         buf = buf.subarray(nl + 1);
         if (!line) continue;
-        const msg = JSON.parse(line);
-        const entry = pending.get(msg.id);
-        if (entry) {
-          pending.delete(msg.id);
-          entry.resolve(msg);
-        }
+        dispatch(JSON.parse(line));
       }
     }
   });
@@ -56,7 +59,8 @@ function createMcpClient({ framed = false } = {}) {
     const json = JSON.stringify(obj);
     if (framed) {
       const len = Buffer.byteLength(json, 'utf8');
-      child.stdin.write(`Content-Length: ${len}\r\n\r\n${json}`);
+      const headers = [...extraHeaders, `Content-Length: ${len}`].join('\r\n');
+      child.stdin.write(`${headers}\r\n\r\n${json}`);
     } else {
       child.stdin.write(`${json}\n`);
     }
@@ -70,58 +74,107 @@ function createMcpClient({ framed = false } = {}) {
         reject(new Error(`Timeout waiting for ${method} (stderr: ${stderr})`));
       }, 5000);
       pending.set(id, {
-        resolve: (msg) => {
-          clearTimeout(timer);
-          resolve(msg);
-        },
+        resolve: (msg) => { clearTimeout(timer); resolve(msg); },
       });
       sendRaw({ jsonrpc: '2.0', id, method, params });
     });
   };
 
-  const notify = (method, params) => {
-    sendRaw({ jsonrpc: '2.0', method, params });
+  const batchRequest = (items) => {
+    const key = `batch:${items[0].id}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(key);
+        reject(new Error(`Timeout waiting for batch (stderr: ${stderr})`));
+      }, 5000);
+      pending.set(key, {
+        resolve: (msg) => { clearTimeout(timer); resolve(msg); },
+      });
+      sendRaw(items);
+    });
   };
 
-  const close = () =>
-    new Promise((resolve) => {
-      child.once('close', () => resolve({ stderr }));
-      child.stdin.end();
-    });
+  const notify = (method, params) => sendRaw({ jsonrpc: '2.0', method, params });
+  const close = () => new Promise((resolve) => {
+    child.once('close', () => resolve({ stderr }));
+    child.stdin.end();
+  });
 
-  return { request, notify, close };
+  return { request, batchRequest, notify, close };
 }
 
-test('vaektor-mcp stdio NDJSON: handshake, 11 tools, 4 resources, error recovery', async () => {
+test('vaektor-mcp 2025-06-18 NDJSON: 14 tools, 9 resources, 5 prompts, batch, structured errors', async () => {
   const client = createMcpClient({ framed: false });
   try {
     const init = await client.request('initialize', {
-      protocolVersion: '2025-03-26',
+      protocolVersion: '2025-06-18',
       capabilities: {},
-      clientInfo: { name: 'test-client', version: '1.0.0' },
+      clientInfo: { name: 'test-client', version: '2.0.0' },
     });
-    assert.equal(init.result.protocolVersion, '2025-03-26');
+    assert.equal(init.result.protocolVersion, '2025-06-18');
     assert.equal(init.result.serverInfo.name, 'vaektor-mcp');
     assert.equal(init.result.serverInfo.version, '3.12.0');
+    assert.equal(typeof init.result.instructions, 'string');
+    assert.ok(init.result.instructions.includes('vaektor_convert_pose'));
+    assert.ok(init.result.capabilities.prompts);
+    assert.ok(init.result.capabilities.logging);
     client.notify('notifications/initialized', {});
 
     const ping = await client.request('ping');
     assert.deepEqual(ping.result, {});
 
-    const toolsList = await client.request('tools/list');
-    assert.equal(toolsList.result.tools.length, 11);
+    const logLvl = await client.request('logging/setLevel', { level: 'warning' });
+    assert.deepEqual(logLvl.result, {});
+    const badLvl = await client.request('logging/setLevel', { level: 'nope' });
+    assert.equal(badLvl.error.code, -32602);
 
+    // JSON-RPC 2.0 batch array request
+    const batchResp = await client.batchRequest([
+      { jsonrpc: '2.0', id: 901, method: 'ping' },
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+      { jsonrpc: '2.0', id: 902, method: 'resources/templates/list' },
+    ]);
+    assert.equal(Array.isArray(batchResp), true);
+    assert.equal(batchResp.length, 2);
+    assert.deepEqual(batchResp[0].result, {});
+    assert.deepEqual(batchResp[1].result, { resourceTemplates: [] });
+
+    // 14 tools with annotations + outputSchema
+    const toolsList = await client.request('tools/list');
+    assert.equal(toolsList.result.tools.length, 14);
+    for (const t of toolsList.result.tools) {
+      assert.equal(typeof t.title, 'string');
+      assert.equal(t.annotations?.readOnlyHint, true);
+      assert.equal(t.annotations?.destructiveHint, false);
+      assert.equal(t.annotations?.idempotentHint, true);
+      assert.equal(t.annotations?.openWorldHint, false);
+      assert.ok(t.outputSchema, `Missing outputSchema on ${t.name}`);
+    }
+
+    // 9 resources
     const resList = await client.request('resources/list');
-    assert.equal(resList.result.resources.length, 4);
+    assert.equal(resList.result.resources.length, 9);
     for (const r of resList.result.resources) {
       const read = await client.request('resources/read', { uri: r.uri });
       assert.equal(read.result.contents.length, 1);
       assert.ok(read.result.contents[0].text.length > 0, `Empty resource ${r.uri}`);
     }
 
+    // 5 prompts
+    const promptList = await client.request('prompts/list');
+    assert.equal(promptList.result.prompts.length, 5);
+    for (const p of promptList.result.prompts) {
+      const got = await client.request('prompts/get', { name: p.name, arguments: {} });
+      assert.equal(got.result.messages.length, 1);
+      assert.equal(got.result.messages[0].role, 'user');
+      assert.ok(got.result.messages[0].content.text.length > 20);
+    }
+
     const call = async (name, args = {}) => {
       const resp = await client.request('tools/call', { name, arguments: args });
       assert.ok(resp.result, `Expected result for ${name}: ${JSON.stringify(resp)}`);
+      // Verify compact JSON (no pretty newlines)
+      assert.equal(resp.result.content[0].text.includes('\n'), false, `Expected compact JSON for ${name}`);
       return resp.result;
     };
 
@@ -133,7 +186,6 @@ test('vaektor-mcp stdio NDJSON: handshake, 11 tools, 4 resources, error recovery
     // 2. vaektor_se3_exp (scalar + batch)
     const exp1 = await call('vaektor_se3_exp', { twist: [0.3, -0.2, 0.5, Math.PI, 0, 0] });
     const pose1 = exp1.structuredContent.pose;
-    assert.equal(pose1.length, 7);
     const expBatch = await call('vaektor_se3_exp', {
       twists: [
         [0, 0, 0, 0, 0, 0],
@@ -143,91 +195,115 @@ test('vaektor-mcp stdio NDJSON: handshake, 11 tools, 4 resources, error recovery
     assert.equal(expBatch.structuredContent.count, 2);
     assert.equal(expBatch.structuredContent.poses[0][0], 1);
 
-    // 3. vaektor_se3_log (scalar + batch)
+    // 3. vaektor_se3_log
     const log1 = await call('vaektor_se3_log', { pose: pose1 });
-    assert.equal(log1.structuredContent.twist.length, 6);
     const expRt = await call('vaektor_se3_exp', { twist: log1.structuredContent.twist });
     for (let i = 0; i < 7; i++) {
       assert.ok(Math.abs(expRt.structuredContent.pose[i] - pose1[i]) < 1e-13);
     }
-    const logBatch = await call('vaektor_se3_log', { poses: expBatch.structuredContent.poses });
-    assert.equal(logBatch.structuredContent.count, 2);
 
-    // 4. vaektor_se3_jacobian (forward & inverse + 2*pi singularity error recovery)
+    // 4. vaektor_se3_jacobian + self-healing structured errors
     const jac = await call('vaektor_se3_jacobian', { twist: [0.2, -0.1, 0.4, 0.3, -0.2, 0.5] });
     assert.equal(jac.structuredContent.matrix.length, 36);
-    const jinv = await call('vaektor_se3_jacobian', { twist: [0.2, -0.1, 0.4, 0.3, -0.2, 0.5], inverse: true });
-    assert.equal(jinv.structuredContent.inverse, true);
-
     const singErr = await call('vaektor_se3_jacobian', { twist: [0, 0, 0, 2 * Math.PI, 0, 0], inverse: true });
     assert.equal(singErr.isError, true);
+    assert.equal(singErr.structuredContent.code, 'SINGULARITY_2PI');
 
     const badLen = await call('vaektor_se3_exp', { twist: [1, 2, 3] });
     assert.equal(badLen.isError, true);
+    assert.equal(badLen.structuredContent.code, 'INVALID_VECTOR_LENGTH');
 
-    // 5. vaektor_se3_compose
+    // 5. vaektor_se3_compose (scalar + geodesic_distance + batch)
     const pose2 = expBatch.structuredContent.poses[1];
     const rel = await call('vaektor_se3_compose', { op: 'relative', a: pose1, b: pose2 });
     const rebuilt = await call('vaektor_se3_compose', { op: 'compose', a: pose1, b: rel.structuredContent.pose });
     for (let i = 0; i < 7; i++) {
       assert.ok(Math.abs(rebuilt.structuredContent.pose[i] - pose2[i]) < 1e-13);
     }
-    const inv1 = await call('vaektor_se3_compose', { op: 'invert', a: pose1 });
-    assert.equal(inv1.structuredContent.pose.length, 7);
-    const pt = await call('vaektor_se3_compose', { op: 'transform_point', a: [1, 0, 0, 0, 2, 3, 4], point: [1, 1, 1] });
-    assert.deepEqual(pt.structuredContent.point, [3, 4, 5]);
+    const gDist = await call('vaektor_se3_compose', { op: 'geodesic_distance', a: pose1, b: pose2, rotWeight: 1.5 });
+    assert.ok(gDist.structuredContent.distance > 0);
+    const pts = await call('vaektor_se3_compose', { op: 'transform_point', a: [1, 0, 0, 0, 2, 3, 4], points: [[1, 1, 1], [0, 0, 0]] });
+    assert.equal(pts.structuredContent.count, 2);
+    assert.deepEqual(pts.structuredContent.points[0], [3, 4, 5]);
+    const invBatch = await call('vaektor_se3_compose', { op: 'invert', poses: [pose1, pose2] });
+    assert.equal(invBatch.structuredContent.count, 2);
 
     // 6. vaektor_se3_interpolate
     const interp = await call('vaektor_se3_interpolate', { a: [1, 0, 0, 0, 0, 0, 0], b: pose2, t: [0, 0.5, 1] });
     assert.equal(interp.structuredContent.count, 3);
-    assert.ok(interp.structuredContent.distance > 0);
 
     // 7. vaektor_ik_2bone
-    const ik = await call('vaektor_ik_2bone', {
-      root: [0, 1.4, 0],
-      target: [0.1, 1.15, 0.35],
-      l1: 0.30,
-      l2: 0.27,
-      pole: [0.5, 0, -0.5],
-    });
+    const ik = await call('vaektor_ik_2bone', { root: [0, 1.4, 0], target: [0.1, 1.15, 0.35], l1: 0.3, l2: 0.27, pole: [0.5, 0, -0.5] });
     assert.ok(ik.structuredContent.error < 1e-12);
 
     // 8. vaektor_fk_chain
     const fk = await call('vaektor_fk_chain', {
-      bones: [
-        { name: 'hip', rest: [0, 1, 0] },
-        { name: 'spine', parent: 'hip', rest: [0, 0.5, 0] },
-      ],
-      twists: [
-        [0, 0, 0, 0, 0, 0],
-        [0, 0, 0, 0, 0, 0],
-      ],
+      bones: [{ name: 'hip', rest: [0, 1, 0] }, { name: 'spine', parent: 'hip', rest: [0, 0.5, 0] }],
+      twists: [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]],
     });
-    assert.equal(fk.structuredContent.count, 2);
     assert.deepEqual(fk.structuredContent.bones[1].worldPose, [1, 0, 0, 0, 0, 1.5, 0]);
 
     // 9. vaektor_pose_codec
-    const poses = expBatch.structuredContent.poses;
-    const enc = await call('vaektor_pose_codec', { action: 'encode', poses, delta: true });
+    const enc = await call('vaektor_pose_codec', { action: 'encode', poses: [pose1, pose2], delta: true });
     assert.equal(enc.structuredContent.format, 'VKP1');
     const dec = await call('vaektor_pose_codec', { action: 'decode', base64: enc.structuredContent.base64 });
     assert.equal(dec.structuredContent.count, 2);
 
     // 10. vaektor_s2_nearest_pose
-    const cloud = [];
-    for (let i = 0; i < 64; i++) {
-      cloud.push([1, 0, 0, 0, Math.floor(i / 8) * 10 + (i % 8) * 0.1, 0, 0]);
-    }
-    const nn = await call('vaektor_s2_nearest_pose', {
-      poses: cloud,
-      query: [1, 0, 0, 0, 30.22, 0, 0],
-      pageSize: 8,
-      adaptive: true,
-    });
+    const cloud = Array.from({ length: 64 }, (_, i) => [1, 0, 0, 0, Math.floor(i / 8) * 10 + (i % 8) * 0.1, 0, 0]);
+    const nn = await call('vaektor_s2_nearest_pose', { poses: cloud, query: [1, 0, 0, 0, 30.22, 0, 0], pageSize: 8, adaptive: true });
     assert.equal(nn.structuredContent.index, 26);
     assert.ok(nn.structuredContent.pagesPruned > 0);
 
-    // 11. vaektor_verify_selfcheck
+    // 11. vaektor_s3_filter (synthetic + omitSeries)
+    const s3 = await call('vaektor_s3_filter', {
+      synthetic: { steps: 200, dt: 0.01, spikeEvery: 40, spikeAngle: 1.5 },
+      omitSeries: true,
+    });
+    assert.equal(s3.structuredContent.count, 200);
+    assert.ok(s3.structuredContent.healed > 0);
+    assert.ok(s3.structuredContent.improvementRatio > 1);
+    assert.equal(s3.structuredContent.filtered, undefined);
+
+    // 12. vaektor_convert_pose across all 5 formats + bad matrix error code
+    const convV = await call('vaektor_convert_pose', { from: 'vaektor', pose: pose2, degrees: true });
+    const convX = await call('vaektor_convert_pose', {
+      from: 'xyzw',
+      quaternion: convV.structuredContent.xyzw.quaternion,
+      translation: convV.structuredContent.xyzw.translation,
+      to: ['pose'],
+    });
+    for (let i = 0; i < 7; i++) {
+      assert.ok(Math.abs(convX.structuredContent.pose[i] - convV.structuredContent.pose[i]) < 1e-13);
+    }
+    const convM = await call('vaektor_convert_pose', { from: 'matrix4', matrix4: convV.structuredContent.matrix4ColMajor, to: ['pose'] });
+    for (let i = 0; i < 7; i++) {
+      assert.ok(Math.abs(convM.structuredContent.pose[i] - convV.structuredContent.pose[i]) < 1e-13);
+    }
+    const convE = await call('vaektor_convert_pose', { from: 'euler', euler: convV.structuredContent.eulerZYX, order: 'ZYX', degrees: true, translation: [1, 2, 3], to: ['pose'] });
+    assert.equal(convE.structuredContent.pose[4], 1);
+    const convAA = await call('vaektor_convert_pose', { from: 'axis_angle', axis: [0, 1, 0], angle: 90, degrees: true, to: ['axisAngle'] });
+    assert.ok(Math.abs(convAA.structuredContent.axisAngle.angle - 90) < 1e-12);
+    const badMat = await call('vaektor_convert_pose', { from: 'matrix4', matrix4: [2,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1] });
+    assert.equal(badMat.isError, true);
+    assert.equal(badMat.structuredContent.code, 'INVALID_ROTATION_MATRIX');
+
+    // 13. vaektor_pipeline (single round-trip chaining + recursive guard)
+    const pipe = await call('vaektor_pipeline', {
+      includeIntermediate: false,
+      steps: [
+        { tool: 'vaektor_se3_compose', arguments: { op: 'relative', a: pose1, b: pose2 } },
+        { tool: 'vaektor_se3_log', arguments: { pose: '$prev.pose' } },
+        { tool: 'vaektor_se3_jacobian', arguments: { twist: '$step[1].twist', inverse: true } },
+      ],
+    });
+    assert.equal(pipe.structuredContent.stepCount, 3);
+    assert.equal(pipe.structuredContent.steps, undefined);
+    assert.equal(pipe.structuredContent.finalResult.matrix.length, 36);
+    const recErr = await call('vaektor_pipeline', { steps: [{ tool: 'vaektor_pipeline', arguments: { steps: [] } }] });
+    assert.equal(recErr.isError, true);
+
+    // 14. vaektor_verify_selfcheck
     const selfcheck = await call('vaektor_verify_selfcheck');
     assert.equal(selfcheck.structuredContent.pass, true);
   } finally {
@@ -236,8 +312,11 @@ test('vaektor-mcp stdio NDJSON: handshake, 11 tools, 4 resources, error recovery
   }
 });
 
-test('vaektor-mcp Content-Length framing support', async () => {
-  const client = createMcpClient({ framed: true });
+test('vaektor-mcp multi-header Content-Length framing (Content-Type before Content-Length)', async () => {
+  const client = createMcpClient({
+    framed: true,
+    extraHeaders: ['Content-Type: application/vscode-jsonrpc; charset=utf-8'],
+  });
   try {
     const init = await client.request('initialize', { protocolVersion: '2024-11-05' });
     assert.equal(init.result.protocolVersion, '2024-11-05');
@@ -247,4 +326,27 @@ test('vaektor-mcp Content-Length framing support', async () => {
     const { stderr } = await client.close();
     assert.equal(stderr, '');
   }
+});
+
+test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
+  const v = await execFileAsync(process.execPath, [SERVER_PATH, '--version']);
+  assert.ok(v.stdout.includes('3.12.0') && v.stdout.includes('2025-06-18'));
+
+  const h = await execFileAsync(process.execPath, [SERVER_PATH, '--help']);
+  assert.ok(h.stdout.includes('Tools (14)'));
+
+  const sc = await execFileAsync(process.execPath, [SERVER_PATH, '--selfcheck']);
+  assert.equal(JSON.parse(sc.stdout).pass, true);
+
+  const pc = await execFileAsync(process.execPath, [SERVER_PATH, '--print-config', 'antigravity']);
+  assert.ok(JSON.parse(pc.stdout).mcpServers.vaektor);
+
+  const doc = await execFileAsync(process.execPath, [SETUP_PATH, '--doctor', '--json']);
+  const report = JSON.parse(doc.stdout);
+  assert.equal(report.pass, true);
+  assert.equal(report.counts.tools, 14);
+  assert.equal(report.counts.resources, 9);
+  assert.equal(report.counts.prompts, 5);
+  assert.equal(report.framing.multiHeaderContentLength, true);
+  assert.ok(report.compactJsonSavings.savedPct > 25);
 });

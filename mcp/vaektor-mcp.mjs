@@ -1,21 +1,35 @@
 #!/usr/bin/env node
-// Zero-dependency stdio MCP server for the VAEKTOR SE(3) engine (JSON-RPC 2.0).
-// Supports both NDJSON (\n-delimited) and Content-Length framing on stdin/stdout.
+// Zero-dependency stdio MCP server for the VAEKTOR SE(3) engine (JSON-RPC 2.0, MCP 2025-06-18).
+// Supports NDJSON (\n-delimited), multi-header Content-Length framing, and JSON-RPC batch arrays.
 // All diagnostics go to stderr; stdout carries JSON-RPC 2.0 messages exclusively.
 
 import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   loadVaektorWasm,
+  canonicalQuat,
   compose,
   invert,
   relative,
   transformPoint,
   interpolate,
   geodesicDistance,
+  poseToMatrix4,
+  matrix4ToPose,
+  eulerToQuat,
+  quatToEuler,
+  axisAngleToQuat,
+  quatToAxisAngle,
+  xyzwToPose,
+  poseToXyzw,
   solveTwoBoneIK,
   forwardKinematics,
   encodePosesBase64,
   decodePosesBase64,
+  createFilter,
+  angleBetween,
+  syntheticStream,
   buildPoseSuperPages,
   certifiedNearestPose,
   getEngineInfo,
@@ -24,10 +38,53 @@ import {
 
 const SERVER_NAME = 'vaektor-mcp';
 const SERVER_VERSION = '3.12.0';
-const SUPPORTED_PROTOCOLS = new Set(['2025-03-26', '2024-11-05']);
-const DEFAULT_PROTOCOL = '2025-03-26';
+const SUPPORTED_PROTOCOLS = new Set(['2025-06-18', '2025-03-26', '2024-11-05']);
+const DEFAULT_PROTOCOL = '2025-06-18';
 const MAX_BATCH = 10000;
+const MAX_PIPELINE_STEPS = 32;
 const REPO_ROOT_URL = new URL('../', import.meta.url);
+const SELF_PATH = fileURLToPath(import.meta.url);
+
+const LOG_LEVELS = new Set(['debug', 'info', 'notice', 'warning', 'error', 'critical', 'alert', 'emergency']);
+let currentLogLevel = 'info';
+
+const SERVER_INSTRUCTIONS = [
+  'VÆKTOR v3.12.0 — Certified Float64 SE(3) Lie algebra MCP server backed by freestanding 0-import vaektor.wasm (11,054 B).',
+  'Conventions: twist=[rho_x,rho_y,rho_z,phi_x,phi_y,phi_z] (translation rho first, rotation rad phi second); pose=[qw,qx,qy,qz,tx,ty,tz] (scalar-first unit quat); 6x6 left Jacobian is row-major.',
+  'Use vaektor_convert_pose to convert losslessly between vaektor [wxyz,t], xyzw (Three.js/glTF/ROS), Matrix4 (col/row-major), Euler (XYZ/ZYX), and axis-angle.',
+  'Use vaektor_pipeline to chain up to 32 tool calls in one round-trip with $prev / $step[i].field references.',
+  'Canonical half-turn sign is enforced at theta=pi (q == -q). Left Jacobian inverse guards theta=2*pi*k singularities (code: SINGULARITY_2PI).',
+].join(' ');
+
+const CONVENTIONS_JSON = JSON.stringify({
+  version: SERVER_VERSION,
+  wasmBytes: 11054,
+  wasmImports: 0,
+  twist: '[rho_x, rho_y, rho_z, phi_x, phi_y, phi_z] (translation rho first, rotation vector phi in rad second, right-handed)',
+  pose: '[qw, qx, qy, qz, tx, ty, tz] (scalar-first unit quaternion + translation)',
+  xyzw: '{ quaternion: [qx, qy, qz, qw], translation: [tx, ty, tz] } (Three.js / glTF / ROS convention)',
+  matrix4: 'Float64[16] — column-major default (WebGL/Three.js/glTF), row-major when rowMajor=true',
+  eulerOrders: ['XYZ (intrinsic, Three.js default)', 'ZYX (extrinsic XYZ / ROS RPY)'],
+  jacobian6x6: 'row-major [36] = [J_3 Q ; 0 J_3]',
+  canonicalPi: 'q and -q are pose-equivalent; w < 0 or (w == 0 and first nonzero vec component < 0) is negated',
+  singularity2Pi: 'vaektor_se3_jacobian(inverse=true) rejects |sin(theta/2)| < 1e-12 with code SINGULARITY_2PI',
+}, null, 2);
+
+const EXAMPLES_CATALOG_JSON = JSON.stringify({
+  cliExamples: [
+    { name: 'certified-se3-argmax', path: 'examples/certified-se3-argmax.mjs', summary: 'Exact S2 branch-and-bound + XPv4-ADAPTIVE (96.9% pruned clustered, 0 misses)' },
+    { name: 'pose-codec', path: 'examples/pose-codec.mjs', summary: 'VKP1 SE(3) twist-delta zigzag varint codec (~7x smaller, 0.0042 deg max err)' },
+    { name: 'quaternion-filter', path: 'examples/quaternion-filter.mjs', summary: 'Geodesic S^3 IMU outlier-healing filter (~9.01 deg -> 1.87 deg RMS)' },
+    { name: 'ik-elbow', path: 'examples/ik-elbow.mjs', summary: 'Analytic two-link IK composing VAEKTOR exp + SPEAR elbow kernel' },
+  ],
+  liveDemos: [
+    { name: 'SE(3) & 6x6 Jacobian Workbench', url: 'https://bahira.github.io/Vaektor/' },
+    { name: '16K Hyper-Swarm Arena (Raw WebGL2 PBR/HDR)', url: 'https://bahira.github.io/Vaektor/raw-webgl2-arena.html' },
+    { name: 'Orbital Docking Control (J^-1 + S^3 + VKP1)', url: 'https://bahira.github.io/Vaektor/orbital-docking.html' },
+    { name: 'Bio-Mech 96-Joint IK + S2 Memory', url: 'https://bahira.github.io/Vaektor/biomech-ik-s2.html' },
+    { name: 'Son Goku SS4 Kamehameha (Three.js + Destruction)', url: 'https://bahira.github.io/Vaektor/goku-ss4.html' },
+  ],
+}, null, 2);
 
 const RESOURCES = [
   {
@@ -58,7 +115,132 @@ const RESOURCES = [
     mimeType: 'text/markdown',
     relPath: '.agents/skills/vaektor-engine/SKILL.md',
   },
+  {
+    uri: 'vaektor://conventions',
+    name: 'SE(3) Conventions Cheat-Sheet',
+    description: 'Exact vector layouts, Euler orders, canonical theta=pi rule, and 2*pi singularity guard',
+    mimeType: 'application/json',
+    inlineText: CONVENTIONS_JSON,
+  },
+  {
+    uri: 'vaektor://engine-types',
+    name: 'TypeScript Declarations',
+    description: 'Unified ESM engine TypeScript declarations (engine/index.d.ts)',
+    mimeType: 'text/typescript',
+    relPath: 'engine/index.d.ts',
+  },
+  {
+    uri: 'vaektor://readme',
+    name: 'Repository README',
+    description: 'Top-level VÆKTOR README, verified benchmarks, and live demo index',
+    mimeType: 'text/markdown',
+    relPath: 'README.md',
+  },
+  {
+    uri: 'vaektor://gl2-engine',
+    name: 'Raw WebGL2 PBR/HDR Micro-Engine',
+    description: 'Zero-dependency WebGL2 Cook-Torrance PBR + 4x MSAA HDR Bloom micro-engine (docs/vaektor-gl2.mjs)',
+    mimeType: 'application/javascript',
+    relPath: 'docs/vaektor-gl2.mjs',
+  },
+  {
+    uri: 'vaektor://examples',
+    name: 'Examples & Live Demos Catalog',
+    description: 'Catalog of runnable CLI examples and live GitHub Pages demos',
+    mimeType: 'application/json',
+    inlineText: EXAMPLES_CATALOG_JSON,
+  },
 ];
+
+const PROMPTS = [
+  {
+    name: 'se3_gauss_newton_docking',
+    description: 'Guide an agent through a manifold-exact SE(3) Gauss-Newton docking step using log + J_l^-1 + exp.',
+    arguments: [
+      { name: 'shipPose', description: 'Current pose [qw,qx,qy,qz,tx,ty,tz]', required: false },
+      { name: 'targetPose', description: 'Target pose [qw,qx,qy,qz,tx,ty,tz]', required: false },
+    ],
+    build(args) {
+      const ship = args.shipPose || '[1,0,0,0,-2,1,0]';
+      const tgt = args.targetPose || '[1,0,0,0,0,0,0]';
+      return [
+        `Execute one manifold-exact SE(3) Gauss-Newton docking step from ship=${ship} to target=${tgt}.`,
+        'Use vaektor_pipeline with 4 steps:',
+        '1. vaektor_se3_compose { op: "relative", a: ship, b: target }',
+        '2. vaektor_se3_log { pose: "$prev.pose" }',
+        '3. vaektor_se3_jacobian { twist: "$prev.twist", inverse: true }',
+        '4. Compute damped velocity twist u = gain * J_l^-1 * xi and advance via vaektor_se3_exp + vaektor_se3_compose.',
+        'Report residual distance, rotation error (deg), and guard any SINGULARITY_2PI error cleanly.',
+      ].join('\n');
+    },
+  },
+  {
+    name: 'ik_fk_rig_pipeline',
+    description: 'Solve a 3D two-bone IK limb and verify its end-effector position through batched SE(3) FK.',
+    arguments: [
+      { name: 'root', description: 'Root [x,y,z]', required: false },
+      { name: 'target', description: 'Target [x,y,z]', required: false },
+      { name: 'l1', description: 'Upper segment length', required: false },
+      { name: 'l2', description: 'Lower segment length', required: false },
+    ],
+    build(args) {
+      return [
+        `Solve 2-bone IK from root=${args.root || '[0,1.4,0]'} to target=${args.target || '[0.2,1.1,0.35]'} with l1=${args.l1 || '0.30'}, l2=${args.l2 || '0.27'}.`,
+        '1. Call vaektor_ik_2bone to get upperTwist, lowerTwist, elbowPoint, endPoint, clamped, error.',
+        '2. Pass upperTwist and lowerTwist into vaektor_fk_chain to verify worldPose end-to-end.',
+        '3. Optionally call vaektor_convert_pose with to=["xyzw","matrix4ColMajor"] for Three.js/glTF export.',
+      ].join('\n');
+    },
+  },
+  {
+    name: 's3_imu_outlier_healing',
+    description: 'Run and analyze the geodesic S^3 quaternion filter against violent IMU orientation spikes.',
+    arguments: [
+      { name: 'steps', description: 'Number of synthetic IMU samples (default 500)', required: false },
+      { name: 'spikeAngle', description: 'Outlier spike angle in rad (default 1.5)', required: false },
+    ],
+    build(args) {
+      return [
+        `Run vaektor_s3_filter with synthetic={ steps: ${args.steps || 500}, dt: 0.01, noise: 0.03, spikeEvery: 50, spikeAngle: ${args.spikeAngle || 1.5} } and omitSeries=true.`,
+        'Summarize spikes injected vs healed, raw vs filtered RMS error (deg), speedup/noise-rejection ratio, and final attitude error.',
+      ].join('\n');
+    },
+  },
+  {
+    name: 's2_pose_memory_search',
+    description: 'Benchmark exact S2 SE(3) geodesic nearest-pose branch-and-bound pruning with XPv4-ADAPTIVE fallback.',
+    arguments: [
+      { name: 'pageSize', description: 'Super-page size (default 32)', required: false },
+      { name: 'rotWeight', description: 'Rotation weight vs translation (default 1.0)', required: false },
+    ],
+    build(args) {
+      return [
+        `Use vaektor_s2_nearest_pose (pageSize=${args.pageSize || 32}, rotWeight=${args.rotWeight || 1.0}, adaptive=true) on the candidate pose cloud.`,
+        'Report exact index, distance, logCalls vs total poses, savedPct, pagesPruned, and whether XPv4-ADAPTIVE engaged flat fallback.',
+      ].join('\n');
+    },
+  },
+  {
+    name: 'vaektor_audit_verify',
+    description: 'Verify VÆKTOR runtime integrity, zero-import WASM SHA-256, production receipt, and grounded claims.',
+    arguments: [],
+    build() {
+      return [
+        'Run a full VÆKTOR health & integrity audit:',
+        '1. Call vaektor_info and vaektor_verify_selfcheck.',
+        '2. Read resources vaektor://receipt and vaektor://claims.',
+        '3. Confirm wasm.bytes === 11054, wasm.imports === 0, all 6 self-checks pass, and receipt SHA-256 matches.',
+      ].join('\n');
+    },
+  },
+];
+
+const READONLY_ANNOTATIONS = Object.freeze({
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+});
 
 const vecSchema = (len, desc) => ({
   type: 'array',
@@ -71,12 +253,25 @@ const vecSchema = (len, desc) => ({
 const TOOLS = [
   {
     name: 'vaektor_info',
+    title: 'Engine Info & Integrity',
     description: 'Return VAEKTOR version, WASM size/SHA-256/exports, conventions, backends, receipt, and claims.',
+    annotations: READONLY_ANNOTATIONS,
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        version: { type: 'string' },
+        wasm: { type: 'object' },
+        conventions: { type: 'object' },
+      },
+      required: ['wasm'],
+    },
   },
   {
     name: 'vaektor_se3_exp',
+    title: 'SE(3) Exponential Map',
     description: 'Compute SE(3) exponential map exp(xi) on zero-import FP64 vaektor.wasm. Pass either twist [6] or twists [N][6] (max 10000).',
+    annotations: READONLY_ANNOTATIONS,
     inputSchema: {
       type: 'object',
       properties: {
@@ -91,10 +286,22 @@ const TOOLS = [
       },
       additionalProperties: false,
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        backend: { type: 'string' },
+        pose: { type: 'array', items: { type: 'number' } },
+        count: { type: 'integer' },
+        poses: { type: 'array' },
+      },
+      required: ['backend'],
+    },
   },
   {
     name: 'vaektor_se3_log',
+    title: 'SE(3) Logarithm Map',
     description: 'Compute SE(3) logarithm log(pose) on zero-import FP64 vaektor.wasm. Pass either pose [7] or poses [N][7] (max 10000).',
+    annotations: READONLY_ANNOTATIONS,
     inputSchema: {
       type: 'object',
       properties: {
@@ -109,10 +316,22 @@ const TOOLS = [
       },
       additionalProperties: false,
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        backend: { type: 'string' },
+        twist: { type: 'array', items: { type: 'number' } },
+        count: { type: 'integer' },
+        twists: { type: 'array' },
+      },
+      required: ['backend'],
+    },
   },
   {
     name: 'vaektor_se3_jacobian',
+    title: 'SE(3) 6×6 Left Jacobian',
     description: 'Compute 6x6 left Jacobian J_l(twist) or inverse J_l^{-1}(twist) on vaektor.wasm (guards theta = 2*pi*k singularities).',
+    annotations: READONLY_ANNOTATIONS,
     inputSchema: {
       type: 'object',
       properties: {
@@ -122,25 +341,68 @@ const TOOLS = [
       required: ['twist'],
       additionalProperties: false,
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        backend: { type: 'string' },
+        inverse: { type: 'boolean' },
+        matrix: { type: 'array', items: { type: 'number' } },
+        rows: { type: 'array' },
+      },
+      required: ['backend', 'inverse', 'matrix', 'rows'],
+    },
   },
   {
     name: 'vaektor_se3_compose',
-    description: 'Rigid-body SE(3) group operations: compose(a,b), invert(a), relative(a,b)=a^-1*b, or transform_point(a,point).',
+    title: 'SE(3) Group Operations',
+    description: 'Rigid-body SE(3) group ops: compose(a,b), invert(a), relative(a,b)=a^-1*b, transform_point(a,point), geodesic_distance(a,b), plus batch arrays (poses/pairs/points).',
+    annotations: READONLY_ANNOTATIONS,
     inputSchema: {
       type: 'object',
       properties: {
-        op: { type: 'string', enum: ['compose', 'invert', 'relative', 'transform_point'] },
+        op: { type: 'string', enum: ['compose', 'invert', 'relative', 'transform_point', 'geodesic_distance'] },
         a: vecSchema(7, 'Primary pose [qw, qx, qy, qz, tx, ty, tz]'),
-        b: vecSchema(7, 'Secondary pose (required for compose and relative)'),
+        b: vecSchema(7, 'Secondary pose (required for compose, relative, geodesic_distance)'),
         point: vecSchema(3, '3D point [x, y, z] (required for transform_point)'),
+        rotWeight: { type: 'number', minimum: 0, description: 'Rotation weight for geodesic_distance (default 1.0)' },
+        poses: { type: 'array', items: vecSchema(7, 'Pose [7]'), minItems: 1, maxItems: MAX_BATCH, description: 'Batch poses for invert' },
+        pairs: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_BATCH,
+          items: {
+            type: 'object',
+            properties: { a: vecSchema(7, 'Pose a'), b: vecSchema(7, 'Pose b') },
+            required: ['a', 'b'],
+            additionalProperties: false,
+          },
+          description: 'Batch pose pairs for compose, relative, or geodesic_distance',
+        },
+        points: { type: 'array', items: vecSchema(3, 'Point [3]'), minItems: 1, maxItems: MAX_BATCH, description: 'Batch points for transform_point with pose a' },
       },
-      required: ['op', 'a'],
+      required: ['op'],
       additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string' },
+        pose: { type: 'array', items: { type: 'number' } },
+        poses: { type: 'array' },
+        point: { type: 'array', items: { type: 'number' } },
+        points: { type: 'array' },
+        distance: { type: 'number' },
+        distances: { type: 'array', items: { type: 'number' } },
+        count: { type: 'integer' },
+      },
+      required: ['op'],
     },
   },
   {
     name: 'vaektor_se3_interpolate',
+    title: 'SE(3) Geodesic Interpolation',
     description: 'Geodesic SE(3) interpolation a * exp(t * log(a^-1 * b)) for scalar t or array of t values.',
+    annotations: READONLY_ANNOTATIONS,
     inputSchema: {
       type: 'object',
       properties: {
@@ -157,10 +419,23 @@ const TOOLS = [
       required: ['a', 'b', 't'],
       additionalProperties: false,
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        distance: { type: 'number' },
+        t: { type: 'number' },
+        pose: { type: 'array', items: { type: 'number' } },
+        count: { type: 'integer' },
+        poses: { type: 'array' },
+      },
+      required: ['distance'],
+    },
   },
   {
     name: 'vaektor_ik_2bone',
+    title: 'Analytic 2-Bone IK',
     description: 'Analytic 3D two-bone inverse kinematics returning unit quaternions, pure-rotation twists, elbow/end points, and error.',
+    annotations: READONLY_ANNOTATIONS,
     inputSchema: {
       type: 'object',
       properties: {
@@ -174,10 +449,27 @@ const TOOLS = [
       required: ['root', 'target', 'l1', 'l2'],
       additionalProperties: false,
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        upperQuat: { type: 'array', items: { type: 'number' } },
+        lowerQuat: { type: 'array', items: { type: 'number' } },
+        upperTwist: { type: 'array', items: { type: 'number' } },
+        lowerTwist: { type: 'array', items: { type: 'number' } },
+        elbowPoint: { type: 'array', items: { type: 'number' } },
+        endPoint: { type: 'array', items: { type: 'number' } },
+        clamped: { type: 'boolean' },
+        distance: { type: 'number' },
+        error: { type: 'number' },
+      },
+      required: ['upperQuat', 'lowerQuat', 'elbowPoint', 'endPoint', 'error'],
+    },
   },
   {
     name: 'vaektor_fk_chain',
+    title: 'Batched SE(3) Forward Kinematics',
     description: 'Batched SE(3) forward kinematics across a named or indexed parent/child bone hierarchy.',
+    annotations: READONLY_ANNOTATIONS,
     inputSchema: {
       type: 'object',
       properties: {
@@ -206,10 +498,20 @@ const TOOLS = [
       required: ['bones', 'twists'],
       additionalProperties: false,
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        count: { type: 'integer' },
+        bones: { type: 'array' },
+      },
+      required: ['count', 'bones'],
+    },
   },
   {
     name: 'vaektor_pose_codec',
+    title: 'VKP1 Pose Trajectory Codec',
     description: 'Encode or decode SE(3) pose trajectories using the compact VKP1 twist delta varint codec (base64 transport).',
+    annotations: READONLY_ANNOTATIONS,
     inputSchema: {
       type: 'object',
       properties: {
@@ -228,10 +530,25 @@ const TOOLS = [
       required: ['action'],
       additionalProperties: false,
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        format: { type: 'string' },
+        count: { type: 'integer' },
+        base64: { type: 'string' },
+        byteLength: { type: 'integer' },
+        rawBytes: { type: 'integer' },
+        compressionRatio: { type: 'number' },
+        poses: { type: 'array' },
+      },
+      required: ['format', 'count'],
+    },
   },
   {
     name: 'vaektor_s2_nearest_pose',
+    title: 'Exact S2 Nearest-Pose Search',
     description: 'Exact S2 SE(3) geodesic nearest-pose branch-and-bound search with optional XPv4-ADAPTIVE fallback.',
+    annotations: READONLY_ANNOTATIONS,
     inputSchema: {
       type: 'object',
       properties: {
@@ -249,11 +566,169 @@ const TOOLS = [
       required: ['poses', 'query'],
       additionalProperties: false,
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        index: { type: 'integer' },
+        distance: { type: 'number' },
+        logCalls: { type: 'integer' },
+        pagesPruned: { type: 'integer' },
+        savedPct: { type: 'number' },
+      },
+      required: ['index', 'distance', 'logCalls', 'pagesPruned', 'savedPct'],
+    },
+  },
+  {
+    name: 'vaektor_s3_filter',
+    title: 'S³ Geodesic IMU Filter',
+    description: 'Run the geodesic S^3 quaternion outlier-healing filter on supplied IMU measurements [N][4] or a deterministic synthetic stream.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        measurements: {
+          type: 'array',
+          items: vecSchema(4, 'Unit quaternion [qw, qx, qy, qz]'),
+          minItems: 1,
+          maxItems: MAX_BATCH,
+        },
+        truth: {
+          type: 'array',
+          items: vecSchema(4, 'Ground-truth quaternion [qw, qx, qy, qz]'),
+          minItems: 1,
+          maxItems: MAX_BATCH,
+        },
+        dt: { type: 'number', exclusiveMinimum: 0, description: 'Sample step in seconds (required with measurements)' },
+        kp: { type: 'number', minimum: 0, description: 'Proportional gain (default 0.4)' },
+        ki: { type: 'number', minimum: 0, description: 'Integral angular-velocity gain (default 0.2)' },
+        outlierThreshold: { type: 'number', exclusiveMinimum: 0, description: 'Geodesic outlier rejection threshold in rad (default 0.6)' },
+        synthetic: {
+          type: 'object',
+          properties: {
+            steps: { type: 'integer', minimum: 1, maximum: MAX_BATCH },
+            dt: { type: 'number', exclusiveMinimum: 0 },
+            noise: { type: 'number', minimum: 0 },
+            spikeEvery: { type: 'integer', minimum: 1 },
+            spikeAngle: { type: 'number', minimum: 0 },
+            seed: { type: 'integer' },
+          },
+          additionalProperties: false,
+        },
+        omitSeries: { type: 'boolean', description: 'If true, omit filtered array to minimize output tokens' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        count: { type: 'integer' },
+        healed: { type: 'integer' },
+        finalQuaternion: { type: 'array', items: { type: 'number' } },
+        finalOmega: { type: 'array', items: { type: 'number' } },
+        filtered: { type: 'array' },
+        spikes: { type: 'integer' },
+        rmsRawDeg: { type: 'number' },
+        rmsFilteredDeg: { type: 'number' },
+        improvementRatio: { type: 'number' },
+        finalErrorDeg: { type: 'number' },
+      },
+      required: ['count', 'healed', 'finalQuaternion', 'finalOmega'],
+    },
+  },
+  {
+    name: 'vaektor_convert_pose',
+    title: 'Lossless Pose Format Converter',
+    description: 'Convert poses losslessly between vaektor [wxyz,t], xyzw (Three.js/glTF/ROS), Matrix4 (col/row-major), Euler (XYZ/ZYX), and axis-angle.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        from: { type: 'string', enum: ['vaektor', 'xyzw', 'matrix4', 'euler', 'axis_angle'] },
+        to: {
+          type: 'array',
+          items: { type: 'string', enum: ['pose', 'xyzw', 'matrix4ColMajor', 'matrix4RowMajor', 'eulerXYZ', 'eulerZYX', 'axisAngle'] },
+          minItems: 1,
+          description: 'Optional subset of output representations (default: all)',
+        },
+        pose: vecSchema(7, 'VÆKTOR pose [qw, qx, qy, qz, tx, ty, tz]'),
+        quaternion: vecSchema(4, 'Quaternion [qx, qy, qz, qw] (when from="xyzw")'),
+        translation: vecSchema(3, 'Translation [tx, ty, tz] (default [0,0,0])'),
+        matrix4: vecSchema(16, '4x4 rigid transform matrix (when from="matrix4")'),
+        rowMajor: { type: 'boolean', description: 'Set true if matrix4 input is row-major (default false: column-major)' },
+        euler: vecSchema(3, 'Euler angles [x, y, z] (when from="euler")'),
+        order: { type: 'string', enum: ['XYZ', 'ZYX'], description: 'Euler rotation order (default "XYZ")' },
+        degrees: { type: 'boolean', description: 'Interpret input/output Euler and axis-angle in degrees (default false: radians)' },
+        axis: vecSchema(3, 'Rotation axis [x, y, z] (when from="axis_angle")'),
+        angle: { type: 'number', description: 'Rotation angle (when from="axis_angle")' },
+      },
+      required: ['from'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        pose: { type: 'array', items: { type: 'number' } },
+        xyzw: { type: 'object' },
+        matrix4ColMajor: { type: 'array', items: { type: 'number' } },
+        matrix4RowMajor: { type: 'array', items: { type: 'number' } },
+        eulerXYZ: { type: 'array', items: { type: 'number' } },
+        eulerZYX: { type: 'array', items: { type: 'number' } },
+        axisAngle: { type: 'object' },
+      },
+    },
+  },
+  {
+    name: 'vaektor_pipeline',
+    title: 'Multi-Step SE(3) Pipeline',
+    description: 'Execute up to 32 sequential VÆKTOR tool calls in a single MCP round-trip using $prev, $prev.field[0], or $step[i].field references.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        steps: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_PIPELINE_STEPS,
+          items: {
+            type: 'object',
+            properties: {
+              tool: { type: 'string', description: 'Target tool name (cannot be vaektor_pipeline)' },
+              arguments: { type: 'object', description: 'Arguments with optional $prev / $step[i] references' },
+            },
+            required: ['tool'],
+            additionalProperties: false,
+          },
+        },
+        includeIntermediate: { type: 'boolean', description: 'Include every step output (default true); false returns finalResult only' },
+      },
+      required: ['steps'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        stepCount: { type: 'integer' },
+        finalResult: {},
+        steps: { type: 'array' },
+      },
+      required: ['stepCount', 'finalResult'],
+    },
   },
   {
     name: 'vaektor_verify_selfcheck',
+    title: 'Live 6-Point Self-Check',
     description: 'Run the live 6-point VAEKTOR self-check (zero-import WASM, identity, pi round-trip, batch parity, 2*pi guard, IK).',
+    annotations: READONLY_ANNOTATIONS,
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        pass: { type: 'boolean' },
+        wasmSha256: { type: ['string', 'null'] },
+        checks: { type: 'array' },
+      },
+      required: ['pass', 'checks'],
+    },
   },
 ];
 
@@ -278,8 +753,7 @@ function asPoseMatrix(val, label) {
   }
   const out = new Float64Array(val.length * 7);
   for (let i = 0; i < val.length; i++) {
-    const p = asFiniteVec(val[i], 7, `${label}[${i}]`);
-    out.set(p, i * 7);
+    out.set(asFiniteVec(val[i], 7, `${label}[${i}]`), i * 7);
   }
   return { count: val.length, flat: out };
 }
@@ -290,8 +764,7 @@ function asTwistMatrix(val, label) {
   }
   const out = new Float64Array(val.length * 6);
   for (let i = 0; i < val.length; i++) {
-    const tw = asFiniteVec(val[i], 6, `${label}[${i}]`);
-    out.set(tw, i * 6);
+    out.set(asFiniteVec(val[i], 6, `${label}[${i}]`), i * 6);
   }
   return { count: val.length, flat: out };
 }
@@ -305,6 +778,113 @@ function unpackRows(flat, count, stride) {
     rows[i] = row;
   }
   return rows;
+}
+
+function resolvePipelinePath(rootVal, pathExpr, fullRef) {
+  if (!pathExpr) return rootVal;
+  const tokens = pathExpr.match(/\.([A-Za-z0-9_]+)|\[(\d+)\]/g);
+  if (!tokens || tokens.join('') !== pathExpr) {
+    throw new RangeError(`PIPELINE_REF_ERROR: malformed reference "${fullRef}"`);
+  }
+  let cur = rootVal;
+  for (const tok of tokens) {
+    if (cur === null || cur === undefined) {
+      throw new RangeError(`PIPELINE_REF_ERROR: cannot traverse "${tok}" in "${fullRef}"`);
+    }
+    const key = tok.startsWith('.') ? tok.slice(1) : Number.parseInt(tok.slice(1, -1), 10);
+    cur = cur[key];
+  }
+  if (cur === undefined) {
+    throw new RangeError(`PIPELINE_REF_ERROR: reference "${fullRef}" resolved to undefined`);
+  }
+  return cur;
+}
+
+function resolvePipelineRefs(val, stepResults) {
+  if (typeof val === 'string') {
+    if (val === '$prev') {
+      if (stepResults.length === 0) {
+        throw new RangeError('PIPELINE_REF_ERROR: "$prev" used in step 0');
+      }
+      return stepResults[stepResults.length - 1];
+    }
+    if (val.startsWith('$prev.') || val.startsWith('$prev[')) {
+      if (stepResults.length === 0) {
+        throw new RangeError(`PIPELINE_REF_ERROR: "${val}" used in step 0`);
+      }
+      return resolvePipelinePath(stepResults[stepResults.length - 1], val.slice(5), val);
+    }
+    const m = /^\$step\[(\d+)\](.*)$/.exec(val);
+    if (m) {
+      const idx = Number.parseInt(m[1], 10);
+      if (idx < 0 || idx >= stepResults.length) {
+        throw new RangeError(`PIPELINE_REF_ERROR: "${val}" out of range (have ${stepResults.length} prior steps)`);
+      }
+      return resolvePipelinePath(stepResults[idx], m[2], val);
+    }
+    return val;
+  }
+  if (Array.isArray(val)) {
+    return val.map((item) => resolvePipelineRefs(item, stepResults));
+  }
+  if (val && typeof val === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) {
+      out[k] = resolvePipelineRefs(v, stepResults);
+    }
+    return out;
+  }
+  return val;
+}
+
+function formatToolError(err, toolName) {
+  const msg = err?.message ?? String(err);
+  if (msg.includes('PIPELINE_REF_ERROR')) {
+    return {
+      error: msg,
+      code: 'PIPELINE_REF_ERROR',
+      hint: 'Use "$prev", "$prev.field[0]", or "$step[i].field" referencing strictly earlier steps.',
+      example: { tool: 'vaektor_se3_log', arguments: { pose: '$prev.pose' } },
+    };
+  }
+  if (toolName === 'vaektor_se3_jacobian' && /singular|sin\(theta\/2\)|2\*pi|-2/i.test(msg)) {
+    return {
+      error: msg,
+      code: 'SINGULARITY_2PI',
+      hint: 'Left Jacobian inverse J_l^{-1}(xi) is undefined when |sin(theta/2)| < 1e-12 (theta = 2*pi*k, k != 0). Perturb |phi| away from 2*pi*k or wrap rotation angle into (-pi, pi].',
+      example: { twist: [0.1, 0.2, 0.3, 0.4, -0.2, 0.1], inverse: true },
+    };
+  }
+  if (/Invalid rotation matrix/i.test(msg)) {
+    return {
+      error: msg,
+      code: 'INVALID_ROTATION_MATRIX',
+      hint: 'Provide a proper 3D rigid-body SO(3) matrix with |R^T R - I| < 1e-3 and det(R) = +1 (no scaling, shear, or reflection).',
+      example: { from: 'matrix4', matrix4: [1,0,0,0, 0,1,0,0, 0,0,1,0, 1,2,3,1], rowMajor: false },
+    };
+  }
+  if (/expected finite number/i.test(msg) || /must be finite/i.test(msg)) {
+    return {
+      error: msg,
+      code: 'NON_FINITE_NUMBER',
+      hint: 'Ensure all numeric inputs are finite IEEE 754 doubles (no NaN, Infinity, or null).',
+      example: null,
+    };
+  }
+  if (/expected array of exactly/i.test(msg) || /must match bones length/i.test(msg)) {
+    return {
+      error: msg,
+      code: 'INVALID_VECTOR_LENGTH',
+      hint: 'Check VÆKTOR layouts: twist=[6] [rho(3),phi(3)], pose=[7] [qw,qx,qy,qz,tx,ty,tz], point=[3], quat=[4], matrix4=[16].',
+      example: { twist: [0, 0, 0, 0, 0, 0], pose: [1, 0, 0, 0, 0, 0, 0] },
+    };
+  }
+  return {
+    error: msg,
+    code: 'INVALID_ARGUMENT',
+    hint: `Check tool inputSchema for ${toolName} via tools/list or read resource vaektor://conventions.`,
+    example: null,
+  };
 }
 
 async function callTool(name, args, runtime) {
@@ -360,21 +940,68 @@ async function callTool(name, args, runtime) {
     }
 
     case 'vaektor_se3_compose': {
-      const poseA = asFiniteVec(a.a, 7, 'a');
+      const rotWeight = a.rotWeight ?? 1.0;
+      if (typeof rotWeight !== 'number' || !(rotWeight >= 0) || !Number.isFinite(rotWeight)) {
+        throw new RangeError('rotWeight must be a non-negative finite number');
+      }
       switch (a.op) {
         case 'compose': {
+          if (a.pairs !== undefined) {
+            if (!Array.isArray(a.pairs) || a.pairs.length < 1 || a.pairs.length > MAX_BATCH) {
+              throw new RangeError(`pairs: expected 1..${MAX_BATCH} items`);
+            }
+            const poses = a.pairs.map((pr, i) => Array.from(compose(asFiniteVec(pr?.a, 7, `pairs[${i}].a`), asFiniteVec(pr?.b, 7, `pairs[${i}].b`))));
+            return { op: a.op, count: poses.length, poses };
+          }
+          const poseA = asFiniteVec(a.a, 7, 'a');
           const poseB = asFiniteVec(a.b, 7, 'b');
           return { op: a.op, pose: Array.from(compose(poseA, poseB)) };
         }
-        case 'invert':
-          return { op: a.op, pose: Array.from(invert(poseA)) };
+        case 'invert': {
+          if (a.poses !== undefined) {
+            if (!Array.isArray(a.poses) || a.poses.length < 1 || a.poses.length > MAX_BATCH) {
+              throw new RangeError(`poses: expected 1..${MAX_BATCH} poses`);
+            }
+            const poses = a.poses.map((p, i) => Array.from(invert(asFiniteVec(p, 7, `poses[${i}]`))));
+            return { op: a.op, count: poses.length, poses };
+          }
+          return { op: a.op, pose: Array.from(invert(asFiniteVec(a.a, 7, 'a'))) };
+        }
         case 'relative': {
+          if (a.pairs !== undefined) {
+            if (!Array.isArray(a.pairs) || a.pairs.length < 1 || a.pairs.length > MAX_BATCH) {
+              throw new RangeError(`pairs: expected 1..${MAX_BATCH} items`);
+            }
+            const poses = a.pairs.map((pr, i) => Array.from(relative(asFiniteVec(pr?.a, 7, `pairs[${i}].a`), asFiniteVec(pr?.b, 7, `pairs[${i}].b`))));
+            return { op: a.op, count: poses.length, poses };
+          }
+          const poseA = asFiniteVec(a.a, 7, 'a');
           const poseB = asFiniteVec(a.b, 7, 'b');
           return { op: a.op, pose: Array.from(relative(poseA, poseB)) };
         }
         case 'transform_point': {
+          const poseA = asFiniteVec(a.a, 7, 'a');
+          if (a.points !== undefined) {
+            if (!Array.isArray(a.points) || a.points.length < 1 || a.points.length > MAX_BATCH) {
+              throw new RangeError(`points: expected 1..${MAX_BATCH} points`);
+            }
+            const points = a.points.map((pt, i) => Array.from(transformPoint(poseA, asFiniteVec(pt, 3, `points[${i}]`))));
+            return { op: a.op, count: points.length, points };
+          }
           const pt = asFiniteVec(a.point, 3, 'point');
           return { op: a.op, point: Array.from(transformPoint(poseA, pt)) };
+        }
+        case 'geodesic_distance': {
+          if (a.pairs !== undefined) {
+            if (!Array.isArray(a.pairs) || a.pairs.length < 1 || a.pairs.length > MAX_BATCH) {
+              throw new RangeError(`pairs: expected 1..${MAX_BATCH} items`);
+            }
+            const distances = a.pairs.map((pr, i) => geodesicDistance(asFiniteVec(pr?.a, 7, `pairs[${i}].a`), asFiniteVec(pr?.b, 7, `pairs[${i}].b`), rotWeight));
+            return { op: a.op, count: distances.length, distances };
+          }
+          const poseA = asFiniteVec(a.a, 7, 'a');
+          const poseB = asFiniteVec(a.b, 7, 'b');
+          return { op: a.op, distance: geodesicDistance(poseA, poseB, rotWeight) };
         }
         default:
           throw new RangeError(`Unsupported op "${a.op}"`);
@@ -482,6 +1109,152 @@ async function callTool(name, args, runtime) {
       };
     }
 
+    case 'vaektor_s3_filter': {
+      const hasMeas = a.measurements !== undefined;
+      const hasSynth = a.synthetic !== undefined;
+      if (hasMeas === hasSynth) {
+        throw new RangeError('Provide exactly one of "measurements" or "synthetic"');
+      }
+      let measurements, truth = null, dt, spikes = null;
+      if (hasSynth) {
+        const stream = syntheticStream(a.synthetic || {});
+        measurements = stream.measurements;
+        truth = stream.truth;
+        dt = stream.dt;
+        spikes = stream.spikes;
+      } else {
+        if (!Array.isArray(a.measurements) || a.measurements.length < 1 || a.measurements.length > MAX_BATCH) {
+          throw new RangeError(`measurements: expected 1..${MAX_BATCH} quaternions`);
+        }
+        if (typeof a.dt !== 'number' || !(a.dt > 0) || !Number.isFinite(a.dt)) {
+          throw new RangeError('dt must be a positive finite number when using measurements');
+        }
+        measurements = a.measurements.map((q, i) => Array.from(asFiniteVec(q, 4, `measurements[${i}]`)));
+        dt = a.dt;
+        if (a.truth !== undefined) {
+          if (!Array.isArray(a.truth) || a.truth.length !== measurements.length) {
+            throw new RangeError(`truth length must match measurements length (${measurements.length})`);
+          }
+          truth = a.truth.map((q, i) => Array.from(asFiniteVec(q, 4, `truth[${i}]`)));
+        }
+      }
+      const filterOpts = { dt };
+      if (a.kp !== undefined) filterOpts.kp = a.kp;
+      if (a.ki !== undefined) filterOpts.ki = a.ki;
+      if (a.outlierThreshold !== undefined) filterOpts.outlierThreshold = a.outlierThreshold;
+      const filter = createFilter(filterOpts);
+      const filtered = measurements.map((m) => filter.step(m));
+      const out = {
+        count: measurements.length,
+        healed: filter.healed,
+        finalQuaternion: filter.quaternion,
+        finalOmega: filter.omega,
+      };
+      if (spikes !== null) out.spikes = spikes;
+      if (!a.omitSeries) out.filtered = filtered;
+      if (truth) {
+        const rms = (list) => Math.sqrt(list.reduce((s, v) => s + v * v, 0) / list.length);
+        const rmsRawDeg = rms(truth.map((q, i) => angleBetween(q, measurements[i])));
+        const rmsFilteredDeg = rms(truth.map((q, i) => angleBetween(q, filtered[i])));
+        const finalErrorDeg = angleBetween(truth[truth.length - 1], filtered[filtered.length - 1]);
+        out.rmsRawDeg = Number(rmsRawDeg.toFixed(4));
+        out.rmsFilteredDeg = Number(rmsFilteredDeg.toFixed(4));
+        out.improvementRatio = rmsFilteredDeg > 0 ? Number((rmsRawDeg / rmsFilteredDeg).toFixed(3)) : null;
+        out.finalErrorDeg = Number(finalErrorDeg.toFixed(4));
+      }
+      return out;
+    }
+
+    case 'vaektor_convert_pose': {
+      const degrees = Boolean(a.degrees);
+      const order = a.order === 'ZYX' ? 'ZYX' : 'XYZ';
+      const t = a.translation !== undefined ? asFiniteVec(a.translation, 3, 'translation') : [0, 0, 0];
+      let pose;
+      switch (a.from) {
+        case 'vaektor': {
+          const p = asFiniteVec(a.pose, 7, 'pose');
+          const cq = canonicalQuat(p);
+          pose = Float64Array.of(cq[0], cq[1], cq[2], cq[3], p[4], p[5], p[6]);
+          break;
+        }
+        case 'xyzw': {
+          const q = asFiniteVec(a.quaternion, 4, 'quaternion');
+          pose = xyzwToPose(q, t);
+          break;
+        }
+        case 'matrix4': {
+          const m = asFiniteVec(a.matrix4, 16, 'matrix4');
+          pose = matrix4ToPose(m, Boolean(a.rowMajor));
+          break;
+        }
+        case 'euler': {
+          const e = asFiniteVec(a.euler, 3, 'euler');
+          const q = eulerToQuat(e, { order, degrees });
+          pose = Float64Array.of(q[0], q[1], q[2], q[3], t[0], t[1], t[2]);
+          break;
+        }
+        case 'axis_angle': {
+          const ax = asFiniteVec(a.axis, 3, 'axis');
+          if (typeof a.angle !== 'number' || !Number.isFinite(a.angle)) {
+            throw new RangeError('angle must be a finite number');
+          }
+          const q = axisAngleToQuat(ax, a.angle, degrees);
+          pose = Float64Array.of(q[0], q[1], q[2], q[3], t[0], t[1], t[2]);
+          break;
+        }
+        default:
+          throw new RangeError(`Unsupported from format "${a.from}"`);
+      }
+
+      const all = {
+        pose: () => Array.from(pose),
+        xyzw: () => poseToXyzw(pose),
+        matrix4ColMajor: () => Array.from(poseToMatrix4(pose, false)),
+        matrix4RowMajor: () => Array.from(poseToMatrix4(pose, true)),
+        eulerXYZ: () => Array.from(quatToEuler(pose, { order: 'XYZ', degrees })),
+        eulerZYX: () => Array.from(quatToEuler(pose, { order: 'ZYX', degrees })),
+        axisAngle: () => quatToAxisAngle(pose, degrees),
+      };
+      const keys = Array.isArray(a.to) && a.to.length > 0 ? a.to : Object.keys(all);
+      const out = {};
+      for (const k of keys) {
+        if (!Object.prototype.hasOwnProperty.call(all, k)) {
+          throw new RangeError(`Unsupported target representation "${k}"`);
+        }
+        out[k] = all[k]();
+      }
+      return out;
+    }
+
+    case 'vaektor_pipeline': {
+      if (!Array.isArray(a.steps) || a.steps.length < 1 || a.steps.length > MAX_PIPELINE_STEPS) {
+        throw new RangeError(`steps: expected 1..${MAX_PIPELINE_STEPS} entries`);
+      }
+      const includeIntermediate = a.includeIntermediate ?? true;
+      const results = [];
+      for (let i = 0; i < a.steps.length; i++) {
+        const st = a.steps[i];
+        if (!st || typeof st.tool !== 'string') {
+          throw new RangeError(`steps[${i}].tool must be a tool name string`);
+        }
+        if (st.tool === 'vaektor_pipeline') {
+          throw new RangeError('Recursive vaektor_pipeline calls are not allowed');
+        }
+        if (!TOOLS.some((t) => t.name === st.tool)) {
+          throw new RangeError(`Unknown pipeline tool "${st.tool}" at steps[${i}]`);
+        }
+        const resolvedArgs = resolvePipelineRefs(st.arguments ?? {}, results);
+        const res = await callTool(st.tool, resolvedArgs, runtime);
+        results.push(res);
+      }
+      const out = {
+        stepCount: results.length,
+        finalResult: results[results.length - 1],
+      };
+      if (includeIntermediate) out.steps = results;
+      return out;
+    }
+
     case 'vaektor_verify_selfcheck':
       return await runSelfCheck();
 
@@ -503,16 +1276,12 @@ function sendMessage(obj, framed) {
   }
 }
 
-function sendError(id, code, message, framed) {
-  sendMessage({ jsonrpc: '2.0', id, error: { code, message } }, framed);
-}
-
-async function handleRequest(msg, framed, runtime) {
+async function processSingleRequest(msg, runtime) {
   if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
     if (msg && Object.prototype.hasOwnProperty.call(msg, 'id')) {
-      sendError(msg.id ?? null, -32600, 'Invalid Request', framed);
+      return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32600, message: 'Invalid Request' } };
     }
-    return;
+    return null;
   }
 
   const isNotification = !Object.prototype.hasOwnProperty.call(msg, 'id');
@@ -520,7 +1289,7 @@ async function handleRequest(msg, framed, runtime) {
   const params = msg.params && typeof msg.params === 'object' ? msg.params : {};
 
   if (isNotification) {
-    return; // e.g. notifications/initialized, notifications/cancelled
+    return null; // e.g. notifications/initialized, notifications/cancelled
   }
 
   try {
@@ -528,113 +1297,215 @@ async function handleRequest(msg, framed, runtime) {
       case 'initialize': {
         const reqVer = params.protocolVersion;
         const protocolVersion = SUPPORTED_PROTOCOLS.has(reqVer) ? reqVer : DEFAULT_PROTOCOL;
-        sendMessage(
-          {
-            jsonrpc: '2.0',
-            id,
-            result: {
-              protocolVersion,
-              capabilities: { tools: {}, resources: {} },
-              serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            protocolVersion,
+            capabilities: {
+              tools: { listChanged: false },
+              resources: { subscribe: false, listChanged: false },
+              prompts: { listChanged: false },
+              logging: {},
             },
+            serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
+            instructions: SERVER_INSTRUCTIONS,
           },
-          framed
-        );
-        return;
+        };
       }
 
       case 'ping':
-        sendMessage({ jsonrpc: '2.0', id, result: {} }, framed);
-        return;
+        return { jsonrpc: '2.0', id, result: {} };
+
+      case 'logging/setLevel': {
+        const lvl = params.level;
+        if (typeof lvl !== 'string' || !LOG_LEVELS.has(lvl)) {
+          return { jsonrpc: '2.0', id, error: { code: -32602, message: `Invalid log level: ${String(lvl)}` } };
+        }
+        currentLogLevel = lvl;
+        return { jsonrpc: '2.0', id, result: {} };
+      }
 
       case 'tools/list':
-        sendMessage({ jsonrpc: '2.0', id, result: { tools: TOOLS } }, framed);
-        return;
+        return { jsonrpc: '2.0', id, result: { tools: TOOLS } };
 
       case 'tools/call': {
         const toolName = params.name;
         if (typeof toolName !== 'string' || !TOOLS.some((t) => t.name === toolName)) {
-          sendError(id, -32602, `Unknown tool: ${String(toolName)}`, framed);
-          return;
+          return { jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown tool: ${String(toolName)}` } };
         }
         try {
           const result = await callTool(toolName, params.arguments, runtime);
-          sendMessage(
-            {
-              jsonrpc: '2.0',
-              id,
-              result: {
-                content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-                structuredContent: result,
-              },
-            },
-            framed
-          );
-        } catch (toolErr) {
-          const payload = { error: toolErr?.message ?? String(toolErr) };
-          sendMessage(
-            {
-              jsonrpc: '2.0',
-              id,
-              result: {
-                content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-                isError: true,
-              },
-            },
-            framed
-          );
-        }
-        return;
-      }
-
-      case 'resources/list':
-        sendMessage(
-          {
+          // Compact JSON saves ~40-65% tokens vs pretty-printed output
+          return {
             jsonrpc: '2.0',
             id,
             result: {
-              resources: RESOURCES.map(({ uri, name, description, mimeType }) => ({
-                uri,
-                name,
-                description,
-                mimeType,
-              })),
+              content: [{ type: 'text', text: JSON.stringify(result) }],
+              structuredContent: result,
             },
+          };
+        } catch (toolErr) {
+          const payload = formatToolError(toolErr, toolName);
+          return {
+            jsonrpc: '2.0',
+            id,
+            result: {
+              content: [{ type: 'text', text: JSON.stringify(payload) }],
+              structuredContent: payload,
+              isError: true,
+            },
+          };
+        }
+      }
+
+      case 'resources/list':
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            resources: RESOURCES.map(({ uri, name, description, mimeType }) => ({
+              uri,
+              name,
+              description,
+              mimeType,
+            })),
           },
-          framed
-        );
-        return;
+        };
+
+      case 'resources/templates/list':
+        return { jsonrpc: '2.0', id, result: { resourceTemplates: [] } };
 
       case 'resources/read': {
         const uri = params.uri;
         const entry = RESOURCES.find((r) => r.uri === uri);
         if (!entry) {
-          sendError(id, -32002, `Resource not found: ${String(uri)}`, framed);
-          return;
+          return { jsonrpc: '2.0', id, error: { code: -32002, message: `Resource not found: ${String(uri)}` } };
         }
-        const text = await fs.readFile(new URL(entry.relPath, REPO_ROOT_URL), 'utf8');
-        sendMessage(
-          {
-            jsonrpc: '2.0',
-            id,
-            result: {
-              contents: [{ uri: entry.uri, mimeType: entry.mimeType, text }],
-            },
+        const text = entry.inlineText !== undefined
+          ? entry.inlineText
+          : await fs.readFile(new URL(entry.relPath, REPO_ROOT_URL), 'utf8');
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            contents: [{ uri: entry.uri, mimeType: entry.mimeType, text }],
           },
-          framed
-        );
-        return;
+        };
+      }
+
+      case 'prompts/list':
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            prompts: PROMPTS.map(({ name, description, arguments: pArgs }) => ({
+              name,
+              description,
+              arguments: pArgs,
+            })),
+          },
+        };
+
+      case 'prompts/get': {
+        const pName = params.name;
+        const entry = PROMPTS.find((p) => p.name === pName);
+        if (!entry) {
+          return { jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown prompt: ${String(pName)}` } };
+        }
+        const pArgs = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            description: entry.description,
+            messages: [
+              {
+                role: 'user',
+                content: { type: 'text', text: entry.build(pArgs) },
+              },
+            ],
+          },
+        };
       }
 
       default:
-        sendError(id, -32601, `Method not found: ${msg.method}`, framed);
+        return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${msg.method}` } };
     }
   } catch (err) {
-    sendError(id, err?.code ?? -32603, err?.message ?? String(err), framed);
+    return { jsonrpc: '2.0', id, error: { code: err?.code ?? -32603, message: err?.message ?? String(err) } };
   }
 }
 
+async function handlePayload(msg, framed, runtime) {
+  if (Array.isArray(msg)) {
+    if (msg.length === 0) {
+      sendMessage({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } }, framed);
+      return;
+    }
+    const responses = [];
+    for (const item of msg) {
+      const resp = await processSingleRequest(item, runtime);
+      if (resp !== null) responses.push(resp);
+    }
+    if (responses.length > 0) sendMessage(responses, framed);
+    return;
+  }
+  const resp = await processSingleRequest(msg, runtime);
+  if (resp !== null) sendMessage(resp, framed);
+}
+
+function handleCliFlags(argv) {
+  if (argv.includes('--help') || argv.includes('-h')) {
+    process.stdout.write([
+      `${SERVER_NAME} v${SERVER_VERSION} — Zero-dependency stdio MCP server for VÆKTOR SE(3) (${DEFAULT_PROTOCOL})`,
+      '',
+      'Usage:',
+      '  node mcp/vaektor-mcp.mjs                  Start stdio MCP server (NDJSON & Content-Length)',
+      '  node mcp/vaektor-mcp.mjs --version        Print server & default protocol version',
+      '  node mcp/vaektor-mcp.mjs --selfcheck      Run live 6-point WASM/JS/IK self-check and exit',
+      '  node mcp/vaektor-mcp.mjs --print-config [client]',
+      '                                            Print ready-to-use MCP config JSON',
+      '  node mcp/vaektor-mcp.mjs --help           Show this help message',
+      '',
+      `Tools (${TOOLS.length}) · Resources (${RESOURCES.length}) · Prompts (${PROMPTS.length})`,
+      `Setup & Doctor CLI: node ${path.join(path.dirname(SELF_PATH), 'setup.mjs')} --doctor`,
+      '',
+    ].join('\n'));
+    return true;
+  }
+  if (argv.includes('--version') || argv.includes('-v')) {
+    process.stdout.write(`${SERVER_NAME} ${SERVER_VERSION} (mcp ${DEFAULT_PROTOCOL})\n`);
+    return true;
+  }
+  if (argv.includes('--print-config')) {
+    const idx = argv.indexOf('--print-config');
+    const client = argv[idx + 1] || 'generic';
+    const key = client === 'vscode' ? 'servers' : 'mcpServers';
+    const cfg = {
+      [key]: {
+        vaektor: {
+          command: 'node',
+          args: [SELF_PATH],
+        },
+      },
+    };
+    process.stdout.write(`${JSON.stringify(cfg, null, 2)}\n`);
+    return true;
+  }
+  return false;
+}
+
 async function main() {
+  const argv = process.argv.slice(2);
+  if (handleCliFlags(argv)) return;
+
+  if (argv.includes('--selfcheck')) {
+    const check = await runSelfCheck();
+    process.stdout.write(`${JSON.stringify(check, null, 2)}\n`);
+    process.exit(check.pass ? 0 : 1);
+  }
+
   const vk = await loadVaektorWasm();
   const batch = vk.createBatch(MAX_BATCH);
   const runtime = { vk, batch };
@@ -649,13 +1520,15 @@ async function main() {
         try {
           msg = JSON.parse(rawText);
         } catch {
-          sendError(null, -32700, 'Parse error', framed);
+          sendMessage({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, framed);
           return;
         }
-        await handleRequest(msg, framed, runtime);
+        await handlePayload(msg, framed, runtime);
       })
       .catch((err) => {
-        process.stderr.write(`[vaektor-mcp] fatal request error: ${err?.stack ?? err}\n`);
+        if (currentLogLevel !== 'emergency') {
+          process.stderr.write(`[vaektor-mcp] fatal request error: ${err?.stack ?? err}\n`);
+        }
       });
   };
 
@@ -665,21 +1538,42 @@ async function main() {
     for (;;) {
       if (buf.length === 0) break;
 
-      // Check for Content-Length framed message (case-insensitive)
-      const headPreview = buf.subarray(0, Math.min(buf.length, 32)).toString('ascii');
-      if (/^content-length:/i.test(headPreview)) {
+      // Skip blank leading CR/LF bytes
+      if (buf[0] === 0x0d || buf[0] === 0x0a) {
+        buf = buf.subarray(1);
+        continue;
+      }
+
+      // Skip leading spaces/tabs when sniffing JSON vs header block
+      let firstNonWs = 0;
+      while (firstNonWs < buf.length && (buf[firstNonWs] === 0x20 || buf[firstNonWs] === 0x09)) {
+        firstNonWs++;
+      }
+      if (firstNonWs >= buf.length) break;
+
+      const ch = buf[firstNonWs];
+      // Header-framed message (supports arbitrary header order, e.g. Content-Type before Content-Length)
+      if (ch !== 0x7b /* '{' */ && ch !== 0x5b /* '[' */) {
         const sepIdx = buf.indexOf('\r\n\r\n');
-        const sepLen = sepIdx !== -1 ? 4 : 0;
         const altIdx = sepIdx === -1 ? buf.indexOf('\n\n') : -1;
         const headerEnd = sepIdx !== -1 ? sepIdx : altIdx;
-        const delimLen = sepIdx !== -1 ? sepLen : 2;
-        if (headerEnd === -1) break;
-
+        const delimLen = sepIdx !== -1 ? 4 : 2;
+        if (headerEnd === -1) {
+          // If there is a newline and it does not look like an HTTP header line, treat as malformed NDJSON line
+          const nlPos = buf.indexOf(0x0a);
+          if (nlPos !== -1 && !/^[A-Za-z0-9-]+:/.test(buf.subarray(firstNonWs, nlPos).toString('ascii'))) {
+            const badLine = buf.subarray(0, nlPos).toString('utf8').trim();
+            buf = buf.subarray(nlPos + 1);
+            if (badLine.length > 0) enqueue(badLine, false);
+            continue;
+          }
+          break;
+        }
         const headerStr = buf.subarray(0, headerEnd).toString('ascii');
-        const match = /content-length:\s*(\d+)/i.exec(headerStr);
+        const match = /^content-length:\s*(\d+)\s*$/im.exec(headerStr);
         if (!match) {
           buf = buf.subarray(headerEnd + delimLen);
-          sendError(null, -32700, 'Invalid Content-Length header', true);
+          sendMessage({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Invalid Content-Length header' } }, true);
           continue;
         }
         const contentLen = Number.parseInt(match[1], 10);
@@ -689,12 +1583,6 @@ async function main() {
         const body = buf.subarray(bodyStart, bodyStart + contentLen).toString('utf8');
         buf = buf.subarray(bodyStart + contentLen);
         enqueue(body, true);
-        continue;
-      }
-
-      // Skip blank leading newlines before NDJSON messages
-      if (buf[0] === 0x0d || buf[0] === 0x0a) {
-        buf = buf.subarray(1);
         continue;
       }
 

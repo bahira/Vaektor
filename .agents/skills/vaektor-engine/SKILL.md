@@ -1,6 +1,6 @@
 ---
 name: vaektor-engine
-description: Operate the VÆKTOR SE(3) Lie algebra engine across Node/Browser ESM (engine/), zero-dependency stdio MCP server (mcp/vaektor-mcp.mjs), freestanding zero-import FP64 WASM (release/vaektor.wasm), C99 ABI/FP32/S2 headers, CUDA, and Xeno-lang. Use when computing SE(3) exp/log/6x6 Jacobians, rigid-body composition, interpolation, 2-bone IK, batched FK, VKP1 pose compression, S^3 filtering, or exact S2 nearest-pose search.
+description: Operate the VÆKTOR SE(3) Lie algebra engine across Node/Browser ESM (engine/), zero-dependency stdio MCP 2025-06-18 server (mcp/vaektor-mcp.mjs, 14 tools / 9 resources / 5 prompts), setup/doctor CLI (mcp/setup.mjs), freestanding zero-import FP64 WASM (release/vaektor.wasm), C99 ABI/FP32/S2 headers, CUDA, and Xeno-lang. Use when computing SE(3) exp/log/6x6 Jacobians, rigid-body composition, interpolation, pose format conversion (xyzw/matrix4/euler/axis-angle), 2-bone IK, batched FK, VKP1 pose compression, S^3 filtering, or exact S2 nearest-pose search.
 ---
 
 # VÆKTOR SE(3) Engine Skill
@@ -11,8 +11,8 @@ Certified zero-dependency Float64 `SE(3)` toolkit (`v3.12.0`).
 
 | Target | Entry Point | Use When |
 | :--- | :--- | :--- |
-| **ESM Toolkit (Node + Browser)** | `engine/index.mjs` (`engine/index.d.ts`) | Reusable JS/TS apps, IK/FK rigs, pose codec, `S^3` filter, `S2` search, zero-alloc WASM batches |
-| **Stdio MCP Server** | `mcp/vaektor-mcp.mjs` (`mcp/mcp_config.json`) | AI agents calling 11 JSON-RPC 2.0 tools or reading 4 `vaektor://` resources |
+| **ESM Toolkit (Node + Browser)** | `engine/index.mjs` (`engine/index.d.ts`) | Reusable JS/TS apps, IK/FK rigs, pose converters, codec, `S^3` filter, `S2` search, zero-alloc WASM batches |
+| **Stdio MCP `2025-06-18` Server** | `mcp/vaektor-mcp.mjs` (`.mcp.json`, `mcp/setup.mjs`) | AI agents calling **14 read-only tools**, **9 `vaektor://` resources**, or **5 workflow prompts** |
 | **Zero-Import WASM** | `release/vaektor.wasm` (`11 054 B`, `0` imports) | Sandboxed freestanding FP64 kernels (Node, Browser, Python `wasmtime`) |
 | **Certified C99 Core** | `release/vaektor.c` + `release/vaektor.h` | Frozen 6-function FP64 ABI, zero heap, `kernel-forge` S1 certified polynomials |
 | **Opt-in C99 FP32 Fast** | `release/vaektor_fast_f32.h` | Lossy FP32 CSE fast path (`|θ| ≤ 1 rad`, `< 1e-4` err); never replace FP64 ABI |
@@ -24,60 +24,35 @@ Certified zero-dependency Float64 `SE(3)` toolkit (`v3.12.0`).
 
 - **Twist (`6`)**: `[rho_x, rho_y, rho_z, phi_x, phi_y, phi_z]` — translation part `rho` first, rotation vector `phi` second (radians, right-handed).
 - **Pose (`7`)**: `[qw, qx, qy, qz, tx, ty, tz]` — scalar-first unit quaternion `w,x,y,z` followed by translation `tx,ty,tz`.
+- **External formats**: use `vaektor_convert_pose` (MCP) or `xyzwToPose`/`poseToXyzw`/`poseToMatrix4`/`matrix4ToPose`/`eulerToQuat`/`quatToEuler`/`axisAngleToQuat`/`quatToAxisAngle` (`engine/index.mjs`).
 - **6×6 Left Jacobian**: row-major `Float64Array(36)`.
 
-## Reusable `engine/` API
+## MCP Server (`mcp/vaektor-mcp.mjs`, MCP `2025-06-18`)
 
-```js
-import {
-  loadVaektorWasm,
-  compose, invert, relative, transformPoint, interpolate, geodesicDistance,
-  solveTwoBoneIK, forwardKinematics,
-  encodePosesBase64, decodePosesBase64,
-  createFilter, syntheticStream,
-  buildPoseSuperPages, certifiedNearestPose,
-  getEngineInfo, runSelfCheck,
-} from './engine/index.mjs';
-
-const vk = await loadVaektorWasm(); // zero-import FP64 vaektor.wasm
-const batch = vk.createBatch(64);   // zero-alloc typed-array views inside WASM memory
-batch.twists.set(flatTwists);
-batch.expBatch(64);
-```
-
-## MCP Server (`mcp/vaektor-mcp.mjs`)
-
-Register in client config (`~/.gemini/config/mcp_config.json`, Claude Desktop, Cursor):
-
-```json
-{
-  "mcpServers": {
-    "vaektor": {
-      "command": "node",
-      "args": ["<VAEKTOR_DIR>/mcp/vaektor-mcp.mjs"]
-    }
-  }
-}
-```
-
-- **11 Tools**: `vaektor_info`, `vaektor_se3_exp`, `vaektor_se3_log`, `vaektor_se3_jacobian`, `vaektor_se3_compose`, `vaektor_se3_interpolate`, `vaektor_ik_2bone`, `vaektor_fk_chain`, `vaektor_pose_codec`, `vaektor_s2_nearest_pose`, `vaektor_verify_selfcheck`.
-- **4 Resources**: `vaektor://receipt`, `vaektor://claims`, `vaektor://abi`, `vaektor://skill`.
-- Supports both NDJSON (`\n`) and `Content-Length` stdio framing.
+- **Auto-discovery**: root `.mcp.json` uses portable `./mcp/vaektor-mcp.mjs`.
+- **Setup & Doctor**: `npm run mcp:doctor` · `node mcp/setup.mjs --config <client>` · `node mcp/setup.mjs --install <client> [--write]` (`antigravity`, `claude-code`, `claude-desktop`, `cursor`, `windsurf`, `vscode`, `codex`, `generic`).
+- **14 Tools** (all annotated `readOnlyHint: true`, `outputSchema`, compact JSON):
+  `vaektor_info`, `vaektor_se3_exp`, `vaektor_se3_log`, `vaektor_se3_jacobian`, `vaektor_se3_compose` (incl. `geodesic_distance` + batch), `vaektor_se3_interpolate`, `vaektor_ik_2bone`, `vaektor_fk_chain`, `vaektor_pose_codec`, `vaektor_s2_nearest_pose`, `vaektor_s3_filter`, `vaektor_convert_pose`, `vaektor_pipeline` (up to 32 steps via `$prev` / `$step[i].field`), `vaektor_verify_selfcheck`.
+- **9 Resources**: `vaektor://receipt`, `vaektor://claims`, `vaektor://abi`, `vaektor://skill`, `vaektor://conventions`, `vaektor://engine-types`, `vaektor://readme`, `vaektor://gl2-engine`, `vaektor://examples`.
+- **5 Prompts**: `se3_gauss_newton_docking`, `ik_fk_rig_pipeline`, `s3_imu_outlier_healing`, `s2_pose_memory_search`, `vaektor_audit_verify`.
+- Supports NDJSON, multi-header `Content-Length` framing, and JSON-RPC 2.0 batch arrays.
+- Self-healing error codes: `SINGULARITY_2PI`, `INVALID_VECTOR_LENGTH`, `NON_FINITE_NUMBER`, `INVALID_ROTATION_MATRIX`, `PIPELINE_REF_ERROR`, `INVALID_ARGUMENT`.
 
 ## Mandatory Invariants & Pitfalls
 
 1. **Freeze `release/` & `SHA256SUMS`**: Never modify `release/*` or `SHA256SUMS` for engine/app/tooling work (`301/301 OK`).
 2. **Zero-Import WASM**: `release/vaektor.wasm` must stay `0` external imports (`11 054 B`).
-3. **`Float64Array` in `release/index.mjs`**: Direct calls to `release/index.mjs` (`exp`/`log`/`expBatch`/`logBatch`) require `Float64Array` inputs; `loadVaektorWasm()` accepts any `ArrayLike<number>`.
-4. **Singularity at `θ = 2πk`**: `jacobianInverse` throws `RangeError` (`rc=-2`) when `|sin(θ/2)| < 1e-12`; MCP returns `isError: true` cleanly.
-5. **Canonical `θ = π` Sign**: `q` and `-q` are pose-equivalent; both C and JS enforce canonical half-turn sign (`w == 0` → first nonzero vector component `>= 0`).
+3. **`Float64Array` in `release/index.mjs`**: Direct calls to `release/index.mjs` require `Float64Array`; `loadVaektorWasm()` accepts any `ArrayLike<number>`.
+4. **Singularity at `θ = 2πk`**: `jacobianInverse` throws `RangeError` (`rc=-2`) when `|sin(θ/2)| < 1e-12`; MCP returns `isError: true` with `code: "SINGULARITY_2PI"`.
+5. **Canonical `θ = π` Sign**: `q` and `-q` are pose-equivalent; `w == 0` → first nonzero vector component `>= 0`.
 6. **FP32 Isolation**: Never substitute `vaektor_fast_f32.h` for the certified FP64 ABI (`vaektor.h`).
 
 ## Verification Commands
 
 ```bash
 node --check engine/*.mjs mcp/*.mjs
-node --test "examples/*.test.mjs" "engine/*.test.mjs" "mcp/*.test.mjs"
-sha256sum -c SHA256SUMS
+npm test
+npm run mcp:doctor
+sha256sum -c SHA256SUMS --quiet
 node release/verify_production_cert.mjs
 ```

@@ -74,16 +74,18 @@ Zero external npm dependencies (`Node 22+` built-ins only), backed directly by t
 
 | Surface | Entry Point | What It Provides |
 | :--- | :--- | :--- |
-| **Unified ESM Toolkit** | [`engine/index.mjs`](engine/index.mjs) ([`index.d.ts`](engine/index.d.ts)) | Universal Node/Browser `loadVaektorWasm()` + zero-alloc `createBatch()`, `SE(3)` ops (`compose`/`invert`/`relative`/`interpolate`/`geodesicDistance`), 3D `solveTwoBoneIK()` + batched `forwardKinematics()`, `VKP1` base64 pose codec, `S³` filter, `S2` search, `runSelfCheck()` |
-| **Stdio MCP Server** | [`mcp/vaektor-mcp.mjs`](mcp/vaektor-mcp.mjs) ([`README`](mcp/README.md)) | JSON-RPC 2.0 (NDJSON + `Content-Length`) exposing **11 tools** (`vaektor_se3_{exp,log,jacobian,compose,interpolate}`, `vaektor_ik_2bone`, `vaektor_fk_chain`, `vaektor_pose_codec`, `vaektor_s2_nearest_pose`, `vaektor_info`, `vaektor_verify_selfcheck`) and **4 resources** (`vaektor://{receipt,claims,abi,skill}`) |
+| **Unified ESM Toolkit** | [`engine/index.mjs`](engine/index.mjs) ([`index.d.ts`](engine/index.d.ts)) | Universal Node/Browser `loadVaektorWasm()` + zero-alloc `createBatch()`, `SE(3)` ops + lossless converters (`poseToMatrix4`/`matrix4ToPose`/`eulerToQuat`/`quatToEuler`/`axisAngleToQuat`/`xyzwToPose`), 3D `solveTwoBoneIK()` + batched `forwardKinematics()`, `VKP1` base64 pose codec, `S³` filter, `S2` search, `runSelfCheck()` |
+| **Stdio MCP Server (`2025-06-18`)** | [`mcp/vaektor-mcp.mjs`](mcp/vaektor-mcp.mjs) ([`README`](mcp/README.md) · [`Report`](docs/MCP_INTEGRATION_REPORT.md)) | Zero-dep JSON-RPC 2.0 (NDJSON, multi-header `Content-Length`, batch arrays, compact JSON `-29.7%` bytes, **`56.85 ms`** cold start, **`106.6k poses/s`** batch): **14 annotated tools** w/ `outputSchema` (incl. `vaektor_s3_filter`, `vaektor_convert_pose`, `vaektor_pipeline`), **9 resources**, **5 prompts**, self-healing error codes |
+| **Auto-Discovery & Setup CLI** | [`.mcp.json`](.mcp.json) · [`mcp/setup.mjs`](mcp/setup.mjs) | Portable repo discovery + `--config` / `--install` (8 clients: Antigravity, Claude Code/Desktop, Cursor, Windsurf, VS Code, Codex, Generic) + live `--doctor` latency & framing probe |
 | **Agent Skill** | [`.agents/skills/vaektor-engine/SKILL.md`](.agents/skills/vaektor-engine/SKILL.md) | Reusable AI agent skill with backend selection, `[rho, phi]` / `[qw, qx, qy, qz, tx, ty, tz]` conventions, `2π`/`θ=π` pitfalls, and verification commands |
 
 ```bash
 # Run engine, MCP stdio, and example tests
 npm test
 
-# Launch the zero-dependency stdio MCP server (see mcp/mcp_config.json)
+# Launch MCP server or run live stdio health & benchmark doctor
 npm run mcp
+npm run mcp:doctor
 ```
 
 ---

@@ -15,6 +15,7 @@ export { loadVaektorWasm } from './wasm-runtime.mjs';
 export {
   IDENTITY_POSE,
   normalizeQuat,
+  canonicalQuat,
   quatToTwist,
   rotateVector,
   transformPoint,
@@ -23,6 +24,14 @@ export {
   relative,
   interpolate,
   geodesicDistance,
+  poseToMatrix4,
+  matrix4ToPose,
+  eulerToQuat,
+  quatToEuler,
+  axisAngleToQuat,
+  quatToAxisAngle,
+  xyzwToPose,
+  poseToXyzw,
 } from './se3-ops.mjs';
 
 export {
