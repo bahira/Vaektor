@@ -1,21 +1,21 @@
 // Complete Main Questline (6 Chapters/Stages incl. Prologue Lv.50) + 6 Side Quests with live waypoint tracking.
 
 export const MAIN_QUEST_STAGES = [
-  { id: 'prologue',       act: 'PROLOGUE · LV.50', title: "Citadelle Céleste d'Éther",    text: "Affronter l'Archonte Prime (Lv.50)",     target: [0, -5],      room: 'prologue' },
-  { id: 'act1_village',   act: 'ACTE I',           title: 'Le Réveil au Hameau',          text: 'Parler à Maître Alric au Hameau',        target: [3.3, 24.4],  room: null },
-  { id: 'act2_seals',     act: 'ACTE II',          title: 'Les Deux Sceaux Runiques',     text: 'Éveiller les 2 Sceaux des Ruines',       target: [-6.8, -3.2], room: null },
-  { id: 'act3_vespera',   act: 'ACTE III',         title: 'Le Sanctuaire de Vespera',     text: 'Vaincre Vespera sous l’Arbre Sacré',     target: [0, -23.0],   room: null },
-  { id: 'act4_catacombs', act: 'ACTE IV',          title: 'Les Catacombes du Noyau',      text: "Terrasser l'Archonte d'Obsidienne (III)", target: [-21.5, 4.5], room: 'dungeon3' },
-  { id: 'epilogue',       act: 'LÉGENDE',          title: 'Souveraineté Accomplie',       text: 'Explorer les 7 climats & quêtes annexes', target: [0, -21.0],  room: null },
+  { id: 'prologue',       act: 'PROLOGUE · LV.50', title: 'Celestial Aether Citadel',  text: 'Face Archon Prime (Lv.50)',            target: [0, -5],      room: 'prologue' },
+  { id: 'act1_village',   act: 'ACT I',            title: 'Awakening at the Hamlet',   text: 'Speak to Master Alric in the Hamlet',  target: [3.3, 24.4],  room: null },
+  { id: 'act2_seals',     act: 'ACT II',           title: 'The Two Runic Seals',       text: 'Awaken both Seals in the Ruins',       target: [-6.8, -3.2], room: null },
+  { id: 'act3_vespera',   act: 'ACT III',          title: 'Sanctuary of Vespera',      text: 'Defeat Vespera under the Sacred Tree', target: [0, -23.0],   room: null },
+  { id: 'act4_catacombs', act: 'ACT IV',           title: 'Core Catacombs',            text: 'Vanquish the Obsidian Archon (III)',   target: [-21.5, 4.5], room: 'dungeon3' },
+  { id: 'epilogue',       act: 'LEGEND',           title: 'Sovereignty Fulfilled',     text: 'Explore all 7 climates & side quests', target: [0, -21.0],   room: null },
 ];
 
 export const SIDE_QUESTS = [
-  { id: 'sq_forge',    title: 'Trempe du Fondateur',    desc: 'Forger une arme ou armure chez Borin',  need: 1, rewardGold: 160, rewardShards: 2, rewardWxp: 45,  target: [-8.2, 25.4], room: 'forge' },
-  { id: 'sq_desert',   title: "Trésor du Désert d'Ocre", desc: 'Ouvrir le coffre du Désert (Est)',      need: 1, rewardGold: 220, rewardShards: 2, rewardWxp: 60,  target: [38.0, 25.0], room: null },
-  { id: 'sq_tundra',   title: 'Cristal du Léviathan',   desc: 'Éveiller le Cristal Boréal (Débloque Léviathan-XENO)', need: 1, rewardGold: 240, rewardShards: 3, rewardWxp: 80, unlockSummon: 'leviathan', target: [-34.0, -14.0], room: null },
-  { id: 'sq_volcano',  title: 'Cœur de la Caldeira',    desc: 'Ouvrir le coffre de Lave (Ouest)',      need: 1, rewardGold: 260, rewardShards: 2, rewardWxp: 70,  target: [-36.0, 26.0], room: null },
-  { id: 'sq_storm',    title: 'Relique des Tempêtes',   desc: 'Ouvrir le coffre des Tempêtes (Nord-Est)', need: 1, rewardGold: 260, rewardShards: 2, rewardWxp: 70, target: [38.0, -12.0], room: null },
-  { id: 'sq_parts',    title: 'Chirurgien Tactique',    desc: 'Briser 2 parties via la Sphère Tactique', need: 2, rewardGold: 300, rewardShards: 3, rewardWxp: 90, target: [-21.5, 4.5], room: 'dungeon3' },
+  { id: 'sq_forge',    title: "Founder's Temper",       desc: 'Forge a weapon or armor with Borin',                need: 1, rewardGold: 160, rewardShards: 2, rewardWxp: 45,  target: [-8.2, 25.4], room: 'forge' },
+  { id: 'sq_desert',   title: 'Ochre Desert Treasure',  desc: 'Open the Desert chest (East)',                      need: 1, rewardGold: 220, rewardShards: 2, rewardWxp: 60,  target: [38.0, 25.0], room: null },
+  { id: 'sq_tundra',   title: 'Leviathan Crystal',      desc: 'Awaken the Boreal Crystal (Unlocks Leviathan-XENO)', need: 1, rewardGold: 240, rewardShards: 3, rewardWxp: 80, unlockSummon: 'leviathan', target: [-34.0, -14.0], room: null },
+  { id: 'sq_volcano',  title: 'Heart of the Caldera',   desc: 'Open the Lava chest (West)',                        need: 1, rewardGold: 260, rewardShards: 2, rewardWxp: 70,  target: [-36.0, 26.0], room: null },
+  { id: 'sq_storm',    title: 'Relic of the Storms',    desc: 'Open the Storm chest (North-East)',                 need: 1, rewardGold: 260, rewardShards: 2, rewardWxp: 70,  target: [38.0, -12.0], room: null },
+  { id: 'sq_parts',    title: 'Tactical Surgeon',       desc: 'Break 2 parts via the Battle Sphere',               need: 2, rewardGold: 300, rewardShards: 3, rewardWxp: 90,  target: [-21.5, 4.5], room: 'dungeon3' },
 ];
 
 export function createQuestSystem() {
@@ -47,7 +47,7 @@ export function createQuestSystem() {
       }
       const sq = SIDE_QUESTS.find((q) => q.id === trackedId);
       if (!sq) return MAIN_QUEST_STAGES[mainStageIdx];
-      return { act: 'QUÊTE ANNEXE', title: sq.title, text: `${sq.title} (${progress[sq.id] || 0}/${sq.need})`, target: sq.target, room: sq.room };
+      return { act: 'SIDE QUEST', title: sq.title, text: `${sq.title} (${progress[sq.id] || 0}/${sq.need})`, target: sq.target, room: sq.room };
     },
     trackQuest(id) {
       trackedId = id || 'main';

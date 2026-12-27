@@ -46,6 +46,10 @@ const SPRITE_FS = /* glsl */ `
   uniform vec3 uBounceColor;
   uniform vec3 uSssColor;
   uniform float uSssStrength;
+  uniform float uWeaponMode;
+  uniform vec3 uWeaponSkinCol;
+  uniform vec3 uWeaponEdgeCol;
+  uniform float uWeaponGlow;
   uniform vec3 uAuraColor;
   uniform float uAuraStrength;
   uniform float uFlash;
@@ -83,6 +87,33 @@ const SPRITE_FS = /* glsl */ `
       float sunWrap = 0.42 + 0.58 * vUv.y;
       vec3 sss = uSssColor * uSssStrength * (edgeMask * 0.78 + translucency * 0.22) * sunWrap;
       lit += sss * (0.58 + 0.42 * col);
+    }
+
+    // Pixel-locked weapon evolution enchantment on the actual painted sprite (zero floating offset)
+    if (uWeaponMode > 0.5 && uWeaponGlow > 0.001) {
+      if (uWeaponMode < 1.5) {
+        // Mode 1: Yoann's painted Levier Blade segment (crossguard -> tip in yoann.webp)
+        vec2 A = vec2(0.62, 0.56);
+        vec2 B = vec2(0.895, 0.845);
+        vec2 AB = B - A;
+        float bt = clamp(dot(vUv - A, AB) / dot(AB, AB), 0.0, 1.0);
+        float sd = length(vUv - (A + AB * bt));
+        float wMask = smoothstep(0.052, 0.018, sd) * smoothstep(0.0, 0.08, bt + 0.06);
+        float wLum = dot(col, vec3(0.299, 0.587, 0.114));
+        vec3 enchanted = uWeaponSkinCol * (0.65 + 0.95 * wLum);
+        lit = mix(lit, enchanted, wMask * clamp(uWeaponGlow * 0.72, 0.0, 0.68));
+        float gleam = pow(max(0.0, 1.0 - abs(bt - fract(uTime * 0.62)) * 5.0), 2.6);
+        lit += uWeaponEdgeCol * wMask * (gleam * 0.55 + edgeMask * 0.35) * uWeaponGlow;
+      } else {
+        // Mode 2: Romain's painted XENO Scepter crystal & astrolabe (romain.webp)
+        vec2 C = vec2(0.265, 0.875);
+        float od = length(vUv - C);
+        float oMask = smoothstep(0.115, 0.025, od);
+        float cPulse = 0.72 + 0.28 * sin(uTime * 4.4);
+        vec3 cTint = uWeaponSkinCol * (0.72 + 0.65 * dot(col, vec3(0.299, 0.587, 0.114)));
+        lit = mix(lit, cTint, oMask * clamp(uWeaponGlow * 0.62, 0.0, 0.58));
+        lit += uWeaponEdgeCol * oMask * (0.34 * cPulse + edgeMask * 0.28) * uWeaponGlow;
+      }
     }
 
     // Aura rim pulse (charge tiers, leader swap, boss phase, seal glow)
@@ -123,6 +154,10 @@ export function createSssSpriteMaterial(tex, opts = {}) {
       uBounceColor: { value: new THREE.Color(opts.bounceColor || '#6c8d52') },
       uSssColor: { value: new THREE.Color(opts.sssColor || '#ffb95e') },
       uSssStrength: { value: opts.sssStrength ?? 0.45 },
+      uWeaponMode: { value: opts.weaponMode ?? 0.0 },
+      uWeaponSkinCol: { value: new THREE.Color(opts.weaponSkinCol || '#9be7ff') },
+      uWeaponEdgeCol: { value: new THREE.Color(opts.weaponEdgeCol || '#e6faff') },
+      uWeaponGlow: { value: opts.weaponGlow ?? 0.0 },
       uAuraColor: { value: new THREE.Color('#ffd34e') },
       uAuraStrength: { value: 0.0 },
       uFlash: { value: 0.0 },

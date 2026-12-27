@@ -252,7 +252,7 @@ export function createMultiplayerSystem(scene, assetsDir = './assets/levier-ia/'
       return encodeB64(rtc.localDescription);
     },
     async acceptAnswerCode(code) {
-      if (!rtc) throw new Error("Créez d'abord une offre");
+      if (!rtc) throw new Error('Create an offer first');
       await rtc.setRemoteDescription(decodeB64(code));
       return true;
     },

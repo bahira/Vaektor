@@ -8,9 +8,9 @@ import { getWalkHeight, clampWorldPos, getSurfaceType } from './world.mjs';
 import { getWeaponRank, getWeaponSkin, getUnlockedSkills, getPassiveMultipliers, createWeaponVisuals, WEAPON_SKILLS } from './weapons.mjs';
 
 export const WEAPONS = [
-  { id: 'sword', name: 'Lame Levier', range: 2.85, dmgMul: 1.0, arcColor: '#6ef7ff', icon: '⚔' },
-  { id: 'spear', name: 'Lance Cloudflare', range: 3.75, dmgMul: 1.15, arcColor: '#7dffb2', icon: '🔱' },
-  { id: 'chakram', name: 'Chakram XENO', range: 3.25, dmgMul: 0.95, arcColor: '#ffda59', icon: '❂', ranged: true },
+  { id: 'sword', name: 'Levier Blade', range: 2.85, dmgMul: 1.0, arcColor: '#6ef7ff', icon: '⚔' },
+  { id: 'spear', name: 'Cloudflare Spear', range: 3.75, dmgMul: 1.15, arcColor: '#7dffb2', icon: '🔱' },
+  { id: 'chakram', name: 'XENO Chakram', range: 3.25, dmgMul: 0.95, arcColor: '#ffda59', icon: '❂', ranged: true },
 ];
 
 export function createCombatSystem(scene, world, fx, audio, story, assetsDir = './assets/levier-ia/') {
@@ -52,11 +52,11 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     tacticsMode: 'balanced',
     bestiary: { rabite: 0, golem: 0, wraith: 0, boss: 0, archon: 0 },
     bounties: [
-      { id: 'rabite', label: 'Chasse aux Lapynx', need: 4, rewardGold: 140, rewardShards: 1, claimed: false },
-      { id: 'golem',  label: 'Golems des Ruines', need: 2, rewardGold: 220, rewardShards: 2, claimed: false },
-      { id: 'archon', label: "Archonte d'Obsidienne", need: 1, rewardGold: 500, rewardShards: 3, claimed: false },
+      { id: 'rabite', label: 'Rabite Hunt', need: 4, rewardGold: 140, rewardShards: 1, claimed: false },
+      { id: 'golem',  label: 'Ruins Golems', need: 2, rewardGold: 220, rewardShards: 2, claimed: false },
+      { id: 'archon', label: 'Obsidian Archon', need: 1, rewardGold: 500, rewardShards: 3, claimed: false },
     ],
-    discoveredZones: new Set(['Hameau de Levier']),
+    discoveredZones: new Set(['Levier Hamlet']),
     dungeonSwitches: [false, false],
     dungeonChests: { dungeon1: false, dungeon2: false },
     dungeonCleared: false,
@@ -73,13 +73,13 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
   const mageEnt = createBillboardEntity(mageTex, 2.15, 1.0, {
     sssStrength: 0.52, sssColor: '#69f7ea', shadowRadius: 0.76, breath: 0.022,
   });
-  // 2 Orbiting glowing 3D XENO Arcane Orbs flanking Romain
+  // 2 Orbiting sleek glowing 3D XENO Arcane Orbs flanking Romain
   const romainOrbitGroup = new THREE.Group();
   romainOrbitGroup.position.y = 1.25;
-  const orbitOrbGeo = new THREE.OctahedronGeometry(0.16, 1);
+  const orbitOrbGeo = new THREE.SphereGeometry(0.085, 12, 10);
   const orbitOrbs = [0, 1].map((i) => {
     const mat = new THREE.MeshBasicMaterial({
-      color: i === 0 ? '#5ef5eb' : '#ffe878', transparent: true, opacity: 0.92,
+      color: i === 0 ? '#5ef5eb' : '#ffe878', transparent: true, opacity: 0.90,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     const m = new THREE.Mesh(orbitOrbGeo, mat);
@@ -89,6 +89,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
   mageEnt.group.add(romainOrbitGroup);
   entityGroup.add(mageEnt.group);
   const weaponVisuals = createWeaponVisuals(heroEnt, mageEnt);
+  weaponVisuals.setOrbitOrbs(orbitOrbs);
   const mage = {
     id: 'romain',
     name: 'Romain',
@@ -313,7 +314,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       audio.sfxLevelUp();
       fx.healColumn(ld.x, ld.y, ld.z);
       fx.popup(new THREE.Vector3(ld.x, ld.y + 2.6, ld.z), `LEVEL UP! Lv.${hero.lv}`, '#ffe866', camera, true);
-      onMessage(`Niveau ${hero.lv} ! PV & PM restaurés`);
+      onMessage(`Level ${hero.lv}! HP & MP restored`);
     }
   }
 
@@ -381,7 +382,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
   function unlockSummon(id) {
     if (!id || hero.unlockedSummons.includes(id)) return false;
     hero.unlockedSummons.push(id);
-    onMessage(`Nouvelle Invocation débloquée : ${id.toUpperCase()} !`);
+    onMessage(`New Summon unlocked: ${id.toUpperCase()}!`);
     return true;
   }
 
@@ -399,9 +400,9 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         fx.levelUpPillar?.(ld.x, ld.y, ld.z);
         story.triggerBanter?.('weaponMasteryUp');
         if (camera) {
-          fx.popup(new THREE.Vector3(ld.x, ld.y + 3.0, ld.z), `MAÎTRISE ${k === 'romain' ? 'SCEPTRE' : 'LAME'} Lv.${nextRank}!`, '#7af5ff', camera, true);
+          fx.popup(new THREE.Vector3(ld.x, ld.y + 3.0, ld.z), `${k === 'romain' ? 'SCEPTER' : 'BLADE'} MASTERY Lv.${nextRank}!`, '#7af5ff', camera, true);
         }
-        onMessage(`${k === 'romain' ? 'Sceptre XENO' : 'Lame Levier'} → Maîtrise Lv.${nextRank} · Skin ${skin.name} débloqué !`);
+        onMessage(`${k === 'romain' ? 'XENO Scepter' : 'Levier Blade'} → Mastery Lv.${nextRank} · Skin ${skin.name} unlocked!`);
       }
     }
   }
@@ -624,7 +625,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         unlockSummon('valkyrie');
         audio.sfxVictoryFanfare();
         fx.levelUpPillar?.(en.x, en.y, en.z);
-        onMessage("L'Archonte d'Obsidienne vaincu ! +3 Éclats · Invocation Valkyrie-Astrale !");
+        onMessage('Obsidian Archon defeated! +3 Shards · Astral Valkyrie Summon unlocked!');
         saveToStorage();
       } else if (en.isBoss && !en.isArchon && !victoryTriggered) {
         victoryTriggered = true;
@@ -677,10 +678,10 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       const other = getFollower();
       if (other.hp > 0) {
         swapLeader(camera, true);
-        onMessage(`${ld.name} blessé ! ${other.name} prend le relais.`);
+        onMessage(`${ld.name} is down! ${other.name} takes the lead.`);
       } else {
         gameOver = true;
-        onMessage('KO — Défaite du duo');
+        onMessage('KO — The duo has fallen');
         onGameOver();
       }
     }
@@ -689,7 +690,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
   function swapLeader(camera, forced = false) {
     const other = getFollower();
     if (!forced && other.hp <= 0) {
-      onMessage(`${other.name} est KO !`);
+      onMessage(`${other.name} is KO!`);
       return false;
     }
     leaderIdx = 1 - leaderIdx;
@@ -699,7 +700,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     if (camera) {
       fx.popup(new THREE.Vector3(ld.x, ld.y + 2.5, ld.z), ld.name.toUpperCase(), ld.id === 'romain' ? '#5ef5eb' : '#ffe878', camera);
     }
-    onMessage(`Leader actif : ${ld.name}${ld.id === 'romain' ? ' (Orbes Arcaniques)' : ' (Lame & Parade)'}`);
+    onMessage(`Active leader: ${ld.name}${ld.id === 'romain' ? ' (Arcane Orbs)' : ' (Blade & Parry)'}`);
     return true;
   }
 
@@ -729,7 +730,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     if (!sk || (sk.reqRank > rank && !prologueMode)) return false;
     const mpPool = isRomain ? mage : hero;
     if (mpPool.mp < sk.mp) {
-      onMessage(`PM insuffisants pour ${sk.name} (${sk.mp} PM)`);
+      onMessage(`Not enough MP for ${sk.name} (${sk.mp} MP)`);
       return false;
     }
     mpPool.mp -= sk.mp;
@@ -858,8 +859,8 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
           speedMin: 1.5, speedMax: 4.5, lifeMin: 0.35, lifeMax: 0.8, sizeMin: 0.14, sizeMax: 0.26,
         });
         const r = Math.random();
-        if (r < 0.32) { hero.candy++; fx.popup(new THREE.Vector3(bs.x, bs.y + 0.9, bs.z), '+1 Bonbon', '#ff8ec8', camera); }
-        else if (r < 0.55) { hero.walnut++; fx.popup(new THREE.Vector3(bs.x, bs.y + 0.9, bs.z), '+1 Noix Fée', '#9ee8ff', camera); }
+        if (r < 0.32) { hero.candy++; fx.popup(new THREE.Vector3(bs.x, bs.y + 0.9, bs.z), '+1 Candy', '#ff8ec8', camera); }
+        else if (r < 0.55) { hero.walnut++; fx.popup(new THREE.Vector3(bs.x, bs.y + 0.9, bs.z), '+1 Walnut', '#9ee8ff', camera); }
         else { hero.gold += 10; fx.popup(new THREE.Vector3(bs.x, bs.y + 0.9, bs.z), '+10 G', '#ffe066', camera); }
         }
       }
@@ -882,7 +883,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       onOrbDestroyed();
       if (boss && boss.alive) {
         damageEnemy(boss, 95, camera, true);
-        onMessage('Cristal détruit ! Vespera subit le contrecoup !');
+        onMessage('Crystal shattered! Vespera takes recoil damage!');
       }
     }
   }
@@ -891,7 +892,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     if (gameOver) return false;
     const ld = getLeader();
     if (id === 'candy') {
-      if (hero.candy <= 0) { onMessage('Plus de Bonbon ! Coupez des buissons.'); return false; }
+      if (hero.candy <= 0) { onMessage('No Candy left! Cut bushes to find more.'); return false; }
       hero.candy--;
       const amt = Math.round(ld.maxHp * 0.65);
       ld.hp = Math.min(ld.maxHp, ld.hp + amt);
@@ -901,7 +902,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       return true;
     }
     if (id === 'walnut') {
-      if (hero.walnut <= 0) { onMessage('Plus de Noix Fée !'); return false; }
+      if (hero.walnut <= 0) { onMessage('No Faerie Walnuts left!'); return false; }
       hero.walnut--;
       const hmp = Math.round(hero.maxMp * 0.55);
       const mmp = Math.round(mage.maxMp * 0.55);
@@ -917,7 +918,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     if (id === 'weapon') {
       hero.weaponIdx = (hero.weaponIdx + 1) % WEAPONS.length;
       audio.sfxRingSelect();
-      onMessage(`Arme équipée : ${WEAPONS[hero.weaponIdx].name}`);
+      onMessage(`Equipped weapon: ${WEAPONS[hero.weaponIdx].name}`);
       return true;
     }
 
@@ -933,7 +934,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     const ty = activeRoomId ? 0 : getWalkHeight(tx, tz);
 
     if (id === 'heal') {
-      if (mage.mp < 10) { onMessage('PM insuffisants pour Cure Water (10 PM)'); return false; }
+      if (mage.mp < 10) { onMessage('Not enough MP for Cure Water (10 MP)'); return false; }
       mage.mp -= 10; mage.castT = 0.6;
       const amt = 90 + hero.lv * 18;
       hero.hp = Math.min(hero.maxHp, hero.hp + amt);
@@ -947,7 +948,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       return true;
     }
     if (id === 'fire') {
-      if (mage.mp < 12) { onMessage('PM insuffisants pour Exploder (12 PM)'); return false; }
+      if (mage.mp < 12) { onMessage('Not enough MP for Exploder (12 MP)'); return false; }
       mage.mp -= 12; mage.castT = 0.6;
       audio.playVoice('fire', 0.92);
       audio.sfxFire();
@@ -960,7 +961,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       return true;
     }
     if (id === 'wind') {
-      if (mage.mp < 14) { onMessage('PM insuffisants pour Cyclone (14 PM)'); return false; }
+      if (mage.mp < 14) { onMessage('Not enough MP for Cyclone (14 MP)'); return false; }
       mage.mp -= 14; mage.castT = 0.6;
       audio.sfxWind();
       fx.castSigil(mage.x, mage.y, mage.z, '#45f08f');
@@ -972,7 +973,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       return true;
     }
     if (id === 'lucent') {
-      if (mage.mp < 20) { onMessage('PM insuffisants pour Lucent Beam (20 PM)'); return false; }
+      if (mage.mp < 20) { onMessage('Not enough MP for Lucent Beam (20 MP)'); return false; }
       mage.mp -= 20; mage.castT = 0.75;
       audio.playVoice('lucent', 0.95);
       audio.sfxLucent();
@@ -1033,8 +1034,8 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       mage.hp = mage.maxHp; mage.mp = mage.maxMp;
       audio.sfxHeal();
       fx.healColumn(ld.x, ld.y, ld.z);
-      fx.popup(new THREE.Vector3(ld.x, ld.y + 2.6, ld.z), 'RESTAURÉ 100%', '#46f5e6', camera, true);
-      onMessage('Pierre Mana : Équipe entièrement soignée !');
+      fx.popup(new THREE.Vector3(ld.x, ld.y + 2.6, ld.z), 'RESTORED 100%', '#46f5e6', camera, true);
+      onMessage('Mana Stone: Party fully healed!');
       return true;
     }
     // 4. Painted Treasure Chest
@@ -1050,7 +1051,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         count: 42, direction: [0, 1, 0], spread: 0.9, speedMin: 2.0, speedMax: 5.8,
         colorStart: [1.0, 0.95, 0.4], colorEnd: [0.4, 1.0, 0.9], sizeMin: 0.16, sizeMax: 0.34,
       });
-      onMessage('Coffre ouvert : +3 Bonbons, +3 Noix Fée, +250 G !');
+      onMessage('Chest opened: +3 Candy, +3 Walnuts, +250G!');
       onChestOpened();
       saveToStorage();
       return true;
@@ -1106,7 +1107,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       hero.y = getWalkHeight(hero.x, hero.z);
       mage.y = getWalkHeight(mage.x, mage.z);
     }
-    onMessage('Duo restauré ! En garde !');
+    onMessage('Duo restored! En garde!');
   }
 
   function restart() {
@@ -1157,28 +1158,28 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
   function getPromptInfo(isTouch = false) {
     const ld = getLeader();
     if (Math.hypot(ld.x - world.elderPos.x, ld.z - world.elderPos.z) < 3.4) {
-      return { label: isTouch ? 'Parler à Maître Alric' : '[E] Parler à Maître Alric', shortTag: 'ALRIC' };
+      return { label: isTouch ? 'Talk to Master Alric' : '[E] Talk to Master Alric', shortTag: 'ALRIC' };
     }
     if (world.stelePos && Math.hypot(ld.x - world.stelePos.x, ld.z - world.stelePos.z) < 3.2) {
-      return { label: isTouch ? 'Lire la Stèle des Anciens' : '[E] Lire la Stèle des Anciens', shortTag: 'STÈLE' };
+      return { label: isTouch ? 'Read Ancient Stele' : '[E] Read Ancient Stele', shortTag: 'STELE' };
     }
     for (let i = 0; i < world.seals.length; i++) {
       const s = world.seals[i];
       if (!s.active && Math.hypot(ld.x - s.x, ld.z - s.z) < 3.5) {
-        return { label: isTouch ? `Activer ${s.label}` : `[E] Activer ${s.label}`, shortTag: 'SCEAU' };
+        return { label: isTouch ? `Activate ${s.label}` : `[E] Activate ${s.label}`, shortTag: 'SEAL' };
       }
     }
     if (Math.hypot(ld.x - world.shrinePos.x, ld.z - world.shrinePos.z) < 3.6) {
-      return { label: isTouch ? 'Pierre Mana · Soigner 100%' : '[E] Pierre Mana · Soigner 100%', shortTag: 'SOIN' };
+      return { label: isTouch ? 'Mana Stone · Heal 100%' : '[E] Mana Stone · Heal 100%', shortTag: 'HEAL' };
     }
     if (!world.chestOpened && Math.hypot(ld.x - world.chestPos.x, ld.z - world.chestPos.z) < 3.4) {
-      return { label: isTouch ? 'Ouvrir le coffre' : '[E] Ouvrir le coffre', shortTag: 'COFFRE' };
+      return { label: isTouch ? 'Open Chest' : '[E] Open Chest', shortTag: 'CHEST' };
     }
     return null;
   }
 
   function useVeraRoot(camera) {
-    if (hero.veraRoot <= 0) { onMessage('Plus de Racine Véra !'); return false; }
+    if (hero.veraRoot <= 0) { onMessage('No Vera Root left!'); return false; }
     hero.veraRoot--; hero.risk = 0;
     audio.sfxHeal();
     const ld = getLeader();
@@ -1186,7 +1187,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     return true;
   }
   function useElixir(camera) {
-    if (hero.elixir <= 0) { onMessage("Plus d'Élixir Royal !"); return false; }
+    if (hero.elixir <= 0) { onMessage('No Royal Elixir left!'); return false; }
     hero.elixir--;
     hero.hp = hero.maxHp; hero.mp = hero.maxMp;
     mage.hp = mage.maxHp; mage.mp = mage.maxMp; hero.risk = 0;
@@ -1198,9 +1199,9 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
   }
   function cycleTacticsMode() {
     const order = ['balanced', 'aggro', 'support'];
-    const labels = { balanced: 'Équilibré', aggro: 'Aggressif', support: 'Soin & Soutien' };
+    const labels = { balanced: 'Balanced', aggro: 'Aggressive', support: 'Heal & Support' };
     hero.tacticsMode = order[(order.indexOf(hero.tacticsMode) + 1) % order.length];
-    onMessage(`Tactique IA : ${labels[hero.tacticsMode]}`);
+    onMessage(`AI Tactics: ${labels[hero.tacticsMode]}`);
     return hero.tacticsMode;
   }
 
@@ -1253,10 +1254,10 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     cycleTacticsMode,
     upgradeWeapon(idx) {
       const lv = hero.weaponLevels[idx] || 1;
-      if (lv >= 5) return { ok: false, msg: 'Niveau maximum (Lv.5)' };
+      if (lv >= 5) return { ok: false, msg: 'Max level (Lv.5)' };
       const goldCost = lv * 90;
       const shardCost = lv;
-      if (hero.gold < goldCost || hero.shards < shardCost) return { ok: false, msg: `Requis: ${goldCost} Or · ${shardCost} Éclat(s)` };
+      if (hero.gold < goldCost || hero.shards < shardCost) return { ok: false, msg: `Required: ${goldCost} Gold · ${shardCost} Shard(s)` };
       hero.gold -= goldCost; hero.shards -= shardCost;
       hero.weaponLevels[idx] = lv + 1;
       audio.sfxForgeHammer?.();
@@ -1264,45 +1265,45 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       return { ok: true, msg: `${WEAPONS[idx].name} → Lv.${lv + 1} (+28% DMG)` };
     },
     craftArmor() {
-      if (hero.armorTier >= 3) return { ok: false, msg: 'Armure Mythique déjà forgée' };
+      if (hero.armorTier >= 3) return { ok: false, msg: 'Mythic Armor already forged' };
       const goldCost = (hero.armorTier + 1) * 120;
       const shardCost = hero.armorTier + 1;
-      if (hero.gold < goldCost || hero.shards < shardCost) return { ok: false, msg: `Requis: ${goldCost} Or · ${shardCost} Éclat(s)` };
+      if (hero.gold < goldCost || hero.shards < shardCost) return { ok: false, msg: `Required: ${goldCost} Gold · ${shardCost} Shard(s)` };
       hero.gold -= goldCost; hero.shards -= shardCost;
       hero.armorTier++;
       hero.maxHp += 40; hero.hp = hero.maxHp;
       audio.sfxForgeHammer?.();
-      return { ok: true, msg: `Armure Rang ${hero.armorTier} (-${hero.armorTier * 14}% dégâts, +40 HP)` };
+      return { ok: true, msg: `Armor Tier ${hero.armorTier} (-${hero.armorTier * 14}% damage, +40 HP)` };
     },
     equipRelic(id) {
       hero.relicId = id;
       audio.sfxSealActivate();
-      return { ok: true, msg: `Relique équipée : ${id}` };
+      return { ok: true, msg: `Equipped relic: ${id}` };
     },
     buyItem(kind) {
-      const prices = { candy: [35, 'candy', 'Bonbon'], walnut: [45, 'walnut', 'Noix Fée'], veraRoot: [55, 'veraRoot', 'Racine Véra'], elixir: [140, 'elixir', 'Élixir Royal'] };
+      const prices = { candy: [35, 'candy', 'Candy'], walnut: [45, 'walnut', 'Faerie Walnut'], veraRoot: [55, 'veraRoot', 'Vera Root'], elixir: [140, 'elixir', 'Royal Elixir'] };
       const p = prices[kind];
-      if (!p) return { ok: false, msg: 'Article inconnu' };
-      if (hero.gold < p[0]) return { ok: false, msg: `Or insuffisant (${p[0]})` };
+      if (!p) return { ok: false, msg: 'Unknown item' };
+      if (hero.gold < p[0]) return { ok: false, msg: `Not enough Gold (${p[0]})` };
       hero.gold -= p[0]; hero[p[1]]++;
       audio.sfxCoinPickup?.(2);
-      return { ok: true, msg: `+1 ${p[2]} acheté !` };
+      return { ok: true, msg: `Bought +1 ${p[2]}!` };
     },
     restAtInn() {
       hero.hp = hero.maxHp; hero.mp = hero.maxMp;
       mage.hp = mage.maxHp; mage.mp = mage.maxMp;
       hero.risk = 0;
       audio.sfxHeal();
-      return { ok: true, msg: 'Repos paisible : HP/MP 100%, RISK → 0 !' };
+      return { ok: true, msg: 'Peaceful rest: HP/MP 100%, RISK → 0!' };
     },
     claimBounty(id) {
       const b = hero.bounties.find((x) => x.id === id);
-      if (!b || b.claimed) return { ok: false, msg: 'Prime indisponible' };
+      if (!b || b.claimed) return { ok: false, msg: 'Bounty unavailable' };
       const have = hero.bestiary[id] || 0;
-      if (have < b.need) return { ok: false, msg: `Progression : ${have}/${b.need}` };
+      if (have < b.need) return { ok: false, msg: `Progress: ${have}/${b.need}` };
       b.claimed = true; hero.gold += b.rewardGold; hero.shards += b.rewardShards;
       audio.sfxVictoryFanfare();
-      return { ok: true, msg: `Prime validée ! +${b.rewardGold} Or, +${b.rewardShards} Éclat(s)` };
+      return { ok: true, msg: `Bounty claimed! +${b.rewardGold} Gold, +${b.rewardShards} Shard(s)` };
     },
     saveToStorage,
     loadFromStorage() {
@@ -1636,7 +1637,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
           vesperaHalo.visible = true;
           fx.crystalNova(en.x, en.y, en.z, '#ff4d7a');
           spawnCrystalOrbs();
-          onMessage('Phase 2 ! Vespera invoque des Cristaux — brisez-les !');
+          onMessage('Phase 2! Vespera summons Crystals — shatter them!');
           onBossPhase2();
         }
 
@@ -1937,8 +1938,8 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         l.mesh.rotation.y = t * 4.5 + i;
         if (d < 1.05 || l.age > 12) {
           if (d < 1.05) {
-            if (l.kind === 'gold') { hero.gold += l.value; fx.popup(new THREE.Vector3(ld.x, ld.y + 2.2, ld.z), `+${l.value} Or`, '#ffe066', camera); }
-            else if (l.kind === 'shard') { hero.shards += l.value; fx.popup(new THREE.Vector3(ld.x, ld.y + 2.4, ld.z), `+${l.value} Éclat`, '#d59bff', camera, true); }
+            if (l.kind === 'gold') { hero.gold += l.value; fx.popup(new THREE.Vector3(ld.x, ld.y + 2.2, ld.z), `+${l.value} Gold`, '#ffe066', camera); }
+            else if (l.kind === 'shard') { hero.shards += l.value; fx.popup(new THREE.Vector3(ld.x, ld.y + 2.4, ld.z), `+${l.value} Shard`, '#d59bff', camera, true); }
             else { ld.mp = Math.min(ld.maxMp, ld.mp + l.value); fx.popup(new THREE.Vector3(ld.x, ld.y + 2.2, ld.z), `+${l.value} MP`, '#5ef5eb', camera); }
             audio.sfxCoinPickup?.(lootCount++);
           }

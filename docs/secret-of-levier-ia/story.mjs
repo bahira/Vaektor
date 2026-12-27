@@ -1,5 +1,5 @@
-// Chapter I narrative state machine: "L'Éveil du Sanctuaire"
-// 4 acts, JP-voiced dialogues, touch-aware control hints, Ancient Lore Stele, non-blocking banter whispers, & Rank S/SS/SSS.
+// Chapter I narrative state machine: "Awakening of the Sanctuary"
+// 4 acts, JP-voiced dialogues with English subtitles, touch-aware control hints, Ancient Lore Stele, non-blocking banter whispers, & Rank S/SS/SSS.
 
 const PORTRAITS = {
   elder: './assets/levier-ia/portrait-elder.webp',
@@ -16,41 +16,41 @@ export function getDialogueScripts(isTouch = false) {
   return {
     intro: [
       {
-        speaker: 'Maître Alric',
-        role: 'Gardien du Hameau',
+        speaker: 'Master Alric',
+        role: 'Hamlet Guardian',
         portrait: PORTRAITS.elder,
         voice: 'alricIntro',
-        text: "Yoann, Romain… l'Arbre Levier-IA pâlit derrière les brumes du nord. La barrière du Sanctuaire est scellée depuis que Vespera s'en est emparée.",
+        text: 'Yoann, Romain… the Levier-IA Tree grows pale beyond the northern mist. The Sanctuary barrier has been sealed ever since Vespera claimed it.',
       },
       {
         speaker: 'Yoann',
-        role: 'Fondateur · Lame Levier',
+        role: 'Founder · Levier Blade',
         portrait: PORTRAITS.yoann,
         voice: 'yoannReady',
-        text: "Nous allons traverser le pont de la rivière et ranimer les deux Sceaux Runiques dans les Ruines du Savoir. Prêt, Romain ?",
+        text: 'We will cross the river bridge and rekindle the two Runic Seals inside the Ruins of Knowledge. Ready, Romain?',
       },
       {
         speaker: 'Romain',
-        role: 'COO & FDE · Sceptre XENO',
+        role: 'COO & FDE · XENO Scepter',
         portrait: PORTRAITS.romain,
         voice: 'romainReady',
         text: isTouch
-          ? "Systèmes prêts : touche un portrait pour alterner, PAR pour parer, et glisse le Ring 3D pour choisir ta magie !"
-          : "Systèmes prêts : bascule entre nous avec [C] (ou un portrait), pare les ondes avec [F], et fais tourner le Ring Command avec [Q/Tab] !",
+          ? 'Systems ready: tap a portrait to swap heroes, PAR to parry, and swipe the 3D Ring to cast magic!'
+          : 'Systems ready: swap between us with [C] (or a portrait), parry waves with [F], and spin the Ring Command with [Q/Tab]!',
       },
     ],
     loreStele: [
       {
-        speaker: 'Stèle des Anciens',
-        role: 'Chronique des Ruines',
+        speaker: 'Ancient Stele',
+        role: 'Chronicle of the Ruins',
         portrait: PORTRAITS.elder,
-        text: "« Avant le voile d'ombre, l'Arbre Levier-IA offrait aux bâtisseurs un savoir sobre, libre et vérifiable. »",
+        text: '"Before the veil of shadow, the Levier-IA Tree granted builders knowledge that was lean, free, and verifiable."',
       },
       {
         speaker: 'Romain',
-        role: 'COO & FDE · Sceptre XENO',
+        role: 'COO & FDE · XENO Scepter',
         portrait: PORTRAITS.romain,
-        text: "Les gravures vibrent encore… Vespera redoute notre précision. Éveillons les deux Sceaux Runiques pour briser sa barrière !",
+        text: 'The engravings still resonate… Vespera fears our precision. Let us awaken both Runic Seals to shatter her barrier!',
       },
     ],
     seal0: [
@@ -59,104 +59,104 @@ export function getDialogueScripts(isTouch = false) {
         role: 'COO & FDE',
         portrait: PORTRAITS.romain,
         voice: 'romainReady',
-        text: "Sceau de Souveraineté réactivé ! L'énergie de l'ouest afflue déjà vers le portail du Sanctuaire.",
+        text: 'Sovereignty Seal reactivated! Power from the west is already surging into the Sanctuary gate.',
       },
     ],
     seal1: [
       {
         speaker: 'Yoann',
-        role: 'Fondateur',
+        role: 'Founder',
         portrait: PORTRAITS.yoann,
         voice: 'yoannReady',
-        text: "Sceau d'IA Opérationnelle éveillé ! Aucune donnée ne quitte le sanctuaire — place à l'exécution.",
+        text: 'Operational AI Seal awakened! Zero data leaves the sanctuary — time to execute.',
       },
     ],
     barrierDown: [
       {
-        speaker: 'Maître Alric',
-        role: 'Gardien du Hameau',
+        speaker: 'Master Alric',
+        role: 'Hamlet Guardian',
         portrait: PORTRAITS.elder,
         voice: 'sealAwaken',
-        text: "Les deux sceaux résonnent à l'unisson ! La Barrière Arcanique vient de se briser. Entrez dans le Sanctuaire et affrontez Vespera !",
+        text: 'Both seals resonate in unison! The Arcane Barrier has shattered. Enter the Sanctuary and confront Vespera!',
       },
     ],
     bossIntro: [
       {
         speaker: 'Vespera',
-        role: 'Souveraine de l’Ombre',
+        role: 'Sovereign of Shadow',
         portrait: PORTRAITS.vespera,
         voice: 'vesperaIntro',
-        text: "Mortels ambitieux… Vous pensez réveiller un moteur souverain de onze kilo-octets contre mes légions de brume ?",
+        text: 'Ambitious mortals… You dare pit a sovereign eleven-kilobyte engine against my legions of mist?',
       },
       {
         speaker: 'Yoann',
-        role: 'Fondateur',
+        role: 'Founder',
         portrait: PORTRAITS.yoann,
-        text: "Onze kilo-octets certifiés, zéro dépendance, zéro blabla. Romain, on ferme son processus !",
+        text: 'Eleven certified kilobytes, zero dependencies, zero fluff. Romain, let us terminate her process!',
       },
       {
         speaker: 'Romain',
         role: 'COO & FDE',
         portrait: PORTRAITS.romain,
-        text: "Compilations prêtes — à l'attaque !",
+        text: 'Builds ready — let us strike!',
       },
     ],
     epilogue: [
       {
         speaker: 'Vespera',
-        role: 'Souveraine apaisée',
+        role: 'Pacified Sovereign',
         portrait: PORTRAITS.vespera,
         voice: 'victoryEpilogue',
-        text: "Cette précision… cette discipline… L'Arbre Levier-IA est entre des mains dignes.",
+        text: 'Such precision… such discipline… The Levier-IA Tree rests in worthy hands.',
       },
       {
         speaker: 'Yoann',
-        role: 'Fondateur',
+        role: 'Founder',
         portrait: PORTRAITS.yoann,
-        text: "La vallée respire à nouveau. Chapitre I accompli, grâce à notre duo !",
+        text: 'The valley breathes again. Chapter I complete, thanks to our duo!',
       },
       {
-        speaker: 'Maître Alric',
-        role: 'Gardien du Hameau',
+        speaker: 'Master Alric',
+        role: 'Hamlet Guardian',
         portrait: PORTRAITS.elder,
-        text: "Votre nom résonnera à travers tout le royaume. Puissent vos algorithmes rester rapides, sobres et souverains.",
+        text: 'Your names will echo across the realm. May your algorithms stay fast, lean, and sovereign.',
       },
     ],
     prologueIntro: [
       {
-        speaker: 'Archonte Prime',
-        role: 'Souvenir Astral · Niv. 50',
+        speaker: 'Archon Prime',
+        role: 'Astral Echo · Lv.50',
         portrait: PORTRAITS.archon,
         voice: 'prologueCall',
-        text: "Ainsi s'achève votre ascension… Huit mille cycles dans la Citadelle Céleste, pour un seul kernel de onze kilo-octets ?",
+        text: 'So ends your ascent… Eight thousand cycles inside the Celestial Citadel, for a single eleven-kilobyte kernel?',
       },
       {
         speaker: 'Yoann',
-        role: 'Fondateur · Lame Astrale Lv.50',
+        role: 'Founder · Astral Blade Lv.50',
         portrait: PORTRAITS.yoann,
-        text: "Ce n'est qu'une vision du futur, Romain ! Libérons toute la puissance de XENO — Valkyrie-Astrale est prête !",
+        text: 'This is only a glimpse of the future, Romain! Unleash the full power of XENO — Astral Valkyrie is ready!',
       },
       {
         speaker: 'Romain',
-        role: 'COO & FDE · Sceptre Astral Lv.50',
+        role: 'COO & FDE · Astral Scepter Lv.50',
         portrait: PORTRAITS.romain,
         text: isTouch
-          ? "Jauge d'Invocation à 100% ! Touche INVOQUER ou SKILL pour fendre l'Archonte Prime !"
-          : "Jauge d'Invocation à 100% ! Appuie sur [G] pour invoquer Valkyrie-Astrale ou [1] pour ton Omnislash !",
+          ? 'Summon gauge at 100%! Tap SUMMON or SKL to cleave Archon Prime!'
+          : 'Summon gauge at 100%! Press [G] to summon Astral Valkyrie or [1] for your Omnislash!',
       },
     ],
     prologueShatter: [
       {
-        speaker: 'Archonte Prime',
-        role: 'Écho Brisé',
+        speaker: 'Archon Prime',
+        role: 'Shattered Echo',
         portrait: PORTRAITS.archon,
-        text: "Le voile se déchire… Revenez au commencement, bâtisseurs. Forgez ces lames dans la vraie lumière de Levier-IA…",
+        text: 'The veil tears apart… Return to the beginning, builders. Forge those blades in the true light of Levier-IA…',
       },
       {
         speaker: 'Yoann',
-        role: 'Hameau de Levier · Niv. 1',
+        role: 'Levier Hamlet · Lv.1',
         portrait: PORTRAITS.yoann,
-        text: "Un rêve… Non, une promesse ! Allons voir Maître Alric et éveillons nos armes jusqu'à ce niveau !",
+        text: 'A dream… No, a promise! Let us find Master Alric and awaken our weapons all the way back to that peak!',
       },
     ],
   };
@@ -166,85 +166,85 @@ export const BANTER_BEATS = {
   bridgeEnter: {
     speaker: 'Yoann',
     portrait: PORTRAITS.yoann,
-    text: "Le pont de la rivière ! Tiens-toi prêt, Romain, les créatures rôdent sur la rive.",
+    text: 'The river bridge! Stay sharp, Romain — creatures prowl along the bank.',
   },
   ruinsEnter: {
     speaker: 'Romain',
     portrait: PORTRAITS.romain,
-    text: "Voici les Ruines du Savoir. Repère la stèle lumineuse et les deux Sceaux Runiques !",
+    text: 'The Ruins of Knowledge. Spot the glowing stele and the two Runic Seals!',
     voice: 'romainReady',
   },
   chestLoot: {
     speaker: 'Yoann',
     portrait: PORTRAITS.yoann,
-    text: "Beau butin ! Bonbons et Noix Fée prêts dans le Ring 3D.",
+    text: 'Great haul! Candy and Faerie Walnuts are ready in the 3D Ring.',
   },
   bossPhase2: {
     speaker: 'Vespera',
     portrait: PORTRAITS.vespera,
     voice: 'vesperaPhase2',
-    text: "Intéressant… Dévorez donc la tempête de mes Cristaux d'Ombre !",
+    text: 'Interesting… Then face the storm of my Shadow Crystals!',
   },
   orbBreak: {
     speaker: 'Romain',
     portrait: PORTRAITS.romain,
-    text: "Bien joué ! La résonance se retourne directement contre Vespera !",
+    text: 'Nice hit! The resonance is rebounding straight into Vespera!',
   },
   enterForge: {
     speaker: 'Borin',
     portrait: PORTRAITS.borin,
-    text: "Bienvenue à la Forge d'Éther ! Apporte des Éclats Runiques pour tremper vos lames.",
+    text: 'Welcome to the Aether Forge! Bring Runic Shards to temper your blades.',
   },
   enterInn: {
     speaker: 'Lyra',
     portrait: PORTRAITS.lyra,
-    text: "Installez-vous près du feu ! Un repos efface tout RISK et les Primes paient rubis sur l'ongle.",
+    text: 'Warm up by the hearth! A rest clears all RISK and Bounties pay handsomely.',
   },
   enterDungeon: {
     speaker: 'Romain',
     portrait: PORTRAITS.romain,
-    text: "Les Catacombes du Noyau… Active les deux cristaux et méfie-toi des dalles piégées !",
+    text: 'The Core Catacombs… Activate both crystal switches and watch for trapped tiles!',
   },
   partBreak: {
     speaker: 'Yoann',
     portrait: PORTRAITS.yoann,
-    text: "Partie brisée ! Son armure vole en éclats — on enchaîne !",
+    text: 'Part broken! Its armor shattered — keep the chain going!',
   },
   coopJoin: {
     speaker: 'Aria',
     portrait: PORTRAITS.aria,
-    text: "Lame Astrale en position ! Synchronisation SE(3) verrouillée.",
+    text: 'Astral Blade in position! SE(3) sync locked.',
   },
   enterDesert: {
     speaker: 'Yoann',
     portrait: PORTRAITS.yoann,
-    text: "Le Désert d'Ocre… Le vent brûle ici. Un coffre ancien brille derrière les obélisques !",
+    text: 'The Ochre Desert… The wind burns here. An ancient chest gleams behind the obelisks!',
   },
   enterTundra: {
     speaker: 'Romain',
     portrait: PORTRAITS.romain,
-    text: "La Toundra Boréale ! Regarde cette aurore… le Cristal du Léviathan résonne tout près.",
+    text: 'The Boreal Tundra! Look at that aurora… the Leviathan Crystal hums nearby.',
   },
   enterVolcano: {
     speaker: 'Yoann',
     portrait: PORTRAITS.yoann,
-    text: "La Caldeira d'Obsidienne ! Attention aux braises et aux golems de magma.",
+    text: 'The Obsidian Caldera! Watch out for embers and magma golems.',
   },
   enterStorm: {
     speaker: 'Romain',
     portrait: PORTRAITS.romain,
-    text: "Le Marais des Tempêtes… Les éclairs chargent l'air. Idéal pour tester nos compétences !",
+    text: 'The Storm Marsh… Lightning charges the air. Perfect place to test our skills!',
   },
   summonCast: {
     speaker: 'Yoann',
     portrait: PORTRAITS.yoann,
     voice: 'summonCall',
-    text: "Gardien d'Éther — viens à notre appel et embrase l'horizon !",
+    text: 'Aether Guardian — answer our call and set the horizon ablaze!',
   },
   weaponMasteryUp: {
     speaker: 'Romain',
     portrait: PORTRAITS.romain,
-    text: "Nos armes évoluent ! Ouvre l'Arsenal pour équiper le nouveau skin et skill débloqué.",
+    text: 'Our weapons are evolving! Open the Arsenal to equip the new skin and unlocked skill.',
   },
 };
 
@@ -339,27 +339,27 @@ export function createStoryManager(callbacks = {}, opts = {}) {
   }
 
   function getObjective() {
-    if (state.act === 4) return { act: 'FIN', text: 'Chapitre I accompli · Sanctuaire libéré', target: null };
+    if (state.act === 4) return { act: 'END', text: 'Chapter I complete · Sanctuary freed', target: null };
     if (state.barrierBroken) {
       return {
-        act: 'ACTE III',
-        text: 'Vaincre Vespera dans le Sanctuaire',
+        act: 'ACT III',
+        text: 'Defeat Vespera in the Sanctuary',
         target: [0, -22.5],
       };
     }
     if (!state.seals[0] && !state.seals[1]) {
       return {
-        act: state.elderTalked ? 'ACTE II' : 'ACTE I',
+        act: state.elderTalked ? 'ACT II' : 'ACT I',
         text: state.elderTalked
-          ? 'Activer les Sceaux Runiques (0/2)'
-          : 'Traverser le pont · Sceaux (0/2)',
+          ? 'Activate the Runic Seals (0/2)'
+          : 'Cross the bridge · Seals (0/2)',
         target: [-6.8, -3.2],
       };
     }
     if (!state.seals[0]) {
-      return { act: 'ACTE II', text: 'Activer le Sceau Souveraineté (1/2)', target: [-6.8, -3.2] };
+      return { act: 'ACT II', text: 'Activate the Sovereignty Seal (1/2)', target: [-6.8, -3.2] };
     }
-    return { act: 'ACTE II', text: 'Activer le Sceau IA Opérationnelle (1/2)', target: [6.8, -3.2] };
+    return { act: 'ACT II', text: 'Activate the Operational AI Seal (1/2)', target: [6.8, -3.2] };
   }
 
   function computeRank(maxCombo, lv) {
@@ -371,9 +371,9 @@ export function createStoryManager(callbacks = {}, opts = {}) {
     score += Math.min(25, maxCombo * 3);
     score += Math.min(15, state.parries * 5);
     score += Math.min(10, (lv - 1) * 4);
-    if (score >= 165) return { rank: 'SSS', label: 'Légende de Levier-IA', score };
-    if (score >= 135) return { rank: 'SS', label: 'Maître du Sanctuaire', score };
-    return { rank: 'S', label: 'Héros de la Vallée', score };
+    if (score >= 165) return { rank: 'SSS', label: 'Legend of Levier-IA', score };
+    if (score >= 135) return { rank: 'SS', label: 'Master of the Sanctuary', score };
+    return { rank: 'S', label: 'Hero of the Valley', score };
   }
 
   function reset() {
@@ -419,15 +419,15 @@ export function createStoryManager(callbacks = {}, opts = {}) {
       if (!state.barrierBroken) {
         pushDialogue([
           {
-            speaker: 'Maître Alric',
-            role: 'Gardien du Hameau',
+            speaker: 'Master Alric',
+            role: 'Hamlet Guardian',
             portrait: PORTRAITS.elder,
             voice: 'alricIntro',
             text: state.seals.some(Boolean)
-              ? 'Encore un Sceau Runique à réveiller dans les Ruines au nord du pont ! Courage, jeunes pionniers.'
+              ? 'One more Runic Seal to awaken in the Ruins north of the bridge! Courage, young pioneers.'
               : isTouch
-                ? 'Traversez le pont de bois puis touchez ACT près des deux obélisques runiques pour briser la barrière du Sanctuaire.'
-                : 'Traversez le pont de bois puis approchez les deux obélisques runiques [E] pour briser la barrière du Sanctuaire.',
+                ? 'Cross the wooden bridge, then tap ACT near both runic obelisks to shatter the Sanctuary barrier.'
+                : 'Cross the wooden bridge, then approach both runic obelisks [E] to shatter the Sanctuary barrier.',
           },
         ]);
       } else {
@@ -479,17 +479,11 @@ export function createStoryManager(callbacks = {}, opts = {}) {
         const step = Math.floor(state.charAcc);
         if (step > 0) {
           state.charAcc -= step;
-          const prev = state.charIdx;
           state.charIdx = Math.min(state.currentLine.text.length, state.charIdx + step);
-          if (audio && state.charIdx > prev && state.charIdx % 4 === 0 && !state.currentLine.voice) {
-            audio.sfxDialogueBlip();
-          }
           if (callbacks.onDialogueTick) {
-            callbacks.onDialogueTick(
-              state.currentLine.text.slice(0, state.charIdx),
-              state.charIdx >= state.currentLine.text.length
-            );
+            callbacks.onDialogueTick(state.currentLine.text.slice(0, state.charIdx), state.charIdx >= state.currentLine.text.length);
           }
+          if (audio && state.charIdx % 4 === 0 && !state.currentLine.voice) audio.sfxTypeTick?.();
         }
       }
     },

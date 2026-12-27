@@ -4,18 +4,18 @@ import * as THREE from '../vendor/three.module.js';
 import { batchExp } from './se3.mjs';
 
 export const RING_ITEMS = [
-  { id: 'fire', label: 'Exploder', sub: 'Agent Feu · 12 MP', color: '#ff6a2b', glyph: '🔥', mp: 12 },
-  { id: 'heal', label: 'Cure Water', sub: 'Mentor Soin · 10 MP', color: '#32e6d8', glyph: '💧', mp: 10 },
-  { id: 'wind', label: 'Cyclone', sub: 'Flux RAG · 14 MP', color: '#45f08f', glyph: '🌪', mp: 14 },
-  { id: 'lucent', label: 'Lucent Beam', sub: 'Éclat XENO · 20 MP', color: '#ffe46b', glyph: '✨', mp: 20 },
-  { id: 'candy', label: 'Bonbon', sub: '+65% HP', color: '#ff8ec8', glyph: '🍬', item: 'candy' },
-  { id: 'walnut', label: 'Noix Fée', sub: '+55% MP', color: '#9ee8ff', glyph: '🌰', item: 'walnut' },
-  { id: 'vera', label: 'Racine Véra', sub: 'RISK → 0', color: '#7dffb2', glyph: '🌿', item: 'veraRoot' },
-  { id: 'elixir', label: 'Élixir Royal', sub: '100% HP/MP', color: '#ffe878', glyph: '🧪', item: 'elixir' },
-  { id: 'tactic', label: 'Tactique IA', sub: 'Équil./Aggro/Soin', color: '#b89cff', glyph: '🧭' },
-  { id: 'weapon', label: 'Arme', sub: 'Lame / Lance / Chakram', color: '#f5cb5c', glyph: '⚔' },
-  { id: 'skill',  label: "Skill d'Arme", sub: 'Technique Signature', color: '#7af5ff', glyph: '⚡' },
-  { id: 'summon', label: 'Invoquer', sub: 'Gardien (100% Jauge)', color: '#ffe478', glyph: '🌟' },
+  { id: 'fire', label: 'Exploder', sub: 'Fire Agent · 12 MP', color: '#ff6a2b', glyph: '🔥', mp: 12 },
+  { id: 'heal', label: 'Cure Water', sub: 'Heal Mentor · 10 MP', color: '#32e6d8', glyph: '💧', mp: 10 },
+  { id: 'wind', label: 'Cyclone', sub: 'RAG Stream · 14 MP', color: '#45f08f', glyph: '🌪', mp: 14 },
+  { id: 'lucent', label: 'Lucent Beam', sub: 'XENO Flare · 20 MP', color: '#ffe46b', glyph: '✨', mp: 20 },
+  { id: 'candy', label: 'Candy', sub: '+65% HP', color: '#ff8ec8', glyph: '🍬', item: 'candy' },
+  { id: 'walnut', label: 'Faerie Walnut', sub: '+55% MP', color: '#9ee8ff', glyph: '🌰', item: 'walnut' },
+  { id: 'vera', label: 'Vera Root', sub: 'RISK → 0', color: '#7dffb2', glyph: '🌿', item: 'veraRoot' },
+  { id: 'elixir', label: 'Royal Elixir', sub: '100% HP/MP', color: '#ffe878', glyph: '🧪', item: 'elixir' },
+  { id: 'tactic', label: 'AI Tactics', sub: 'Balanced / Aggro / Support', color: '#b89cff', glyph: '🧭' },
+  { id: 'weapon', label: 'Weapon', sub: 'Blade / Spear / Chakram', color: '#f5cb5c', glyph: '⚔' },
+  { id: 'skill',  label: 'Weapon Skill', sub: 'Signature Technique', color: '#7af5ff', glyph: '⚡' },
+  { id: 'summon', label: 'Summon', sub: 'Guardian (100% Gauge)', color: '#ffe478', glyph: '🌟' },
 ];
 
 const N = RING_ITEMS.length;

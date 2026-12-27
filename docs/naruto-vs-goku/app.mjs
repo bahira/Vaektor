@@ -217,7 +217,7 @@ document.querySelectorAll('[data-mode]').forEach((btn) => {
       startMatch({ mode: 'demo', chars: ['naruto', 'goku'], level: 2, roundsToWin: 2 });
       setScreen('fight');
     } else {
-      $('selectTitle').textContent = 'JOUEUR 1 — CHOISISSEZ';
+      $('selectTitle').textContent = 'PLAYER 1 — CHOOSE';
       setScreen('select');
     }
   });
@@ -230,7 +230,7 @@ document.querySelectorAll('[data-char]').forEach((btn) => {
       state.picks[0] = c;
       if (state.mode === 'cpu' || state.mode === 'versus') {
         state.selectStep = 1;
-        $('selectTitle').textContent = state.mode === 'cpu' ? 'ADVERSAIRE CPU — CHOISISSEZ' : 'JOUEUR 2 — CHOISISSEZ';
+        $('selectTitle').textContent = state.mode === 'cpu' ? 'CPU OPPONENT — CHOOSE' : 'PLAYER 2 — CHOOSE';
       } else {
         state.picks[1] = c === 'naruto' ? 'goku' : 'naruto';
         startMatch({ mode: state.mode, chars: state.picks, level: state.level, roundsToWin: 2 });
@@ -424,8 +424,8 @@ function frame(now) {
 
     if (sim.phase === 'matchEnd' && state.screen === 'fight' && state.mode !== 'demo') {
       const w = sim.matchWinner;
-      $('resTitle').textContent = w < 0 ? 'ÉGALITÉ' : state.mode === 'cpu' ? (w === 0 ? 'VICTOIRE' : 'DÉFAITE') : `JOUEUR ${w + 1} GAGNE`;
-      $('resSub').textContent = w >= 0 ? `${sim.f[w].def.name} remporte le combat` : 'Match nul';
+      $('resTitle').textContent = w < 0 ? 'DRAW' : state.mode === 'cpu' ? (w === 0 ? 'VICTORY' : 'DEFEAT') : `PLAYER ${w + 1} WINS`;
+      $('resSub').textContent = w >= 0 ? `${sim.f[w].def.name} wins the battle` : 'Draw match';
       setScreen('result');
     }
   }

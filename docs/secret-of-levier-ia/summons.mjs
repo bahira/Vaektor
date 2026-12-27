@@ -1,24 +1,24 @@
 // Final Fantasy-style Grand Guardian Summons:
-// Ignis-Solaris (Phoenix), Léviathan-XENO (Sea Dragon), Valkyrie-Astrale (6-Wing Seraph + 12 SE(3) spears!).
+// Ignis-Solaris (Phoenix), Leviathan-XENO (Sea Dragon), Astral Valkyrie (6-Wing Seraph + 12 SE(3) spears!).
 import * as THREE from '../vendor/three.module.js';
 import { createBillboardEntity, loadSpriteTex } from './sprites.mjs';
 import { batchExp } from './se3.mjs';
 
 export const SUMMON_DEFS = {
   phoenix: {
-    id: 'phoenix', name: 'Ignis-Solaris', title: 'Renaissance Solaire',
+    id: 'phoenix', name: 'Ignis-Solaris', title: 'Solar Rebirth',
     file: 'summon-phoenix.webp', color: '#ff9d3b', tint: '#5c1f08',
-    dmgBase: 360, healPct: 0.6, desc: 'Flammes solaires AoE + Soin 60% HP & Résurrection',
+    dmgBase: 360, healPct: 0.6, desc: 'Solar flames AoE + 60% HP Heal & Revival',
   },
   leviathan: {
-    id: 'leviathan', name: 'Léviathan-XENO', title: 'Raz-de-Marée Runique',
+    id: 'leviathan', name: 'Leviathan-XENO', title: 'Runic Tidal Wave',
     file: 'summon-leviathan.webp', color: '#46f5e6', tint: '#0a3a4a',
-    dmgBase: 410, mpRestore: true, stunSec: 2.2, desc: 'Vague abyssale AoE + Stun 2.2s + 100% MP',
+    dmgBase: 410, mpRestore: true, stunSec: 2.2, desc: 'Abyssal wave AoE + 2.2s Stun + 100% MP',
   },
   valkyrie: {
-    id: 'valkyrie', name: 'Valkyrie-Astrale', title: 'Pluie des 12 Lances SE(3)',
+    id: 'valkyrie', name: 'Astral Valkyrie', title: 'Rain of 12 SE(3) Spears',
     file: 'summon-valkyrie.webp', color: '#ffe478', tint: '#281e42',
-    dmgBase: 520, breakPart: true, resetRisk: true, desc: '12 lances géométriques · Brise-Partie & RISK → 0',
+    dmgBase: 520, breakPart: true, resetRisk: true, desc: '12 geometric spears · Part Break & RISK → 0',
   },
 };
 

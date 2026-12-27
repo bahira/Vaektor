@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -242,46 +242,46 @@
 <div id="scrTitle" class="overlay">
   <div class="eyebrow">VÆKTOR CLASH · 2.5D SE(3) WASM + SSS</div>
   <h1 class="hero-title"><span class="t-naruto">NARUTO</span><span class="t-vs">VS</span><span class="t-goku">SON GOKU</span></h1>
-  <div class="press-start">JOUER · ENTRÉE / TOUCHER</div>
-  <div class="sub-note">16-joint SE(3) skeleton (exp/log + 2-bone IK sur vaektor.wasm 11 054 B) · Shader Anime SSS · Voix JP + OST</div>
+  <div class="press-start">PLAY · ENTER / TAP</div>
+  <div class="sub-note">16-joint SE(3) skeleton (exp/log + 2-bone IK on vaektor.wasm 11 054 B) · Anime SSS Shader · JP Voices + OST</div>
 </div>
 
 <!-- MODE SELECT -->
 <div id="scrMode" class="overlay solid hidden">
-  <h2 class="sec-h">CHOISISSEZ UN MODE</h2>
+  <h2 class="sec-h">SELECT MODE</h2>
   <div class="mode-grid">
-    <button class="mode-card" data-mode="cpu" type="button"><h3>VS CPU</h3><p>Arcade 3 niveaux contre l'IA</p></button>
-    <button class="mode-card" data-mode="versus" type="button"><h3>2 JOUEURS</h3><p>Duel local clavier ou manettes</p></button>
-    <button class="mode-card" data-mode="training" type="button"><h3>ENTRAÎNEMENT</h3><p>Ki &amp; vie infinis</p></button>
-    <button class="mode-card" data-mode="demo" type="button"><h3>DÉMO IA</h3><p>Spectateur Naruto vs Goku</p></button>
+    <button class="mode-card" data-mode="cpu" type="button"><h3>VS CPU</h3><p>3-tier arcade battle vs AI</p></button>
+    <button class="mode-card" data-mode="versus" type="button"><h3>2 PLAYERS</h3><p>Local duel: keyboard or gamepads</p></button>
+    <button class="mode-card" data-mode="training" type="button"><h3>TRAINING</h3><p>Infinite ki &amp; health</p></button>
+    <button class="mode-card" data-mode="demo" type="button"><h3>AI DEMO</h3><p>Watch Naruto vs Goku</p></button>
   </div>
-  <div class="keys-hint">J1 : WASD bouger · J/K coups · U spécial (Rasengan/Kamehameha) · I technique (25 ki) · O ultime (100 ki) · T transfo (40 ki) · Y ki · L garde · Shift dash</div>
+  <div class="keys-hint">P1: WASD move · J/K attacks · U special (Rasengan/Kamehameha) · I technique (25 ki) · O ultimate (100 ki) · T form (40 ki) · Y ki · L guard · Shift dash</div>
 </div>
 
 <!-- CHARACTER SELECT -->
 <div id="scrSelect" class="overlay solid hidden">
-  <h2 id="selectTitle" class="sec-h">JOUEUR 1 — CHOISISSEZ</h2>
+  <h2 id="selectTitle" class="sec-h">PLAYER 1 — CHOOSE</h2>
   <div class="char-grid">
     <button class="char-card" data-char="naruto" type="button">
       <div class="char-bg" style="background-image:url(./assets/nvg-naruto.webp)"></div>
       <div class="char-scrim"></div>
-      <div class="char-info"><h3 class="t-naruto">NARUTO</h3><p>Rasengan · Multiclonage · Rasenshuriken · Mode Kurama</p></div>
+      <div class="char-info"><h3 class="t-naruto">NARUTO</h3><p>Rasengan · Shadow Clone · Rasenshuriken · Kurama Mode</p></div>
     </button>
     <button class="char-card" data-char="goku" type="button">
       <div class="char-bg" style="background-image:url(./assets/nvg-goku.webp)"></div>
       <div class="char-scrim"></div>
-      <div class="char-info"><h3 class="t-goku">SON GOKU</h3><p>Kamehameha · Déplacement Instantané · SSJ / SSB</p></div>
+      <div class="char-info"><h3 class="t-goku">SON GOKU</h3><p>Kamehameha · Instant Transmission · SSJ / SSB</p></div>
     </button>
   </div>
 </div>
 
 <!-- DIFFICULTY -->
 <div id="scrDiff" class="overlay solid hidden">
-  <h2 class="sec-h">DIFFICULTÉ</h2>
+  <h2 class="sec-h">DIFFICULTY</h2>
   <div class="diff-row">
-    <button class="btn" data-diff="0" type="button">FACILE</button>
+    <button class="btn" data-diff="0" type="button">EASY</button>
     <button class="btn pri" data-diff="1" type="button">NORMAL</button>
-    <button class="btn" data-diff="2" type="button">DIFFICILE</button>
+    <button class="btn" data-diff="2" type="button">HARD</button>
   </div>
 </div>
 
@@ -289,24 +289,24 @@
 <div id="scrPause" class="overlay solid hidden">
   <div class="pause-box">
     <h2 class="sec-h" style="margin-bottom:6px">PAUSE</h2>
-    <button id="btnResume" class="btn pri" type="button">Reprendre</button>
-    <button id="btnRestart" class="btn" type="button">Recommencer</button>
-    <button id="btnMenu" class="btn" type="button">Menu Principal</button>
+    <button id="btnResume" class="btn pri" type="button">Resume</button>
+    <button id="btnRestart" class="btn" type="button">Restart</button>
+    <button id="btnMenu" class="btn" type="button">Main Menu</button>
     <label class="pause-row">Volume <input id="rngVol" type="range" min="0" max="1" step="0.05" value="0.72"></label>
     <label class="pause-row">Subsurface Scattering (SSS) <input id="chkSSS" type="checkbox" checked></label>
-    <label class="pause-row">Hitboxes SE(3) <input id="chkHit" type="checkbox"></label>
-    <label class="pause-row">Musique OST <input id="chkMusic" type="checkbox" checked></label>
-    <label class="pause-row">Voix JP <input id="chkVoice" type="checkbox" checked></label>
-    <label class="pause-row">Qualité <select id="selQual"><option value="high">Haute</option><option value="medium">Moyenne</option><option value="low">Basse</option></select></label>
+    <label class="pause-row">SE(3) Hitboxes <input id="chkHit" type="checkbox"></label>
+    <label class="pause-row">OST Music <input id="chkMusic" type="checkbox" checked></label>
+    <label class="pause-row">JP Voices <input id="chkVoice" type="checkbox" checked></label>
+    <label class="pause-row">Quality <select id="selQual"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
   </div>
 </div>
 
 <!-- RESULT -->
 <div id="scrResult" class="overlay solid hidden">
-  <h2 id="resTitle" class="sec-h">VICTOIRE</h2>
+  <h2 id="resTitle" class="sec-h">VICTORY</h2>
   <p id="resSub" class="sub-note" style="margin-bottom:18px"></p>
   <div class="diff-row">
-    <button id="btnRematch" class="btn pri" type="button">REVANCHE</button>
+    <button id="btnRematch" class="btn pri" type="button">REMATCH</button>
     <button id="btnBackMenu" class="btn" type="button">MENU</button>
   </div>
 </div>
@@ -348,7 +348,7 @@
     <div class="pad-row">
       <button class="pbtn sm" data-pad="dash" type="button">DASH</button>
       <button class="pbtn sm" data-pad="charge" type="button">KI</button>
-      <button class="pbtn sm" data-pad="transform" type="button">FORME</button>
+      <button class="pbtn sm" data-pad="transform" type="button">FORM</button>
     </div>
     <div class="pad-row">
       <button class="pbtn" data-pad="light" type="button" style="border-color:#fb923c">L</button>

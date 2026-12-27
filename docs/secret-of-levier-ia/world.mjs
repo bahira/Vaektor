@@ -1,4 +1,4 @@
-// Sculpted 4-zone HD-2D world: Hameau de Levier, Pont de la Rivière, Ruines du Savoir, Sanctuaire de l'Arbre Levier-IA.
+// Sculpted HD-2D world: Levier Hamlet, River Bridge, Ruins of Knowledge, Sanctuary of the Levier-IA Tree.
 // Real painted assets everywhere (zero box/canvas placeholders), seamless misty mountain/forest horizon,
 // GLSL river, XPBD cloth banners (engine/cloth.mjs), Runic Seals + conduit beams + Arcane Barrier + 3D waypoint.
 import * as THREE from '../vendor/three.module.js';
@@ -10,8 +10,8 @@ export const STELE_POS = { x: -4.2, z: 6.4 };
 export const SHRINE_POS = { x: -6.8, z: 4.4 };
 export const CHEST_POS = { x: 6.8, z: 4.4 };
 export const SEAL_POSITIONS = [
-  { x: -6.8, z: -3.2, label: 'Sceau Souveraineté' },
-  { x: 6.8, z: -3.2, label: 'Sceau IA Opérationnelle' },
+  { x: -6.8, z: -3.2, label: 'Sovereignty Seal' },
+  { x: 6.8, z: -3.2, label: 'Operational AI Seal' },
 ];
 
 export function riverCenterZ(x) {
@@ -35,17 +35,17 @@ export function getClimateAt(x, z) {
 }
 
 export function getZoneName(z, x = 0) {
-  if (x > 22 && z >= 8) return "Désert d'Ocre";
-  if (x < -22 && z < 8) return 'Toundra Boréale';
-  if (x < -22 && z >= 12) return "Caldeira d'Obsidienne";
-  if (x > 22 && z < 5) return 'Marais des Tempêtes';
-  if (z < -11.5) return "Sanctuaire de l'Arbre Levier-IA";
-  if (x < -14.5 && z < 8.5) return 'Entrée des Catacombes';
-  if (z < 9.4) return 'Ruines du Savoir';
-  if (z < 20.5) return x > 10.5 ? 'Gué de la Rivière' : 'Pont de la Rivière';
-  if (x < -13.5) return "Bosquet d'Émeraude";
-  if (x > 15.5) return 'Camp des Voyageurs';
-  return 'Hameau de Levier';
+  if (x > 22 && z >= 8) return 'Ochre Desert';
+  if (x < -22 && z < 8) return 'Boreal Tundra';
+  if (x < -22 && z >= 12) return 'Obsidian Caldera';
+  if (x > 22 && z < 5) return 'Storm Marsh';
+  if (z < -11.5) return 'Sanctuary of the Levier-IA Tree';
+  if (x < -14.5 && z < 8.5) return 'Catacomb Entrance';
+  if (z < 9.4) return 'Ruins of Knowledge';
+  if (z < 20.5) return x > 10.5 ? 'River Ford' : 'River Bridge';
+  if (x < -13.5) return 'Emerald Grove';
+  if (x > 15.5) return "Travelers' Camp";
+  return 'Levier Hamlet';
 }
 
 function smoothstep(a, b, x) {
@@ -682,12 +682,12 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
 
   // Bonus Chests across Overworld + all 4 outer climate regions
   const extraChests = [
-    { id: 'westChest',    x: -19.5, z:  22.0, opened: false, gold: 120, shards: 2, label: 'Coffre du Bosquet' },
-    { id: 'eastChest',    x:  22.5, z:  24.5, opened: false, gold: 150, shards: 2, label: 'Coffre du Camp' },
-    { id: 'desertChest',  x:  38.0, z:  25.0, opened: false, gold: 240, shards: 2, label: "Coffre du Désert d'Ocre" },
-    { id: 'tundraChest',  x: -40.0, z: -10.0, opened: false, gold: 260, shards: 2, label: 'Coffre Boréal' },
-    { id: 'volcanoChest', x: -36.0, z:  26.0, opened: false, gold: 280, shards: 3, label: 'Coffre de Lave' },
-    { id: 'stormChest',   x:  38.0, z: -12.0, opened: false, gold: 280, shards: 3, label: 'Coffre des Tempêtes' },
+    { id: 'westChest',    x: -19.5, z:  22.0, opened: false, gold: 120, shards: 2, label: 'Grove Chest' },
+    { id: 'eastChest',    x:  22.5, z:  24.5, opened: false, gold: 150, shards: 2, label: 'Camp Chest' },
+    { id: 'desertChest',  x:  38.0, z:  25.0, opened: false, gold: 240, shards: 2, label: 'Ochre Desert Chest' },
+    { id: 'tundraChest',  x: -40.0, z: -10.0, opened: false, gold: 260, shards: 2, label: 'Boreal Chest' },
+    { id: 'volcanoChest', x: -36.0, z:  26.0, opened: false, gold: 280, shards: 3, label: 'Lava Chest' },
+    { id: 'stormChest',   x:  38.0, z: -12.0, opened: false, gold: 280, shards: 3, label: 'Storm Chest' },
   ];
   for (const ec of extraChests) {
     const ey = getWalkHeight(ec.x, ec.z);

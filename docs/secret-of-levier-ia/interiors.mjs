@@ -1,18 +1,18 @@
-// Enterable 3D building interiors (Forge d'Éther, Auberge du Chêne, Sanctuaire des Archives)
-// & 3-floor gothic dungeon (Catacombes du Noyau I, II, III) rendered inside a dedicated interiorGroup.
+// Enterable 3D building interiors (Aether Forge, Oak Inn, Archive Sanctuary)
+// & 3-floor gothic dungeon (Core Catacombs I, II, III) rendered inside a dedicated interiorGroup.
 import * as THREE from '../vendor/three.module.js';
 import { createBillboardEntity, loadSpriteTex } from './sprites.mjs';
 
 export const OVERWORLD_PORTALS = [
-  { id: 'forge',    x: -8.2,  z: 25.4, radius: 2.35, label: "Forge d'Éther", shortTag: 'FORGE', color: '#ff9238' },
-  { id: 'inn',      x:  8.2,  z: 25.4, radius: 2.35, label: 'Auberge du Chêne', shortTag: 'AUBERGE', color: '#ffd86b' },
-  { id: 'archives', x: 13.8,  z: 27.6, radius: 2.35, label: 'Sanctuaire des Archives', shortTag: 'ARCHIV', color: '#5ef5eb' },
-  { id: 'dungeon1', x: -21.5, z: 4.5, radius: 2.75, label: 'Catacombes du Noyau', shortTag: 'DONJON', color: '#c47dff' },
+  { id: 'forge',    x: -8.2,  z: 25.4, radius: 2.35, label: 'Aether Forge', shortTag: 'FORGE', color: '#ff9238' },
+  { id: 'inn',      x:  8.2,  z: 25.4, radius: 2.35, label: 'Oak Inn', shortTag: 'INN', color: '#ffd86b' },
+  { id: 'archives', x: 13.8,  z: 27.6, radius: 2.35, label: 'Archive Sanctuary', shortTag: 'ARCHIV', color: '#5ef5eb' },
+  { id: 'dungeon1', x: -21.5, z: 4.5, radius: 2.75, label: 'Core Catacombs', shortTag: 'DUNGEON', color: '#c47dff' },
 ];
 
 export const INTERIOR_DEFS = {
   forge: {
-    id: 'forge', name: "Forge d'Éther", env: 'interior', isDungeon: false,
+    id: 'forge', name: 'Aether Forge', env: 'interior', isDungeon: false,
     w: 16, d: 14, h: 6.4, spawn: [0, 2.2],
     returnPortal: { id: 'overworld', x: -8.2, z: 23.0 },
     exitPos: [0, 6.0],
@@ -20,7 +20,7 @@ export const INTERIOR_DEFS = {
     tint: '#7a2f10', tintMix: 0.12, bloom: 0.34,
   },
   inn: {
-    id: 'inn', name: 'Auberge du Chêne', env: 'interior', isDungeon: false,
+    id: 'inn', name: 'Oak Inn', env: 'interior', isDungeon: false,
     w: 18, d: 14, h: 6.2, spawn: [0, 2.2],
     returnPortal: { id: 'overworld', x: 8.2, z: 23.0 },
     exitPos: [0, 6.0],
@@ -28,7 +28,7 @@ export const INTERIOR_DEFS = {
     tint: '#6e4a1c', tintMix: 0.1, bloom: 0.28,
   },
   archives: {
-    id: 'archives', name: 'Sanctuaire des Archives', env: 'interior', isDungeon: false,
+    id: 'archives', name: 'Archive Sanctuary', env: 'interior', isDungeon: false,
     w: 18, d: 16, h: 7.4, spawn: [0, 2.8],
     returnPortal: { id: 'overworld', x: 13.8, z: 25.0 },
     exitPos: [0, 6.8],
@@ -36,7 +36,7 @@ export const INTERIOR_DEFS = {
     tint: '#11545c', tintMix: 0.14, bloom: 0.36,
   },
   dungeon1: {
-    id: 'dungeon1', name: 'Catacombes · I : Salle des Sceaux', env: 'dungeon', isDungeon: true, floor: 1,
+    id: 'dungeon1', name: 'Catacombs · I: Hall of Seals', env: 'dungeon', isDungeon: true, floor: 1,
     w: 18, d: 24, h: 8.0, spawn: [0, 6.8],
     returnPortal: { id: 'overworld', x: -21.5, z: 7.6 },
     exitPos: [0, 10.8], nextPos: [0, -10.8], nextId: 'dungeon2',
@@ -44,21 +44,21 @@ export const INTERIOR_DEFS = {
     tint: '#2e164d', tintMix: 0.12, bloom: 0.36,
   },
   dungeon2: {
-    id: 'dungeon2', name: 'Catacombes · II : Crypte du Risque', env: 'dungeon', isDungeon: true, floor: 2,
+    id: 'dungeon2', name: 'Catacombs · II: Crypt of Risk', env: 'dungeon', isDungeon: true, floor: 2,
     w: 20, d: 26, h: 8.4, spawn: [0, 7.6],
     prevPos: [0, 11.8], prevId: 'dungeon1', nextPos: [0, -11.8], nextId: 'dungeon3',
     fog: '#2b1b2e', bg: '#180e1c', sunCol: '#ffbfd0', sunInt: 2.15, hemiInt: 1.85, hemiSky: '#ebb8cf', hemiGnd: '#633c4d',
     tint: '#4f142c', tintMix: 0.12, bloom: 0.38,
   },
   dungeon3: {
-    id: 'dungeon3', name: "Catacombes · III : Chambre de l'Archonte", env: 'boss', isDungeon: true, floor: 3,
+    id: 'dungeon3', name: 'Catacombs · III: Archon Chamber', env: 'boss', isDungeon: true, floor: 3,
     w: 22, d: 26, h: 10.5, spawn: [0, 5.6],
     prevPos: [0, 11.8], prevId: 'dungeon2',
     fog: '#1e2c3d', bg: '#111a26', sunCol: '#c6ffe8', sunInt: 2.25, hemiInt: 1.9, hemiSky: '#c8f0eb', hemiGnd: '#4f5a73',
     tint: '#1c2b3a', tintMix: 0.14, bloom: 0.40,
   },
   prologue: {
-    id: 'prologue', name: 'Citadelle Céleste', env: 'prologue', isDungeon: true, isPrologue: true, floor: 0,
+    id: 'prologue', name: 'Celestial Citadel', env: 'prologue', isDungeon: true, isPrologue: true, floor: 0,
     w: 24, d: 28, h: 12.0, spawn: [0, 7.6],
     fog: '#0f2040', bg: '#081226', sunCol: '#b6eeff', sunInt: 2.35, hemiInt: 1.95, hemiSky: '#d9f6ff', hemiGnd: '#384c82',
     tint: '#12264d', tintMix: 0.10, bloom: 0.42,

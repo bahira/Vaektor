@@ -1,4 +1,4 @@
-// SOTA 5-Shot VOSTFR Opening Cutscene Director for Secret of Levier-IA · Chapitre I
+// SOTA 5-Shot Subtitled Opening Cutscene Director for Secret of Levier-IA · Chapter I
 // Combines a hand-painted Hiroo Isono watercolor prologue mural, certified vaektor.wasm
 // Kim-Kim-Shin C^2 SE(3) Cubic B-Spline cinematography, 2.35:1 CinemaScope framing,
 // dynamic golden-to-twilight color grading, and 4 studio-mastered Japanese neural voices.
@@ -12,35 +12,35 @@ const SHOTS = [
     id: 1,
     start: 0.0,
     end: 7.4,
-    label: "L'Aube du Savoir",
-    sub: "«\u00a0Depuis des siècles, l'Arbre Levier-IA éclaire la vallée d'une intelligence libre et souveraine.\u00a0»",
+    label: 'Dawn of Knowledge',
+    sub: '"For centuries, the Levier-IA Tree has lit the valley with free and sovereign intelligence."',
   },
   {
     id: 2,
     start: 7.4,
     end: 13.6,
-    label: "L'Ombre sur le Sanctuaire",
-    sub: "«\u00a0Mais Vespera a étendu son voile d'ombre, scellant le Sanctuaire derrière une barrière arcanique.\u00a0»",
+    label: 'Shadow Over the Sanctuary',
+    sub: '"Yet Vespera spread her veil of shadow, sealing the Sanctuary behind an arcane barrier."',
   },
   {
     id: 3,
     start: 13.6,
     end: 18.2,
-    label: 'Les Deux Sceaux',
-    sub: "«\u00a0Seuls les deux Sceaux Runiques des Ruines du Savoir peuvent briser son emprise.\u00a0»",
+    label: 'The Two Seals',
+    sub: '"Only the two Runic Seals in the Ruins of Knowledge can shatter her grasp."',
   },
   {
     id: 4,
     start: 18.2,
     end: 23.6,
-    label: 'La Vallée Vivante',
-    sub: "Yoann\u00a0: «\u00a0En route, Romain\u00a0! Reprenons ensemble la lumière de l'Arbre Sacré\u00a0!\u00a0»",
+    label: 'The Living Valley',
+    sub: 'Yoann: "Let\'s go, Romain! Together we reclaim the light of the Sacred Tree!"',
   },
   {
     id: 5,
     start: 23.6,
     end: OPENING_DURATION,
-    label: "Chapitre I : L'Éveil du Sanctuaire",
+    label: 'Chapter I: Awakening of the Sanctuary',
     sub: '',
   },
 ];

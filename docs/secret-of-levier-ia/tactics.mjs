@@ -5,33 +5,33 @@ import { exp } from './se3.mjs';
 
 export const ENEMY_PARTS = {
   boss: [
-    { id: 'wings',  name: "Ailes d'Émeraude",  hitBase: 88, critBase: 16, dmgMul: 1.25, hpPct: 0.28, effect: 'Ralentit Vespera', yOff: 3.4, xOff: -1.4 },
-    { id: 'scythe', name: "Faux d'Obsidienne", hitBase: 78, critBase: 20, dmgMul: 1.45, hpPct: 0.30, effect: 'Réduit ATK -35%', yOff: 2.3, xOff: 1.4 },
-    { id: 'core',   name: 'Cœur du Sceau',     hitBase: 68, critBase: 32, dmgMul: 1.85, hpPct: 0.34, effect: 'Stun + Éclats',   yOff: 2.8, xOff: 0.0 },
+    { id: 'wings',  name: 'Emerald Wings',   hitBase: 88, critBase: 16, dmgMul: 1.25, hpPct: 0.28, effect: 'Slows Vespera',   yOff: 3.4, xOff: -1.4 },
+    { id: 'scythe', name: 'Obsidian Scythe', hitBase: 78, critBase: 20, dmgMul: 1.45, hpPct: 0.30, effect: 'Reduces ATK -35%', yOff: 2.3, xOff: 1.4 },
+    { id: 'core',   name: 'Seal Core',       hitBase: 68, critBase: 32, dmgMul: 1.85, hpPct: 0.34, effect: 'Stun + Shards',   yOff: 2.8, xOff: 0.0 },
   ],
   archon: [
-    { id: 'shield', name: "Bouclier d'Égide",  hitBase: 92, critBase: 14, dmgMul: 1.2,  hpPct: 0.30, effect: 'Brise la Garde',  yOff: 2.5, xOff: 1.6 },
-    { id: 'crown',  name: 'Couronne Runique',  hitBase: 76, critBase: 24, dmgMul: 1.5,  hpPct: 0.24, effect: 'Coupe la Magie',  yOff: 4.9, xOff: 0.0 },
-    { id: 'heart',  name: "Cœur d'Obsidienne", hitBase: 62, critBase: 38, dmgMul: 2.1,  hpPct: 0.36, effect: 'CRIT + Explosion',yOff: 3.1, xOff: 0.0 },
+    { id: 'shield', name: 'Aegis Shield',    hitBase: 92, critBase: 14, dmgMul: 1.2,  hpPct: 0.30, effect: 'Breaks Guard',    yOff: 2.5, xOff: 1.6 },
+    { id: 'crown',  name: 'Runic Crown',     hitBase: 76, critBase: 24, dmgMul: 1.5,  hpPct: 0.24, effect: 'Seals Magic',     yOff: 4.9, xOff: 0.0 },
+    { id: 'heart',  name: 'Obsidian Heart',  hitBase: 62, critBase: 38, dmgMul: 2.1,  hpPct: 0.36, effect: 'CRIT + Blast',    yOff: 3.1, xOff: 0.0 },
   ],
   golem: [
-    { id: 'body',   name: 'Armure de Mousse',  hitBase: 95, critBase: 10, dmgMul: 1.0,  hpPct: 0.55, effect: 'Cible sûre',      yOff: 1.3, xOff: 0.0 },
-    { id: 'core',   name: 'Noyau Runique',     hitBase: 74, critBase: 28, dmgMul: 1.65, hpPct: 0.38, effect: 'CRIT + Éclats',   yOff: 2.0, xOff: 0.0 },
+    { id: 'body',   name: 'Moss Armor',      hitBase: 95, critBase: 10, dmgMul: 1.0,  hpPct: 0.55, effect: 'Safe target',     yOff: 1.3, xOff: 0.0 },
+    { id: 'core',   name: 'Runic Core',      hitBase: 74, critBase: 28, dmgMul: 1.65, hpPct: 0.38, effect: 'CRIT + Shards',   yOff: 2.0, xOff: 0.0 },
   ],
   wraith: [
-    { id: 'body',   name: 'Spectre d\'Armure', hitBase: 94, critBase: 12, dmgMul: 1.05, hpPct: 0.55, effect: 'Cible sûre',      yOff: 1.3, xOff: 0.0 },
-    { id: 'core',   name: 'Lanternes d\'Âme',  hitBase: 72, critBase: 30, dmgMul: 1.72, hpPct: 0.35, effect: 'CRIT + Drain MP', yOff: 2.2, xOff: 0.0 },
+    { id: 'body',   name: 'Armor Wraith',    hitBase: 94, critBase: 12, dmgMul: 1.05, hpPct: 0.55, effect: 'Safe target',     yOff: 1.3, xOff: 0.0 },
+    { id: 'core',   name: 'Soul Lanterns',   hitBase: 72, critBase: 30, dmgMul: 1.72, hpPct: 0.35, effect: 'CRIT + MP Drain', yOff: 2.2, xOff: 0.0 },
   ],
   rabite: [
-    { id: 'body',   name: 'Corps',             hitBase: 98, critBase: 14, dmgMul: 1.15, hpPct: 1.0,  effect: 'Coup net',        yOff: 0.6, xOff: 0.0 },
+    { id: 'body',   name: 'Body',            hitBase: 98, critBase: 14, dmgMul: 1.15, hpPct: 1.0,  effect: 'Clean hit',       yOff: 0.6, xOff: 0.0 },
   ],
 };
 
 export const CHAIN_ABILITIES = [
-  { step: 1, name: 'Frappe Vive',     dmgMul: 1.25, healPct: 0,    color: '#6ef7ff' },
-  { step: 2, name: 'Fureur Écarlate', dmgMul: 1.45, healPct: 0.08, color: '#ff6e7a' },
-  { step: 3, name: 'Brise-Sceau',     dmgMul: 1.75, healPct: 0.0,  color: '#ffcf5c', aoe: true },
-  { step: 4, name: 'OVERDRIVE XENO',  dmgMul: 2.10, healPct: 0.12, color: '#b87dff', guaranteeCrit: true, aoe: true },
+  { step: 1, name: 'Swift Strike',    dmgMul: 1.25, healPct: 0,    color: '#6ef7ff' },
+  { step: 2, name: 'Crimson Fury',    dmgMul: 1.45, healPct: 0.08, color: '#ff6e7a' },
+  { step: 3, name: 'Seal Breaker',    dmgMul: 1.75, healPct: 0.0,  color: '#ffcf5c', aoe: true },
+  { step: 4, name: 'XENO OVERDRIVE',  dmgMul: 2.10, healPct: 0.12, color: '#b87dff', guaranteeCrit: true, aoe: true },
 ];
 
 export const STYLE_RANKS = ['D', 'C', 'B', 'A', 'S', 'SS', 'SSS'];
@@ -170,7 +170,7 @@ export function createTacticsSystem(scene) {
         return { ...p, idx, selected: idx === partIdx, hitPct, critPct, screenX: sx, screenY: sy };
       });
       return {
-        enemyName: en.isArchon ? "L'Archonte d'Obsidienne" : en.isBoss ? 'Vespera' : en.type === 'golem' ? 'Golem de Mousse' : en.type === 'wraith' ? 'Spectre Runique' : 'Lapynx',
+        enemyName: en.isArchon ? 'Obsidian Archon' : en.isBoss ? 'Vespera' : en.type === 'golem' ? 'Moss Golem' : en.type === 'wraith' ? 'Runic Wraith' : 'Rabite',
         enemyHp: en.hp, enemyMaxHp: en.maxHp,
         parts: mapped,
         selectedIdx: partIdx,

@@ -42,7 +42,7 @@ export const CHARS = {
   naruto: {
     id: 'naruto',
     name: 'NARUTO',
-    title: 'Shinobi de Konoha',
+    title: 'Leaf Shinobi',
     maxForm: 1,
     forms: ['Base', 'Kurama Chakra Mode'],
     colors: { main: '#fb923c', aura: ['#f97316', '#ff4500'] },
@@ -70,7 +70,7 @@ export const CHARS = {
   goku: {
     id: 'goku',
     name: 'SON GOKU',
-    title: 'Saiyan de la Terre',
+    title: "Earth's Saiyan",
     maxForm: 2,
     forms: ['Base', 'Super Saiyan', 'Super Saiyan Blue'],
     colors: { main: '#facc15', aura: ['#fde047', '#38bdf8'] },

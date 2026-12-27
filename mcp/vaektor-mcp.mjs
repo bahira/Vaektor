@@ -138,7 +138,7 @@ const EXAMPLES_CATALOG_JSON = JSON.stringify({
     { name: 'Son Goku SSJ4 vs Bio-Mech 96J Boss Battle (WASM SE(3))', url: 'https://bahira.github.io/Vaektor/goku-vs-biomech.html' },
     { name: '10-Subsystem Native Engine Lab (Raw WebGL2 PBR/SSAO/DoF/SSS)', url: 'https://bahira.github.io/Vaektor/vaektor-engine-lab.html' },
     { name: 'Naruto vs Son Goku (2.5D Fighter + SSS Anime Cel)', url: 'https://bahira.github.io/Vaektor/naruto-vs-goku.html' },
-    { name: 'Secret of Levier-IA · Édition Grand Monde (HD-2D Action RPG)', url: 'https://bahira.github.io/Vaektor/secret-of-levier-ia.html' },
+    { name: 'Secret of Levier-IA · Grand World Edition (HD-2D Action RPG)', url: 'https://bahira.github.io/Vaektor/secret-of-levier-ia.html' },
   ],
 }, null, 2);
 
