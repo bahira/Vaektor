@@ -1,0 +1,172 @@
+// HD-2D Painterly SSS Sprite Shader & grounded billboard factory for Echoes of Mana.
+import * as THREE from '../vendor/three.module.js';
+
+const SPRITE_VS = /* glsl */ `
+  uniform float uFlip;
+  uniform float uSway;
+  uniform float uTime;
+  uniform float uSwayMask;
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
+  void main() {
+    vUv = vec2(uFlip > 0.5 ? (1.0 - uv.x) : uv.x, uv.y);
+    vec3 pos = position;
+    if (uSway > 0.001) {
+      float h = clamp(uv.y - uSwayMask, 0.0, 1.0);
+      pos.x += sin(uTime * 1.45 + modelMatrix[3].x * 0.4 + h * 2.2) * uSway * h * h;
+      pos.z += cos(uTime * 1.12 + modelMatrix[3].z * 0.35 + h * 1.8) * uSway * 0.35 * h * h;
+    }
+    vec4 wp = modelMatrix * vec4(pos, 1.0);
+    vWorldPos = wp.xyz;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const SPRITE_FS = /* glsl */ `
+  uniform sampler2D uMap;
+  uniform vec3 uSunDir;
+  uniform vec3 uSunColor;
+  uniform vec3 uAmbient;
+  uniform vec3 uSssColor;
+  uniform float uSssStrength;
+  uniform vec3 uAuraColor;
+  uniform float uAuraStrength;
+  uniform float uFlash;
+  uniform float uAlphaTest;
+  uniform float uOpacity;
+  uniform float uTint;
+  uniform vec3 uTintColor;
+  uniform float uTime;
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
+
+  void main() {
+    vec4 tex = texture2D(uMap, vUv);
+    if (tex.a < uAlphaTest) discard;
+
+    vec3 col = tex.rgb;
+    // Soft warm-gold directional shading + edge-detect backlit Subsurface Scattering (SSS)
+    float aL = texture2D(uMap, vUv + vec2(-0.009, 0.0)).a;
+    float aR = texture2D(uMap, vUv + vec2( 0.009, 0.0)).a;
+    float aU = texture2D(uMap, vUv + vec2( 0.0,  0.009)).a;
+    float aD = texture2D(uMap, vUv + vec2( 0.0, -0.009)).a;
+    float edgeMask = clamp(1.0 - (aL * aR * aU * aD), 0.0, 1.0);
+
+    // Subtle sunlit top-to-bottom canopy gradient for 3D depth inside the painted sprite
+    float heightLight = 0.86 + 0.22 * vUv.y;
+    vec3 lit = col * (uAmbient + uSunColor * 0.42 * heightLight);
+
+    // Painterly backlit SSS glow along thin edges, leaves, scarf & wings
+    if (uSssStrength > 0.001) {
+      float lum = dot(col, vec3(0.299, 0.587, 0.114));
+      float translucency = smoothstep(0.18, 0.85, lum);
+      float sunWrap = 0.45 + 0.55 * vUv.y;
+      vec3 sss = uSssColor * uSssStrength * (edgeMask * 0.72 + translucency * 0.28) * sunWrap;
+      lit += sss * (0.55 + 0.45 * col);
+    }
+
+    // Aura rim pulse (charge tiers, boss phase, healing glow)
+    if (uAuraStrength > 0.001) {
+      float pulse = 0.78 + 0.22 * sin(uTime * 11.0 + vUv.y * 8.0);
+      lit += uAuraColor * (edgeMask * 1.15 + 0.18) * uAuraStrength * pulse;
+    }
+
+    lit = mix(lit, uTintColor, uTint);
+    lit = mix(lit, vec3(1.0, 0.96, 0.86), uFlash);
+
+    gl_FragColor = vec4(lit, tex.a * uOpacity);
+  }
+`;
+
+export function createSssSpriteMaterial(tex, opts = {}) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: tex },
+      uFlip: { value: opts.flip ? 1.0 : 0.0 },
+      uSway: { value: opts.sway ?? 0.0 },
+      uSwayMask: { value: opts.swayMask ?? 0.15 },
+      uTime: { value: 0.0 },
+      uSunDir: { value: new THREE.Vector3(0.55, 0.78, -0.4).normalize() },
+      uSunColor: { value: new THREE.Color(opts.sunColor || '#ffe4b0') },
+      uAmbient: { value: new THREE.Color(opts.ambient || '#92ab9d') },
+      uSssColor: { value: new THREE.Color(opts.sssColor || '#ffb95e') },
+      uSssStrength: { value: opts.sssStrength ?? 0.45 },
+      uAuraColor: { value: new THREE.Color('#ffd34e') },
+      uAuraStrength: { value: 0.0 },
+      uFlash: { value: 0.0 },
+      uAlphaTest: { value: opts.alphaTest ?? 0.28 },
+      uOpacity: { value: opts.opacity ?? 1.0 },
+      uTint: { value: 0.0 },
+      uTintColor: { value: new THREE.Color('#ffffff') },
+    },
+    vertexShader: SPRITE_VS,
+    fragmentShader: SPRITE_FS,
+    side: THREE.DoubleSide,
+    transparent: Boolean(opts.transparent),
+    depthWrite: opts.depthWrite ?? true,
+  });
+}
+
+let _shadowTex = null;
+export function getContactShadowTexture() {
+  if (_shadowTex) return _shadowTex;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 6, 64, 64, 60);
+  grad.addColorStop(0.0, 'rgba(18, 28, 20, 0.56)');
+  grad.addColorStop(0.52, 'rgba(20, 32, 22, 0.26)');
+  grad.addColorStop(1.0, 'rgba(20, 32, 22, 0.0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  _shadowTex = new THREE.CanvasTexture(c);
+  return _shadowTex;
+}
+
+/**
+ * Create a grounded character/enemy/landmark sprite group with soft contact shadow.
+ * Anchor is at bottom-center (y = 0 = feet on ground).
+ */
+export function createBillboardEntity(tex, height, aspect, opts = {}) {
+  const group = new THREE.Group();
+  const width = height * aspect;
+  const geo = new THREE.PlaneGeometry(width, height, 1, 6);
+  geo.translate(0, height * 0.5, 0);
+  const mat = createSssSpriteMaterial(tex, opts);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = opts.renderOrder ?? 2;
+  group.add(mesh);
+
+  let shadow = null;
+  if (opts.shadow !== false) {
+    const sr = opts.shadowRadius ?? (width * 0.42);
+    const sGeo = new THREE.CircleGeometry(sr, 20);
+    sGeo.rotateX(-Math.PI * 0.5);
+    const sMat = new THREE.MeshBasicMaterial({
+      map: getContactShadowTexture(),
+      transparent: true,
+      depthWrite: false,
+      opacity: opts.shadowOpacity ?? 0.82,
+    });
+    shadow = new THREE.Mesh(sGeo, sMat);
+    shadow.position.y = 0.04;
+    group.add(shadow);
+  }
+
+  return { group, mesh, mat, shadow, width, height };
+}
+
+export function loadSpriteTex(url, srgb = true, repeat = false) {
+  const loader = new THREE.TextureLoader();
+  const tex = loader.load(url);
+  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  if (repeat) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+  } else {
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+  }
+  return tex;
+}
