@@ -1443,6 +1443,18 @@ async function toggleMute() {
 }
 audioBtn?.addEventListener('click', toggleMute);
 
+const ostBtn = document.getElementById('ostBtn');
+let ostEnabled = true;
+ostBtn?.addEventListener('click', async () => {
+  ostEnabled = !ostEnabled;
+  audio.setMusicEnabled(ostEnabled);
+  if (ostEnabled && !audio.getStatus().unlocked) await ensureAudioUnlocked();
+  ostBtn.textContent = ostEnabled ? 'ON' : 'OFF';
+  ostBtn.style.borderColor = ostEnabled ? 'var(--accent)' : 'var(--line)';
+  ostBtn.style.background = ostEnabled ? 'rgba(255,56,92,0.22)' : 'rgba(255,255,255,0.04)';
+  ostBtn.style.color = ostEnabled ? 'var(--ink)' : 'var(--muted)';
+});
+
 // Unlock automatically on first user gesture anywhere on canvas
 const firstGesture = () => {
   ensureAudioUnlocked();

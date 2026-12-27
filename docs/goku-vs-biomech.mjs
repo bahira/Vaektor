@@ -41,6 +41,8 @@ const telBatch = document.getElementById('telBatch');
 const btnPlay = document.getElementById('btnPlay');
 const btnSlow = document.getElementById('btnSlow');
 const btnSound = document.getElementById('btnSound');
+const btnOst = document.getElementById('btnOst');
+const meterBars = Array.from(document.querySelectorAll('#audioMeter i'));
 const btnRestart = document.getElementById('btnRestart');
 const scrubber = document.getElementById('scrubber');
 const timeReadout = document.getElementById('timeReadout');
@@ -647,12 +649,16 @@ function solveFABRIK(pts, rootPos, targetPos, len, iters = 6) {
 // Audio & State
 // ---------------------------------------------------------------------------
 const audio = createGokuAudio();
+window.__battleAudio = audio;
 let playing = params.get('paused') !== '1' && forcedT === null;
 let slowMo = false;
 let soundOn = false;
+let ostOn = true;
 let camMode = initialCam;
 let simT = forcedT ?? 0.0;
+let prevSimT = simT;
 let lastNow = performance.now();
+const lastAudioState = { chargeW: 0, clashW: 0, shatterW: 0, beamW: 0, parryMax: 0 };
 
 function setCamMode(mode) {
   camMode = mode;
@@ -672,6 +678,7 @@ btnSlow.addEventListener('click', () => {
 });
 btnRestart.addEventListener('click', () => {
   simT = 0;
+  prevSimT = 0;
   audio.resetTimeline?.();
   if (!playing) { playing = true; btnPlay.textContent = 'Pause'; btnPlay.classList.add('active'); }
 });
@@ -682,14 +689,22 @@ btnSound.addEventListener('click', async () => {
   try {
     if (soundOn) {
       await audio.unlock?.();
+      audio.setMusicEnabled?.(ostOn);
       audio.setMuted?.(false);
     } else {
       audio.setMuted?.(true);
     }
   } catch { /* ignore headless audio restriction */ }
 });
+btnOst?.addEventListener('click', () => {
+  ostOn = !ostOn;
+  btnOst.textContent = ostOn ? 'OST On' : 'OST Off';
+  btnOst.classList.toggle('active', ostOn);
+  audio.setMusicEnabled?.(ostOn);
+});
 scrubber.addEventListener('input', () => {
   simT = parseFloat(scrubber.value) || 0;
+  prevSimT = simT;
 });
 
 // ---------------------------------------------------------------------------
@@ -838,6 +853,11 @@ function updateScene(t) {
   const parryPulse1 = Math.exp(-Math.pow((t - 4.45) * 6.5, 2));
   const parryPulse2 = Math.exp(-Math.pow((t - 5.35) * 6.5, 2));
   const parryMax = Math.max(parryPulse1, parryPulse2);
+  lastAudioState.chargeW = chargeW;
+  lastAudioState.clashW = clashW;
+  lastAudioState.shatterW = shatterW;
+  lastAudioState.beamW = beamW;
+  lastAudioState.parryMax = parryMax;
   const linkMidX = new Float32Array(BIOMECH_JOINTS);
   const linkMidY = new Float32Array(BIOMECH_JOINTS);
   const linkMidZ = new Float32Array(BIOMECH_JOINTS);
@@ -1149,11 +1169,23 @@ function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, (now - lastNow) / 1000);
   lastNow = now;
+  const oldT = prevSimT;
   if (playing) {
     simT = (simT + dt * (slowMo ? 0.35 : 1.0)) % CYCLE_SEC;
-    if (soundOn) audio.updateTimeline?.(simT, 'crimson');
   }
   updateScene(simT);
+  if (soundOn) {
+    audio.syncBattleTimeline(simT, oldT, lastAudioState);
+    const lvl = audio.getMeterLevel();
+    for (let i = 0; i < meterBars.length; i++) {
+      const wave = 0.65 + 0.35 * Math.sin(now * 0.018 + i * 1.15);
+      const pct = Math.max(16, Math.min(100, Math.round((lvl * 115 * wave) + 12)));
+      meterBars[i].style.height = `${pct}%`;
+    }
+  } else {
+    for (let i = 0; i < meterBars.length; i++) meterBars[i].style.height = '20%';
+  }
+  prevSimT = simT;
   composer.render();
 }
 requestAnimationFrame(animate);

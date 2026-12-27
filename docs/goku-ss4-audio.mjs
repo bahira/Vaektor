@@ -1,12 +1,16 @@
 // Son Goku SSJ4 — Maxed-Out Japanese Voice & Cinema Web Audio SFX Engine.
-// Zero external dependencies. Decodes studio-mastered Open JTalk Japanese voice MP3s
-// with graceful SpeechSynthesis (ja-JP) and procedural vocal-formant fallback.
+// Zero external dependencies. Decodes studio-mastered neural Japanese voice MP3s (ja-JP-KeitaNeural)
+// and looping Symphonic-Metal Boss OST with graceful SpeechSynthesis (ja-JP) and formant fallback.
 
 const VOICE_URLS = {
   chargeBlue: './assets/kamehameha-charge-jp.mp3',
   chargeCrimson: './assets/juubai-charge-jp.mp3',
   blast: './assets/kamehameha-blast-jp.mp3',
+  battleIntro: './assets/goku-battle-intro-jp.mp3',
+  battleParry: './assets/goku-battle-parry-jp.mp3',
+  battleOverdrive: './assets/goku-battle-overdrive-jp.mp3',
 };
+const OST_URL = './assets/ost-ssj4-boss-battle.mp3';
 
 function makeSoftClipCurve(amount = 1.6, samples = 1024) {
   const curve = new Float32Array(samples);
@@ -50,6 +54,9 @@ export function createGokuAudio() {
   let meterBins = null;
   let muted = false;
   let volume = 1.0;
+  let musicEnabled = true;
+  let musicVolume = 0.58;
+  let duckUntil = 0;
   let unlocked = false;
   let busesReady = false;
   let loadPromise = null;
@@ -59,17 +66,22 @@ export function createGokuAudio() {
     chargeBlue: null,
     chargeCrimson: null,
     blast: null,
+    battleIntro: null,
+    battleParry: null,
+    battleOverdrive: null,
+    ost: null,
   };
   let noisePink = null;
   let noiseWhite = null;
 
-  // Continuous SFX bus nodes
+  // Continuous SFX & OST music bus nodes
   let auraGain = null, auraLP = null, auraOsc1 = null, auraOsc2 = null, auraWindGain = null, auraWindBP = null;
   let chargeGain = null, chargeOsc1 = null, chargeOsc2 = null, chargeLfo = null, chargeLfoGain = null, chargeBP = null;
   let beamGain = null, beamLP = null, beamFormant = null, beamDroneGain = null, beamOsc1 = null, beamOsc2 = null;
   let trenchGain = null, trenchLP = null, trenchOsc = null;
+  let musicSource = null, musicGain = null, musicFilter = null;
 
-  // Timeline crossing guards
+  // Timeline crossing guards (solo + boss battle)
   let chargeVoiceFired = false;
   let vacuumDipFired = false;
   let blastVoiceFired = false;
@@ -78,6 +90,12 @@ export function createGokuAudio() {
   let pillarFired = false;
   let archFired = false;
   let monolithFired = false;
+  let battleIntroFired = false;
+  let battleParry1Fired = false;
+  let battleParry2Fired = false;
+  let battleChargeFired = false;
+  let battleBlastFired = false;
+  let battleOverdriveFired = false;
   let lastSnapAt = 0;
 
   async function fetchAndDecode(url) {
@@ -92,12 +110,38 @@ export function createGokuAudio() {
     }
   }
 
+  function startMusicIfReady() {
+    if (!ctx || !buffers.ost || musicSource || !masterGain) return;
+    if (!musicGain) {
+      musicFilter = ctx.createBiquadFilter();
+      musicFilter.type = 'lowpass';
+      musicFilter.frequency.value = 18000;
+      musicFilter.Q.value = 0.7;
+      musicGain = ctx.createGain();
+      musicGain.gain.value = (musicEnabled && !muted) ? musicVolume : 0;
+      musicFilter.connect(musicGain);
+      musicGain.connect(masterGain);
+    }
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = buffers.ost;
+      src.loop = true;
+      src.connect(musicFilter);
+      src.start();
+      musicSource = src;
+    } catch { /* ignore */ }
+  }
+
   function preloadBuffers() {
     if (!ctx || loadPromise) return loadPromise;
     loadPromise = Promise.all([
       fetchAndDecode(VOICE_URLS.chargeBlue).then((b) => { buffers.chargeBlue = b; }),
       fetchAndDecode(VOICE_URLS.chargeCrimson).then((b) => { buffers.chargeCrimson = b; }),
       fetchAndDecode(VOICE_URLS.blast).then((b) => { buffers.blast = b; }),
+      fetchAndDecode(VOICE_URLS.battleIntro).then((b) => { buffers.battleIntro = b; }),
+      fetchAndDecode(VOICE_URLS.battleParry).then((b) => { buffers.battleParry = b; }),
+      fetchAndDecode(VOICE_URLS.battleOverdrive).then((b) => { buffers.battleOverdrive = b; }),
+      fetchAndDecode(OST_URL).then((b) => { buffers.ost = b; startMusicIfReady(); }),
     ]);
     return loadPromise;
   }
@@ -353,6 +397,11 @@ export function createGokuAudio() {
   function playVoiceBuffer(buf, gainVal = 1.35, rate = 1.0) {
     if (!ctx || !buf || muted || ctx.state !== 'running') return false;
     stopActiveVoice();
+    // Smoothly duck the OST while the Japanese voice line cuts through!
+    duckUntil = ctx.currentTime + (buf.duration / rate) + 0.12;
+    if (musicGain) {
+      musicGain.gain.setTargetAtTime(musicEnabled && !muted ? musicVolume * 0.46 : 0, ctx.currentTime, 0.05);
+    }
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = rate;
@@ -364,6 +413,41 @@ export function createGokuAudio() {
     src.start();
     activeVoiceSource = src;
     return true;
+  }
+
+  function playVoiceKey(key, gainVal = 1.45, rate = 1.0) {
+    if (muted || !ctx || ctx.state !== 'running') return false;
+    return playVoiceBuffer(buffers[key], gainVal, rate);
+  }
+
+  function triggerMetalParry(intensity = 1.0) {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const amp = Math.max(0.3, Math.min(1.5, intensity));
+    // Inharmonic titanium clang partials
+    [720, 1485, 2240, 3410].forEach((freq, idx) => {
+      const o = ctx.createOscillator();
+      o.type = idx % 2 === 0 ? 'triangle' : 'square';
+      o.frequency.setValueAtTime(freq, now);
+      o.frequency.exponentialRampToValueAtTime(freq * 0.88, now + 0.38);
+      const gn = ctx.createGain();
+      gn.gain.setValueAtTime(0.001, now);
+      gn.gain.linearRampToValueAtTime(0.22 * amp / (idx + 1), now + 0.004);
+      gn.gain.exponentialRampToValueAtTime(0.0001, now + 0.34 - idx * 0.04);
+      o.connect(gn); gn.connect(masterGain);
+      o.start(now); o.stop(now + 0.42);
+    });
+    // Crisp white-noise spark transient
+    const spark = ctx.createBufferSource();
+    spark.buffer = noiseWhite;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = 3200;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(0.45 * amp, now + 0.003);
+    sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    spark.connect(hp); hp.connect(sg); sg.connect(masterGain);
+    spark.start(now); spark.stop(now + 0.16);
   }
 
   function playChargeVoice(mode) {
@@ -703,6 +787,90 @@ export function createGokuAudio() {
       trenchLP.frequency.setTargetAtTime(110 + fire * 180 + recoil * 90, now, 0.06);
       trenchOsc.frequency.setTargetAtTime(32 + fire * 10 + recoil * 6, now, 0.05);
     }
+
+    // Symphonic-Metal OST Bus (smooth duck recovery + vacuum dip filter sweep)
+    if (musicGain && musicFilter) {
+      const ducked = now < duckUntil ? 0.46 : 1.0;
+      const targetGain = (running && musicEnabled) ? musicVolume * ducked * (isDip ? 0.52 : 1.0) : 0;
+      musicGain.gain.setTargetAtTime(targetGain, now, 0.08);
+      musicFilter.frequency.setTargetAtTime(isDip ? 900 : (fire > 0.2 ? 19000 : 12000), now, 0.09);
+    }
+  }
+
+  function resetBattleFlags() {
+    battleIntroFired = false;
+    battleParry1Fired = false;
+    battleParry2Fired = false;
+    battleChargeFired = false;
+    battleBlastFired = false;
+    battleOverdriveFired = false;
+  }
+
+  function syncBattleTimeline(t, prevT, { chargeW = 0, clashW = 0, shatterW = 0, beamW = 0, parryMax = 0 } = {}) {
+    if (!ctx || !busesReady) return;
+    const now = ctx.currentTime;
+    const running = ctx.state === 'running' && !muted;
+
+    if (t < prevT - 1.0) resetBattleFlags();
+
+    if (running) {
+      if (!battleIntroFired && prevT < 0.25 && t >= 0.25) {
+        battleIntroFired = true;
+        playVoiceKey('battleIntro', 1.48, 1.0);
+      }
+      if (!battleParry1Fired && prevT < 4.40 && t >= 4.40) {
+        battleParry1Fired = true;
+        triggerMetalParry(1.1);
+        playVoiceKey('battleParry', 1.52, 1.0);
+      }
+      if (!battleParry2Fired && prevT < 5.30 && t >= 5.30) {
+        battleParry2Fired = true;
+        triggerMetalParry(1.25);
+      }
+      if (!battleChargeFired && prevT < 5.65 && t >= 5.65) {
+        battleChargeFired = true;
+        playVoiceKey('chargeCrimson', 1.45, 1.0);
+      }
+      if (!battleBlastFired && prevT < 7.05 && t >= 7.05) {
+        battleBlastFired = true;
+        playVoiceKey('blast', 1.65, 1.0);
+        triggerBlastImpact();
+      }
+      if (!battleOverdriveFired && prevT < 12.45 && t >= 12.45) {
+        battleOverdriveFired = true;
+        playVoiceKey('battleOverdrive', 1.62, 1.0);
+        triggerMonolithDetonation(1.2);
+      }
+    }
+
+    // Continuous battle energy beds
+    const auraLvl = (0.12 + chargeW * 0.22 + beamW * 0.26 + shatterW * 0.16);
+    auraGain.gain.setTargetAtTime(running ? auraLvl : 0, now, 0.06);
+    auraLP.frequency.setTargetAtTime(170 + beamW * 380, now, 0.08);
+    auraWindGain.gain.setTargetAtTime(running ? (0.05 + beamW * 0.24 + shatterW * 0.18) : 0, now, 0.08);
+
+    const riserLvl = chargeW * (1 - beamW * 0.9) * 0.34;
+    chargeGain.gain.setTargetAtTime(running ? riserLvl : 0, now, 0.05);
+    chargeOsc1.frequency.setTargetAtTime(160 + chargeW * 380, now, 0.05);
+    chargeOsc2.frequency.setTargetAtTime(320 + chargeW * 740, now, 0.05);
+
+    const beamLvl = beamW * 0.72;
+    beamGain.gain.setTargetAtTime(running ? beamLvl : 0, now, 0.05);
+    beamLP.frequency.setTargetAtTime(260 + beamW * 320 + parryMax * 200, now, 0.05);
+    beamFormant.frequency.setTargetAtTime(1240 + clashW * 520 + shatterW * 420, now, 0.05);
+    beamDroneGain.gain.setTargetAtTime(running ? beamW * 0.34 : 0, now, 0.06);
+
+    if (trenchGain && trenchLP && trenchOsc) {
+      trenchGain.gain.setTargetAtTime(running ? (clashW * 0.32 + shatterW * 0.45) : 0, now, 0.06);
+    }
+
+    // OST bus dynamic ducking + opening brightness with combat intensity
+    if (musicGain && musicFilter) {
+      const ducked = now < duckUntil ? 0.46 : 1.0;
+      const targetGain = (running && musicEnabled) ? musicVolume * ducked : 0;
+      musicGain.gain.setTargetAtTime(targetGain, now, 0.08);
+      musicFilter.frequency.setTargetAtTime(beamW > 0.15 || shatterW > 0.1 ? 20000 : 14500, now, 0.10);
+    }
   }
 
   async function unlock() {
@@ -712,6 +880,7 @@ export function createGokuAudio() {
       try { await ctx.resume(); } catch { /* ignore */ }
     }
     await preloadBuffers();
+    startMusicIfReady();
     unlocked = ctx.state === 'running';
     return unlocked;
   }
@@ -743,6 +912,24 @@ export function createGokuAudio() {
     if (ctx && masterGain) {
       masterGain.gain.setTargetAtTime(muted ? 0 : volume, ctx.currentTime, 0.03);
     }
+    if (ctx && musicGain) {
+      musicGain.gain.setTargetAtTime((muted || !musicEnabled) ? 0 : musicVolume, ctx.currentTime, 0.05);
+    }
+  }
+
+  function setMusicEnabled(val) {
+    musicEnabled = Boolean(val);
+    if (ctx && musicGain) {
+      musicGain.gain.setTargetAtTime((musicEnabled && !muted) ? musicVolume : 0, ctx.currentTime, 0.06);
+    }
+    if (musicEnabled) startMusicIfReady();
+  }
+
+  function setMusicVolume(v) {
+    musicVolume = Math.max(0, Math.min(1, Number(v) || 0));
+    if (ctx && musicGain && musicEnabled && !muted) {
+      musicGain.gain.setTargetAtTime(musicVolume, ctx.currentTime, 0.05);
+    }
   }
 
   function setVolume(v) {
@@ -765,29 +952,41 @@ export function createGokuAudio() {
       unlocked: Boolean(ctx && ctx.state === 'running'),
       muted,
       volume,
+      musicEnabled,
+      musicVolume,
+      ostLoaded: Boolean(buffers.ost),
       voiceLoaded: Boolean(buffers.blast && (buffers.chargeCrimson || buffers.chargeBlue)),
+      battleVoicesLoaded: Boolean(buffers.battleIntro && buffers.battleParry && buffers.battleOverdrive),
       state: ctx ? ctx.state : 'uninitialized',
     };
   }
 
+  const resetAll = () => {
+    chargeVoiceFired = false;
+    vacuumDipFired = false;
+    blastVoiceFired = false;
+    resetDestructionFlags();
+    resetBattleFlags();
+  };
+
   return {
     unlock,
     syncTimeline,
+    syncBattleTimeline,
     triggerManualSequence,
     triggerImmediateBlast,
     triggerLightningSnap,
     triggerGroundCrack,
     triggerStructureShatter,
     triggerMonolithDetonation,
+    triggerMetalParry,
     setMuted,
+    setMusicEnabled,
+    setMusicVolume,
     setVolume,
     getMeterLevel,
     getStatus,
-    resetFlags: () => {
-      chargeVoiceFired = false;
-      vacuumDipFired = false;
-      blastVoiceFired = false;
-      resetDestructionFlags();
-    },
+    resetFlags: resetAll,
+    resetTimeline: resetAll,
   };
 }
