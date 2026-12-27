@@ -103,6 +103,99 @@ export function createManaFX(scene, popupLayer) {
         (Math.random() - 0.5) * s,
       ];
     },
+    clearAll() {
+      for (const fx of activeEffects) {
+        scene.remove(fx.mesh);
+        fx.mesh.traverse((o) => {
+          if (o.geometry) o.geometry.dispose();
+          if (o.material) o.material.dispose();
+        });
+      }
+      activeEffects.length = 0;
+      shakeAmp = 0;
+      shakeT = 0;
+      hitStopT = 0;
+      if (popupLayer) popupLayer.innerHTML = '';
+    },
+    footDust(x, y, z, surface = 'grass') {
+      const col = surface === 'wood'
+        ? [0.85, 0.72, 0.48]
+        : surface === 'stone'
+          ? [0.82, 0.86, 0.88]
+          : [0.76, 0.92, 0.56];
+      emitParticleBurst(sys, {
+        origin: [x, y + 0.08, z], count: 4, direction: [0, 1, 0], spread: 1.25,
+        speedMin: 0.45, speedMax: 1.35, lifeMin: 0.22, lifeMax: 0.42,
+        sizeMin: 0.08, sizeMax: 0.16, colorStart: col, colorEnd: [0.95, 0.95, 0.85],
+        alpha: 0.55,
+      });
+    },
+    dashAfterimage(x, y, z, color = '#5ef5eb') {
+      const g = new THREE.RingGeometry(0.32, 0.62, 20);
+      g.rotateX(-Math.PI * 0.5);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+        color, transparent: true, opacity: 0.68, side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      m.position.set(x, y + 0.35, z);
+      spawnMeshFx(m, 0.28, (fx, k) => {
+        fx.mesh.scale.setScalar(1.0 + k * 0.85);
+        fx.mesh.material.opacity = (1.0 - k) * 0.68;
+      });
+    },
+    parryShieldDome(x, y, z) {
+      const g = new THREE.IcosahedronGeometry(1.18, 1);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+        color: '#ffe985', wireframe: true, transparent: true, opacity: 0.78,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      m.position.set(x, y + 1.05, z);
+      spawnMeshFx(m, 0.32, (fx, k) => {
+        fx.mesh.rotation.y += 0.22;
+        fx.mesh.scale.setScalar(0.92 + k * 0.32);
+        fx.mesh.material.opacity = (1.0 - k) * 0.78;
+      });
+    },
+    castSigil(x, y, z, color = '#4af5e8') {
+      const grp = new THREE.Group();
+      const outer = new THREE.Mesh(
+        new THREE.RingGeometry(1.05, 1.24, 32).rotateX(-Math.PI * 0.5),
+        new THREE.MeshBasicMaterial({
+          color, transparent: true, opacity: 0.88, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        })
+      );
+      const inner = new THREE.Mesh(
+        new THREE.RingGeometry(0.45, 0.62, 6).rotateX(-Math.PI * 0.5),
+        new THREE.MeshBasicMaterial({
+          color: '#fff1a6', transparent: true, opacity: 0.82, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        })
+      );
+      grp.add(outer, inner);
+      grp.position.set(x, y + 0.08, z);
+      spawnMeshFx(grp, 0.72, (fx, k) => {
+        fx.mesh.rotation.y += 0.14;
+        const s = 0.85 + Math.sin(k * Math.PI) * 0.38;
+        fx.mesh.scale.setScalar(s);
+        fx.mesh.children[0].material.opacity = (1.0 - k * 0.9) * 0.88;
+        fx.mesh.children[1].material.opacity = (1.0 - k * 0.9) * 0.82;
+      });
+    },
+    golemStompWave(x, y, z) {
+      const g = new THREE.RingGeometry(0.65, 1.12, 32);
+      g.rotateX(-Math.PI * 0.5);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+        color: '#ffb85c', transparent: true, opacity: 0.88, side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      m.position.set(x, y + 0.1, z);
+      spawnMeshFx(m, 0.48, (fx, k) => {
+        fx.mesh.scale.setScalar(0.8 + k * 3.1);
+        fx.mesh.material.opacity = (1.0 - k) * 0.88;
+      });
+      addShake(0.26, 0.22);
+    },
     slashArc(pos, yaw, color = '#6ef7ff', scale = 1.0) {
       const geo = new THREE.RingGeometry(0.9 * scale, 1.88 * scale, 22, 1, -1.2, 2.4);
       geo.rotateX(-Math.PI * 0.5);
@@ -401,20 +494,22 @@ export function createManaFX(scene, popupLayer) {
       moteTimer.acc += dt;
       if (moteTimer.acc > 0.14 && heroPos) {
         moteTimer.acc = 0;
+        const inSanctuary = heroPos.z < -8;
         emitParticleBurst(sys, {
           origin: [
             heroPos.x + (Math.random() - 0.5) * 20,
-            heroPos.y + 0.5 + Math.random() * 4.5,
+            heroPos.y + (inSanctuary ? 1.2 + Math.random() * 6.0 : 0.5 + Math.random() * 4.5),
             heroPos.z + (Math.random() - 0.5) * 20,
           ],
-          count: 2,
-          direction: [0, 1, 0],
+          count: inSanctuary ? 3 : 2,
+          direction: inSanctuary ? [0.25, -0.5, 0.2] : [0, 1, 0],
           spread: 1.0,
-          speedMin: 0.25, speedMax: 0.85,
+          speedMin: 0.25, speedMax: inSanctuary ? 1.15 : 0.85,
           lifeMin: 1.8, lifeMax: 3.4,
-          sizeMin: 0.12, sizeMax: 0.24,
-          colorStart: [1.0, 0.92, 0.52], colorEnd: [0.45, 1.0, 0.88],
-          alpha: 0.85,
+          sizeMin: 0.12, sizeMax: inSanctuary ? 0.28 : 0.24,
+          colorStart: inSanctuary ? [1.0, 0.96, 0.62] : [1.0, 0.92, 0.52],
+          colorEnd: inSanctuary ? [0.42, 1.0, 0.82] : [0.45, 1.0, 0.88],
+          alpha: 0.88,
         });
       }
 

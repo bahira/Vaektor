@@ -1,4 +1,6 @@
-// Zero-dependency Web Audio engine: Dual crossfading orchestral OSTs (Sanctuary <-> Boss) + 4 JP voices + rich RPG SFX.
+// Zero-dependency Web Audio engine: Dual crossfading orchestral OSTs, tiered priority decode,
+// 4 opening narrations + 12 JP neural voices (combat + story), race-free pending slots,
+// spatial procedural river/breeze/sanctuary ambience, and tactile RPG SFX.
 export function createManaAudio(baseUrl = './assets/levier-ia/') {
   let ctx = null;
   let master = null;
@@ -6,15 +8,113 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
   let sanctuaryGain = null;
   let bossGain = null;
   let sfxGain = null;
+  let ambienceGain = null;
+  let waterGain = null;
+  let breezeGain = null;
+  let humGain = null;
+  let ambienceStarted = false;
+
   const buffers = { sanctuary: null, boss: null };
   const sources = { sanctuary: null, boss: null };
   const voices = {};
   const narrations = {};
+
   let activeNarration = null;
+  let pendingNarration = null; // { index, vol, expiresAt }
+  let activeDialogueVoice = null;
+  let pendingDialogueVoice = null; // { key, vol, expiresAt }
   let currentTrack = 'sanctuary';
   let enabled = true;
   let loaded = false;
   let voiceActive = 0;
+
+  function duckTarget() {
+    if (activeNarration || activeDialogueVoice) return 0.15; // ~0.39x ducking
+    if (voiceActive > 0) return 0.16; // ~0.42x ducking
+    return enabled ? 0.38 : 0.0;
+  }
+
+  function applyOstDuck(tc = 0.12) {
+    if (!ctx || !ostBus) return;
+    const now = ctx.currentTime;
+    ostBus.gain.cancelScheduledValues(now);
+    ostBus.gain.setTargetAtTime(enabled ? duckTarget() : 0.0, now, tc);
+  }
+
+  function setupAmbience() {
+    if (!ctx || ambienceStarted) return;
+    ambienceStarted = true;
+    ambienceGain = ctx.createGain();
+    ambienceGain.gain.value = 0.24;
+    ambienceGain.connect(master);
+
+    // Looping 3-second soft pink/brown noise buffer shared by river water & meadow breeze
+    const len = ctx.sampleRate * 3;
+    const noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = noiseBuf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      last = (last + 0.045 * white) / 1.045;
+      data[i] = Math.max(-1, Math.min(1, last * 2.8));
+    }
+
+    // River murmur (bandpass ~460 Hz)
+    const waterSrc = ctx.createBufferSource();
+    waterSrc.buffer = noiseBuf;
+    waterSrc.loop = true;
+    const waterFilt = ctx.createBiquadFilter();
+    waterFilt.type = 'bandpass';
+    waterFilt.frequency.value = 460;
+    waterFilt.Q.value = 0.65;
+    waterGain = ctx.createGain();
+    waterGain.gain.value = 0.02;
+    waterSrc.connect(waterFilt);
+    waterFilt.connect(waterGain);
+    waterGain.connect(ambienceGain);
+    waterSrc.start(0);
+
+    // Soft valley breeze (lowpass ~290 Hz)
+    const breezeSrc = ctx.createBufferSource();
+    breezeSrc.buffer = noiseBuf;
+    breezeSrc.loop = true;
+    const breezeFilt = ctx.createBiquadFilter();
+    breezeFilt.type = 'lowpass';
+    breezeFilt.frequency.value = 290;
+    breezeGain = ctx.createGain();
+    breezeGain.gain.value = 0.14;
+    breezeSrc.connect(breezeFilt);
+    breezeFilt.connect(breezeGain);
+    breezeGain.connect(ambienceGain);
+    breezeSrc.start(0);
+
+    // Subtle crystalline sanctuary harmonic hum (quiet D4/A4 sine pair)
+    const humOsc1 = ctx.createOscillator();
+    const humOsc2 = ctx.createOscillator();
+    humOsc1.type = 'sine';
+    humOsc2.type = 'sine';
+    humOsc1.frequency.value = 146.83;
+    humOsc2.frequency.value = 220.0;
+    humGain = ctx.createGain();
+    humGain.gain.value = 0.0;
+    humOsc1.connect(humGain);
+    humOsc2.connect(humGain);
+    humGain.connect(ambienceGain);
+    humOsc1.start(0);
+    humOsc2.start(0);
+  }
+
+  function handleVisibility() {
+    if (!ctx) return;
+    if (document.hidden) {
+      if (ctx.state === 'running') ctx.suspend().catch(() => {});
+    } else if (enabled && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibility);
+  }
 
   async function ensureUnlocked() {
     if (!enabled) return false;
@@ -24,7 +124,7 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
         if (!AC) return false;
         ctx = new AC();
         master = ctx.createGain();
-        master.gain.value = 0.86;
+        master.gain.value = 0.88;
         master.connect(ctx.destination);
 
         ostBus = ctx.createGain();
@@ -40,13 +140,15 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
         bossGain.connect(ostBus);
 
         sfxGain = ctx.createGain();
-        sfxGain.gain.value = 0.74;
+        sfxGain.gain.value = 0.78;
         sfxGain.connect(master);
+
+        setupAmbience();
       }
       if (ctx.state === 'suspended') await ctx.resume();
       if (!loaded) {
         loaded = true;
-        loadBuffers().catch(() => {});
+        loadTieredBuffers().catch(() => {});
       }
       return true;
     } catch {
@@ -56,36 +158,91 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
 
   async function fetchBuf(file) {
     if (!ctx) return null;
-    const res = await fetch(baseUrl + file);
-    if (!res.ok) return null;
-    const ab = await res.arrayBuffer();
-    return ctx.decodeAudioData(ab);
+    try {
+      const res = await fetch(baseUrl + file);
+      if (!res.ok) return null;
+      const ab = await res.arrayBuffer();
+      return await ctx.decodeAudioData(ab);
+    } catch {
+      return null;
+    }
   }
 
-  async function loadBuffers() {
-    const [ost, boss, slash, heal, fire, lucent, n1, n2, n3, n4] = await Promise.all([
-      fetchBuf('ost-levier-sanctuary.mp3'),
-      fetchBuf('ost-levier-boss.mp3'),
-      fetchBuf('voice-yoann-slash.mp3'),
-      fetchBuf('voice-romain-heal.mp3'),
-      fetchBuf('voice-romain-fire.mp3'),
-      fetchBuf('voice-romain-lucent.mp3'),
-      fetchBuf('narration-1.mp3'),
-      fetchBuf('narration-2.mp3'),
-      fetchBuf('narration-3.mp3'),
-      fetchBuf('narration-4.mp3'),
-    ]);
-    buffers.sanctuary = ost;
-    buffers.boss = boss;
-    if (slash) voices.slash = slash;
-    if (heal) voices.heal = heal;
-    if (fire) voices.fire = fire;
-    if (lucent) voices.lucent = lucent;
-    if (n1) narrations[1] = n1;
-    if (n2) narrations[2] = n2;
-    if (n3) narrations[3] = n3;
-    if (n4) narrations[4] = n4;
-    if (enabled) startTrack(currentTrack);
+  function flushPendingNarration() {
+    if (!pendingNarration) return;
+    if (performance.now() > pendingNarration.expiresAt) {
+      pendingNarration = null;
+      return;
+    }
+    const { index, vol } = pendingNarration;
+    if (narrations[index] && ctx && ctx.state === 'running') {
+      pendingNarration = null;
+      startNarrationBuffer(index, vol);
+    }
+  }
+
+  function flushPendingDialogue() {
+    if (!pendingDialogueVoice) return;
+    if (performance.now() > pendingDialogueVoice.expiresAt) {
+      pendingDialogueVoice = null;
+      return;
+    }
+    const { key, vol } = pendingDialogueVoice;
+    if (voices[key] && ctx && ctx.state === 'running') {
+      pendingDialogueVoice = null;
+      startDialogueBuffer(key, vol);
+    }
+  }
+
+  async function loadTieredBuffers() {
+    // Tier 1: Immediate Opening Cutscene + Village OST & Narrations
+    const tier1 = [
+      ['ost_sanc', 'ost-levier-sanctuary.mp3'],
+      ['n1', 'narration-1.mp3'],
+      ['n2', 'narration-2.mp3'],
+      ['n3', 'narration-3.mp3'],
+      ['n4', 'narration-4.mp3'],
+    ];
+    await Promise.all(tier1.map(async ([k, file]) => {
+      const buf = await fetchBuf(file);
+      if (!buf) return;
+      if (k === 'ost_sanc') {
+        buffers.sanctuary = buf;
+        if (enabled && currentTrack === 'sanctuary') startTrack('sanctuary');
+      } else {
+        const idx = Number(k.slice(1));
+        narrations[idx] = buf;
+        flushPendingNarration();
+      }
+    }));
+
+    // Tier 2: Boss OST + All 12 Combat & Story JP Voices (parallel non-blocking)
+    const tier2 = [
+      ['ost_boss', 'ost-levier-boss.mp3'],
+      ['slash', 'voice-yoann-slash.mp3'],
+      ['heal', 'voice-romain-heal.mp3'],
+      ['fire', 'voice-romain-fire.mp3'],
+      ['lucent', 'voice-romain-lucent.mp3'],
+      ['alricIntro', 'voice-alric-intro.mp3'],
+      ['yoannParry', 'voice-yoann-parry.mp3'],
+      ['yoannReady', 'voice-yoann-ready.mp3'],
+      ['romainReady', 'voice-romain-ready.mp3'],
+      ['sealAwaken', 'voice-seal-awaken.mp3'],
+      ['vesperaIntro', 'voice-vespera-intro.mp3'],
+      ['vesperaPhase2', 'voice-vespera-phase2.mp3'],
+      ['victoryEpilogue', 'voice-victory-epilogue.mp3'],
+    ];
+    await Promise.all(tier2.map(async ([k, file]) => {
+      const buf = await fetchBuf(file);
+      if (!buf) return;
+      if (k === 'ost_boss') {
+        buffers.boss = buf;
+        if (enabled && currentTrack === 'boss') startTrack('boss');
+      } else {
+        voices[k] = buf;
+        flushPendingDialogue();
+      }
+    }));
   }
 
   function startTrack(name) {
@@ -111,45 +268,86 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
   }
 
   function stopNarration() {
+    pendingNarration = null;
     if (activeNarration) {
       try { activeNarration.stop(); } catch {}
       activeNarration = null;
     }
-    if (ctx && ostBus && voiceActive === 0) {
-      ostBus.gain.cancelScheduledValues(ctx.currentTime);
-      ostBus.gain.setTargetAtTime(enabled ? 0.38 : 0.0, ctx.currentTime, 0.25);
+    applyOstDuck(0.25);
+  }
+
+  function startNarrationBuffer(index, vol) {
+    if (!ctx || ctx.state !== 'running') return;
+    const buf = narrations[index];
+    if (!buf) return;
+    if (activeNarration) {
+      try { activeNarration.stop(); } catch {}
+      activeNarration = null;
     }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.value = vol;
+    src.connect(g);
+    g.connect(sfxGain);
+    activeNarration = src;
+    applyOstDuck(0.08);
+    src.onended = () => {
+      if (activeNarration === src) activeNarration = null;
+      applyOstDuck(0.3);
+    };
+    src.start(0);
   }
 
   function playNarration(index, vol = 0.96) {
     if (!enabled) return;
-    const run = () => {
-      if (!ctx || ctx.state !== 'running') return;
-      const buf = narrations[index];
-      if (!buf) return;
-      stopNarration();
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      const g = ctx.createGain();
-      g.gain.value = vol;
-      src.connect(g);
-      g.connect(sfxGain);
-      activeNarration = src;
-      const now = ctx.currentTime;
-      ostBus.gain.cancelScheduledValues(now);
-      ostBus.gain.setTargetAtTime(0.15, now, 0.08); // ~0.39x ducking during Japanese VO
-      src.onended = () => {
-        if (activeNarration === src) activeNarration = null;
-        if (!activeNarration && voiceActive === 0 && ctx) {
-          ostBus.gain.setTargetAtTime(enabled ? 0.38 : 0.0, ctx.currentTime, 0.3);
-        }
-      };
-      src.start(0);
+    if (ctx && ctx.state === 'running' && narrations[index]) {
+      pendingNarration = null;
+      startNarrationBuffer(index, vol);
+    } else {
+      pendingNarration = { index, vol, expiresAt: performance.now() + 2600 };
+    }
+  }
+
+  function stopDialogueVoice() {
+    pendingDialogueVoice = null;
+    if (activeDialogueVoice) {
+      try { activeDialogueVoice.stop(); } catch {}
+      activeDialogueVoice = null;
+    }
+    applyOstDuck(0.22);
+  }
+
+  function startDialogueBuffer(key, vol) {
+    if (!ctx || ctx.state !== 'running') return;
+    const buf = voices[key];
+    if (!buf) return;
+    if (activeDialogueVoice) {
+      try { activeDialogueVoice.stop(); } catch {}
+      activeDialogueVoice = null;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.value = vol;
+    src.connect(g);
+    g.connect(sfxGain);
+    activeDialogueVoice = src;
+    applyOstDuck(0.06);
+    src.onended = () => {
+      if (activeDialogueVoice === src) activeDialogueVoice = null;
+      applyOstDuck(0.28);
     };
-    if (ctx && narrations[index]) run();
-    else {
-      // Retry shortly if opening starts right as MP3s finish decoding
-      setTimeout(run, 380);
+    src.start(0);
+  }
+
+  function playDialogueVoice(key, vol = 0.96) {
+    if (!enabled || !key) return;
+    if (ctx && ctx.state === 'running' && voices[key]) {
+      pendingDialogueVoice = null;
+      startDialogueBuffer(key, vol);
+    } else {
+      pendingDialogueVoice = { key, vol, expiresAt: performance.now() + 2600 };
     }
   }
 
@@ -164,16 +362,29 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
     src.connect(g);
     g.connect(sfxGain);
     voiceActive++;
-    const now = ctx.currentTime;
-    ostBus.gain.cancelScheduledValues(now);
-    ostBus.gain.setTargetAtTime(0.16, now, 0.04); // 0.42x ducking
+    applyOstDuck(0.04);
     src.onended = () => {
       voiceActive = Math.max(0, voiceActive - 1);
-      if (voiceActive === 0 && !activeNarration && ctx) {
-        ostBus.gain.setTargetAtTime(enabled ? 0.38 : 0.0, ctx.currentTime, 0.2);
-      }
+      applyOstDuck(0.2);
     };
     src.start(0);
+  }
+
+  function updateAmbience(heroX = 0, heroZ = 25, inCutscene = false, inBoss = false) {
+    if (!ctx || !ambienceStarted || !enabled) return;
+    const now = ctx.currentTime;
+    const riverZ = 12.2 + Math.sin(heroX * 0.12) * 1.4;
+    const riverDist = Math.abs(heroZ - riverZ);
+    const riverProx = Math.max(0, 1.0 - riverDist / 12.0);
+    const inSanctuary = heroZ < -11.5;
+
+    const targetWater = inCutscene ? 0.04 : (0.015 + riverProx * riverProx * 0.36);
+    const targetBreeze = inBoss ? 0.08 : 0.15;
+    const targetHum = inSanctuary ? (inBoss ? 0.12 : 0.08) : 0.0;
+
+    waterGain.gain.setTargetAtTime(targetWater, now, 0.25);
+    breezeGain.gain.setTargetAtTime(targetBreeze, now, 0.35);
+    humGain.gain.setTargetAtTime(targetHum, now, 0.45);
   }
 
   function tone(f0, f1, dur, type = 'triangle', vol = 0.16, delay = 0) {
@@ -220,14 +431,48 @@ export function createManaAudio(baseUrl = './assets/levier-ia/') {
     setEnabled(on) {
       enabled = Boolean(on);
       if (!ctx) return;
-      master.gain.setTargetAtTime(enabled ? 0.86 : 0.0, ctx.currentTime, 0.04);
-      if (enabled) startTrack(currentTrack);
+      master.gain.setTargetAtTime(enabled ? 0.88 : 0.0, ctx.currentTime, 0.04);
+      if (enabled) {
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+        startTrack(currentTrack);
+        applyOstDuck(0.15);
+      } else {
+        stopNarration();
+        stopDialogueVoice();
+      }
     },
     playVoice,
     playNarration,
     stopNarration,
+    playDialogueVoice,
+    stopDialogueVoice,
+    updateAmbience,
+    sfxStep(surface = 'grass') {
+      if (surface === 'wood') {
+        tone(175 + Math.random() * 35, 92, 0.055, 'triangle', 0.055);
+        noiseBurst(0.045, 720, 0.045);
+      } else if (surface === 'stone') {
+        noiseBurst(0.04, 2100 + Math.random() * 400, 0.045);
+        tone(280 + Math.random() * 40, 140, 0.04, 'sine', 0.032);
+      } else {
+        noiseBurst(0.06, 980 + Math.random() * 260, 0.036);
+      }
+    },
+    sfxRingSnap() {
+      tone(820, 1080, 0.042, 'sine', 0.085);
+      tone(1480, 1320, 0.032, 'triangle', 0.04);
+    },
+    sfxError() {
+      tone(190, 150, 0.09, 'sawtooth', 0.09);
+      tone(160, 120, 0.11, 'sawtooth', 0.08, 0.085);
+    },
+    sfxBannerWhisper() {
+      [587.33, 880.0, 1174.66].forEach((f, i) => tone(f, f * 1.01, 0.28, 'sine', 0.042, i * 0.055));
+    },
+    sfxStele() {
+      [440.0, 659.25, 880.0, 1318.5].forEach((f, i) => tone(f, f, 0.72 - i * 0.08, 'triangle', 0.09, i * 0.09));
+    },
     sfxCinematicSwell() {
-      // Soft D-major warm swell + delicate harp shimmer
       [146.83, 220.0, 369.99, 440.0].forEach((f, i) => tone(f, f * 1.004, 2.2, i === 0 ? 'sine' : 'triangle', 0.055, i * 0.09));
       [587.33, 739.99, 880.0, 1174.66].forEach((f, i) => tone(f, f, 0.9, 'sine', 0.045, 0.35 + i * 0.14));
     },

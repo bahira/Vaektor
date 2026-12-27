@@ -6,6 +6,7 @@ import { createClothGrid, stepCloth } from '../engine/cloth.mjs';
 import { createBillboardEntity, loadSpriteTex, createSssSpriteMaterial } from './sprites.mjs';
 
 export const ELDER_POS = { x: 3.3, z: 24.4 };
+export const STELE_POS = { x: -4.2, z: 6.4 };
 export const SHRINE_POS = { x: -6.8, z: 4.4 };
 export const CHEST_POS = { x: 6.8, z: 4.4 };
 export const SEAL_POSITIONS = [
@@ -15,6 +16,14 @@ export const SEAL_POSITIONS = [
 
 export function riverCenterZ(x) {
   return 12.2 + Math.sin(x * 0.12) * 1.4;
+}
+
+export function getSurfaceType(x, z) {
+  if (Math.abs(x) <= 2.95 && z >= 9.35 && z <= 15.15) return 'wood';
+  if (Math.hypot(x, z + 21) < 10.2) return 'stone';
+  if (Math.abs(x) < 7.8 && Math.abs(z - 0.5) < 7.8) return 'stone';
+  if (Math.hypot(x, z - 25.8) < 5.6) return 'stone';
+  return 'grass';
 }
 
 export function getZoneName(z) {
@@ -122,11 +131,23 @@ function makeLanternPost(woodMat, glowMat) {
   post.position.y = 1.15;
   const arm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.08), woodMat);
   arm.position.set(0.24, 2.25, 0);
+  const swing = new THREE.Group();
+  swing.position.set(0.46, 2.22, 0);
   const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), glowMat);
-  lantern.position.set(0.46, 2.02, 0);
+  lantern.position.set(0, -0.2, 0);
   const cap = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.16, 4), woodMat);
-  cap.position.set(0.46, 2.2, 0);
-  g.add(post, arm, lantern, cap);
+  cap.position.set(0, -0.02, 0);
+  const halo = new THREE.Mesh(
+    new THREE.SphereGeometry(0.36, 10, 8),
+    new THREE.MeshBasicMaterial({
+      color: '#ffce6b', transparent: true, opacity: 0.24,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    })
+  );
+  halo.position.set(0, -0.2, 0);
+  swing.add(lantern, cap, halo);
+  g.add(post, arm, swing);
+  g.userData.swing = swing;
   return g;
 }
 
@@ -487,6 +508,8 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
 
   // 5. ZONE 1 — Hameau de Levier (2× painted cottages framing spawn, lanterns & Maître Alric NPC)
   const sssSprites = [];
+  const hearthLights = [];
+  const swingLanterns = [];
   const cottages = [
     { x: -8.4, z: 21.8, h: 5.8, flip: 0 },
     { x: 8.6, z: 21.8, h: 5.8, flip: 1 },
@@ -502,6 +525,7 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     const wLight = new THREE.PointLight('#ffbb54', 3.4, 11);
     wLight.position.set(c.x + (c.flip ? -1.2 : 1.2), cy + 1.8, c.z - 2.2);
     worldGroup.add(wLight);
+    hearthLights.push(wLight);
   }
 
   // Lantern posts lining village square to bridge path
@@ -514,11 +538,12 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     lp.position.set(lx, getTerrainHeight(lx, lz), lz);
     lp.rotation.y = ry;
     worldGroup.add(lp);
+    if (lp.userData.swing) swingLanterns.push(lp.userData.swing);
   }
 
   // Maître Alric NPC + bobbing golden quest crystal
   const elderEnt = createBillboardEntity(elderTex, 2.38, 1.0, {
-    sssStrength: 0.52, sssColor: '#ffd878', shadowRadius: 0.78,
+    sssStrength: 0.52, sssColor: '#ffd878', shadowRadius: 0.78, breath: 0.022,
   });
   elderEnt.group.position.set(ELDER_POS.x, getWalkHeight(ELDER_POS.x, ELDER_POS.z), ELDER_POS.z);
   worldGroup.add(elderEnt.group);
@@ -529,6 +554,33 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   );
   questMarker.position.set(ELDER_POS.x, elderEnt.group.position.y + 2.85, ELDER_POS.z);
   worldGroup.add(questMarker);
+
+  // Interactive Ancient Lore Stele at entrance to Ruines du Savoir
+  const steleY = getTerrainHeight(STELE_POS.x, STELE_POS.z);
+  const steleGroup = new THREE.Group();
+  steleGroup.position.set(STELE_POS.x, steleY, STELE_POS.z);
+  const steleBody = new THREE.Mesh(new THREE.BoxGeometry(0.86, 2.25, 0.42), pillarMat);
+  steleBody.position.y = 1.1;
+  const steleCap = new THREE.Mesh(new THREE.ConeGeometry(0.62, 0.5, 4), pillarMat);
+  steleCap.rotation.y = Math.PI * 0.25;
+  steleCap.position.y = 2.46;
+  const steleRuneMat = new THREE.MeshBasicMaterial({
+    color: '#5ef5eb', transparent: true, opacity: 0.86,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const steleRune = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), steleRuneMat);
+  steleRune.position.set(0, 1.55, 0.26);
+  const steleRingMat = new THREE.MeshBasicMaterial({
+    color: '#5ef5eb', transparent: true, opacity: 0.55, side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const steleRing = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.96, 28).rotateX(-Math.PI * 0.5), steleRingMat);
+  steleRing.position.y = 0.08;
+  steleGroup.add(steleBody, steleCap, steleRune, steleRing);
+  worldGroup.add(steleGroup);
+  const steleLight = new THREE.PointLight('#4ef5ea', 1.8, 7.0);
+  steleLight.position.set(STELE_POS.x, steleY + 1.65, STELE_POS.z + 0.5);
+  worldGroup.add(steleLight);
 
   // 6. Mossy river boulder clusters (painted rock-cluster.webp)
   const rockCoords = [
@@ -766,15 +818,58 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     trees.push(tEnt);
   });
 
-  // 13. Soft painterly grass tufts matching tex-grass-col olive/emerald/gold palette
+  // 13. Soft painterly grass tufts with interactive wind sway + player-rustle ShaderMaterial
   const GRASS_COUNT = 340;
   const gGeo = new THREE.PlaneGeometry(0.56, 0.44, 1, 1);
   gGeo.translate(0, 0.22, 0);
-  const gMat = new THREE.MeshBasicMaterial({
-    color: '#ffffff',
-    map: makeGrassTuftTex(),
-    alphaTest: 0.26,
+  const gMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: makeGrassTuftTex() },
+      uTime: { value: 0 },
+      uHeroPos: { value: new THREE.Vector3(0, 0, 25) },
+    },
     side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uHeroPos;
+      varying vec2 vUv;
+      varying vec3 vColor;
+      void main() {
+        vUv = uv;
+        #ifdef USE_INSTANCING_COLOR
+          vColor = instanceColor;
+        #else
+          vColor = vec3(1.0);
+        #endif
+        vec4 worldBase = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        vec3 pos = position;
+        float tip = uv.y * uv.y;
+        // Gentle meadow breeze wave
+        float wind = sin(uTime * 1.9 + worldBase.x * 0.55 + worldBase.z * 0.38) * 0.14;
+        pos.x += wind * tip;
+        // Interactive hero-rustle parting as Yoann/Romain sprint through grass
+        vec2 diff = worldBase.xz - uHeroPos.xz;
+        float d = length(diff);
+        if (d < 1.55 && d > 0.01) {
+          float push = (1.0 - d / 1.55) * 0.42 * tip;
+          vec2 dir = diff / d;
+          pos.x += dir.x * push;
+          pos.z += dir.y * push;
+        }
+        vec4 wp = modelMatrix * instanceMatrix * vec4(pos, 1.0);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      varying vec2 vUv;
+      varying vec3 vColor;
+      void main() {
+        vec4 tex = texture2D(uMap, vUv);
+        if (tex.a < 0.26) discard;
+        gl_FragColor = vec4(tex.rgb * vColor, tex.a);
+      }
+    `,
   });
   const grassInst = new THREE.InstancedMesh(gGeo, gMat, GRASS_COUNT);
   const dummy = new THREE.Object3D();
@@ -789,7 +884,7 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     if (Math.hypot(gx, gz + 21) < 9.8) continue;
     if (Math.hypot(gx, gz - 25.8) < 5.0) continue;
     if (Math.abs(gx) < 3.6 && gz > 14.0 && gz < 26.8) continue;
-    if (Math.abs(gx) < 8.6 && Math.abs(gz - 0.5) < 8.2) continue; // keep stone ruins courtyard clean
+    if (Math.abs(gx) < 8.6 && Math.abs(gz - 0.5) < 8.2) continue;
     const gy = getTerrainHeight(gx, gz);
     dummy.position.set(gx, gy - 0.04, gz);
     dummy.rotation.set(0, rnd() * Math.PI, 0);
@@ -797,7 +892,6 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     dummy.scale.set(sc, sc * (0.76 + rnd() * 0.34), sc);
     dummy.updateMatrix();
     grassInst.setMatrixAt(placed, dummy.matrix);
-    // Warm sunlit olive-lime matching tex-grass-col (never dark spiky pins!)
     cTmp.setHSL(0.20 + rnd() * 0.07, 0.32 + rnd() * 0.14, 0.64 + rnd() * 0.14);
     grassInst.setColorAt(placed, cTmp);
     placed++;
@@ -805,6 +899,31 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
   grassInst.instanceMatrix.needsUpdate = true;
   if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
   worldGroup.add(grassInst);
+
+  // 13b. 6 Fluttering Meadow Butterflies around Hameau de Levier & Pont de la Rivière
+  const butterflies = [];
+  const bfGeo = new THREE.PlaneGeometry(0.16, 0.14);
+  bfGeo.translate(0.08, 0, 0);
+  const bfSeeds = [
+    [-2.5, 22.8, '#fff7aa'], [3.6, 20.4, '#8ff7ff'], [-4.8, 16.5, '#ffe896'],
+    [4.4, 15.8, '#fff8dc'], [-1.2, 11.4, '#7cf7ea'], [2.8, 26.2, '#ffd8a8'],
+  ];
+  bfSeeds.forEach(([bx, bz, col], idx) => {
+    const grp = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({
+      color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.92,
+    });
+    const wingL = new THREE.Mesh(bfGeo, mat);
+    wingL.rotation.y = Math.PI;
+    const wingR = new THREE.Mesh(bfGeo, mat);
+    grp.add(wingL, wingR);
+    worldGroup.add(grp);
+    butterflies.push({
+      grp, wingL, wingR, cx: bx, cz: bz,
+      baseY: getTerrainHeight(bx, bz) + 1.35 + (idx % 3) * 0.4,
+      phase: idx * 1.37, rad: 1.4 + (idx % 2) * 0.85,
+    });
+  });
 
   // 14. Slashable Painted Flowering Bushes (real bush.webp sprite!)
   const bushes = [];
@@ -852,6 +971,7 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     worldGroup,
     elderPos: ELDER_POS,
     elderEnt,
+    stelePos: STELE_POS,
     shrinePos: SHRINE_POS,
     shrineEnt,
     shrineLight,
@@ -886,6 +1006,16 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
         orb.material.emissive.set(open ? '#d98a1c' : '#18a8a0');
       }
     },
+    setSanctuaryPurified(on) {
+      const pur = Boolean(on);
+      for (const orb of obeliskOrbs) {
+        orb.material.color.set(pur ? '#fff2a6' : '#46f5e6');
+        orb.material.emissive.set(pur ? '#ffb838' : '#18a8a0');
+        orb.material.emissiveIntensity = pur ? 2.1 : 0.85;
+      }
+      heroTree.mat.uniforms.uAuraColor.value.set('#ffe478');
+      heroTree.mat.uniforms.uAuraStrength.value = pur ? 0.58 : 0.0;
+    },
     setChestOpened(open) {
       this.chestOpened = Boolean(open);
       chestEnt.mat.uniforms.uOpacity.value = this.chestOpened ? 0.78 : 1.0;
@@ -909,8 +1039,39 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
       terrainMat.uniforms.uTime.value = t;
       riverMat.uniforms.uTime.value = t;
       barrierMat.uniforms.uTime.value = t;
+      gMat.uniforms.uTime.value = t;
+      if (heroPos) gMat.uniforms.uHeroPos.value.set(heroPos.x, heroPos.y, heroPos.z);
       for (const m of sssSprites) m.uniforms.uTime.value = t;
       for (const s of shafts) s.material.uniforms.uTime.value = t;
+
+      // Swinging lanterns, warm hearth flicker, and Ancient Lore Stele shimmer
+      for (let i = 0; i < swingLanterns.length; i++) {
+        swingLanterns[i].rotation.z = Math.sin(t * 1.65 + i * 1.3) * 0.09;
+        swingLanterns[i].rotation.x = Math.cos(t * 1.2 + i * 0.9) * 0.05;
+      }
+      for (let i = 0; i < hearthLights.length; i++) {
+        hearthLights[i].intensity = 3.2 + Math.sin(t * 4.3 + i * 2.1) * 0.45 + Math.cos(t * 7.8 + i) * 0.18;
+      }
+      steleRune.rotation.y = t * 1.6;
+      steleRune.position.y = 1.55 + Math.sin(t * 2.8) * 0.08;
+      steleRing.rotation.z = t * 0.85;
+      steleRingMat.opacity = 0.45 + Math.sin(t * 3.1) * 0.18;
+      steleLight.intensity = 1.7 + Math.sin(t * 2.6) * 0.45;
+
+      // Fluttering meadow butterflies
+      for (let i = 0; i < butterflies.length; i++) {
+        const bf = butterflies[i];
+        const a = t * 0.65 + bf.phase;
+        bf.grp.position.set(
+          bf.cx + Math.cos(a) * bf.rad,
+          bf.baseY + Math.sin(t * 2.3 + bf.phase) * 0.34,
+          bf.cz + Math.sin(a * 1.3) * bf.rad * 0.72
+        );
+        bf.grp.rotation.y = -a + Math.PI * 0.5;
+        const flap = Math.sin(t * 18.0 + bf.phase * 4.0) * 0.85;
+        bf.wingR.rotation.z = flap;
+        bf.wingL.rotation.z = -flap;
+      }
 
       // Bobbing quest crystal & obelisk orbs
       questMarker.position.y = elderEnt.group.position.y + 2.85 + Math.sin(t * 3.4) * 0.14;

@@ -4,7 +4,7 @@ import * as THREE from '../vendor/three.module.js';
 import { testHitboxPair } from '../engine/hitboxes.mjs';
 import { batchExp } from './se3.mjs';
 import { createBillboardEntity, loadSpriteTex } from './sprites.mjs';
-import { getWalkHeight, clampWorldPos } from './world.mjs';
+import { getWalkHeight, clampWorldPos, getSurfaceType } from './world.mjs';
 
 export const WEAPONS = [
   { id: 'sword', name: 'Lame Levier', range: 2.85, dmgMul: 1.0, arcColor: '#6ef7ff', icon: '⚔' },
@@ -28,7 +28,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
 
   // Party[0]: Yoann (Fondateur, melee + parry) — sprite faces RIGHT by default
   const heroEnt = createBillboardEntity(heroTex, 2.28, 1.0, {
-    sssStrength: 0.48, sssColor: '#ffd470', shadowRadius: 0.82,
+    sssStrength: 0.48, sssColor: '#ffd470', shadowRadius: 0.82, breath: 0.024,
   });
   entityGroup.add(heroEnt.group);
   const hero = {
@@ -42,8 +42,8 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     candy: 3, walnut: 2,
     stamina: 100, chargeT: 0, chargeTier: 0, charging: false,
     weaponIdx: 0, unlockedAll: false,
-    attackT: 0, dodgeT: 0, parryT: 0, parryCd: 0, invulnT: 0, flashT: 0,
-    hopY: 0, leanZ: 0, castT: 0, aiCd: 0,
+    attackT: 0, attackComboParity: 0, dodgeT: 0, parryT: 0, parryCd: 0, invulnT: 0, flashT: 0,
+    hopY: 0, leanZ: 0, shear: 0, castT: 0, aiCd: 0, stepAcc: 0, dashTrailAcc: 0,
     ent: heroEnt,
     hb: { type: 'capsule', halfHeight: 0.72, radius: 0.56 },
     lastReadyChime: true,
@@ -51,8 +51,22 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
 
   // Party[1]: Romain (COO & FDE, ranged arcane bolts + 3-bolt XENO burst) — sprite faces LEFT by default
   const mageEnt = createBillboardEntity(mageTex, 2.15, 1.0, {
-    sssStrength: 0.52, sssColor: '#69f7ea', shadowRadius: 0.76,
+    sssStrength: 0.52, sssColor: '#69f7ea', shadowRadius: 0.76, breath: 0.022,
   });
+  // 2 Orbiting glowing 3D XENO Arcane Orbs flanking Romain
+  const romainOrbitGroup = new THREE.Group();
+  romainOrbitGroup.position.y = 1.25;
+  const orbitOrbGeo = new THREE.OctahedronGeometry(0.16, 1);
+  const orbitOrbs = [0, 1].map((i) => {
+    const mat = new THREE.MeshBasicMaterial({
+      color: i === 0 ? '#5ef5eb' : '#ffe878', transparent: true, opacity: 0.92,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const m = new THREE.Mesh(orbitOrbGeo, mat);
+    romainOrbitGroup.add(m);
+    return m;
+  });
+  mageEnt.group.add(romainOrbitGroup);
   entityGroup.add(mageEnt.group);
   const mage = {
     id: 'romain',
@@ -62,8 +76,8 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     yaw: Math.PI, flip: 1,
     hp: 150, maxHp: 150, mp: 90, maxMp: 90,
     stamina: 100, chargeT: 0, chargeTier: 0, charging: false,
-    attackT: 0, dodgeT: 0, parryT: 0, parryCd: 0, invulnT: 0, flashT: 0,
-    hopY: 0, leanZ: 0, spellCd: 1.5, healCd: 0, castT: 0, aiCd: 0,
+    attackT: 0, attackComboParity: 0, dodgeT: 0, parryT: 0, parryCd: 0, invulnT: 0, flashT: 0,
+    hopY: 0, leanZ: 0, shear: 0, spellCd: 1.5, healCd: 0, castT: 0, aiCd: 0, stepAcc: 0, dashTrailAcc: 0,
     ent: mageEnt,
     hb: { type: 'capsule', halfHeight: 0.65, radius: 0.5 },
     lastReadyChime: true,
@@ -94,6 +108,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       sssStrength: isBoss ? 0.68 : isGolem ? 0.45 : 0.58,
       sssColor,
       shadowRadius: isBoss ? 2.45 : isGolem ? 1.15 : 0.52,
+      breath: isBoss ? 0.016 : isGolem ? 0.02 : 0.032,
     });
     const y = getWalkHeight(x, z);
     ent.group.position.set(x, y, z);
@@ -126,7 +141,30 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
   spawnEnemy('boss', 0, -23.0);
 
   const boss = enemies.find((e) => e.isBoss);
+  // Phase 2 Crimson-Emerald Storm Halo orbiting behind Vespera when enraged
+  const vesperaHalo = new THREE.Group();
+  vesperaHalo.position.set(0, 3.0, -0.35);
+  const vhOuter = new THREE.Mesh(
+    new THREE.TorusGeometry(2.65, 0.08, 8, 44),
+    new THREE.MeshBasicMaterial({
+      color: '#ff4d7a', transparent: true, opacity: 0.85,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    })
+  );
+  const vhInner = new THREE.Mesh(
+    new THREE.TorusGeometry(1.95, 0.055, 8, 36),
+    new THREE.MeshBasicMaterial({
+      color: '#5dffaa', transparent: true, opacity: 0.78,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    })
+  );
+  vhInner.rotation.x = 0.55;
+  vesperaHalo.add(vhOuter, vhInner);
+  vesperaHalo.visible = false;
+  boss.ent.group.add(vesperaHalo);
+
   const projectiles = [];
+  const pendingHazards = [];
   const batchTwists = new Float64Array(64 * 6);
   const batchPoses = new Float64Array(64 * 7);
 
@@ -155,6 +193,19 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
   let onMessage = () => {};
   let onVictory = () => {};
   let onBossEnter = () => {};
+  let onBossPhase2 = () => {};
+  let onOrbDestroyed = () => {};
+  let onChestOpened = () => {};
+  let onGameOver = () => {};
+
+  function clearProjectiles() {
+    while (projectiles.length) {
+      const pr = projectiles.pop();
+      entityGroup.remove(pr.mesh);
+      pr.mesh.geometry.dispose();
+      pr.mesh.material.dispose();
+    }
+  }
 
   function spawnCrystalOrbs() {
     const coords = [[-5.6, -21.0], [5.6, -21.0]];
@@ -288,6 +339,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     if (ld.parryT > 0) {
       // Perfect melee parry!
       audio.sfxParry();
+      audio.playVoice('yoannParry', 0.96);
       fx.parryRing(ld.x, ld.y, ld.z);
       ld.stamina = 100;
       ld.invulnT = 0.45;
@@ -306,14 +358,14 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     fx.screenShake(0.28, 0.16);
     fx.popup(new THREE.Vector3(ld.x, ld.y + 2.3, ld.z), `-${dmg}`, '#ff5d6c', camera, true);
     if (ld.hp <= 0) {
-      // Auto-swap to surviving companion before KO!
       const other = getFollower();
       if (other.hp > 0) {
         swapLeader(camera, true);
         onMessage(`${ld.name} blessé ! ${other.name} prend le relais.`);
       } else {
         gameOver = true;
-        onMessage('KO — Appuyez sur [R] pour recommencer');
+        onMessage('KO — Défaite du duo');
+        onGameOver();
       }
     }
   }
@@ -343,6 +395,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     ld.invulnT = Math.max(ld.invulnT, 0.18);
     audio.sfxSwing(1.2);
     fx.slashArc(ld, ld.yaw, '#fff19a', 0.92);
+    fx.parryShieldDome(ld.x, ld.y, ld.z);
     return true;
   }
 
@@ -356,8 +409,10 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       const isBurst = ld.chargeTier >= 1;
       const baseDmg = (24 + hero.lv * 6) * power;
       audio.sfxArcaneBolt();
-      if (isBurst) audio.playVoice('fire', 0.78);
-      // Aim toward nearest enemy in front or facing yaw
+      if (isBurst) {
+        audio.playVoice('fire', 0.78);
+        fx.castSigil(ld.x, ld.y, ld.z, '#ffe066');
+      }
       let aimA = ld.yaw;
       let bestD = 14;
       for (const en of enemies) {
@@ -377,15 +432,17 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       return;
     }
 
-    // Yoann: melee combo + charge Lv.1-3 + Chakram boomerang
+    // Yoann: melee combo + alternating slash arc + charge lunge shear + Chakram boomerang
     const wp = WEAPONS[hero.weaponIdx];
     const power = ld.stamina >= 99 ? (1.0 + ld.chargeTier * 0.72) : Math.max(0.28, ld.stamina / 100);
     const isCrit = ld.chargeTier >= 1 || ld.stamina >= 99;
     const baseDmg = (24 + hero.lv * 6) * wp.dmgMul * power;
+    ld.attackComboParity = 1 - ld.attackComboParity;
+    ld.shear = (ld.attackComboParity ? 1 : -1) * (0.28 + ld.chargeTier * 0.14);
 
     audio.sfxSwing(ld.chargeTier + 1);
     if (ld.chargeTier >= 1) audio.playVoice('slash', 0.9);
-    fx.slashArc(ld, ld.yaw, wp.arcColor, 0.98 + ld.chargeTier * 0.36);
+    fx.slashArc(ld, ld.yaw + (ld.attackComboParity ? 0.38 : -0.38), wp.arcColor, 0.98 + ld.chargeTier * 0.36);
 
     if (wp.ranged) {
       spawnProjectile(ld, ld.x + Math.sin(ld.yaw) * 11, ld.z + Math.cos(ld.yaw) * 11, wp.arcColor, 14.5, baseDmg * 0.85, true, 0.52, 0.85);
@@ -442,6 +499,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       orb.alive = false;
       orb.mesh.visible = false;
       fx.crystalNova(orb.x, orb.y - 0.8, orb.z, '#5ef5e8');
+      onOrbDestroyed();
       if (boss && boss.alive) {
         damageEnemy(boss, 95, camera, true);
         onMessage('Cristal détruit ! Vespera subit le contrecoup !');
@@ -498,6 +556,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       mage.hp = Math.min(mage.maxHp, mage.hp + amt);
       audio.playVoice('heal', 0.92);
       audio.sfxHeal();
+      fx.castSigil(mage.x, mage.y, mage.z, '#46f5e6');
       fx.healColumn(hero.x, hero.y, hero.z);
       fx.healColumn(mage.x, mage.y, mage.z);
       fx.popup(new THREE.Vector3(ld.x, ld.y + 2.6, ld.z), `+${amt} HP`, '#46f5e6', camera, true);
@@ -508,6 +567,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       mage.mp -= 12; mage.castT = 0.6;
       audio.playVoice('fire', 0.92);
       audio.sfxFire();
+      fx.castSigil(mage.x, mage.y, mage.z, '#ff7b38');
       fx.fireExplosion(tx, ty, tz, 3.8);
       for (const en of enemies) {
         if (!en.alive) continue;
@@ -519,6 +579,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       if (mage.mp < 14) { onMessage('PM insuffisants pour Cyclone (14 PM)'); return false; }
       mage.mp -= 14; mage.castT = 0.6;
       audio.sfxWind();
+      fx.castSigil(mage.x, mage.y, mage.z, '#45f08f');
       fx.windCyclone(tx, ty, tz);
       for (const en of enemies) {
         if (!en.alive) continue;
@@ -531,6 +592,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       mage.mp -= 20; mage.castT = 0.75;
       audio.playVoice('lucent', 0.95);
       audio.sfxLucent();
+      fx.castSigil(mage.x, mage.y, mage.z, '#ffe46b');
       fx.lucentBeam(tx, ty, tz);
       for (const en of enemies) {
         if (!en.alive) continue;
@@ -561,6 +623,16 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     // 1. Maître Alric NPC
     if (Math.hypot(ld.x - world.elderPos.x, ld.z - world.elderPos.z) < 3.4) {
       story.talkElder();
+      return true;
+    }
+    // 1b. Ancient Lore Stele
+    if (world.stelePos && Math.hypot(ld.x - world.stelePos.x, ld.z - world.stelePos.z) < 3.2) {
+      audio.sfxStele();
+      fx.burst([world.stelePos.x, getWalkHeight(world.stelePos.x, world.stelePos.z) + 1.5, world.stelePos.z], {
+        count: 26, direction: [0, 1, 0], spread: 0.85, speedMin: 1.4, speedMax: 3.6,
+        colorStart: [0.35, 1.0, 0.96], colorEnd: [1.0, 0.94, 0.52], sizeMin: 0.12, sizeMax: 0.24,
+      });
+      story.readLoreStele();
       return true;
     }
     // 2. Runic Seal Pillars
@@ -594,12 +666,15 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         colorStart: [1.0, 0.95, 0.4], colorEnd: [0.4, 1.0, 0.9], sizeMin: 0.16, sizeMax: 0.34,
       });
       onMessage('Coffre ouvert : +3 Bonbons, +3 Noix Fée, +250 G !');
+      onChestOpened();
       return true;
     }
     return false;
   }
 
   function teleportZone(zone) {
+    pendingHazards.length = 0;
+    clearProjectiles();
     if (zone === 'village' || zone === 'meadow') {
       hero.x = 0; hero.z = 25.0; mage.x = -2.1; mage.z = 25.6;
     } else if (zone === 'bridge') {
@@ -620,39 +695,95 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     mage.y = getWalkHeight(mage.x, mage.z);
   }
 
+  function reviveCheckpoint() {
+    gameOver = false;
+    pendingHazards.length = 0;
+    clearProjectiles();
+    fx.clearAll();
+    hero.hp = hero.maxHp; hero.mp = hero.maxMp; hero.stamina = 100; hero.chargeT = 0; hero.chargeTier = 0; hero.invulnT = 1.6;
+    mage.hp = mage.maxHp; mage.mp = mage.maxMp; mage.stamina = 100; mage.chargeT = 0; mage.chargeTier = 0; mage.invulnT = 1.6;
+    const ld = getLeader();
+    if (ld.z < -11.5 && boss && boss.alive) {
+      boss.hp = boss.maxHp;
+      boss.enraged = false;
+      vesperaHalo.visible = false;
+      clearCrystalOrbs();
+      hero.x = 0.5; hero.z = -15.8; mage.x = -2.5; mage.z = -15.8;
+      hero.y = getWalkHeight(hero.x, hero.z);
+      mage.y = getWalkHeight(mage.x, mage.z);
+    }
+    onMessage('Duo restauré ! En garde !');
+  }
+
   function restart() {
     leaderIdx = 0;
     combo = 0; maxCombo = 0; comboTimer = 0;
-    hero.hp = hero.maxHp; hero.mp = hero.maxMp; hero.stamina = 100; hero.chargeT = 0; hero.chargeTier = 0;
-    mage.hp = mage.maxHp; mage.mp = mage.maxMp; mage.stamina = 100; mage.chargeT = 0; mage.chargeTier = 0;
+    hero.lv = 1; hero.exp = 0; hero.expNext = 80; hero.gold = 0;
+    hero.candy = 3; hero.walnut = 2; hero.weaponIdx = 0; hero.unlockedAll = false;
+    hero.maxHp = 190; hero.hp = 190; hero.maxMp = 60; hero.mp = 60;
+    hero.stamina = 100; hero.chargeT = 0; hero.chargeTier = 0; hero.charging = false; hero.shear = 0;
+    mage.maxHp = 150; mage.hp = 150; mage.maxMp = 90; mage.mp = 90;
+    mage.stamina = 100; mage.chargeT = 0; mage.chargeTier = 0; mage.charging = false; mage.shear = 0;
     gameOver = false; victoryTriggered = false;
+    pendingHazards.length = 0;
+    clearProjectiles();
+    clearCrystalOrbs();
+    fx.clearAll();
+    vesperaHalo.visible = false;
     world.setSealActive(0, false);
     world.setSealActive(1, false);
     world.setBarrierOpen(false);
+    world.setSanctuaryPurified?.(false);
     world.setChestOpened(false);
-    clearCrystalOrbs();
     story.reset();
     audio.setTrack('sanctuary');
     teleportZone('village');
     for (const en of enemies) {
       en.alive = true; en.hp = en.maxHp; en.x = en.homeX; en.z = en.homeZ;
-      en.y = getWalkHeight(en.x, en.z); en.enraged = false; en.state = 'idle';
+      en.y = getWalkHeight(en.x, en.z); en.enraged = false; en.state = 'idle'; en.hitStun = 0; en.flashT = 0;
       en.ent.group.visible = true;
     }
   }
 
+  function getPromptInfo(isTouch = false) {
+    const ld = getLeader();
+    if (Math.hypot(ld.x - world.elderPos.x, ld.z - world.elderPos.z) < 3.4) {
+      return { label: isTouch ? 'Parler à Maître Alric' : '[E] Parler à Maître Alric', shortTag: 'ALRIC' };
+    }
+    if (world.stelePos && Math.hypot(ld.x - world.stelePos.x, ld.z - world.stelePos.z) < 3.2) {
+      return { label: isTouch ? 'Lire la Stèle des Anciens' : '[E] Lire la Stèle des Anciens', shortTag: 'STÈLE' };
+    }
+    for (let i = 0; i < world.seals.length; i++) {
+      const s = world.seals[i];
+      if (!s.active && Math.hypot(ld.x - s.x, ld.z - s.z) < 3.5) {
+        return { label: isTouch ? `Activer ${s.label}` : `[E] Activer ${s.label}`, shortTag: 'SCEAU' };
+      }
+    }
+    if (Math.hypot(ld.x - world.shrinePos.x, ld.z - world.shrinePos.z) < 3.6) {
+      return { label: isTouch ? 'Pierre Mana · Soigner 100%' : '[E] Pierre Mana · Soigner 100%', shortTag: 'SOIN' };
+    }
+    if (!world.chestOpened && Math.hypot(ld.x - world.chestPos.x, ld.z - world.chestPos.z) < 3.4) {
+      return { label: isTouch ? 'Ouvrir le coffre' : '[E] Ouvrir le coffre', shortTag: 'COFFRE' };
+    }
+    return null;
+  }
+
   return {
-    hero, mage, party, enemies, boss, projectiles, crystalOrbs,
+    hero, mage, party, enemies, boss, projectiles, crystalOrbs, pendingHazards,
     getLeader,
     getLeaderIdx: () => leaderIdx,
     getCombo: () => ({ combo, maxCombo, timer: comboTimer }),
     swapLeader,
     performParry,
     activateSeal: igniteSeal,
-    setCallbacks({ message, victory, bossEnter }) {
+    setCallbacks({ message, victory, bossEnter, bossPhase2, orbDestroyed, chestOpened, onGameOver: goCb }) {
       if (message) onMessage = message;
       if (victory) onVictory = victory;
       if (bossEnter) onBossEnter = bossEnter;
+      if (bossPhase2) onBossPhase2 = bossPhase2;
+      if (orbDestroyed) onOrbDestroyed = orbDestroyed;
+      if (chestOpened) onChestOpened = chestOpened;
+      if (goCb) onGameOver = goCb;
     },
     setSSS(on) {
       sssEnabled = Boolean(on);
@@ -666,22 +797,23 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
     },
     setHitboxes(on) { hitboxGroup.visible = Boolean(on); },
     isGameOver: () => gameOver,
+    setGameOverDemo() { gameOver = true; onGameOver(); },
     isVictory: () => victoryTriggered,
     teleportZone,
     performAttack,
     castSpell,
     interact,
+    reviveCheckpoint,
     restart,
-    getPrompt() {
+    queueTestHazard(radius = 3.5, delay = 0.55, dmg = 28) {
       const ld = getLeader();
-      if (Math.hypot(ld.x - world.elderPos.x, ld.z - world.elderPos.z) < 3.4) return '[E] Parler à Maître Alric';
-      for (let i = 0; i < world.seals.length; i++) {
-        const s = world.seals[i];
-        if (!s.active && Math.hypot(ld.x - s.x, ld.z - s.z) < 3.5) return `[E] Activer ${s.label}`;
-      }
-      if (Math.hypot(ld.x - world.shrinePos.x, ld.z - world.shrinePos.z) < 3.6) return '[E] Pierre Mana · Soigner 100%';
-      if (!world.chestOpened && Math.hypot(ld.x - world.chestPos.x, ld.z - world.chestPos.z) < 3.4) return '[E] Ouvrir le coffre';
-      return '';
+      pendingHazards.push({ t: delay, x: ld.x, y: ld.y, z: ld.z, radius, dmg, isGolem: false });
+      fx.dangerRing(ld.x, ld.y, ld.z, radius, delay, '#ff3355');
+    },
+    getPromptInfo,
+    getPrompt(isTouch = false) {
+      const info = getPromptInfo(isTouch);
+      return info ? info.label : '';
     },
     update(t, dt, moveX, moveZ, holdAtk, dodgePressed, parryPressed, camera, combatActive = true) {
       if (comboTimer > 0) {
@@ -727,12 +859,15 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         if (p.parryT > 0) p.parryT -= dt;
         if (p.parryCd > 0) p.parryCd -= dt;
         if (p.castT > 0) p.castT -= dt;
+        p.shear *= Math.pow(0.015, dt);
       }
 
       if (parryPressed && !gameOver) performParry();
 
       if (dodgePressed && ld.dodgeT <= 0 && !gameOver) {
         ld.dodgeT = 0.28;
+        ld.dashTrailAcc = 0;
+        ld.shear = (ld.flip ? -1 : 1) * 0.34;
         audio.sfxDodge();
         fx.burst([ld.x, ld.y + 0.3, ld.z], {
           count: 14, colorStart: ld.id === 'romain' ? [0.35, 0.98, 1.0] : [0.95, 0.95, 0.85],
@@ -740,11 +875,20 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         });
       }
 
-      // Leader movement
+      if (ld.dodgeT > 0) {
+        ld.dashTrailAcc += dt;
+        if (ld.dashTrailAcc >= 0.065) {
+          ld.dashTrailAcc = 0;
+          fx.dashAfterimage(ld.x, ld.y, ld.z, ld.id === 'romain' ? '#4af5e8' : '#ffe878');
+        }
+      }
+
+      // Leader movement + surface-aware footsteps & dust
       const baseSpeed = ld.id === 'romain' ? 8.1 : 7.6;
       const speed = ld.dodgeT > 0 ? 15.8 : ld.charging ? 3.8 : baseSpeed;
       const mLen = Math.hypot(moveX, moveZ);
-      if (!gameOver && mLen > 0.05) {
+      const isMoving = !gameOver && mLen > 0.05;
+      if (isMoving) {
         const nx = moveX / Math.max(1, mLen);
         const nz = moveZ / Math.max(1, mLen);
         const [cx, cz] = clampWorldPos(ld.x + nx * speed * dt, ld.z + nz * speed * dt, 0.65, barrierOpen);
@@ -755,9 +899,17 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         }
         ld.hopY = Math.abs(Math.sin(t * 13.0)) * 0.18;
         ld.leanZ = -nx * 0.09;
+        ld.stepAcc += dt;
+        if (ld.stepAcc >= (ld.dodgeT > 0 ? 0.12 : 0.28) && combatActive) {
+          ld.stepAcc = 0;
+          const surf = getSurfaceType(ld.x, ld.z);
+          fx.footDust(ld.x, ld.y, ld.z, surf);
+          audio.sfxStep(surf);
+        }
       } else {
         ld.hopY *= 0.78;
         ld.leanZ *= 0.82;
+        ld.stepAcc = 0.2;
       }
       ld.y = getWalkHeight(ld.x, ld.z);
 
@@ -810,6 +962,25 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         }
       }
 
+      // Tick deterministic dt-based pending AoE hazards (PAUSES cleanly during Ring Command & dialogue!)
+      if (combatActive && !gameOver) {
+        for (let i = pendingHazards.length - 1; i >= 0; i--) {
+          const hz = pendingHazards[i];
+          if (hz.owner && !hz.owner.alive) {
+            pendingHazards.splice(i, 1);
+            continue;
+          }
+          hz.t -= dt;
+          if (hz.t <= 0) {
+            if (hz.isGolem) fx.golemStompWave(hz.x, hz.y, hz.z);
+            else fx.fireExplosion(hz.x, hz.y, hz.z, Math.max(2.4, hz.radius * 0.85));
+            const cur = getLeader();
+            if (Math.hypot(cur.x - hz.x, cur.z - hz.z) < hz.radius) damageLeader(hz.dmg, camera);
+            pendingHazards.splice(i, 1);
+          }
+        }
+      }
+
       // Enemies & 2-phase Boss Vespera AI
       for (const en of enemies) {
         if (!en.alive) {
@@ -833,9 +1004,11 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         // Boss Phase 2 Enraged transition at < 55% HP!
         if (combatActive && en.isBoss && !en.enraged && en.hp < en.maxHp * 0.55) {
           en.enraged = true;
+          vesperaHalo.visible = true;
           fx.crystalNova(en.x, en.y, en.z, '#ff4d7a');
           spawnCrystalOrbs();
           onMessage('Phase 2 ! Vespera invoque des Cristaux — brisez-les !');
+          onBossPhase2();
         }
 
         if (combatActive && dist < aggroR && !gameOver) {
@@ -861,12 +1034,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
                 spots.forEach(([sx, sz]) => {
                   const sy = getWalkHeight(sx, sz);
                   fx.dangerRing(sx, sy, sz, 3.1, 0.72, '#ff3355');
-                  setTimeout(() => {
-                    if (!en.alive || gameOver) return;
-                    fx.fireExplosion(sx, sy, sz, 2.7);
-                    const cur = getLeader();
-                    if (Math.hypot(cur.x - sx, cur.z - sz) < 3.1) damageLeader(28, camera);
-                  }, 720);
+                  pendingHazards.push({ t: 0.72, x: sx, y: sy, z: sz, radius: 3.1, dmg: 28, isGolem: false, owner: en });
                 });
               }
             }
@@ -881,12 +1049,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
               if (en.type === 'golem') {
                 const sx = en.x, sz = en.z, sy = en.y;
                 fx.dangerRing(sx, sy, sz, 3.1, 0.65, '#ff5533');
-                setTimeout(() => {
-                  if (!en.alive || gameOver) return;
-                  fx.fireExplosion(sx, sy, sz, 2.4);
-                  const cur = getLeader();
-                  if (Math.hypot(cur.x - sx, cur.z - sz) < 3.1) damageLeader(20, camera);
-                }, 650);
+                pendingHazards.push({ t: 0.65, x: sx, y: sy, z: sz, radius: 3.1, dmg: 20, isGolem: true, owner: en });
               } else {
                 damageLeader(10, camera);
               }
@@ -911,12 +1074,29 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         en.y = getWalkHeight(en.x, en.z);
       }
 
-      // Animate floating Crystal Orbs
+      // Animate floating Crystal Orbs & Vespera Phase 2 Storm Halo
       for (const orb of crystalOrbs) {
         if (!orb.alive) continue;
         orb.mesh.rotation.y += dt * 2.4;
         orb.mesh.position.y = orb.y + Math.sin(t * 3.2 + orb.x) * 0.22;
       }
+      if (vesperaHalo.visible) {
+        vhOuter.rotation.z = t * 1.1;
+        vhInner.rotation.y = -t * 1.9;
+        vhInner.rotation.x = 0.55 + Math.sin(t * 2.2) * 0.25;
+      }
+
+      // Animate Romain's 2 orbiting 3D XENO Arcane Orbs
+      const orbSpin = mage.castT > 0 || mage.chargeTier > 0 ? 5.6 : 2.1;
+      const orbRad = mage.castT > 0 || mage.chargeTier > 0 ? 1.12 : 0.88;
+      romainOrbitGroup.rotation.y += dt * orbSpin;
+      orbitOrbs.forEach((o, i) => {
+        const a = i * Math.PI;
+        o.position.set(Math.cos(a) * orbRad, Math.sin(t * 3.4 + a) * 0.16, Math.sin(a) * orbRad);
+        o.rotation.y += dt * 3.5;
+        const sc = mage.castT > 0 || mage.chargeTier > 0 ? 1.38 : 1.0;
+        o.scale.setScalar(sc);
+      });
 
       // Projectiles update + Perfect Parry reflection + SE(3) hitbox checks
       for (let i = projectiles.length - 1; i >= 0; i--) {
@@ -950,7 +1130,6 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
           }
         } else if (testHitboxPair(pr.hb, pPose, ld.hb, [1, 0, 0, 0, ld.x, ld.y + 0.9, ld.z]).hit) {
           if (ld.parryT > 0) {
-            // Reflect enemy projectile back at 2.2x damage!
             pr.friendly = true;
             pr.vx = -pr.vx * 1.45;
             pr.vz = -pr.vz * 1.45;
@@ -961,6 +1140,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
             ld.invulnT = 0.35;
             story.addParry();
             audio.sfxParry();
+            audio.playVoice('yoannParry', 0.96);
             fx.parryRing(ld.x, ld.y, ld.z);
             fx.popup(new THREE.Vector3(ld.x, ld.y + 2.5, ld.z), 'PARRY!', '#fff19a', camera, true);
           } else {
@@ -977,7 +1157,6 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       }
 
       // Batched LOCAL SE(3) pose evaluation via certified vaektor.wasm
-      // (local rho=[0, hop, 0] + phi=[0, yaw, lean] prevents V(phi)*worldPos origin-orbit drift!)
       let count = 0;
       const pushLocalTwist = (hop, yaw, lean) => {
         const o = count * 6;
@@ -991,7 +1170,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       const aliveEnemies = enemies.filter((e) => e.alive);
       for (const en of aliveEnemies) {
         const hop = en.type === 'rabite' ? Math.abs(Math.sin(t * 5.2 + en.hopPhase)) * 0.26
-          : en.isBoss ? Math.sin(t * 2.6) * 0.16 : 0;
+          : en.isBoss ? Math.sin(t * 2.0) * 0.2 : 0;
         const yaw = camera ? Math.atan2(camera.position.x - en.x, camera.position.z - en.z) * 0.22 : 0;
         pushLocalTwist(hop, yaw, en.flashT > 0 ? 0.14 : 0);
       }
@@ -1003,8 +1182,13 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         ent.mesh.quaternion.set(batchPoses[p + 1], batchPoses[p + 2], batchPoses[p + 3], batchPoses[p]);
       };
       applyIdx(heroEnt, 0, hero.x, hero.y, hero.z);
+      const hRunSq = (leaderIdx === 0 && isMoving) ? Math.sin(t * 26.0) * 0.055 : 0;
+      const hAtkSq = hero.attackT > 0 ? 0.09 : 0;
       heroEnt.mat.uniforms.uTime.value = t;
       heroEnt.mat.uniforms.uFlip.value = hero.flip;
+      heroEnt.mat.uniforms.uSquash.value.set(1.0 + hRunSq + hAtkSq, 1.0 - hRunSq - hAtkSq * 0.65);
+      heroEnt.mat.uniforms.uShear.value = hero.shear;
+      heroEnt.mat.uniforms.uFloatY.value = hero.dodgeT > 0 ? 0.18 : 0.0;
       heroEnt.mat.uniforms.uFlash.value = hero.flashT > 0 ? 0.75 : 0;
       heroEnt.mat.uniforms.uAuraStrength.value = hero.parryT > 0 ? 0.95 : hero.chargeTier > 0 ? (0.45 + hero.chargeTier * 0.32) : hero.attackT > 0 ? 0.35 : 0;
       heroEnt.mat.uniforms.uAuraColor.value.set(
@@ -1012,8 +1196,12 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
       );
 
       applyIdx(mageEnt, 1, mage.x, mage.y, mage.z);
+      const mRunSq = (leaderIdx === 1 && isMoving) ? Math.sin(t * 26.0) * 0.045 : 0;
       mageEnt.mat.uniforms.uTime.value = t;
       mageEnt.mat.uniforms.uFlip.value = mage.flip;
+      mageEnt.mat.uniforms.uSquash.value.set(1.0 + mRunSq, 1.0 - mRunSq + (mage.castT > 0 ? 0.06 : 0));
+      mageEnt.mat.uniforms.uShear.value = mage.shear;
+      mageEnt.mat.uniforms.uFloatY.value = mage.castT > 0 ? 0.24 + Math.sin(t * 8.0) * 0.06 : 0.06 + Math.sin(t * 2.4) * 0.04;
       mageEnt.mat.uniforms.uFlash.value = mage.flashT > 0 ? 0.75 : 0;
       mageEnt.mat.uniforms.uAuraStrength.value = mage.castT > 0 || mage.chargeTier > 0 ? 0.75 : mage.parryT > 0 ? 0.9 : 0.0;
       mageEnt.mat.uniforms.uAuraColor.value.set(mage.chargeTier > 0 ? '#ffe44d' : '#46f5e6');
@@ -1022,9 +1210,23 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         applyIdx(en.ent, 2 + i, en.x, en.y, en.z);
         en.ent.mat.uniforms.uTime.value = t;
         en.ent.mat.uniforms.uFlip.value = en.flip;
+        if (en.type === 'rabite') {
+          const hopWave = Math.cos(t * 10.4 + en.hopPhase * 2.0);
+          en.ent.mat.uniforms.uSquash.value.set(1.0 + hopWave * 0.08, 1.0 - hopWave * 0.09);
+        } else if (en.isBoss) {
+          const wingBeat = Math.sin(t * (en.enraged ? 5.5 : 3.2)) * 0.045;
+          en.ent.mat.uniforms.uSquash.value.set(1.0 + wingBeat, 1.0 - wingBeat * 0.6);
+          en.ent.mat.uniforms.uFloatY.value = 0.22 + Math.sin(t * 2.0) * 0.16;
+          en.ent.mat.uniforms.uShear.value = Math.sin(t * 1.4) * 0.08;
+        } else {
+          // Golem heavy stomp squash on telegraph
+          const stomp = en.atkCd > 0 && en.atkCd < 0.45 ? 0.07 : 0;
+          en.ent.mat.uniforms.uSquash.value.set(1.0 + stomp, 1.0 - stomp);
+        }
         en.ent.mat.uniforms.uFlash.value = en.flashT > 0 ? 0.85 : 0;
-        en.ent.mat.uniforms.uAuraStrength.value = en.isBoss ? (en.enraged ? 0.78 : 0.28) : 0;
-        en.ent.mat.uniforms.uAuraColor.value.set(en.enraged ? '#ff4466' : '#66ffaa');
+        const bossTelegraph = en.isBoss && en.atkCd > 0 && en.atkCd < 0.5 ? 0.55 : 0;
+        en.ent.mat.uniforms.uAuraStrength.value = en.isBoss ? Math.max(en.enraged ? 0.78 : 0.28, bossTelegraph) : 0;
+        en.ent.mat.uniforms.uAuraColor.value.set(en.enraged ? '#ff4466' : bossTelegraph > 0 ? '#ffe078' : '#66ffaa');
       });
 
       if (hitboxGroup.visible) {

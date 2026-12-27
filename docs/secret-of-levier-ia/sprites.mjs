@@ -6,11 +6,27 @@ const SPRITE_VS = /* glsl */ `
   uniform float uSway;
   uniform float uTime;
   uniform float uSwayMask;
+  uniform vec2 uSquash;
+  uniform float uShear;
+  uniform float uBreath;
+  uniform float uFloatY;
   varying vec2 vUv;
   varying vec3 vWorldPos;
   void main() {
     vUv = vec2(uFlip > 0.5 ? (1.0 - uv.x) : uv.x, uv.y);
     vec3 pos = position;
+    // Foot-anchored squash & stretch + organic breathing + kinetic lunge shear
+    pos.x *= uSquash.x;
+    pos.y *= uSquash.y;
+    if (uBreath > 0.0001) {
+      float b = sin(uTime * 3.2 + modelMatrix[3].x * 0.7 + modelMatrix[3].z * 0.4) * uBreath;
+      pos.y *= (1.0 + b * uv.y);
+      pos.x *= (1.0 - b * 0.45 * uv.y);
+    }
+    if (abs(uShear) > 0.0001) {
+      pos.x += uShear * uv.y * 1.15;
+    }
+    pos.y += uFloatY;
     if (uSway > 0.001) {
       float h = clamp(uv.y - uSwayMask, 0.0, 1.0);
       pos.x += sin(uTime * 1.45 + modelMatrix[3].x * 0.4 + h * 2.2) * uSway * h * h;
@@ -96,6 +112,10 @@ export function createSssSpriteMaterial(tex, opts = {}) {
       uFlip: { value: opts.flip ? 1.0 : 0.0 },
       uSway: { value: opts.sway ?? 0.0 },
       uSwayMask: { value: opts.swayMask ?? 0.15 },
+      uSquash: { value: new THREE.Vector2(1.0, 1.0) },
+      uShear: { value: 0.0 },
+      uBreath: { value: opts.breath ?? 0.0 },
+      uFloatY: { value: 0.0 },
       uTime: { value: 0.0 },
       uSunDir: { value: new THREE.Vector3(0.55, 0.78, -0.4).normalize() },
       uSunColor: { value: new THREE.Color(opts.sunColor || '#ffe4b0') },

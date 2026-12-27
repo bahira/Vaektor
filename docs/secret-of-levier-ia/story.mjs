@@ -1,4 +1,5 @@
-// Chapter I narrative state machine: "L'Éveil du Sanctuaire" (4 acts, dialogues, seals, barrier, epilogue & Rank S/SS/SSS).
+// Chapter I narrative state machine: "L'Éveil du Sanctuaire"
+// 4 acts, JP-voiced dialogues, touch-aware control hints, Ancient Lore Stele, non-blocking banter whispers, & Rank S/SS/SSS.
 
 const PORTRAITS = {
   elder: './assets/levier-ia/portrait-elder.webp',
@@ -7,99 +8,160 @@ const PORTRAITS = {
   vespera: './assets/levier-ia/portrait-vespera.webp',
 };
 
-export const DIALOGUE_SCRIPTS = {
-  intro: [
-    {
-      speaker: 'Maître Alric',
-      role: 'Gardien du Hameau',
-      portrait: PORTRAITS.elder,
-      text: "Yoann, Romain… l'Arbre Levier-IA pâlit derrière les brumes du nord. La barrière du Sanctuaire est scellée depuis que Vespera s'en est emparée.",
-    },
-    {
-      speaker: 'Yoann',
-      role: 'Fondateur · Lame Levier',
-      portrait: PORTRAITS.yoann,
-      text: "Nous allons traverser le pont de la rivière et ranimer les deux Sceaux Runiques dans les Ruines du Savoir. Prêt, Romain ?",
-    },
-    {
-      speaker: 'Romain',
-      role: 'COO & FDE · Sceptre XENO',
-      portrait: PORTRAITS.romain,
-      text: "Systèmes prêts : bascule entre nous avec [C] (ou un portrait), pare les ondes avec [F], et lance le Ring Command avec [Q/Tab] !",
-    },
-  ],
-  seal0: [
-    {
-      speaker: 'Romain',
-      role: 'COO & FDE',
-      portrait: PORTRAITS.romain,
-      text: "Sceau de Souveraineté réactivé ! L'énergie de l'ouest afflue déjà vers le portail du Sanctuaire.",
-    },
-  ],
-  seal1: [
-    {
-      speaker: 'Yoann',
-      role: 'Fondateur',
-      portrait: PORTRAITS.yoann,
-      text: "Sceau d'IA Opérationnelle éveillé ! Aucune donnée ne quitte le sanctuaire — place à l'exécution.",
-    },
-  ],
-  barrierDown: [
-    {
-      speaker: 'Maître Alric',
-      role: 'Gardien du Hameau',
-      portrait: PORTRAITS.elder,
-      text: "Les deux sceaux résonnent à l'unisson ! La Barrière Arcanique vient de se briser. Entrez dans le Sanctuaire et affrontez Vespera !",
-    },
-  ],
-  bossIntro: [
-    {
-      speaker: 'Vespera',
-      role: 'Souveraine de l’Ombre',
-      portrait: PORTRAITS.vespera,
-      text: "Mortels ambitieux… Vous pensez réveiller un moteur souverain de onze kilo-octets contre mes légions de brume ?",
-    },
-    {
-      speaker: 'Yoann',
-      role: 'Fondateur',
-      portrait: PORTRAITS.yoann,
-      text: "Onze kilo-octets certifiés, zéro dépendance, zéro blabla. Romain, on ferme son processus !",
-    },
-    {
-      speaker: 'Romain',
-      role: 'COO & FDE',
-      portrait: PORTRAITS.romain,
-      text: "Compilations prêtes — à l'attaque !",
-    },
-  ],
-  epilogue: [
-    {
-      speaker: 'Vespera',
-      role: 'Souveraine apaisée',
-      portrait: PORTRAITS.vespera,
-      text: "Cette précision… cette discipline… L'Arbre Levier-IA est entre des mains dignes.",
-    },
-    {
-      speaker: 'Yoann',
-      role: 'Fondateur',
-      portrait: PORTRAITS.yoann,
-      text: "La vallée respire à nouveau. Chapitre I accompli, grâce à notre duo !",
-    },
-    {
-      speaker: 'Maître Alric',
-      role: 'Gardien du Hameau',
-      portrait: PORTRAITS.elder,
-      text: "Votre nom résonnera à travers tout le royaume. Puissent vos algorithmes rester rapides, sobres et souverains.",
-    },
-  ],
+export function getDialogueScripts(isTouch = false) {
+  return {
+    intro: [
+      {
+        speaker: 'Maître Alric',
+        role: 'Gardien du Hameau',
+        portrait: PORTRAITS.elder,
+        voice: 'alricIntro',
+        text: "Yoann, Romain… l'Arbre Levier-IA pâlit derrière les brumes du nord. La barrière du Sanctuaire est scellée depuis que Vespera s'en est emparée.",
+      },
+      {
+        speaker: 'Yoann',
+        role: 'Fondateur · Lame Levier',
+        portrait: PORTRAITS.yoann,
+        voice: 'yoannReady',
+        text: "Nous allons traverser le pont de la rivière et ranimer les deux Sceaux Runiques dans les Ruines du Savoir. Prêt, Romain ?",
+      },
+      {
+        speaker: 'Romain',
+        role: 'COO & FDE · Sceptre XENO',
+        portrait: PORTRAITS.romain,
+        voice: 'romainReady',
+        text: isTouch
+          ? "Systèmes prêts : touche un portrait pour alterner, PAR pour parer, et glisse le Ring 3D pour choisir ta magie !"
+          : "Systèmes prêts : bascule entre nous avec [C] (ou un portrait), pare les ondes avec [F], et fais tourner le Ring Command avec [Q/Tab] !",
+      },
+    ],
+    loreStele: [
+      {
+        speaker: 'Stèle des Anciens',
+        role: 'Chronique des Ruines',
+        portrait: PORTRAITS.elder,
+        text: "« Avant le voile d'ombre, l'Arbre Levier-IA offrait aux bâtisseurs un savoir sobre, libre et vérifiable. »",
+      },
+      {
+        speaker: 'Romain',
+        role: 'COO & FDE · Sceptre XENO',
+        portrait: PORTRAITS.romain,
+        text: "Les gravures vibrent encore… Vespera redoute notre précision. Éveillons les deux Sceaux Runiques pour briser sa barrière !",
+      },
+    ],
+    seal0: [
+      {
+        speaker: 'Romain',
+        role: 'COO & FDE',
+        portrait: PORTRAITS.romain,
+        voice: 'romainReady',
+        text: "Sceau de Souveraineté réactivé ! L'énergie de l'ouest afflue déjà vers le portail du Sanctuaire.",
+      },
+    ],
+    seal1: [
+      {
+        speaker: 'Yoann',
+        role: 'Fondateur',
+        portrait: PORTRAITS.yoann,
+        voice: 'yoannReady',
+        text: "Sceau d'IA Opérationnelle éveillé ! Aucune donnée ne quitte le sanctuaire — place à l'exécution.",
+      },
+    ],
+    barrierDown: [
+      {
+        speaker: 'Maître Alric',
+        role: 'Gardien du Hameau',
+        portrait: PORTRAITS.elder,
+        voice: 'sealAwaken',
+        text: "Les deux sceaux résonnent à l'unisson ! La Barrière Arcanique vient de se briser. Entrez dans le Sanctuaire et affrontez Vespera !",
+      },
+    ],
+    bossIntro: [
+      {
+        speaker: 'Vespera',
+        role: 'Souveraine de l’Ombre',
+        portrait: PORTRAITS.vespera,
+        voice: 'vesperaIntro',
+        text: "Mortels ambitieux… Vous pensez réveiller un moteur souverain de onze kilo-octets contre mes légions de brume ?",
+      },
+      {
+        speaker: 'Yoann',
+        role: 'Fondateur',
+        portrait: PORTRAITS.yoann,
+        text: "Onze kilo-octets certifiés, zéro dépendance, zéro blabla. Romain, on ferme son processus !",
+      },
+      {
+        speaker: 'Romain',
+        role: 'COO & FDE',
+        portrait: PORTRAITS.romain,
+        text: "Compilations prêtes — à l'attaque !",
+      },
+    ],
+    epilogue: [
+      {
+        speaker: 'Vespera',
+        role: 'Souveraine apaisée',
+        portrait: PORTRAITS.vespera,
+        voice: 'victoryEpilogue',
+        text: "Cette précision… cette discipline… L'Arbre Levier-IA est entre des mains dignes.",
+      },
+      {
+        speaker: 'Yoann',
+        role: 'Fondateur',
+        portrait: PORTRAITS.yoann,
+        text: "La vallée respire à nouveau. Chapitre I accompli, grâce à notre duo !",
+      },
+      {
+        speaker: 'Maître Alric',
+        role: 'Gardien du Hameau',
+        portrait: PORTRAITS.elder,
+        text: "Votre nom résonnera à travers tout le royaume. Puissent vos algorithmes rester rapides, sobres et souverains.",
+      },
+    ],
+  };
+}
+
+export const BANTER_BEATS = {
+  bridgeEnter: {
+    speaker: 'Yoann',
+    portrait: PORTRAITS.yoann,
+    text: "Le pont de la rivière ! Tiens-toi prêt, Romain, les créatures rôdent sur la rive.",
+  },
+  ruinsEnter: {
+    speaker: 'Romain',
+    portrait: PORTRAITS.romain,
+    text: "Voici les Ruines du Savoir. Repère la stèle lumineuse et les deux Sceaux Runiques !",
+    voice: 'romainReady',
+  },
+  chestLoot: {
+    speaker: 'Yoann',
+    portrait: PORTRAITS.yoann,
+    text: "Beau butin ! Bonbons et Noix Fée prêts dans le Ring 3D.",
+  },
+  bossPhase2: {
+    speaker: 'Vespera',
+    portrait: PORTRAITS.vespera,
+    voice: 'vesperaPhase2',
+    text: "Intéressant… Dévorez donc la tempête de mes Cristaux d'Ombre !",
+  },
+  orbBreak: {
+    speaker: 'Romain',
+    portrait: PORTRAITS.romain,
+    text: "Bien joué ! La résonance se retourne directement contre Vespera !",
+  },
 };
 
-export function createStoryManager(callbacks = {}) {
+export function createStoryManager(callbacks = {}, opts = {}) {
+  const isTouch = Boolean(opts.isTouch);
+  const scripts = getDialogueScripts(isTouch);
+  const bantersPlayed = new Set();
+
   const state = {
-    act: 1, // 1=village/bridge, 2=ruins seals, 3=boss sanctuary, 4=victory/epilogue
+    act: 1,
     seals: [false, false],
     barrierBroken: false,
     elderTalked: false,
+    steleRead: false,
     bossIntroPlayed: false,
     epiloguePlayed: false,
     introPlayed: false,
@@ -153,6 +215,15 @@ export function createStoryManager(callbacks = {}) {
     showNextLine();
   }
 
+  function triggerBanter(id) {
+    if (bantersPlayed.has(id)) return false;
+    const beat = BANTER_BEATS[id];
+    if (!beat) return false;
+    bantersPlayed.add(id);
+    if (callbacks.onBanter) callbacks.onBanter(beat, id);
+    return true;
+  }
+
   function activateSeal(index) {
     if (index < 0 || index > 1 || state.seals[index]) return false;
     state.seals[index] = true;
@@ -162,9 +233,9 @@ export function createStoryManager(callbacks = {}) {
       state.barrierBroken = true;
       state.act = 3;
       if (callbacks.onBarrierBreak) callbacks.onBarrierBreak();
-      pushDialogue(DIALOGUE_SCRIPTS.barrierDown);
+      pushDialogue(scripts.barrierDown);
     } else {
-      pushDialogue(index === 0 ? DIALOGUE_SCRIPTS.seal0 : DIALOGUE_SCRIPTS.seal1);
+      pushDialogue(index === 0 ? scripts.seal0 : scripts.seal1);
     }
     if (callbacks.onObjectiveChange) callbacks.onObjectiveChange(getObjective());
     return true;
@@ -185,17 +256,16 @@ export function createStoryManager(callbacks = {}) {
         text: state.elderTalked
           ? 'Activer les Sceaux Runiques (0/2)'
           : 'Traverser le pont · Sceaux (0/2)',
-        target: [-7.6, -2.8],
+        target: [-6.8, -3.2],
       };
     }
     if (!state.seals[0]) {
-      return { act: 'ACTE II', text: 'Activer le Sceau Souveraineté (1/2)', target: [-7.6, -2.8] };
+      return { act: 'ACTE II', text: 'Activer le Sceau Souveraineté (1/2)', target: [-6.8, -3.2] };
     }
-    return { act: 'ACTE II', text: 'Activer le Sceau IA Opérationnelle (1/2)', target: [7.6, -2.8] };
+    return { act: 'ACTE II', text: 'Activer le Sceau IA Opérationnelle (1/2)', target: [6.8, -3.2] };
   }
 
   function computeRank(maxCombo, lv) {
-    // Generous yet rewarding scoring so skillful runs reliably earn S / SS / SSS
     let score = 100;
     if (state.elapsed <= 140) score += 25;
     else if (state.elapsed <= 240) score += 12;
@@ -214,6 +284,7 @@ export function createStoryManager(callbacks = {}) {
     state.seals = [false, false];
     state.barrierBroken = false;
     state.elderTalked = false;
+    state.steleRead = false;
     state.bossIntroPlayed = false;
     state.epiloguePlayed = false;
     state.introPlayed = false;
@@ -225,6 +296,7 @@ export function createStoryManager(callbacks = {}) {
     state.elapsed = 0;
     state.damageTaken = 0;
     state.parries = 0;
+    bantersPlayed.clear();
     if (callbacks.onDialogueChange) callbacks.onDialogueChange(null, 0);
     if (callbacks.onObjectiveChange) callbacks.onObjectiveChange(getObjective());
   }
@@ -236,10 +308,14 @@ export function createStoryManager(callbacks = {}) {
       if (state.introPlayed) return;
       state.introPlayed = true;
       state.elderTalked = true;
-      pushDialogue(DIALOGUE_SCRIPTS.intro, () => {
+      pushDialogue(scripts.intro, () => {
         if (state.act === 1) state.act = 2;
         if (callbacks.onObjectiveChange) callbacks.onObjectiveChange(getObjective());
       });
+    },
+    readLoreStele() {
+      state.steleRead = true;
+      pushDialogue(scripts.loreStele);
     },
     talkElder() {
       state.elderTalked = true;
@@ -249,13 +325,16 @@ export function createStoryManager(callbacks = {}) {
             speaker: 'Maître Alric',
             role: 'Gardien du Hameau',
             portrait: PORTRAITS.elder,
+            voice: 'alricIntro',
             text: state.seals.some(Boolean)
               ? 'Encore un Sceau Runique à réveiller dans les Ruines au nord du pont ! Courage, jeunes pionniers.'
-              : 'Traversez le pont de bois puis approchez les deux obélisques runiques [E] pour briser la barrière du Sanctuaire.',
+              : isTouch
+                ? 'Traversez le pont de bois puis touchez ACT près des deux obélisques runiques pour briser la barrière du Sanctuaire.'
+                : 'Traversez le pont de bois puis approchez les deux obélisques runiques [E] pour briser la barrière du Sanctuaire.',
           },
         ]);
       } else {
-        pushDialogue(DIALOGUE_SCRIPTS.barrierDown);
+        pushDialogue(scripts.barrierDown);
       }
       if (callbacks.onObjectiveChange) callbacks.onObjectiveChange(getObjective());
     },
@@ -267,7 +346,7 @@ export function createStoryManager(callbacks = {}) {
       state.bossIntroPlayed = true;
       state.act = 3;
       if (callbacks.onObjectiveChange) callbacks.onObjectiveChange(getObjective());
-      pushDialogue(DIALOGUE_SCRIPTS.bossIntro, onAfter);
+      pushDialogue(scripts.bossIntro, onAfter);
     },
     triggerEpilogue(onAfter) {
       if (state.epiloguePlayed) {
@@ -277,8 +356,9 @@ export function createStoryManager(callbacks = {}) {
       state.epiloguePlayed = true;
       state.act = 4;
       if (callbacks.onObjectiveChange) callbacks.onObjectiveChange(getObjective());
-      pushDialogue(DIALOGUE_SCRIPTS.epilogue, onAfter);
+      pushDialogue(scripts.epilogue, onAfter);
     },
+    triggerBanter,
     activateSeal,
     isBarrierOpen: () => state.barrierBroken,
     isDialogueOpen: () => Boolean(state.currentLine),
@@ -298,7 +378,9 @@ export function createStoryManager(callbacks = {}) {
           state.charAcc -= step;
           const prev = state.charIdx;
           state.charIdx = Math.min(state.currentLine.text.length, state.charIdx + step);
-          if (audio && state.charIdx > prev && state.charIdx % 4 === 0) audio.sfxDialogueBlip();
+          if (audio && state.charIdx > prev && state.charIdx % 4 === 0 && !state.currentLine.voice) {
+            audio.sfxDialogueBlip();
+          }
           if (callbacks.onDialogueTick) {
             callbacks.onDialogueTick(
               state.currentLine.text.slice(0, state.charIdx),
