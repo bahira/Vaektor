@@ -84,3 +84,35 @@ export { encodeSeekableVKP1, seekVKP1Pose, diffTrajectories } from './trajectory
 export { createFractureField, stepFractureBodies, simulateFractureBurst } from './rigid-fracture.mjs';
 export { stepCrowdAgents, simulateCrowdFlow } from './crowd-traffic.mjs';
 
+export {
+  createMesh,
+  computeSmoothNormals,
+  computeTangents,
+  mergeMeshes,
+  subdivideMesh,
+  computeMeshBounds,
+  buildUVSphere,
+  buildTorus,
+  buildGrid,
+  buildCapsule,
+  buildBoxMesh,
+  parseOBJ,
+  exportOBJ,
+} from './mesh-ops.mjs';
+export { PBR_TEXTURE_KINDS, generatePBRTextureSet } from './procedural-textures.mjs';
+export { createSkeleton, evaluateRig, skinMeshDQS, sampleRigClip } from './skeletal-rig.mjs';
+export {
+  computeHitboxAABB,
+  testSphereSphere,
+  testCapsuleCapsule,
+  testSphereOBB,
+  testCapsuleOBB,
+  testOBBOBB,
+  testHitboxPair,
+  detectHitboxCollisions,
+  raycastHitbox,
+  resolvePointHitbox,
+} from './hitboxes.mjs';
+export { createClothGrid, stepCloth, recomputeClothNormals } from './cloth.mjs';
+export { createParticleSystem, emitParticleBurst, stepParticleSystem } from './particles.mjs';
+

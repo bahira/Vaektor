@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>VÆKTOR — Native 10-Subsystem Engine Lab (0-Three.js WebGL2)</title>
+<style>
+  :root {
+    --bg: #07090f;
+    --panel: rgba(9, 12, 20, 0.72);
+    --line: rgba(255, 255, 255, 0.14);
+    --text: #f3f5f8;
+    --muted: rgba(243, 245, 248, 0.62);
+    --crimson: #ff2d55;
+    --emerald: #00e599;
+    --gold: #ffcf5c;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; height: 100dvh; overflow: hidden;
+    background: var(--bg); color: var(--text); font-family: var(--mono);
+    -webkit-user-select: none; user-select: none;
+  }
+  #glCanvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+  .hud-top {
+    position: fixed; top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left));
+    right: calc(10px + env(safe-area-inset-right));
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; pointer-events: none; z-index: 10;
+  }
+  .brand-row { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
+  .back {
+    text-decoration: none; color: var(--text); font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
+    background: var(--panel); border: 1px solid var(--line); padding: 6px 10px; backdrop-filter: blur(10px);
+  }
+  .title-box {
+    background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--emerald);
+    padding: 5px 10px; backdrop-filter: blur(10px);
+  }
+  .title-sub { font-size: 9px; color: var(--emerald); letter-spacing: 0.14em; text-transform: uppercase; }
+  .title-main { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; }
+
+  .top-actions { display: flex; align-items: center; gap: 6px; pointer-events: auto; }
+  .icon-btn {
+    width: 32px; height: 32px; display: grid; place-items: center; cursor: pointer;
+    background: var(--panel); border: 1px solid var(--line); color: var(--text);
+    font-size: 14px; backdrop-filter: blur(10px);
+  }
+  .icon-btn.active { border-color: var(--emerald); color: var(--emerald); }
+
+  .telemetry {
+    position: fixed; top: calc(52px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
+    width: 218px; background: var(--panel); border: 1px solid var(--line);
+    padding: 8px 10px; backdrop-filter: blur(12px); z-index: 10;
+    font-size: 10px; line-height: 1.55;
+  }
+  .telemetry.collapsed { display: none; }
+  .t-row { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid rgba(255,255,255,0.06); padding: 1px 0; }
+  .t-row:last-child { border-bottom: 0; }
+  .t-k { color: var(--muted); }
+  .t-v { color: #fff; font-weight: 700; }
+  .t-v.em { color: var(--emerald); }
+  .t-v.cr { color: var(--crimson); }
+  .t-v.gd { color: var(--gold); }
+
+  .hud-bottom {
+    position: fixed; bottom: calc(10px + env(safe-area-inset-bottom));
+    left: calc(10px + env(safe-area-inset-left)); right: calc(10px + env(safe-area-inset-right));
+    display: flex; justify-content: center; z-index: 10; pointer-events: none;
+  }
+  .dock {
+    pointer-events: auto; display: flex; align-items: center; gap: 5px;
+    max-width: 100%; overflow-x: auto; scrollbar-width: none;
+    background: var(--panel); border: 1px solid var(--line); padding: 5px 8px;
+    backdrop-filter: blur(12px);
+  }
+  .dock::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: 0 0 auto; cursor: pointer; font-family: inherit; font-size: 10px; font-weight: 700;
+    letter-spacing: 0.06em; text-transform: uppercase;
+    padding: 5px 9px; border: 1px solid var(--line); background: rgba(255,255,255,0.04); color: var(--muted);
+  }
+  .chip.on { border-color: var(--emerald); color: #fff; background: rgba(0, 229, 153, 0.14); }
+  .chip.hot.on { border-color: var(--crimson); background: rgba(255, 45, 85, 0.18); }
+  select.chip { appearance: none; color: var(--gold); border-color: rgba(255, 207, 92, 0.45); background: rgba(14, 16, 26, 0.9); }
+
+  body.hud-hidden .title-box,
+  body.hud-hidden .back,
+  body.hud-hidden .telemetry,
+  body.hud-hidden .hud-bottom { display: none !important; }
+  body.hud-qa-hidden .hud-top,
+  body.hud-qa-hidden .telemetry,
+  body.hud-qa-hidden .hud-bottom { display: none !important; }
+
+  @media (max-width: 680px) {
+    .title-sub { display: none; }
+    .title-main { font-size: 11px; }
+    .telemetry { width: calc(100vw - 20px); max-width: 240px; }
+    .dock { gap: 3px; padding: 4px 5px; }
+    .chip { font-size: 8.5px; padding: 4px 6px; letter-spacing: 0.04em; }
+  }
+  @media (max-height: 460px) {
+    .title-sub { display: none; }
+    .title-box { padding: 4px 8px; }
+    .dock { padding: 4px 6px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="glCanvas"></canvas>
+
+<div class="hud-top">
+  <div class="brand-row">
+    <a class="back" href="index.html">← VÆKTOR</a>
+    <div class="title-box">
+      <div class="title-sub">0-Three.js Raw WebGL2 · 11 KB WASM</div>
+      <div class="title-main">10-Subsystem Native Engine Lab</div>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button id="btnInfo" class="icon-btn" type="button" title="Toggle Telemetry" aria-label="Toggle Telemetry">ⓘ</button>
+    <button id="btnHud" class="icon-btn" type="button" title="Hide/Show HUD" aria-label="Toggle HUD">👁</button>
+  </div>
+</div>
+
+<aside id="telemetry" class="telemetry">
+  <div class="t-row"><span class="t-k">WASM CORE</span><span class="t-v em">11 054 B · 0 IMP</span></div>
+  <div class="t-row"><span class="t-k">RIG / DQS</span><span class="t-v" id="telRig">10 BONES · GPU</span></div>
+  <div class="t-row"><span class="t-k">CLOTH XPBD</span><span class="t-v" id="telCloth">252 V · 0.0%</span></div>
+  <div class="t-row"><span class="t-k">HITBOXES</span><span class="t-v cr" id="telHits">0 COLL</span></div>
+  <div class="t-row"><span class="t-k">PARTICLES</span><span class="t-v gd" id="telParts">0</span></div>
+  <div class="t-row"><span class="t-k">DEPTH FX</span><span class="t-v em" id="telDepth">SSAO·FOG·DOF</span></div>
+  <div class="t-row"><span class="t-k">GRADE</span><span class="t-v" id="telGrade">CYBER-TOKYO</span></div>
+  <div class="t-row"><span class="t-k">SIM STEP</span><span class="t-v" id="telMs">0.0 ms</span></div>
+</aside>
+
+<div class="hud-bottom">
+  <div class="dock">
+    <button id="btnPlay" class="chip on" type="button">Pause</button>
+    <button id="btnFog" class="chip on" type="button">Vol Fog</button>
+    <button id="btnAo" class="chip on" type="button">SSAO</button>
+    <button id="btnDof" class="chip on" type="button">DoF</button>
+    <button id="btnCloth" class="chip on" type="button">Cloth</button>
+    <button id="btnHitbox" class="chip hot on" type="button">Hitboxes</button>
+    <select id="selGrade" class="chip" aria-label="Color Grading Preset">
+      <option value="cyber-tokyo" selected>Cyber Tokyo</option>
+      <option value="kodak-2383">Kodak 2383</option>
+      <option value="noir-gold">Noir Gold</option>
+      <option value="bleach-bypass">Bleach Bypass</option>
+      <option value="neutral">Neutral</option>
+    </select>
+  </div>
+</div>
+
+<script type="module" src="./vaektor-engine-lab.mjs"></script>
+</body>
+</html>

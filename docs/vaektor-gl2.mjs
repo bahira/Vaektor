@@ -55,6 +55,48 @@ export function mat4Mul(a, b, out = new Float32Array(16)) {
   return out;
 }
 
+export function mat4Invert(m, out = new Float32Array(16)) {
+  const m00 = m[0], m01 = m[1], m02 = m[2], m03 = m[3];
+  const m10 = m[4], m11 = m[5], m12 = m[6], m13 = m[7];
+  const m20 = m[8], m21 = m[9], m22 = m[10], m23 = m[11];
+  const m30 = m[12], m31 = m[13], m32 = m[14], m33 = m[15];
+
+  const b00 = m00 * m11 - m01 * m10;
+  const b01 = m00 * m12 - m02 * m10;
+  const b02 = m00 * m13 - m03 * m10;
+  const b03 = m01 * m12 - m02 * m11;
+  const b04 = m01 * m13 - m03 * m11;
+  const b05 = m02 * m13 - m03 * m12;
+  const b06 = m20 * m31 - m21 * m30;
+  const b07 = m20 * m32 - m22 * m30;
+  const b08 = m20 * m33 - m23 * m30;
+  const b09 = m21 * m32 - m22 * m31;
+  const b10 = m21 * m33 - m23 * m31;
+  const b11 = m22 * m33 - m23 * m32;
+
+  let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+  if (Math.abs(det) < 1e-12) return mat4Identity(out);
+  det = 1.0 / det;
+
+  out[0] = (m11 * b11 - m12 * b10 + m13 * b09) * det;
+  out[1] = (m02 * b10 - m01 * b11 - m03 * b09) * det;
+  out[2] = (m31 * b05 - m32 * b04 + m33 * b03) * det;
+  out[3] = (m22 * b04 - m21 * b05 - m23 * b03) * det;
+  out[4] = (m12 * b08 - m10 * b11 - m13 * b07) * det;
+  out[5] = (m00 * b11 - m02 * b08 + m03 * b07) * det;
+  out[6] = (m32 * b02 - m30 * b05 - m33 * b01) * det;
+  out[7] = (m20 * b05 - m22 * b02 + m23 * b01) * det;
+  out[8] = (m10 * b10 - m11 * b08 + m13 * b06) * det;
+  out[9] = (m01 * b08 - m00 * b10 - m03 * b06) * det;
+  out[10] = (m30 * b04 - m31 * b02 + m33 * b00) * det;
+  out[11] = (m21 * b02 - m20 * b04 - m23 * b00) * det;
+  out[12] = (m11 * b07 - m10 * b09 - m12 * b06) * det;
+  out[13] = (m00 * b09 - m01 * b07 + m02 * b06) * det;
+  out[14] = (m31 * b01 - m30 * b03 - m32 * b00) * det;
+  out[15] = (m20 * b03 - m21 * b01 + m22 * b00) * det;
+  return out;
+}
+
 export function compileProgram(gl, vsSrc, fsSrc) {
   const mk = (type, src) => {
     const sh = gl.createShader(type);
@@ -93,6 +135,8 @@ export function createOrbitCamera(canvas, opts = {}) {
   const view = new Float32Array(16);
   const proj = new Float32Array(16);
   const viewProj = new Float32Array(16);
+  const invProj = new Float32Array(16);
+  const invViewProj = new Float32Array(16);
   const up = [0, 1, 0];
   const fov = opts.fov ?? (44 * Math.PI) / 180;
   const near = opts.near ?? 0.1;
@@ -183,6 +227,8 @@ export function createOrbitCamera(canvas, opts = {}) {
     mat4Perspective(effFov, safeAspect, near, far, proj);
     mat4LookAt(eye, target, up, view);
     mat4Mul(proj, view, viewProj);
+    mat4Invert(proj, invProj);
+    mat4Invert(viewProj, invViewProj);
     return viewProj;
   }
 
@@ -202,7 +248,7 @@ export function createOrbitCamera(canvas, opts = {}) {
     canvas.removeEventListener('wheel', onWheel);
   }
 
-  return { eye, view, proj, viewProj, target, update, setView, get userDragged() { return userDragged; }, resetDrag: () => { userDragged = false; }, dispose };
+  return { eye, view, proj, viewProj, invProj, invViewProj, near, far, target, update, setView, get userDragged() { return userDragged; }, resetDrag: () => { userDragged = false; }, dispose };
 }
 
 export function createGL2(canvas, opts = {}) {
@@ -244,15 +290,24 @@ const FULLSCREEN_VS = `#version 300 es
   }
 `;
 
+export const COLOR_GRADE_PRESETS = Object.freeze({
+  neutral: { exposure: 1.05, contrast: 1.0, saturation: 1.0, temperature: 0.0, tint: 0.0, lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1], vignette: 0.28, ca: 0.0022 },
+  'cyber-tokyo': { exposure: 1.12, contrast: 1.10, saturation: 1.22, temperature: -0.06, tint: 0.04, lift: [-0.012, 0.002, 0.024], gamma: [1.0, 0.98, 1.04], gain: [1.08, 0.98, 1.06], vignette: 0.34, ca: 0.0032 },
+  'kodak-2383': { exposure: 1.08, contrast: 1.14, saturation: 1.08, temperature: 0.09, tint: -0.02, lift: [0.006, 0.010, 0.018], gamma: [1.02, 1.0, 0.96], gain: [1.08, 1.02, 0.90], vignette: 0.32, ca: 0.0018 },
+  'noir-gold': { exposure: 1.10, contrast: 1.22, saturation: 0.42, temperature: 0.14, tint: 0.0, lift: [0.0, -0.004, 0.002], gamma: [1.03, 1.0, 0.94], gain: [1.14, 1.03, 0.84], vignette: 0.44, ca: 0.0015 },
+  'bleach-bypass': { exposure: 1.04, contrast: 1.28, saturation: 0.56, temperature: -0.04, tint: 0.02, lift: [0.008, 0.010, 0.012], gamma: [0.96, 0.97, 0.99], gain: [1.06, 1.06, 1.04], vignette: 0.36, ca: 0.0026 },
+});
+
 // ---------------------------------------------------------------------------
-// 4× MSAA Linear HDR Bloom + ACES Filmic + Vignette + Dither Pipeline
+// 4× MSAA Linear HDR Bloom + SSAO + Volumetric Fog + Bokeh DoF + Color Grading
 // ---------------------------------------------------------------------------
 export function createPostFX(gl, opts = {}) {
   const hasFloat = Boolean(gl.getExtension('EXT_color_buffer_float'));
   const intFmt = hasFloat ? gl.RGBA16F : gl.RGBA8;
   const texType = hasFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+  const depthEffects = Boolean(opts.depthEffects);
   const maxSamples = gl.getParameter(gl.MAX_SAMPLES) || 0;
-  const samples = opts.samples === 0 ? 0 : Math.min(opts.samples ?? 4, maxSamples);
+  let samples = opts.samples === 0 ? 0 : Math.min(opts.samples ?? 4, maxSamples);
 
   const brightProg = compileProgram(gl, FULLSCREEN_VS, `#version 300 es
     precision highp float;
@@ -287,6 +342,210 @@ export function createPostFX(gl, opts = {}) {
     }
   `);
 
+  // Optional Pass A: Half-Res Depth-Reconstructed SSAO (12-tap Vogel hemisphere + range check)
+  const aoProg = depthEffects ? compileProgram(gl, FULLSCREEN_VS, `#version 300 es
+    precision highp float;
+    in vec2 vUv;
+    uniform sampler2D uDepth;
+    uniform mat4 uProj;
+    uniform mat4 uInvProj;
+    uniform float uRadius;
+    uniform float uBias;
+    uniform float uIntensity;
+    out vec4 fragColor;
+    vec3 viewPosFromDepth(vec2 uv, float d) {
+      vec4 clip = vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+      vec4 vp = uInvProj * clip;
+      return vp.xyz / max(vp.w, 1e-5);
+    }
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+    void main() {
+      float d = texture(uDepth, vUv).r;
+      if (d >= 0.9999) { fragColor = vec4(1.0); return; }
+      vec3 P = viewPosFromDepth(vUv, d);
+      vec3 N = normalize(cross(dFdx(P), dFdy(P)));
+      if (!all(equal(N, N)) || length(N) < 0.1) N = vec3(0.0, 0.0, 1.0);
+      float rot = hash12(gl_FragCoord.xy) * 6.2831853;
+      float occ = 0.0;
+      const int TAPS = 12;
+      for (int i = 0; i < TAPS; i++) {
+        float fi = float(i) + 0.5;
+        float r = sqrt(fi / float(TAPS));
+        float th = fi * 2.3999632 + rot;
+        float h = 0.25 + 0.75 * fract(fi * 0.618034);
+        vec3 dir = vec3(cos(th) * r, sin(th) * r, h);
+        if (dot(dir, N) < 0.0) dir = -dir;
+        vec3 sampleP = P + normalize(dir) * (uRadius * (0.28 + 0.72 * r));
+        vec4 clip = uProj * vec4(sampleP, 1.0);
+        vec2 suv = (clip.xy / max(clip.w, 1e-5)) * 0.5 + 0.5;
+        if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
+        float sd = texture(uDepth, suv).r;
+        vec3 sp = viewPosFromDepth(suv, sd);
+        float range = smoothstep(0.0, 1.0, uRadius / (abs(P.z - sp.z) + 1e-4));
+        occ += (sp.z >= sampleP.z + uBias ? 1.0 : 0.0) * range;
+      }
+      float ao = clamp(1.0 - (occ / float(TAPS)) * uIntensity, 0.12, 1.0);
+      fragColor = vec4(ao, ao, ao, 1.0);
+    }
+  `) : null;
+
+  const aoBlurProg = depthEffects ? compileProgram(gl, FULLSCREEN_VS, `#version 300 es
+    precision highp float;
+    in vec2 vUv;
+    uniform sampler2D uAo;
+    uniform sampler2D uDepth;
+    uniform vec2 uDir;
+    out vec4 fragColor;
+    void main() {
+      float cd = texture(uDepth, vUv).r;
+      float sum = texture(uAo, vUv).r * 0.25;
+      float wsum = 0.25;
+      for (int i = -2; i <= 2; i++) {
+        if (i == 0) continue;
+        vec2 uv = vUv + uDir * float(i) * 1.4;
+        float sd = texture(uDepth, uv).r;
+        float w = exp(-abs(sd - cd) * 420.0) * (abs(i) == 1 ? 0.22 : 0.12);
+        sum += texture(uAo, uv).r * w;
+        wsum += w;
+      }
+      float ao = sum / max(wsum, 1e-4);
+      fragColor = vec4(ao, ao, ao, 1.0);
+    }
+  `) : null;
+
+  // Optional Pass B: World-Space Volumetric Height Fog + 16-Step Animated Light-Shaft Raymarch
+  const volFogProg = depthEffects ? compileProgram(gl, FULLSCREEN_VS, `#version 300 es
+    precision highp float;
+    in vec2 vUv;
+    uniform sampler2D uScene;
+    uniform sampler2D uDepth;
+    uniform sampler2D uAo;
+    uniform mat4 uInvViewProj;
+    uniform vec3 uCamPos;
+    uniform vec3 uLightPos;
+    uniform vec3 uLightCol;
+    uniform vec3 uFogCol;
+    uniform float uDensity;
+    uniform float uHeightFalloff;
+    uniform float uBaseHeight;
+    uniform float uShafts;
+    uniform float uScatterG;
+    uniform float uTime;
+    uniform float uAoEnable;
+    uniform float uFogEnable;
+    out vec4 fragColor;
+
+    float hash(vec3 p) {
+      p = fract(p * 0.3183099 + 0.1);
+      p *= 17.0;
+      return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+    }
+    float noise3(vec3 x) {
+      vec3 i = floor(x), f = fract(x);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+        mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
+        f.z
+      );
+    }
+    void main() {
+      vec3 col = texture(uScene, vUv).rgb;
+      float d = texture(uDepth, vUv).r;
+      if (uAoEnable > 0.5 && d < 0.9999) {
+        col *= texture(uAo, vUv).r;
+      }
+      if (uFogEnable > 0.5) {
+        vec4 wp = uInvViewProj * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+        vec3 worldPos = wp.xyz / max(wp.w, 1e-5);
+        vec3 ray = worldPos - uCamPos;
+        float dist = min(length(ray), d >= 0.9999 ? 42.0 : 48.0);
+        vec3 rDir = ray / max(length(ray), 1e-5);
+
+        float optical = 0.0;
+        vec3 inScatter = vec3(0.0);
+        float dither = hash(vec3(gl_FragCoord.xy, fract(uTime)));
+        const int STEPS = 14;
+        float stepLen = dist / float(STEPS);
+        for (int i = 0; i < STEPS; i++) {
+          float t = (float(i) + dither) * stepLen;
+          vec3 p = uCamPos + rDir * t;
+          float hDens = exp(-max(0.0, p.y - uBaseHeight) * uHeightFalloff);
+          float mist = 0.55 + 0.45 * noise3(p * 0.24 + vec3(uTime * 0.08, -uTime * 0.04, uTime * 0.06));
+          float rho = uDensity * hDens * mist;
+          optical += rho * stepLen;
+
+          if (uShafts > 0.01) {
+            vec3 toL = uLightPos - p;
+            float lDist2 = max(dot(toL, toL), 1.0);
+            vec3 lDir = toL * inversesqrt(lDist2);
+            float cosTh = dot(rDir, lDir);
+            float g2 = uScatterG * uScatterG;
+            float hg = (1.0 - g2) / max(4.0 * 3.14159 * pow(1.0 + g2 - 2.0 * uScatterG * cosTh, 1.5), 1e-3);
+            inScatter += uLightCol * (hg * (10.0 / lDist2) * rho * stepLen * uShafts);
+          }
+        }
+        float trans = exp(-optical);
+        col = col * trans + uFogCol * (1.0 - trans) + inScatter * (0.45 + 0.55 * (1.0 - trans));
+      }
+      fragColor = vec4(max(col, vec3(0.0)), 1.0);
+    }
+  `) : null;
+
+  // Optional Pass C: Circle-of-Confusion Bokeh Depth of Field (12-tap Golden-Angle Poisson disc)
+  const dofProg = depthEffects ? compileProgram(gl, FULLSCREEN_VS, `#version 300 es
+    precision highp float;
+    in vec2 vUv;
+    uniform sampler2D uTex;
+    uniform sampler2D uDepth;
+    uniform vec2 uTexel;
+    uniform float uNear;
+    uniform float uFar;
+    uniform float uFocusDist;
+    uniform float uAperture;
+    uniform float uMaxBlur;
+    out vec4 fragColor;
+    float linDepth(float d) {
+      float z = d * 2.0 - 1.0;
+      return (2.0 * uNear * uFar) / max(uFar + uNear - z * (uFar - uNear), 1e-4);
+    }
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+    void main() {
+      vec3 center = texture(uTex, vUv).rgb;
+      float cd = linDepth(texture(uDepth, vUv).r);
+      float coc = clamp((abs(cd - uFocusDist) / max(uFocusDist, 0.5)) * uAperture, 0.0, uMaxBlur);
+      if (coc < 0.08) { fragColor = vec4(center, 1.0); return; }
+      float rot = hash12(gl_FragCoord.xy) * 6.2831853;
+      vec3 acc = center;
+      float wsum = 1.0;
+      const int TAPS = 12;
+      for (int i = 0; i < TAPS; i++) {
+        float fi = float(i) + 0.5;
+        float r = sqrt(fi / float(TAPS)) * coc * 2.1;
+        float a = fi * 2.3999632 + rot;
+        vec2 uv = vUv + vec2(cos(a), sin(a)) * uTexel * r;
+        float sd = linDepth(texture(uDepth, uv).r);
+        float scoc = clamp((abs(sd - uFocusDist) / max(uFocusDist, 0.5)) * uAperture, 0.0, uMaxBlur);
+        float w = (sd < cd - 0.15) ? (scoc / max(coc, 1e-3)) : 1.0;
+        vec3 sc = texture(uTex, uv).rgb;
+        float luma = dot(sc, vec3(0.2126, 0.7152, 0.0722));
+        w *= (1.0 + smoothstep(0.95, 2.5, luma) * 0.45);
+        acc += sc * w;
+        wsum += w;
+      }
+      fragColor = vec4(acc / max(wsum, 1e-4), 1.0);
+    }
+  `) : null;
+
+  // Pass D: ACES Filmic + Full Lift/Gamma/Gain + Temp/Tint + Sat/Contrast + Vignette + CA + sRGB + Dither
   const compProg = compileProgram(gl, FULLSCREEN_VS, `#version 300 es
     precision highp float;
     in vec2 vUv;
@@ -298,6 +557,13 @@ export function createPostFX(gl, opts = {}) {
     uniform float uWideAmt;
     uniform float uVigAmt;
     uniform float uCaAmt;
+    uniform float uContrast;
+    uniform float uSaturation;
+    uniform float uTemp;
+    uniform float uTint;
+    uniform vec3 uLift;
+    uniform vec3 uGamma;
+    uniform vec3 uGain;
     out vec4 fragColor;
     vec3 aces(vec3 x) {
       return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
@@ -320,34 +586,53 @@ export function createPostFX(gl, opts = {}) {
       vec3 b2 = texture(uBloomWide, vUv).rgb;
       vec3 col = max(sceneCol, vec3(0.0)) + b1 * uTightAmt + b2 * uWideAmt;
       col *= uExposure;
-      // Subtle lens vignette
+      // White balance (temperature & tint)
+      col *= vec3(1.0 + uTemp, 1.0 + uTint, 1.0 - uTemp);
       col *= 1.0 - smoothstep(0.18, 0.72, r2) * uVigAmt;
       col = aces(col);
+      // ASC-CDL / Lift-Gamma-Gain grading in display-referred [0,1]
+      col = clamp(col * uGain + uLift * (1.0 - col), 0.0, 1.0);
+      col = pow(max(col, vec3(1e-5)), 1.0 / max(uGamma, vec3(0.1)));
+      // Contrast around mid-grey 0.5 + perceptual saturation
+      col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 1.0);
+      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = clamp(mix(vec3(luma), col, uSaturation), 0.0, 1.0);
       col = pow(col, vec3(1.0 / 2.2));
-      // Subtle anti-banding dither for deep space gradients
       col += (hash12(gl_FragCoord.xy) - 0.5) * (1.0 / 255.0);
       fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
   `);
 
   const quadVao = gl.createVertexArray();
-  const uBrightTex = gl.getUniformLocation(brightProg, 'uTex');
-  const uThreshold = gl.getUniformLocation(brightProg, 'uThreshold');
-  const uKnee = gl.getUniformLocation(brightProg, 'uKnee');
-  const uBlurTex = gl.getUniformLocation(blurProg, 'uTex');
-  const uBlurDir = gl.getUniformLocation(blurProg, 'uDir');
-  const uScene = gl.getUniformLocation(compProg, 'uScene');
-  const uBloomTight = gl.getUniformLocation(compProg, 'uBloomTight');
-  const uBloomWide = gl.getUniformLocation(compProg, 'uBloomWide');
-  const uExposure = gl.getUniformLocation(compProg, 'uExposure');
-  const uTightAmt = gl.getUniformLocation(compProg, 'uTightAmt');
-  const uWideAmt = gl.getUniformLocation(compProg, 'uWideAmt');
-  const uVigAmt = gl.getUniformLocation(compProg, 'uVigAmt');
-  const uCaAmt = gl.getUniformLocation(compProg, 'uCaAmt');
+  const U = (p, n) => p ? gl.getUniformLocation(p, n) : null;
+
+  const uBrightTex = U(brightProg, 'uTex'), uThreshold = U(brightProg, 'uThreshold'), uKnee = U(brightProg, 'uKnee');
+  const uBlurTex = U(blurProg, 'uTex'), uBlurDir = U(blurProg, 'uDir');
+  const uAoDepth = U(aoProg, 'uDepth'), uAoProj = U(aoProg, 'uProj'), uAoInvProj = U(aoProg, 'uInvProj');
+  const uAoRadius = U(aoProg, 'uRadius'), uAoBias = U(aoProg, 'uBias'), uAoIntensity = U(aoProg, 'uIntensity');
+  const uAoBTex = U(aoBlurProg, 'uAo'), uAoBDepth = U(aoBlurProg, 'uDepth'), uAoBDir = U(aoBlurProg, 'uDir');
+  const uFogScene = U(volFogProg, 'uScene'), uFogDepth = U(volFogProg, 'uDepth'), uFogAo = U(volFogProg, 'uAo');
+  const uFogInvVP = U(volFogProg, 'uInvViewProj'), uFogCam = U(volFogProg, 'uCamPos');
+  const uFogLPos = U(volFogProg, 'uLightPos'), uFogLCol = U(volFogProg, 'uLightCol'), uFogCol = U(volFogProg, 'uFogCol');
+  const uFogDens = U(volFogProg, 'uDensity'), uFogFall = U(volFogProg, 'uHeightFalloff'), uFogBaseH = U(volFogProg, 'uBaseHeight');
+  const uFogShafts = U(volFogProg, 'uShafts'), uFogG = U(volFogProg, 'uScatterG'), uFogTime = U(volFogProg, 'uTime');
+  const uFogAoEn = U(volFogProg, 'uAoEnable'), uFogEn = U(volFogProg, 'uFogEnable');
+  const uDofTex = U(dofProg, 'uTex'), uDofDepth = U(dofProg, 'uDepth'), uDofTexel = U(dofProg, 'uTexel');
+  const uDofNear = U(dofProg, 'uNear'), uDofFar = U(dofProg, 'uFar');
+  const uDofFocus = U(dofProg, 'uFocusDist'), uDofAper = U(dofProg, 'uAperture'), uDofMax = U(dofProg, 'uMaxBlur');
+
+  const uScene = U(compProg, 'uScene'), uBloomTight = U(compProg, 'uBloomTight'), uBloomWide = U(compProg, 'uBloomWide');
+  const uExposure = U(compProg, 'uExposure'), uTightAmt = U(compProg, 'uTightAmt'), uWideAmt = U(compProg, 'uWideAmt');
+  const uVigAmt = U(compProg, 'uVigAmt'), uCaAmt = U(compProg, 'uCaAmt');
+  const uContrast = U(compProg, 'uContrast'), uSaturation = U(compProg, 'uSaturation');
+  const uTemp = U(compProg, 'uTemp'), uTint = U(compProg, 'uTint');
+  const uLift = U(compProg, 'uLift'), uGamma = U(compProg, 'uGamma'), uGain = U(compProg, 'uGain');
 
   let curW = 0, curH = 0;
   let msFbo = null, msColorRb = null, msDepthRb = null;
-  let sceneFbo = null, sceneTex = null, sceneDepthRb = null;
+  let sceneFbo = null, sceneTex = null, sceneDepthRb = null, sceneDepthTex = null;
+  let postFboA = null, postTexA = null, postFboB = null, postTexB = null;
+  let aoFboA = null, aoTexA = null, aoFboB = null, aoTexB = null;
   let hFbo = null, hTex = null;
   let qFboA = null, qTexA = null, qFboB = null, qTexB = null;
   let eFboA = null, eTexA = null, eFboB = null, eTexB = null;
@@ -362,7 +647,17 @@ export function createPostFX(gl, opts = {}) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return tex;
   }
-
+  function makeDepthTex(w, h) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, w, h, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.NONE);
+    return tex;
+  }
   function makeFbo(tex) {
     const fbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
@@ -372,18 +667,20 @@ export function createPostFX(gl, opts = {}) {
 
   function destroy() {
     const del = (fn, o) => { if (o) gl[fn](o); };
-    del('deleteFramebuffer', msFbo);
-    del('deleteRenderbuffer', msColorRb);
-    del('deleteRenderbuffer', msDepthRb);
-    del('deleteFramebuffer', sceneFbo);
-    del('deleteTexture', sceneTex);
-    del('deleteRenderbuffer', sceneDepthRb);
+    del('deleteFramebuffer', msFbo); del('deleteRenderbuffer', msColorRb); del('deleteRenderbuffer', msDepthRb);
+    del('deleteFramebuffer', sceneFbo); del('deleteTexture', sceneTex);
+    del('deleteRenderbuffer', sceneDepthRb); del('deleteTexture', sceneDepthTex);
+    del('deleteFramebuffer', postFboA); del('deleteTexture', postTexA);
+    del('deleteFramebuffer', postFboB); del('deleteTexture', postTexB);
+    del('deleteFramebuffer', aoFboA); del('deleteTexture', aoTexA);
+    del('deleteFramebuffer', aoFboB); del('deleteTexture', aoTexB);
     del('deleteFramebuffer', hFbo); del('deleteTexture', hTex);
     del('deleteFramebuffer', qFboA); del('deleteTexture', qTexA);
     del('deleteFramebuffer', qFboB); del('deleteTexture', qTexB);
     del('deleteFramebuffer', eFboA); del('deleteTexture', eTexA);
     del('deleteFramebuffer', eFboB); del('deleteTexture', eTexB);
-    msFbo = msColorRb = msDepthRb = sceneFbo = sceneTex = sceneDepthRb = null;
+    msFbo = msColorRb = msDepthRb = sceneFbo = sceneTex = sceneDepthRb = sceneDepthTex = null;
+    postFboA = postTexA = postFboB = postTexB = aoFboA = aoTexA = aoFboB = aoTexB = null;
     hFbo = hTex = qFboA = qTexA = qFboB = qTexB = eFboA = eTexA = eFboB = eTexB = null;
   }
 
@@ -396,6 +693,15 @@ export function createPostFX(gl, opts = {}) {
     sceneTex = makeTex(curW, curH);
     sceneFbo = makeFbo(sceneTex);
 
+    if (depthEffects) {
+      sceneDepthTex = makeDepthTex(curW, curH);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, sceneDepthTex, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        gl.deleteTexture(sceneDepthTex);
+        sceneDepthTex = null;
+      }
+    }
+
     if (samples > 0) {
       msFbo = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, msFbo);
@@ -407,7 +713,14 @@ export function createPostFX(gl, opts = {}) {
       gl.bindRenderbuffer(gl.RENDERBUFFER, msDepthRb);
       gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, curW, curH);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, msDepthRb, 0);
-    } else {
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        gl.deleteFramebuffer(msFbo); gl.deleteRenderbuffer(msColorRb); gl.deleteRenderbuffer(msDepthRb);
+        msFbo = msColorRb = msDepthRb = null;
+        samples = 0;
+      }
+    }
+    if (!msFbo && !sceneDepthTex) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo);
       sceneDepthRb = gl.createRenderbuffer();
       gl.bindRenderbuffer(gl.RENDERBUFFER, sceneDepthRb);
       gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, curW, curH);
@@ -417,6 +730,13 @@ export function createPostFX(gl, opts = {}) {
     const hw = Math.max(1, curW >> 1), hh = Math.max(1, curH >> 1);
     const qw = Math.max(1, curW >> 2), qh = Math.max(1, curH >> 2);
     const ew = Math.max(1, curW >> 3), eh = Math.max(1, curH >> 3);
+
+    if (depthEffects) {
+      postTexA = makeTex(curW, curH); postFboA = makeFbo(postTexA);
+      postTexB = makeTex(curW, curH); postFboB = makeFbo(postTexB);
+      aoTexA = makeTex(hw, hh); aoFboA = makeFbo(aoTexA);
+      aoTexB = makeTex(hw, hh); aoFboB = makeFbo(aoTexB);
+    }
 
     hTex = makeTex(hw, hh); hFbo = makeFbo(hTex);
     qTexA = makeTex(qw, qh); qFboA = makeFbo(qTexA);
@@ -440,6 +760,7 @@ export function createPostFX(gl, opts = {}) {
   return {
     get isHDR() { return hasFloat; },
     get samples() { return samples; },
+    get hasDepthEffects() { return Boolean(depthEffects && sceneDepthTex); },
     begin(w, h) {
       ensureSize(w, h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, msFbo || sceneFbo);
@@ -451,7 +772,8 @@ export function createPostFX(gl, opts = {}) {
       if (msFbo) {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, msFbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sceneFbo);
-        gl.blitFramebuffer(0, 0, curW, curH, 0, 0, curW, curH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        const mask = gl.COLOR_BUFFER_BIT | (sceneDepthTex ? gl.DEPTH_BUFFER_BIT : 0);
+        gl.blitFramebuffer(0, 0, curW, curH, 0, 0, curW, curH, mask, gl.NEAREST);
       }
 
       gl.disable(gl.DEPTH_TEST);
@@ -463,12 +785,93 @@ export function createPostFX(gl, opts = {}) {
       const qw = Math.max(1, curW >> 2), qh = Math.max(1, curH >> 2);
       const ew = Math.max(1, curW >> 3), eh = Math.max(1, curH >> 3);
 
+      let activeColorTex = sceneTex;
+      const cam = override?.cam ?? null;
+      const aoOpt = override?.ao ?? null;
+      const fogOpt = override?.fog ?? null;
+      const dofOpt = override?.dof ?? null;
+      const useAo = Boolean(depthEffects && sceneDepthTex && cam && aoOpt?.enabled);
+      const useFog = Boolean(depthEffects && sceneDepthTex && cam && fogOpt?.enabled);
+      const useDof = Boolean(depthEffects && sceneDepthTex && cam && dofOpt?.enabled);
+
+      // A. Half-res SSAO + bilateral depth blur
+      if (useAo) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, aoFboA);
+        gl.viewport(0, 0, hw, hh);
+        gl.useProgram(aoProg);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneDepthTex);
+        gl.uniform1i(uAoDepth, 0);
+        gl.uniformMatrix4fv(uAoProj, false, cam.proj);
+        gl.uniformMatrix4fv(uAoInvProj, false, cam.invProj);
+        gl.uniform1f(uAoRadius, aoOpt.radius ?? 0.65);
+        gl.uniform1f(uAoBias, aoOpt.bias ?? 0.03);
+        gl.uniform1f(uAoIntensity, aoOpt.intensity ?? 1.45);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        gl.useProgram(aoBlurProg);
+        gl.uniform1i(uAoBTex, 0);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, sceneDepthTex);
+        gl.uniform1i(uAoBDepth, 1);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, aoFboB);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, aoTexA);
+        gl.uniform2f(uAoBDir, 1.0 / hw, 0.0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, aoFboA);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, aoTexB);
+        gl.uniform2f(uAoBDir, 0.0, 1.0 / hh);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+
+      // B. Combine AO + World-Space Volumetric Height Fog & Light Shafts
+      if (useAo || useFog) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, postFboA);
+        gl.viewport(0, 0, curW, curH);
+        gl.useProgram(volFogProg);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, activeColorTex); gl.uniform1i(uFogScene, 0);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, sceneDepthTex); gl.uniform1i(uFogDepth, 1);
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, aoTexA); gl.uniform1i(uFogAo, 2);
+        gl.uniformMatrix4fv(uFogInvVP, false, cam.invViewProj);
+        gl.uniform3fv(uFogCam, cam.eye);
+        gl.uniform3fv(uFogLPos, fogOpt?.lightPos ?? [4.0, 7.0, 2.0]);
+        gl.uniform3fv(uFogLCol, fogOpt?.lightColor ?? [1.0, 0.36, 0.44]);
+        gl.uniform3fv(uFogCol, fogOpt?.color ?? [0.05, 0.07, 0.14]);
+        gl.uniform1f(uFogDens, fogOpt?.density ?? 0.055);
+        gl.uniform1f(uFogFall, fogOpt?.heightFalloff ?? 0.28);
+        gl.uniform1f(uFogBaseH, fogOpt?.baseHeight ?? 0.0);
+        gl.uniform1f(uFogShafts, fogOpt?.shafts ?? 0.72);
+        gl.uniform1f(uFogG, fogOpt?.scatterG ?? 0.56);
+        gl.uniform1f(uFogTime, fogOpt?.time ?? 0.0);
+        gl.uniform1f(uFogAoEn, useAo ? 1.0 : 0.0);
+        gl.uniform1f(uFogEn, useFog ? 1.0 : 0.0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        activeColorTex = postTexA;
+      }
+
+      // C. Bokeh Depth of Field
+      if (useDof) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, postFboB);
+        gl.viewport(0, 0, curW, curH);
+        gl.useProgram(dofProg);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, activeColorTex); gl.uniform1i(uDofTex, 0);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, sceneDepthTex); gl.uniform1i(uDofDepth, 1);
+        gl.uniform2f(uDofTexel, 1.0 / curW, 1.0 / curH);
+        gl.uniform1f(uDofNear, cam.near ?? 0.1);
+        gl.uniform1f(uDofFar, cam.far ?? 220.0);
+        gl.uniform1f(uDofFocus, dofOpt.focusDist ?? 6.8);
+        gl.uniform1f(uDofAper, dofOpt.aperture ?? 2.6);
+        gl.uniform1f(uDofMax, dofOpt.maxBlur ?? 3.6);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        activeColorTex = postTexB;
+      }
+
       // 1. Half-res soft-knee bright pass
       gl.bindFramebuffer(gl.FRAMEBUFFER, hFbo);
       gl.viewport(0, 0, hw, hh);
       gl.useProgram(brightProg);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, sceneTex);
+      gl.bindTexture(gl.TEXTURE_2D, activeColorTex);
       gl.uniform1i(uBrightTex, 0);
       gl.uniform1f(uThreshold, override?.threshold ?? defThresh);
       gl.uniform1f(uKnee, override?.knee ?? defKnee);
@@ -501,24 +904,29 @@ export function createPostFX(gl, opts = {}) {
       gl.uniform2f(uBlurDir, 0.0, 1.35 / eh);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-      // 4. Composite -> Default Framebuffer (ACES Filmic + Vignette + CA + sRGB + Dither)
+      // 4. Composite -> Default Framebuffer (ACES Filmic + Full Color Grading + sRGB + Dither)
+      const presetName = typeof override?.grade === 'string' ? override.grade : override?.grade?.preset;
+      const baseG = COLOR_GRADE_PRESETS[presetName] ?? COLOR_GRADE_PRESETS.neutral;
+      const g = (typeof override?.grade === 'object' && override.grade) ? { ...baseG, ...override.grade } : baseG;
+
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, curW, curH);
       gl.useProgram(compProg);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, sceneTex);
-      gl.uniform1i(uScene, 0);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, qTexB);
-      gl.uniform1i(uBloomTight, 1);
-      gl.activeTexture(gl.TEXTURE2);
-      gl.bindTexture(gl.TEXTURE_2D, eTexB);
-      gl.uniform1i(uBloomWide, 2);
-      gl.uniform1f(uExposure, override?.exposure ?? defExposure);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, activeColorTex); gl.uniform1i(uScene, 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, qTexB); gl.uniform1i(uBloomTight, 1);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, eTexB); gl.uniform1i(uBloomWide, 2);
+      gl.uniform1f(uExposure, override?.exposure ?? g.exposure ?? defExposure);
       gl.uniform1f(uTightAmt, override?.bloomTight ?? defTight);
       gl.uniform1f(uWideAmt, override?.bloomWide ?? defWide);
-      gl.uniform1f(uVigAmt, override?.vignette ?? defVig);
-      gl.uniform1f(uCaAmt, override?.ca ?? defCa);
+      gl.uniform1f(uVigAmt, override?.vignette ?? g.vignette ?? defVig);
+      gl.uniform1f(uCaAmt, override?.ca ?? g.ca ?? defCa);
+      gl.uniform1f(uContrast, g.contrast ?? 1.0);
+      gl.uniform1f(uSaturation, g.saturation ?? 1.0);
+      gl.uniform1f(uTemp, g.temperature ?? 0.0);
+      gl.uniform1f(uTint, g.tint ?? 0.0);
+      gl.uniform3fv(uLift, g.lift ?? [0, 0, 0]);
+      gl.uniform3fv(uGamma, g.gamma ?? [1, 1, 1]);
+      gl.uniform3fv(uGain, g.gain ?? [1, 1, 1]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       gl.activeTexture(gl.TEXTURE0);
@@ -1936,4 +2344,541 @@ export function geoSphere(r = 1, latSegs = 20, lonSegs = 32) {
     normals: new Float32Array(norm),
     indices: new Uint16Array(idx),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Native PBR Texture Upload, Textured Mesh / Cloth, GPU DQS Rig, Particles & Hitbox Debugger
+// ---------------------------------------------------------------------------
+
+export function uploadTextureRGBA(gl, width, height, data, opts = {}) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, opts.srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  const wrap = opts.clamp ? gl.CLAMP_TO_EDGE : gl.REPEAT;
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  if (opts.mipmaps !== false) {
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  } else {
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  }
+  const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+  if (aniso) {
+    const maxA = gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4;
+    gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxA));
+  }
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  return tex;
+}
+
+export function createPBRTextureBundle(gl, texSet, opts = {}) {
+  return {
+    albedo: uploadTextureRGBA(gl, texSet.width, texSet.height, texSet.albedo, { srgb: true, clamp: opts.clamp }),
+    normal: uploadTextureRGBA(gl, texSet.width, texSet.height, texSet.normal, { srgb: false, clamp: opts.clamp }),
+    orm: uploadTextureRGBA(gl, texSet.width, texSet.height, texSet.orm, { srgb: false, clamp: opts.clamp }),
+    dispose() {
+      gl.deleteTexture(this.albedo);
+      gl.deleteTexture(this.normal);
+      gl.deleteTexture(this.orm);
+    },
+  };
+}
+
+// Shared Cook-Torrance GGX PBR fragment shader (tangent-space normal map + ORM + sheen + emissive rim)
+const PBR_TEX_FS = `#version 300 es
+  precision highp float;
+  in vec3 vWorldPos;
+  in vec3 vNormal;
+  in vec4 vTangent;
+  in vec2 vUv;
+
+  uniform sampler2D uAlbedoMap;
+  uniform sampler2D uNormalMap;
+  uniform sampler2D uOrmMap;
+  uniform vec3 uCamPos;
+  uniform vec3 uTint;
+  uniform vec3 uKeyPos;
+  uniform vec3 uKeyCol;
+  uniform vec3 uFillPos;
+  uniform vec3 uFillCol;
+  uniform vec3 uRimCol;
+  uniform float uUvScale;
+  uniform float uNormalScale;
+  uniform float uSheen;
+  uniform float uDoubleSided;
+  uniform vec3 uEmissive;
+
+  out vec4 fragColor;
+
+  const float PI = 3.14159265359;
+  float distGGX(float NdotH, float r) {
+    float a = r * r; float a2 = a * a;
+    float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    return a2 / max(PI * d * d, 1e-5);
+  }
+  float geomSchlick(float NdotV, float r) {
+    float k = ((r + 1.0) * (r + 1.0)) / 8.0;
+    return NdotV / max(NdotV * (1.0 - k) + k, 1e-5);
+  }
+  vec3 fresnel(float cosT, vec3 F0) {
+    return F0 + (1.0 - F0) * pow(clamp(1.0 - cosT, 0.0, 1.0), 5.0);
+  }
+  vec3 evalLight(vec3 Lpos, vec3 Lcol, vec3 N, vec3 V, vec3 albedo, float rough, float metal, vec3 F0) {
+    vec3 L = Lpos - vWorldPos;
+    float d2 = max(dot(L, L), 1.0);
+    L *= inversesqrt(d2);
+    vec3 H = normalize(V + L);
+    float NdotL = max(dot(N, L), 0.0);
+    float NdotV = max(dot(N, V), 0.0);
+    float NdotH = max(dot(N, H), 0.0);
+    float D = distGGX(NdotH, rough);
+    float G = geomSchlick(NdotV, rough) * geomSchlick(NdotL, rough);
+    vec3 F = fresnel(max(dot(H, V), 0.0), F0);
+    vec3 spec = (D * G * F) / max(4.0 * NdotV * NdotL, 1e-4);
+    vec3 kD = (1.0 - F) * (1.0 - metal);
+    vec3 radiance = Lcol * (18.0 / d2);
+    // Velvet/cloth grazing sheen + subtle wrap subsurface
+    vec3 sheenTerm = uSheen > 0.01 ? (albedo * 1.45 + vec3(0.25)) * pow(1.0 - NdotV, 3.0) * uSheen * (0.25 + 0.75 * NdotL) : vec3(0.0);
+    return (kD * albedo / PI + spec + sheenTerm) * radiance * NdotL;
+  }
+
+  void main() {
+    vec2 uv = vUv * uUvScale;
+    vec3 albedo = texture(uAlbedoMap, uv).rgb * uTint;
+    vec3 orm = texture(uOrmMap, uv).rgb;
+    float ao = orm.r;
+    float rough = clamp(orm.g, 0.06, 0.98);
+    float metal = clamp(orm.b, 0.0, 1.0);
+
+    vec3 Ng = normalize(vNormal);
+    if (uDoubleSided > 0.5 && !gl_FrontFacing) Ng = -Ng;
+    vec3 T = normalize(vTangent.xyz - Ng * dot(Ng, vTangent.xyz));
+    vec3 B = cross(Ng, T) * vTangent.w;
+    vec3 nm = texture(uNormalMap, uv).xyz * 2.0 - 1.0;
+    nm.xy *= uNormalScale;
+    vec3 N = normalize(mat3(T, B, Ng) * nm);
+    vec3 V = normalize(uCamPos - vWorldPos);
+    float NdotV = max(dot(N, V), 0.0);
+
+    vec3 F0 = mix(vec3(0.04), albedo, metal);
+    vec3 Lo = evalLight(uKeyPos, uKeyCol, N, V, albedo, rough, metal, F0)
+            + evalLight(uFillPos, uFillCol, N, V, albedo, rough, metal, F0);
+
+    // Analytical rainy-night / cyber-chamber IBL reflection bounce
+    vec3 R = reflect(-V, N);
+    float skyF = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 iblDiff = mix(vec3(0.07, 0.06, 0.09), vec3(0.16, 0.22, 0.34), clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
+    vec3 iblSpec = mix(vec3(0.16, 0.07, 0.11), vec3(0.24, 0.42, 0.62), skyF) * (1.0 - rough * 0.78);
+    vec3 F_ibl = fresnel(NdotV, F0);
+    vec3 ambient = ((1.0 - F_ibl) * (1.0 - metal) * albedo * iblDiff + F_ibl * iblSpec) * ao;
+
+    // Dramatic rim highlight
+    vec3 rim = uRimCol * pow(1.0 - NdotV, 3.6) * (0.28 + 0.55 * (1.0 - rough));
+    fragColor = vec4(ambient + Lo + rim + uEmissive, 1.0);
+  }
+`;
+
+export function createTexturedMesh(gl, mesh, opts = {}) {
+  const dynamic = Boolean(opts.dynamic);
+  const prog = compileProgram(gl, `#version 300 es
+    layout(location = 0) in vec3 aPos;
+    layout(location = 1) in vec3 aNorm;
+    layout(location = 2) in vec2 aUv;
+    layout(location = 3) in vec4 aTan;
+    uniform mat4 uViewProj;
+    uniform vec4 uPoseQ; // qw, qx, qy, qz
+    uniform vec3 uPoseT;
+    uniform vec3 uScale;
+    out vec3 vWorldPos;
+    out vec3 vNormal;
+    out vec4 vTangent;
+    out vec2 vUv;
+    vec3 qrot(vec4 q, vec3 v) {
+      vec3 t = 2.0 * cross(q.yzw, v);
+      return v + q.x * t + cross(q.yzw, t);
+    }
+    void main() {
+      vec3 lp = aPos * uScale;
+      vec3 wp = qrot(uPoseQ, lp) + uPoseT;
+      vWorldPos = wp;
+      vNormal = normalize(qrot(uPoseQ, aNorm / max(uScale, vec3(1e-4))));
+      vTangent = vec4(normalize(qrot(uPoseQ, aTan.xyz)), aTan.w);
+      vUv = aUv;
+      gl_Position = uViewProj * vec4(wp, 1.0);
+    }
+  `, PBR_TEX_FS);
+
+  const vCount = mesh.positions.length / 3;
+  const uvs = mesh.uvs ?? new Float32Array(vCount * 2);
+  const tangents = mesh.tangents ?? (() => {
+    const t = new Float32Array(vCount * 4);
+    for (let i = 0; i < vCount; i++) { t[i * 4] = 1; t[i * 4 + 3] = 1; }
+    return t;
+  })();
+
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const usage = dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW;
+
+  const posBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, mesh.positions, usage);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+
+  const normBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, mesh.normals, usage);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+
+  const uvBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0);
+
+  const tanBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, tanBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, tangents, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(3);
+  gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
+
+  const idxBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+
+  const idxType = mesh.indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+  const idxCount = mesh.indices.length;
+  const U = (n) => gl.getUniformLocation(prog, n);
+  const uVP = U('uViewProj'), uPoseQ = U('uPoseQ'), uPoseT = U('uPoseT'), uScale = U('uScale');
+  const uAlb = U('uAlbedoMap'), uNrm = U('uNormalMap'), uOrm = U('uOrmMap');
+  const uCam = U('uCamPos'), uTint = U('uTint'), uKPos = U('uKeyPos'), uKCol = U('uKeyCol');
+  const uFPos = U('uFillPos'), uFCol = U('uFillCol'), uRim = U('uRimCol');
+  const uUvS = U('uUvScale'), uNrmS = U('uNormalScale'), uSheen = U('uSheen'), uDS = U('uDoubleSided'), uEm = U('uEmissive');
+
+  return {
+    updateVertices(positions, normals) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, positions);
+      if (normals) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, normals);
+      }
+    },
+    draw(cam, texBundle, state = {}) {
+      const ds = Boolean(state.doubleSided ?? opts.doubleSided);
+      if (ds) gl.disable(gl.CULL_FACE); else gl.enable(gl.CULL_FACE);
+      gl.useProgram(prog);
+      gl.bindVertexArray(vao);
+      gl.uniformMatrix4fv(uVP, false, cam.viewProj);
+      const pose = state.pose ?? [1, 0, 0, 0, 0, 0, 0];
+      gl.uniform4f(uPoseQ, pose[0], pose[1], pose[2], pose[3]);
+      gl.uniform3f(uPoseT, pose[4], pose[5], pose[6]);
+      const sc = state.scale ?? [1, 1, 1];
+      gl.uniform3f(uScale, sc[0], sc[1], sc[2]);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texBundle.albedo); gl.uniform1i(uAlb, 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texBundle.normal); gl.uniform1i(uNrm, 1);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texBundle.orm); gl.uniform1i(uOrm, 2);
+      gl.uniform3fv(uCam, cam.eye);
+      gl.uniform3fv(uTint, state.tint ?? [1, 1, 1]);
+      gl.uniform3fv(uKPos, state.keyPos ?? [6, 9, 5]);
+      gl.uniform3fv(uKCol, state.keyCol ?? [1.6, 1.35, 1.15]);
+      gl.uniform3fv(uFPos, state.fillPos ?? [-6, 4, -5]);
+      gl.uniform3fv(uFCol, state.fillCol ?? [0.25, 0.72, 1.1]);
+      gl.uniform3fv(uRim, state.rimCol ?? [0.35, 0.08, 0.14]);
+      gl.uniform1f(uUvS, state.uvScale ?? 1.0);
+      gl.uniform1f(uNrmS, state.normalScale ?? 1.0);
+      gl.uniform1f(uSheen, state.sheen ?? 0.0);
+      gl.uniform1f(uDS, ds ? 1.0 : 0.0);
+      gl.uniform3fv(uEm, state.emissive ?? [0, 0, 0]);
+      gl.drawElements(gl.TRIANGLES, idxCount, idxType, 0);
+      if (ds) gl.enable(gl.CULL_FACE);
+    },
+    dispose() {
+      gl.deleteBuffer(posBuf); gl.deleteBuffer(normBuf); gl.deleteBuffer(uvBuf); gl.deleteBuffer(tanBuf); gl.deleteBuffer(idxBuf);
+      gl.deleteVertexArray(vao); gl.deleteProgram(prog);
+    },
+  };
+}
+
+// GPU Dual-Quaternion Skinning (DQS) renderer — 1 draw call per articulated rigged character!
+export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
+  const prog = compileProgram(gl, `#version 300 es
+    layout(location = 0) in vec3 aPos;
+    layout(location = 1) in vec3 aNorm;
+    layout(location = 2) in vec2 aUv;
+    layout(location = 3) in vec4 aTan;
+    layout(location = 4) in vec4 aJoints;
+    layout(location = 5) in vec4 aWeights;
+
+    uniform mat4 uViewProj;
+    uniform vec4 uBoneReal[${maxBones}];
+    uniform vec4 uBoneDual[${maxBones}];
+
+    out vec3 vWorldPos;
+    out vec3 vNormal;
+    out vec4 vTangent;
+    out vec2 vUv;
+
+    vec3 qrot(vec4 q, vec3 v) {
+      vec3 t = 2.0 * cross(q.yzw, v);
+      return v + q.x * t + cross(q.yzw, t);
+    }
+
+    void main() {
+      int j0 = int(aJoints.x);
+      int j1 = int(aJoints.y);
+      int j2 = int(aJoints.z);
+      int j3 = int(aJoints.w);
+      vec4 r0 = uBoneReal[j0];
+      float s1 = dot(r0, uBoneReal[j1]) < 0.0 ? -1.0 : 1.0;
+      float s2 = dot(r0, uBoneReal[j2]) < 0.0 ? -1.0 : 1.0;
+      float s3 = dot(r0, uBoneReal[j3]) < 0.0 ? -1.0 : 1.0;
+
+      vec4 br = r0 * aWeights.x
+              + uBoneReal[j1] * (aWeights.y * s1)
+              + uBoneReal[j2] * (aWeights.z * s2)
+              + uBoneReal[j3] * (aWeights.w * s3);
+      vec4 bd = uBoneDual[j0] * aWeights.x
+              + uBoneDual[j1] * (aWeights.y * s1)
+              + uBoneDual[j2] * (aWeights.z * s2)
+              + uBoneDual[j3] * (aWeights.w * s3);
+
+      float invL = inversesqrt(max(dot(br, br), 1e-10));
+      br *= invL;
+      bd *= invL;
+
+      vec3 t = 2.0 * (br.x * bd.yzw - bd.x * br.yzw + cross(bd.yzw, br.yzw));
+      vec3 wp = qrot(br, aPos) + t;
+      vWorldPos = wp;
+      vNormal = normalize(qrot(br, aNorm));
+      vTangent = vec4(normalize(qrot(br, aTan.xyz)), aTan.w);
+      vUv = aUv;
+      gl_Position = uViewProj * vec4(wp, 1.0);
+    }
+  `, PBR_TEX_FS);
+
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const attach = (loc, data, size) => {
+    const b = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+    return b;
+  };
+  const bufs = [
+    attach(0, mesh.positions, 3),
+    attach(1, mesh.normals, 3),
+    attach(2, mesh.uvs, 2),
+    attach(3, mesh.tangents, 4),
+    attach(4, mesh.joints instanceof Float32Array ? mesh.joints : Float32Array.from(mesh.joints), 4),
+    attach(5, mesh.weights instanceof Float32Array ? mesh.weights : Float32Array.from(mesh.weights), 4),
+  ];
+  const idxBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+
+  const boneRealArr = new Float32Array(maxBones * 4);
+  const boneDualArr = new Float32Array(maxBones * 4);
+  for (let i = 0; i < maxBones; i++) boneRealArr[i * 4] = 1;
+
+  const idxType = mesh.indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+  const U = (n) => gl.getUniformLocation(prog, n);
+  const uVP = U('uViewProj'), uBR = U('uBoneReal'), uBD = U('uBoneDual');
+  const uAlb = U('uAlbedoMap'), uNrm = U('uNormalMap'), uOrm = U('uOrmMap');
+  const uCam = U('uCamPos'), uTint = U('uTint'), uKPos = U('uKeyPos'), uKCol = U('uKeyCol');
+  const uFPos = U('uFillPos'), uFCol = U('uFillCol'), uRim = U('uRimCol');
+  const uUvS = U('uUvScale'), uNrmS = U('uNormalScale'), uSheen = U('uSheen'), uDS = U('uDoubleSided'), uEm = U('uEmissive');
+
+  return {
+    draw(cam, skinDualQuats, texBundle, state = {}) {
+      const boneCount = Math.min(maxBones, (skinDualQuats.length / 8) | 0);
+      for (let i = 0; i < boneCount; i++) {
+        const s = i * 8, d = i * 4;
+        boneRealArr[d] = skinDualQuats[s]; boneRealArr[d + 1] = skinDualQuats[s + 1];
+        boneRealArr[d + 2] = skinDualQuats[s + 2]; boneRealArr[d + 3] = skinDualQuats[s + 3];
+        boneDualArr[d] = skinDualQuats[s + 4]; boneDualArr[d + 1] = skinDualQuats[s + 5];
+        boneDualArr[d + 2] = skinDualQuats[s + 6]; boneDualArr[d + 3] = skinDualQuats[s + 7];
+      }
+      gl.enable(gl.CULL_FACE);
+      gl.useProgram(prog);
+      gl.bindVertexArray(vao);
+      gl.uniformMatrix4fv(uVP, false, cam.viewProj);
+      gl.uniform4fv(uBR, boneRealArr);
+      gl.uniform4fv(uBD, boneDualArr);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texBundle.albedo); gl.uniform1i(uAlb, 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texBundle.normal); gl.uniform1i(uNrm, 1);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texBundle.orm); gl.uniform1i(uOrm, 2);
+      gl.uniform3fv(uCam, cam.eye);
+      gl.uniform3fv(uTint, state.tint ?? [1, 1, 1]);
+      gl.uniform3fv(uKPos, state.keyPos ?? [6, 9, 5]);
+      gl.uniform3fv(uKCol, state.keyCol ?? [1.6, 1.35, 1.15]);
+      gl.uniform3fv(uFPos, state.fillPos ?? [-6, 4, -5]);
+      gl.uniform3fv(uFCol, state.fillCol ?? [0.25, 0.72, 1.1]);
+      gl.uniform3fv(uRim, state.rimCol ?? [0.0, 0.78, 0.54]);
+      gl.uniform1f(uUvS, state.uvScale ?? 1.0);
+      gl.uniform1f(uNrmS, state.normalScale ?? 1.0);
+      gl.uniform1f(uSheen, state.sheen ?? 0.0);
+      gl.uniform1f(uDS, 0.0);
+      gl.uniform3fv(uEm, state.emissive ?? [0, 0, 0]);
+      gl.drawElements(gl.TRIANGLES, mesh.indices.length, idxType, 0);
+    },
+    dispose() {
+      bufs.forEach((b) => gl.deleteBuffer(b));
+      gl.deleteBuffer(idxBuf); gl.deleteVertexArray(vao); gl.deleteProgram(prog);
+    },
+  };
+}
+
+// Camera-facing soft HDR instanced particle billboard renderer (1 draw call for thousands of particles!)
+export function createParticleRenderer(gl, maxParticles = 4096) {
+  const prog = compileProgram(gl, `#version 300 es
+    layout(location = 0) in vec2 aCorner;
+    layout(location = 1) in vec4 aPosSize; // x, y, z, size
+    layout(location = 2) in vec4 aColAlpha; // r, g, b, alpha
+    uniform mat4 uViewProj;
+    uniform vec3 uRight;
+    uniform vec3 uUp;
+    out vec2 vUv;
+    out vec4 vCol;
+    void main() {
+      vUv = aCorner * 0.5 + 0.5;
+      vCol = aColAlpha;
+      vec3 wp = aPosSize.xyz + (uRight * aCorner.x + uUp * aCorner.y) * aPosSize.w;
+      gl_Position = uViewProj * vec4(wp, 1.0);
+    }
+  `, `#version 300 es
+    precision highp float;
+    in vec2 vUv;
+    in vec4 vCol;
+    out vec4 fragColor;
+    void main() {
+      float d = length(vUv - 0.5) * 2.0;
+      float glow = exp(-d * d * 4.5) * smoothstep(1.0, 0.65, d);
+      float core = exp(-d * d * 18.0) * 0.65;
+      float a = (glow + core) * vCol.a;
+      if (a < 0.004) discard;
+      fragColor = vec4(vCol.rgb * (glow * 1.15 + core * 1.6), a);
+    }
+  `);
+
+  const quad = new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]);
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const quadBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  const instBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, maxParticles * 32, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 0);
+  gl.vertexAttribDivisor(1, 1);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 16);
+  gl.vertexAttribDivisor(2, 1);
+  gl.bindVertexArray(null);
+
+  const uVP = gl.getUniformLocation(prog, 'uViewProj');
+  const uRight = gl.getUniformLocation(prog, 'uRight');
+  const uUp = gl.getUniformLocation(prog, 'uUp');
+
+  return {
+    draw(cam, packed, count, additive = true) {
+      const n = Math.min(maxParticles, count | 0);
+      if (n <= 0) return;
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.disable(gl.CULL_FACE);
+      gl.useProgram(prog);
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, packed.subarray(0, n * 8));
+      gl.uniformMatrix4fv(uVP, false, cam.viewProj);
+      // Camera right & up extracted directly from row-major view matrix columns
+      gl.uniform3f(uRight, cam.view[0], cam.view[4], cam.view[8]);
+      gl.uniform3f(uUp, cam.view[1], cam.view[5], cam.view[9]);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, n);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.enable(gl.CULL_FACE);
+    },
+    dispose() {
+      gl.deleteBuffer(quadBuf); gl.deleteBuffer(instBuf);
+      gl.deleteVertexArray(vao); gl.deleteProgram(prog);
+    },
+  };
+}
+
+// Wireframe SE(3) Hitbox Debugger helper (draws oriented Spheres, Capsules, OBBs + Contact Normals!)
+export function drawHitboxes(lineBatch, items, collisions = []) {
+  const hitSet = new Set();
+  for (const col of collisions) { hitSet.add(col.indexA); hitSet.add(col.indexB); }
+  const qrot = (q, x, y, z) => {
+    const qw = q[0], qx = q[1], qy = q[2], qz = q[3];
+    const ix = qw * x + qy * z - qz * y, iy = qw * y + qz * x - qx * z, iz = qw * z + qx * y - qy * x;
+    const iw = -qx * x - qy * y - qz * z;
+    return [ix * qw + iw * -qx + iy * -qz - iz * -qy, iy * qw + iw * -qy + iz * -qx - ix * -qz, iz * qw + iw * -qz + ix * -qy - iy * -qx];
+  };
+  const segs = 16;
+  for (let i = 0; i < items.length; i++) {
+    const { hitbox: hb, pose } = items[i];
+    const hot = hitSet.has(i);
+    const r = hot ? 1.0 : 0.08;
+    const g = hot ? 0.16 : 0.92;
+    const b = hot ? 0.30 : 0.65;
+    const cx = pose[4], cy = pose[5], cz = pose[6];
+    const wp = (lx, ly, lz) => {
+      const rv = qrot(pose, lx, ly, lz);
+      return [cx + rv[0], cy + rv[1], cz + rv[2]];
+    };
+    const ring = (fn) => {
+      for (let s = 0; s < segs; s++) {
+        const a0 = (s / segs) * Math.PI * 2, a1 = ((s + 1) / segs) * Math.PI * 2;
+        const p0 = fn(a0), p1 = fn(a1);
+        lineBatch.seg(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], r, g, b, hot ? 0.95 : 0.72);
+      }
+    };
+    if (hb.type === 'sphere') {
+      const rad = hb.radius;
+      ring((a) => wp(Math.cos(a) * rad, Math.sin(a) * rad, 0));
+      ring((a) => wp(Math.cos(a) * rad, 0, Math.sin(a) * rad));
+      ring((a) => wp(0, Math.cos(a) * rad, Math.sin(a) * rad));
+    } else if (hb.type === 'capsule') {
+      const rad = hb.radius, hh = hb.halfHeight;
+      ring((a) => wp(Math.cos(a) * rad, hh, Math.sin(a) * rad));
+      ring((a) => wp(Math.cos(a) * rad, -hh, Math.sin(a) * rad));
+      ring((a) => wp(Math.cos(a) * rad, Math.sin(a) * rad + (Math.sin(a) >= 0 ? hh : -hh), 0));
+      ring((a) => wp(0, Math.sin(a) * rad + (Math.sin(a) >= 0 ? hh : -hh), Math.cos(a) * rad));
+      for (const [rx, rz] of [[rad, 0], [-rad, 0], [0, rad], [0, -rad]]) {
+        const p0 = wp(rx, -hh, rz), p1 = wp(rx, hh, rz);
+        lineBatch.seg(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], r, g, b, hot ? 0.95 : 0.72);
+      }
+    } else {
+      const [hx, hy, hz] = hb.halfExtents;
+      const c = [
+        wp(-hx, -hy, -hz), wp(hx, -hy, -hz), wp(hx, hy, -hz), wp(-hx, hy, -hz),
+        wp(-hx, -hy, hz), wp(hx, -hy, hz), wp(hx, hy, hz), wp(-hx, hy, hz),
+      ];
+      const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+      for (const [e0, e1] of edges) {
+        lineBatch.seg(c[e0][0], c[e0][1], c[e0][2], c[e1][0], c[e1][1], c[e1][2], r, g, b, hot ? 0.95 : 0.72);
+      }
+    }
+  }
+  for (const col of collisions) {
+    const p = col.point, n = col.normal;
+    lineBatch.seg(p[0], p[1], p[2], p[0] + n[0] * 0.48, p[1] + n[1] * 0.48, p[2] + n[2] * 0.48, 1.0, 0.84, 0.16, 1.0);
+  }
 }

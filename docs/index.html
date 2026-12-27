@@ -851,12 +851,12 @@ footer a:hover { color: var(--accent); }
     <!-- ACT V: FLAGSHIP 3D SHOWCASE (5 LIVE DEMOS) -->
     <section id="showcase" class="section">
       <div class="sec-meta">
-        <span>04 · Flagship Engine Demos (5 Live)</span>
-        <span class="right">3× Zero-Three.js Photoreal PBR/HDR + 2× Three.js r170 · Mobile-First</span>
+        <span>04 · Flagship Engine Demos (6 Live)</span>
+        <span class="right">4× Zero-Three.js Photoreal PBR/HDR + 2× Three.js r170 · Mobile-First</span>
       </div>
-      <h2 class="sec-title">Five Real-Time Engines.<br>One 11 KB WASM Core.</h2>
+      <h2 class="sec-title">Six Real-Time Engines.<br>One 11 KB WASM Core.</h2>
       <p class="sec-lead">
-        Three zero-dependency Raw WebGL2 demos powered by <code>vaektor-gl2.mjs</code> (<strong>Cook-Torrance GGX PBR, analytical IBL, procedural micro-normals, 4× MSAA Linear HDR Bloom — 115.4 KB total, 11.3× lighter than Three.js r170</strong>) alongside two Three.js r170 showcases with <strong>6 neural <code>ja-JP-KeitaNeural</code> voices, a 48.04 s Symphonic-Metal Boss OST (smart <code>0.46×</code> ducking), mobile-first HUDs (<code>7–15%</code>), and multi-touch pinch-to-zoom</strong>.
+        Four zero-dependency Raw WebGL2 demos powered by <code>vaektor-gl2.mjs</code> (<strong>Volumetric Fog, half-res SSAO, Bokeh DoF, ACES Color Grading, GPU DQS Skeletal Rig, PBR Textures, Instanced Particles, Hitboxes, XPBD Cloth, Cook-Torrance GGX PBR, 4× MSAA HDR Bloom</strong>) alongside two Three.js r170 showcases with <strong>6 neural <code>ja-JP-KeitaNeural</code> voices, a 48.04 s Symphonic-Metal Boss OST (smart <code>0.46×</code> ducking), mobile-first HUDs (<code>5.8–17%</code>), and multi-touch pinch-to-zoom</strong>.
       </p>
 
       <div class="showcase-grid">
@@ -871,6 +871,20 @@ footer a:hover { color: var(--accent); }
               <div class="showcase-meta">Rainy-night Tokyo PBR · 224 chunks · 48 cars · 96 citizens · screaming JP + 48s OST · 5.8% mobile HUD</div>
             </div>
             <span class="act-btn primary">Launch ↗</span>
+          </div>
+        </a>
+
+        <a class="showcase-frame" href="vaektor-engine-lab.html">
+          <div class="showcase-media">
+            <img src="assets/demo-engine-lab.png" alt="VÆKTOR 10-Subsystem Native Engine Lab featuring volumetric fog, SSAO, bokeh DoF, GPU DQS skeletal rig, PBR textures, instanced particles, SE(3) hitboxes, XPBD cloth cape, and ACES color grading">
+            <span class="showcase-tag raw">0-THREE.JS · 10 NATIVE SUBSYSTEMS</span>
+          </div>
+          <div class="showcase-bar">
+            <div>
+              <div class="showcase-title">10-Subsystem Native Engine Lab</div>
+              <div class="showcase-meta">Fog · SSAO · DoF · Mesh · DQS Rig · PBR · Particles · Hitboxes · Cloth · Grade · 7.4% mobile HUD</div>
+            </div>
+            <span class="act-btn">Launch ↗</span>
           </div>
         </a>
 
@@ -979,15 +993,15 @@ footer a:hover { color: var(--accent); }
         </div>
         <div class="ledger-row">
           <span class="ledger-idx">07</span>
-          <span class="ledger-name">Top 10 + Sim Toolkit &amp; MCP <code>2025-06-18</code></span>
-          <span class="ledger-desc">Unified <code>engine/index.mjs</code> (Top 10 + <code>rigid-fracture.mjs</code> &amp; <code>crowd-traffic.mjs</code>) + zero-dep stdio MCP server (<code>mcp/vaektor-mcp.mjs</code>, incl. <code>vaektor_rigid_fracture</code> &amp; <code>vaektor_crowd_step</code>).</span>
-          <span class="ledger-stat">24 TOOLS · 10 RES · 509 FUZZ</span>
+          <span class="ledger-name">Native Engine Subsystems &amp; MCP <code>2025-06-18</code></span>
+          <span class="ledger-desc">Unified <code>engine/index.mjs</code> (Top 10 + <code>rigid-fracture</code>, <code>crowd-traffic</code>, <code>mesh-ops</code>, <code>procedural-textures</code>, <code>skeletal-rig</code>, <code>hitboxes</code>, <code>cloth</code>, <code>particles</code>) + zero-dep stdio MCP server (<code>mcp/vaektor-mcp.mjs</code>).</span>
+          <span class="ledger-stat">27 TOOLS · 10 RES · 509 FUZZ</span>
         </div>
         <div class="ledger-row">
           <span class="ledger-idx">08</span>
-          <span class="ledger-name">Tokyo PBR City, Mobile HUDs &amp; Screaming JP</span>
-          <span class="ledger-desc"><code>655 SE(3)/F</code> rainy-night Tokyo city, <code>5.8–17%</code> mobile HUDs, pinch-to-zoom, 6 seiyuu-mastered <code>ja-JP-KeitaNeural</code> screams (<code>192 kbps</code>, <code>-11.7..−12.3 dB</code>), and 48.04 s Boss OST with <code>0.46×</code> ducking.</span>
-          <span class="ledger-stat">46/46 PASS · 6/6 MOBILE</span>
+          <span class="ledger-name">Depth PostFX, Tokyo PBR City &amp; Screaming JP</span>
+          <span class="ledger-desc">Volumetric fog, SSAO, bokeh DoF &amp; ACES color grading in <code>vaektor-gl2.mjs</code>; <code>655 SE(3)/F</code> rainy-night Tokyo city; <code>5.8–17%</code> mobile HUDs; 6 seiyuu-mastered <code>ja-JP-KeitaNeural</code> screams + 48.04 s Boss OST.</span>
+          <span class="ledger-stat">53/53 PASS · 7/7 DEMOS</span>
         </div>
       </div>
 
@@ -1010,11 +1024,11 @@ const J = jacobian(xi);         // 6x6 row-major Float64Array(36)
 const Ji = jacobianInverse(xi); // throws RangeError at 2*pi*k</code></pre>
           </div>
           <div class="code-pane" data-cpane="mcp">
-            <pre><code># Zero-dep MCP 2025-06-18 (24 tools, 10 resources, 5 prompts)
+            <pre><code># Zero-dep MCP 2025-06-18 (27 tools, 10 resources, 5 prompts)
 npm run mcp &amp;&amp; npm run mcp:doctor
 npm run cert:fuzz  # 509 cases, 0 failures (~41 ms)
 
-import { se3Spline, simulateFractureBurst, simulateCrowdFlow } from './engine/index.mjs';</code></pre>
+import { evaluateRig, stepCloth, detectHitboxCollisions, createParticleSystem } from './engine/index.mjs';</code></pre>
           </div>
           <div class="code-pane" data-cpane="c99">
             <pre><code>#include "vaektor.h"

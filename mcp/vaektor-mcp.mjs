@@ -50,6 +50,13 @@ import {
   diffTrajectories,
   simulateFractureBurst,
   simulateCrowdFlow,
+  createSkeleton,
+  evaluateRig,
+  skinMeshDQS,
+  detectHitboxCollisions,
+  raycastHitbox,
+  createClothGrid,
+  stepCloth,
 } from '../engine/index.mjs';
 
 const SERVER_NAME = 'vaektor-mcp';
@@ -835,6 +842,129 @@ const TOOLS = [
         poses: { type: 'array' },
       },
       required: ['totalAgents', 'fleeingCount', 'launchedCount', 'maxSpeed', 'poses'],
+    },
+  },
+  {
+    name: 'vaektor_rig_evaluate',
+    title: 'SE(3) Skeletal Rig FK + GPU DQS',
+    description: 'Evaluate a skeletal hierarchy via batched WASM SE(3) exp(), returning world poses, GPU-ready unit dual-quaternions, and optional DQS vertex skinning.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        bones: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 64,
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              parent: { type: 'integer', minimum: -1 },
+              restPose: { type: 'array', minItems: 7, maxItems: 7, items: { type: 'number' } },
+            },
+            required: ['parent'],
+          },
+        },
+        twists: { type: 'array', description: 'Per-bone delta twists [N][6]' },
+        points: { type: 'array', description: 'Optional vertices [M][3] to skin via DQS' },
+        joints: { type: 'array', description: 'Optional joint indices [M][4]' },
+        weights: { type: 'array', description: 'Optional joint weights [M][4]' },
+      },
+      required: ['bones', 'twists'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        boneCount: { type: 'integer' },
+        worldPoses: { type: 'array' },
+        skinDualQuats: { type: 'array' },
+        skinnedPoints: { type: 'array' },
+      },
+      required: ['boneCount', 'worldPoses', 'skinDualQuats'],
+    },
+  },
+  {
+    name: 'vaektor_hitbox_check',
+    title: 'SE(3) Hitbox Collisions & Raycast',
+    description: 'Run exact AABB broadphase + narrowphase collision detection (sphere, capsule, 15-axis SAT OBB) and optional raycasting in SE(3).',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 128,
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              hitbox: { type: 'object' },
+              pose: { type: 'array', minItems: 7, maxItems: 7, items: { type: 'number' } },
+            },
+            required: ['hitbox', 'pose'],
+          },
+        },
+        ray: {
+          type: 'object',
+          properties: {
+            origin: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } },
+            dir: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } },
+            maxDist: { type: 'number' },
+          },
+          required: ['origin', 'dir'],
+        },
+      },
+      required: ['items'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        itemCount: { type: 'integer' },
+        collisionCount: { type: 'integer' },
+        collisions: { type: 'array' },
+        rayHits: { type: 'array' },
+      },
+      required: ['itemCount', 'collisionCount', 'collisions'],
+    },
+  },
+  {
+    name: 'vaektor_cloth_step',
+    title: 'XPBD Cloth Simulation + SE(3) Colliders',
+    description: 'Run a deterministic XPBD cloth grid simulation with aerodynamic wind gusts, dynamic pins, floor clamp, and exact SE(3) sphere/capsule/OBB colliders.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cols: { type: 'integer', minimum: 2, maximum: 32, default: 10 },
+        rows: { type: 'integer', minimum: 2, maximum: 32, default: 8 },
+        width: { type: 'number', minimum: 0.2, maximum: 10 },
+        height: { type: 'number', minimum: 0.2, maximum: 10 },
+        origin: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } },
+        pins: { type: 'string', enum: ['top-row', 'top-corners', 'left-edge'] },
+        steps: { type: 'integer', minimum: 1, maximum: 120, default: 16 },
+        dt: { type: 'number', minimum: 0.001, maximum: 0.05 },
+        wind: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } },
+        windGust: { type: 'number' },
+        floorY: { type: 'number' },
+        colliders: { type: 'array' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        vertexCount: { type: 'integer' },
+        constraintCount: { type: 'integer' },
+        steps: { type: 'integer' },
+        maxStretch: { type: 'number' },
+        kineticEnergy: { type: 'number' },
+        bounds: { type: 'object' },
+      },
+      required: ['vertexCount', 'constraintCount', 'steps', 'maxStretch', 'kineticEnergy', 'bounds'],
     },
   },
   {
@@ -1679,6 +1809,94 @@ async function callTool(name, args, runtime) {
       if (a.bounds !== undefined) opts.bounds = a.bounds;
       if (a.seed !== undefined) opts.seed = a.seed;
       return simulateCrowdFlow(opts);
+    }
+
+    case 'vaektor_rig_evaluate': {
+      const skel = createSkeleton(a.bones);
+      const twFlat = new Float64Array(skel.count * 6);
+      for (let i = 0; i < skel.count; i++) {
+        const tv = a.twists[i] ?? [0, 0, 0, 0, 0, 0];
+        const v = asFiniteVec(tv, 6, `twists[${i}]`);
+        twFlat.set(v, i * 6);
+      }
+      const res = evaluateRig(skel, twFlat, { expBatch: runtime.expBatch });
+      const worldPoses = [];
+      const skinDualQuats = [];
+      for (let i = 0; i < skel.count; i++) {
+        worldPoses.push(Array.from(res.worldPoses.subarray(i * 7, i * 7 + 7)));
+        skinDualQuats.push(Array.from(res.skinDualQuats.subarray(i * 8, i * 8 + 8)));
+      }
+      const out = { boneCount: skel.count, worldPoses, skinDualQuats };
+      if (a.points && a.joints && a.weights) {
+        const m = a.points.length;
+        const pF = new Float32Array(m * 3);
+        const jU = new Uint16Array(m * 4);
+        const wF = new Float32Array(m * 4);
+        for (let i = 0; i < m; i++) {
+          pF.set(asFiniteVec(a.points[i], 3, `points[${i}]`), i * 3);
+          for (let k = 0; k < 4; k++) { jU[i * 4 + k] = a.joints[i][k] | 0; wF[i * 4 + k] = Number(a.weights[i][k]); }
+        }
+        const sk = skinMeshDQS(pF, null, jU, wF, res.skinDualQuats);
+        out.skinnedPoints = Array.from({ length: m }, (_, i) => [sk.positions[i * 3], sk.positions[i * 3 + 1], sk.positions[i * 3 + 2]]);
+      }
+      return out;
+    }
+
+    case 'vaektor_hitbox_check': {
+      const items = a.items.map((it, idx) => ({
+        id: it.id ?? String(idx),
+        hitbox: it.hitbox,
+        pose: Array.from(asFiniteVec(it.pose, 7, `items[${idx}].pose`)),
+      }));
+      const collisions = detectHitboxCollisions(items);
+      const out = { itemCount: items.length, collisionCount: collisions.length, collisions };
+      if (a.ray) {
+        const ro = Array.from(asFiniteVec(a.ray.origin, 3, 'ray.origin'));
+        const rd = Array.from(asFiniteVec(a.ray.dir, 3, 'ray.dir'));
+        const rayHits = [];
+        for (const it of items) {
+          const r = raycastHitbox(ro, rd, it.hitbox, it.pose, a.ray.maxDist ?? 1e6);
+          if (r.hit) rayHits.push({ id: it.id, t: r.t, point: r.point, normal: r.normal });
+        }
+        rayHits.sort((x, y) => x.t - y.t);
+        out.rayHits = rayHits;
+      }
+      return out;
+    }
+
+    case 'vaektor_cloth_step': {
+      const cloth = createClothGrid({
+        cols: a.cols ?? 10,
+        rows: a.rows ?? 8,
+        width: a.width ?? 1.8,
+        height: a.height ?? 1.4,
+        origin: a.origin ? Array.from(asFiniteVec(a.origin, 3, 'origin')) : [0, 2.0, 0],
+        pins: a.pins ?? 'top-row',
+      });
+      const steps = a.steps ?? 16;
+      const dt = a.dt ?? (1 / 60);
+      const stepOpts = {
+        wind: a.wind ? Array.from(asFiniteVec(a.wind, 3, 'wind')) : [0, 0, 2.5],
+        windGust: a.windGust ?? 0.8,
+        floorY: a.floorY ?? -Infinity,
+        colliders: a.colliders ?? [],
+      };
+      let info = { maxStretch: 0, kineticEnergy: 0 };
+      for (let i = 0; i < steps; i++) info = stepCloth(cloth, dt, stepOpts);
+      let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      for (let i = 0; i < cloth.positions.length; i += 3) {
+        const x = cloth.positions[i], y = cloth.positions[i + 1], z = cloth.positions[i + 2];
+        if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z;
+        if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z;
+      }
+      return {
+        vertexCount: cloth.vertexCount,
+        constraintCount: cloth.constraintCount,
+        steps,
+        maxStretch: info.maxStretch,
+        kineticEnergy: info.kineticEnergy,
+        bounds: { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] },
+      };
     }
 
     case 'vaektor_verify_selfcheck':

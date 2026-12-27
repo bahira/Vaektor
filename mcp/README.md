@@ -29,7 +29,7 @@ node mcp/setup.mjs --install cursor --write  # merge cleanly
 
 Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./mcp/vaektor-mcp.mjs`).
 
-## Tools (`24`)
+## Tools (`27`)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -57,6 +57,9 @@ Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./
 | `vaektor_trajectory_diff` | Geodesic ATE/RPE trajectory drift report & peak error frame |
 | `vaektor_rigid_fracture` | Deterministic 6-DOF `SE(3)` rigid fracture & shockwave debris simulation (`expBatch`) |
 | `vaektor_crowd_step` | Deterministic lane-based traffic & fleeing pedestrian crowd simulation on `SE(3)` |
+| `vaektor_rig_evaluate` | Articulated skeletal rig FK + DQS skin dual-quaternions via `vaektor.wasm` `expBatch` |
+| `vaektor_hitbox_check` | Exact `SE(3)` sphere/capsule/OBB (15-axis SAT) collision detection & raycasting |
+| `vaektor_cloth_step` | Deterministic XPBD cloth simulation with wind gusts & `SE(3)` hitbox colliders |
 
 ## Resources (`10`)
 

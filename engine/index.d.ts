@@ -229,3 +229,59 @@ export function simulateCrowdFlow(
   opts?: { vehicles?: number; pedestrians?: number; hazards?: Array<{ origin?: ArrayLike<number>; panicRadius?: number; launchRadius?: number; blastImpulse?: number }>; dt?: number; steps?: number; bounds?: number; seed?: number }
 ): { totalAgents: number; vehicles: number; pedestrians: number; steps: number; dt: number; fleeingCount: number; launchedCount: number; maxSpeed: number; poses: number[][] };
 
+
+// --- Native 10-Subsystem Extensions (mesh-ops, procedural-textures, skeletal-rig, hitboxes, cloth, particles) ---
+export interface MeshData {
+  positions: Float32Array;
+  normals: Float32Array;
+  uvs: Float32Array;
+  tangents: Float32Array;
+  indices: Uint16Array | Uint32Array;
+}
+export function createMesh(input: { positions: ArrayLike<number>; indices: ArrayLike<number>; normals?: ArrayLike<number> | null; uvs?: ArrayLike<number> | null; tangents?: ArrayLike<number> | null }): MeshData;
+export function computeSmoothNormals(positions: Float32Array, indices: Uint16Array | Uint32Array, out?: Float32Array | null): Float32Array;
+export function computeTangents(positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint16Array | Uint32Array, out?: Float32Array | null): Float32Array;
+export function mergeMeshes(meshes: MeshData[], transforms?: Array<ArrayLike<number> | { translate?: number[]; scale?: number[] } | null> | null): MeshData;
+export function subdivideMesh(mesh: MeshData, levels?: number): MeshData;
+export function computeMeshBounds(mesh: MeshData): { min: number[]; max: number[]; center: number[]; radius: number };
+export function buildUVSphere(radius?: number, segsU?: number, segsV?: number): MeshData;
+export function buildTorus(majorR?: number, minorR?: number, segsU?: number, segsV?: number): MeshData;
+export function buildGrid(width?: number, depth?: number, segsX?: number, segsZ?: number, uvTile?: number): MeshData;
+export function buildCapsule(radius?: number, halfHeight?: number, segsR?: number, segsCap?: number): MeshData;
+export function buildBoxMesh(sx?: number, sy?: number, sz?: number, uvTile?: number): MeshData;
+export function exportOBJ(mesh: MeshData, name?: string): string;
+export function parseOBJ(text: string): MeshData;
+
+export const PBR_TEXTURE_KINDS: ReadonlyArray<string>;
+export interface PBRTextureSet { width: number; height: number; albedo: Uint8Array; normal: Uint8Array; orm: Uint8Array; }
+export function generatePBRTextureSet(kind?: string, size?: number, seed?: number): PBRTextureSet;
+
+export interface SkeletonBoneSpec { name?: string; parent?: number; restPose?: ArrayLike<number>; }
+export interface Skeleton { count: number; names: string[]; nameToIndex: Map<string, number>; parents: Int32Array; restPoses: Float64Array; bindWorldPoses: Float64Array; invBindPoses: Float64Array; }
+export function createSkeleton(bones: SkeletonBoneSpec[]): Skeleton;
+export function evaluateRig(skeleton: Skeleton, input: ArrayLike<number>, opts?: { inputMode?: 'twists' | 'poses'; vkBatch?: { twists: Float64Array; poses: Float64Array; run: (n: number) => unknown } | null; batchOffset?: number; deferBatchRun?: boolean; expBatch?: (tw: Float64Array, to: number, out: Float64Array, oo: number, n: number) => void; worldPoses?: Float64Array; skinPoses?: Float64Array; skinDualQuats?: Float32Array }): { worldPoses: Float64Array; skinPoses: Float64Array; skinDualQuats: Float32Array };
+export function skinMeshDQS(positions: Float32Array, normals: Float32Array | null, joints: ArrayLike<number>, weights: ArrayLike<number>, skinDualQuats: Float32Array, outPos?: Float32Array | null, outNorm?: Float32Array | null): { positions: Float32Array; normals: Float32Array | null };
+export function sampleRigClip(clip: { duration?: number; boneCount: number; keyframes: Array<{ t: number; poses: Float64Array }> }, t: number): Float64Array;
+
+export type Hitbox = { type: 'sphere'; radius: number } | { type: 'capsule'; halfHeight: number; radius: number } | { type: 'obb'; halfExtents: [number, number, number] };
+export interface CollisionResult { hit: boolean; depth: number; normal: number[]; point: number[]; }
+export function computeHitboxAABB(hb: Hitbox, pose: ArrayLike<number>): { min: number[]; max: number[] };
+export function testSphereSphere(rA: number, poseA: ArrayLike<number>, rB: number, poseB: ArrayLike<number>): CollisionResult;
+export function testCapsuleCapsule(hbA: { halfHeight: number; radius: number }, poseA: ArrayLike<number>, hbB: { halfHeight: number; radius: number }, poseB: ArrayLike<number>): CollisionResult;
+export function testSphereOBB(radius: number, poseS: ArrayLike<number>, he: ArrayLike<number>, poseB: ArrayLike<number>): CollisionResult;
+export function testCapsuleOBB(hbCap: { halfHeight: number; radius: number }, poseC: ArrayLike<number>, he: ArrayLike<number>, poseB: ArrayLike<number>): CollisionResult;
+export function testOBBOBB(heA: ArrayLike<number>, poseA: ArrayLike<number>, heB: ArrayLike<number>, poseB: ArrayLike<number>): CollisionResult;
+export function testHitboxPair(hbA: Hitbox, poseA: ArrayLike<number>, hbB: Hitbox, poseB: ArrayLike<number>): CollisionResult;
+export function detectHitboxCollisions(items: Array<{ id?: string | number; hitbox: Hitbox; pose: ArrayLike<number> }>): Array<{ a: string | number; b: string | number; indexA: number; indexB: number; depth: number; normal: number[]; point: number[] }>;
+export function raycastHitbox(origin: ArrayLike<number>, dir: ArrayLike<number>, hb: Hitbox, pose: ArrayLike<number>, maxDist?: number): { hit: boolean; t: number; point: number[] | null; normal: number[] | null };
+export function resolvePointHitbox(pt: ArrayLike<number>, hb: Hitbox, pose: ArrayLike<number>, margin?: number): number[] | null;
+
+export interface ClothState { cols: number; rows: number; vx: number; vy: number; vertexCount: number; positions: Float32Array; prevPositions: Float32Array; normals: Float32Array; uvs: Float32Array; indices: Uint16Array; invMass: Float32Array; pinIndices: number[]; constraintCount: number; time: number; maxStretch: number; kineticEnergy: number; }
+export function createClothGrid(opts?: { cols?: number; rows?: number; width?: number; height?: number; origin?: number[]; pins?: 'top-row' | 'top-corners' | 'left-edge' | number[]; compliance?: number; bendCompliance?: number; massPerVertex?: number }): ClothState;
+export function stepCloth(cloth: ClothState, dt: number, opts?: { substeps?: number; gravity?: number[]; wind?: number[]; windGust?: number; damping?: number; aeroDrag?: number; floorY?: number; colliders?: Array<{ hitbox: Hitbox; pose: ArrayLike<number> }>; colliderMargin?: number; pinTargets?: Array<[number, ArrayLike<number>]> | null }): { maxStretch: number; kineticEnergy: number; time: number };
+export function recomputeClothNormals(cloth: ClothState): Float32Array;
+
+export interface ParticleSystem { maxParticles: number; activeCount: number; packed: Float32Array; pos: Float32Array; vel: Float32Array; alive: Uint8Array; }
+export function createParticleSystem(opts?: { maxParticles?: number; seed?: number }): ParticleSystem;
+export function emitParticleBurst(sys: ParticleSystem, opts?: { origin?: number[]; count?: number; direction?: number[] | null; spread?: number; speedMin?: number; speedMax?: number; lifeMin?: number; lifeMax?: number; sizeMin?: number; sizeMax?: number; sizeEndScale?: number; colorStart?: number[]; colorEnd?: number[]; alpha?: number; jitter?: number }): void;
+export function stepParticleSystem(sys: ParticleSystem, dt: number, opts?: { gravity?: number[]; drag?: number; turbulence?: number; time?: number; floorY?: number; restitution?: number; forces?: Array<{ origin: number[]; strength: number; radius?: number }> }): number;

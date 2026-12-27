@@ -103,7 +103,7 @@ function createMcpClient({ framed = false, extraHeaders = [] } = {}) {
   return { request, batchRequest, notify, close };
 }
 
-test('vaektor-mcp 2025-06-18 NDJSON: 24 tools, 10 resources, 5 prompts, batch, structured errors', async () => {
+test('vaektor-mcp 2025-06-18 NDJSON: 27 tools, 10 resources, 5 prompts, batch, structured errors', async () => {
   const client = createMcpClient({ framed: false });
   try {
     const init = await client.request('initialize', {
@@ -139,9 +139,9 @@ test('vaektor-mcp 2025-06-18 NDJSON: 24 tools, 10 resources, 5 prompts, batch, s
     assert.deepEqual(batchResp[0].result, {});
     assert.deepEqual(batchResp[1].result, { resourceTemplates: [] });
 
-    // 24 tools with annotations + outputSchema
+    // 27 tools with annotations + outputSchema
     const toolsList = await client.request('tools/list');
-    assert.equal(toolsList.result.tools.length, 24);
+    assert.equal(toolsList.result.tools.length, 27);
     for (const t of toolsList.result.tools) {
       assert.equal(typeof t.title, 'string');
       assert.equal(t.annotations?.readOnlyHint, true);
@@ -396,6 +396,48 @@ test('vaektor-mcp 2025-06-18 NDJSON: 24 tools, 10 resources, 5 prompts, batch, s
     assert.ok(cs.structuredContent.fleeingCount > 0);
     assert.ok(cs.structuredContent.launchedCount >= 0);
     assert.ok(cs.structuredContent.maxSpeed > 0);
+
+    // 25. vaektor_rig_evaluate
+    const rig = await call('vaektor_rig_evaluate', {
+      bones: [
+        { name: 'root', parent: -1, restPose: [1, 0, 0, 0, 0, 0, 0] },
+        { name: 'arm', parent: 0, restPose: [1, 0, 0, 0, 0, 1, 0] },
+      ],
+      twists: [
+        [0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 1.5707963267948966],
+      ],
+      points: [[0, 1.5, 0]],
+      joints: [[0, 1, 0, 0]],
+      weights: [[0.5, 0.5, 0, 0]],
+    });
+    assert.equal(rig.structuredContent.boneCount, 2);
+    assert.equal(rig.structuredContent.skinDualQuats.length, 2);
+    assert.equal(rig.structuredContent.skinnedPoints.length, 1);
+
+    // 26. vaektor_hitbox_check
+    const hb = await call('vaektor_hitbox_check', {
+      items: [
+        { id: 'orb', hitbox: { type: 'sphere', radius: 0.6 }, pose: [1, 0, 0, 0, 0, 0, 0] },
+        { id: 'box', hitbox: { type: 'obb', halfExtents: [0.5, 0.5, 0.5] }, pose: [1, 0, 0, 0, 0.8, 0, 0] },
+      ],
+      ray: { origin: [0, 0, -4], dir: [0, 0, 1] },
+    });
+    assert.equal(hb.structuredContent.collisionCount, 1);
+    assert.equal(hb.structuredContent.rayHits.length, 1);
+    assert.equal(hb.structuredContent.rayHits[0].id, 'orb');
+
+    // 27. vaektor_cloth_step
+    const cl = await call('vaektor_cloth_step', {
+      cols: 8,
+      rows: 6,
+      wind: [0, 0, 3.0],
+      steps: 12,
+      floorY: 0,
+      colliders: [{ hitbox: { type: 'sphere', radius: 0.4 }, pose: [1, 0, 0, 0, 0, 1.4, 0.2] }],
+    });
+    assert.equal(cl.structuredContent.vertexCount, 9 * 7);
+    assert.ok(cl.structuredContent.maxStretch < 0.25);
   } finally {
     const { stderr } = await client.close();
     assert.equal(stderr, '');
@@ -423,7 +465,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   assert.ok(v.stdout.includes('3.12.0') && v.stdout.includes('2025-06-18'));
 
   const h = await execFileAsync(process.execPath, [SERVER_PATH, '--help']);
-  assert.ok(h.stdout.includes('Tools (24)'));
+  assert.ok(h.stdout.includes('Tools (27)'));
 
   const sc = await execFileAsync(process.execPath, [SERVER_PATH, '--selfcheck']);
   assert.equal(JSON.parse(sc.stdout).pass, true);
@@ -434,7 +476,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   const doc = await execFileAsync(process.execPath, [SETUP_PATH, '--doctor', '--json']);
   const report = JSON.parse(doc.stdout);
   assert.equal(report.pass, true);
-  assert.equal(report.counts.tools, 24);
+  assert.equal(report.counts.tools, 27);
   assert.equal(report.counts.resources, 10);
   assert.equal(report.counts.prompts, 5);
   assert.equal(report.framing.multiHeaderContentLength, true);

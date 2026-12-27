@@ -74,13 +74,13 @@ Zero external npm dependencies (`Node 22+` built-ins only), backed directly by t
 
 | Surface | Entry Point | What It Provides |
 | :--- | :--- | :--- |
-| **Unified ESM Toolkit** | [`engine/index.mjs`](engine/index.mjs) ([`index.d.ts`](engine/index.d.ts)) | Universal Node/Browser `loadVaektorWasm()` + zero-alloc `createBatch()`, `SE(3)` ops + converters, 2-bone IK + batched FK, `VKP1` codec, `S³` filter, `S2` search, **`rigid-fracture.mjs` & `crowd-traffic.mjs`**, plus **[Top 10 Must-Haves](docs/TOP10_MUST_HAVES.md)** (B-spline, Fréchet mean, Horn/GN registration, N-link IK, `SE(3)`-EKF, pose-graph SLAM, Chasles screw, DQS, fuzzer, seekable `VKP1-IDX`/ATE/RPE) |
-| **Stdio MCP Server (`2025-06-18`)** | [`mcp/vaektor-mcp.mjs`](mcp/vaektor-mcp.mjs) ([`README`](mcp/README.md) · [`Report`](docs/MCP_INTEGRATION_REPORT.md)) | Zero-dep JSON-RPC 2.0 (NDJSON, multi-header `Content-Length`, batch arrays, compact JSON `-29.7%` bytes, **`72.46 ms`** cold start, **`84.3k poses/s`** batch): **24 annotated tools** w/ `outputSchema` (incl. `vaektor_rigid_fracture` & `vaektor_crowd_step`), **10 resources** (incl. `vaektor://top10`), **5 prompts**, self-healing error codes |
+| **Unified ESM Toolkit** | [`engine/index.mjs`](engine/index.mjs) ([`index.d.ts`](engine/index.d.ts)) | Universal Node/Browser `loadVaektorWasm()` + zero-alloc `createBatch()`, `SE(3)` ops + converters, 2-bone IK + batched FK, `VKP1` codec, `S³` filter, `S2` search, **`rigid-fracture.mjs`, `crowd-traffic.mjs`, `mesh-ops.mjs`, `procedural-textures.mjs`, `skeletal-rig.mjs`, `hitboxes.mjs`, `cloth.mjs`, `particles.mjs`** (mirrored verbatim to `docs/engine/`), plus **[Top 10 Must-Haves](docs/TOP10_MUST_HAVES.md)** |
+| **Stdio MCP Server (`2025-06-18`)** | [`mcp/vaektor-mcp.mjs`](mcp/vaektor-mcp.mjs) ([`README`](mcp/README.md) · [`Report`](docs/MCP_INTEGRATION_REPORT.md)) | Zero-dep JSON-RPC 2.0 (NDJSON, multi-header `Content-Length`, batch arrays, compact JSON `-29.7%` bytes, **`72.46 ms`** cold start, **`84.3k poses/s`** batch): **27 annotated tools** w/ `outputSchema` (incl. `vaektor_rigid_fracture`, `vaektor_crowd_step`, `vaektor_rig_evaluate`, `vaektor_hitbox_check`, `vaektor_cloth_step`), **10 resources** (incl. `vaektor://top10`), **5 prompts**, self-healing error codes |
 | **Auto-Discovery & Setup CLI** | [`.mcp.json`](.mcp.json) · [`mcp/setup.mjs`](mcp/setup.mjs) | Portable repo discovery + `--config` / `--install` (8 clients: Antigravity, Claude Code/Desktop, Cursor, Windsurf, VS Code, Codex, Generic) + live `--doctor` latency & framing probe |
 | **Agent Skill** | [`.agents/skills/vaektor-engine/SKILL.md`](.agents/skills/vaektor-engine/SKILL.md) | Reusable AI agent skill with backend selection, `[rho, phi]` / `[qw, qx, qy, qz, tx, ty, tz]` conventions, `2π`/`θ=π` pitfalls, and verification commands |
 
 ```bash
-# Run engine (incl. Top 10 + rigid-fracture + crowd-traffic), MCP stdio (24 tools), and example tests
+# Run engine (incl. Top 10 + fracture/crowd + 6 native subsystems), MCP stdio (27 tools), and example tests
 npm test
 
 # Run deterministic SE(3) property fuzzer (509 cases, 0 failures, ~41 ms)
@@ -97,6 +97,7 @@ npm run mcp:doctor
 
 | Demo | Engine | Highlights | Preview |
 | :--- | :--- | :--- | :---: |
+| **[10-Subsystem Native Engine Lab](https://bahira.github.io/Vaektor/vaektor-engine-lab.html)** | **0-Three.js Raw WebGL2** (`vaektor-gl2.mjs`) | **Volumetric Fog + Light Shafts**, **half-res SSAO + bilateral blur**, **jittered Bokeh DoF**, **Polygon Mesh toolkit**, **10-bone GPU DQS Skeletal Rig**, **5 procedural PBR texture sets**, **SoA instanced Particles**, **SE(3) Hitbox debugger + collision sparks**, **XPBD Cloth cape**, **5 ACES Color Grading presets** · `11 054 B` WASM (`0.70–0.90 ms` sim) · **`7.4%` / `8.0%`** mobile HUD | <a href="https://bahira.github.io/Vaektor/vaektor-engine-lab.html"><img src="docs/assets/demo-engine-lab.png" width="220" alt="10-Subsystem Native Engine Lab"/></a> |
 | **[Goku SSJ4 vs Bio-Mech 96J](https://bahira.github.io/Vaektor/goku-vs-biomech.html)** | **Three.js r170 + WASM SE(3)** | FighterZ Goku SSJ4 (`31` bones) vs **6×16-joint Colossus** (`96` joints) + **528-body rainy-night Tokyo PBR city** (`64` glass towers, `224` concrete chunks, `48` clearcoat cars, `96` fleeing citizens, `64` cobra lamps/barriers, `96` blood/coolant droplets) · **`655 SE(3)/F`** (`expBatch`, `~300–400 µs`, `353` draw calls clash) · **volumetric fBM plasma beams + 12 Mach cones** · **6 screaming `ja-JP-KeitaNeural` voices (`192 kbps`, `-11.7..−12.3 dB`) + 48.04 s Boss OST (`0.46×` ducking)** · mobile HUD **`5.8%` / `6.9%`** | <a href="https://bahira.github.io/Vaektor/goku-vs-biomech.html"><img src="docs/assets/demo-goku-vs-biomech.png" width="220" alt="Goku SSJ4 vs Bio-Mech Colossus"/></a> |
 | **[16K Hyper-Swarm Arena](https://bahira.github.io/Vaektor/raw-webgl2-arena.html)** | **0-Three.js Raw WebGL2** (`vaektor-gl2.mjs`) | Cook-Torrance GGX PBR · **4× MSAA Linear HDR Bloom** · `32 B/inst` · beveled `geoAeroDartPro` · live A/B vs lazy-loaded Three.js r170 · mobile-first **`8%` HUD** + pinch-zoom | <a href="https://bahira.github.io/Vaektor/raw-webgl2-arena.html"><img src="docs/assets/demo-raw-arena.png" width="220" alt="16K Hyper-Swarm Arena"/></a> |
 | **[Orbital Docking Control](https://bahira.github.io/Vaektor/orbital-docking.html)** | **0-Three.js Raw WebGL2** | Earth-from-LEO Rayleigh atmosphere + clouds · gold Kapton MLI · sapphire PV cells · `6×6 J⁻¹` (`‖J·J⁻¹−I‖ = 2.0e-16`) · `S³` healer (`31.8° → 3.6°`) · `5.3× VKP1` · mobile-first **`8%` HUD** + pinch-zoom | <a href="https://bahira.github.io/Vaektor/orbital-docking.html"><img src="docs/assets/demo-orbital.png" width="220" alt="Orbital Docking Control"/></a> |
@@ -106,7 +107,7 @@ npm run mcp:doctor
 
 ### Mobile UX & Cinema Audio
 
-- **Mobile-first HUDs (`e3eb848` + Tokyo PBR pass, Playwright verified, `0` console/page/HTTP errors, `0` horizontal overflow):** HUD coverage **`5.8%` portrait / `6.9%` landscape** on Boss Battle (`7.9%` desktop), `7%` / `16%` on Goku SS4, `8%` across all 3 Raw WebGL2 demos, and `17%` on `index.html`. Includes `100dvh`/`viewport-fit=cover`, one-tap eye toggle (`👁`), collapsible telemetry popover (`ⓘ`), multi-touch **pinch-to-zoom**, adaptive portrait FOV/pullback, and `1.5×` DPR cap on coarse pointers.
+- **Mobile-first HUDs (`e3eb848` + Tokyo PBR + Engine Lab passes, Playwright verified, `0` console/page/HTTP errors, `0` horizontal overflow):** HUD coverage **`7.4%` portrait / `8.0%` landscape** on Engine Lab (`7.2%` desktop), **`5.8%` / `6.9%`** on Boss Battle (`7.9%` desktop), `7%` / `16%` on Goku SS4, `8%` across the 3 earlier Raw WebGL2 demos, and `17%` on `index.html`. Includes `100dvh`/`viewport-fit=cover`, one-tap eye toggle (`👁`), collapsible telemetry popover (`ⓘ`), multi-touch **pinch-to-zoom**, adaptive portrait FOV/pullback, and `1.5×` DPR cap on coarse pointers.
 - **Screaming Neural JP Audio & Symphonic-Metal OST (`ja-JP-KeitaNeural` + `sox`/`ffmpeg`, Web Audio zero-dependency):** 6 seiyuu-mastered screaming voicelines (`192 kbps` stereo MP3, `mean -11.7..−12.3 dB`, `max -0.2..−1.3 dB`: `blast 3.11 s` full-lung roar, `juubai 1.78 s`, `charge 2.38 s`, `overdrive 3.47 s`, `parry 1.20 s`, `intro 1.85 s`) with zero-overlap timeline triggers + instant `playBattlePhaseCatchup(t)` on first click/tap + 48.04 s seamless-loop Boss OST (`938.8 KB`, `160 BPM`, `0.46×` vocal ducking, parry SFX).
 
 ### Raw WebGL2 (`vaektor-gl2.mjs`) vs Three.js r170 — Measured A/B
@@ -126,14 +127,14 @@ Measured via [`docs/raw-webgl2-arena.html`](docs/raw-webgl2-arena.html) (`window
 | `N = 16 384` CPU submit total *(SwiftShader CPU GGX)* | `4.2 ms` | **`2.1 ms`** | `0.5×` *(CPU frag)* |
 | `N = 16 384` GPU upload / frame | **`512 KB`** | `1 024 KB` | **`2.0×` less** |
 
-**Rule of thumb:** use **Raw WebGL2 (`vaektor-gl2.mjs`)** for photorealistic PBR/HDR micro-engines, dense instanced swarms, robotics/GNC telemetry, and instant-boot embeds (`115 KB` incl. full CAD + HDR + Earth + Studio); keep **Three.js r170** for GLTF character rigs (like Son Goku SS4).
+**Rule of thumb:** use **Raw WebGL2 (`vaektor-gl2.mjs`)** for photorealistic PBR/HDR micro-engines, volumetric fog/SSAO/DoF/color-grading post-FX, GPU DQS skinned rigs, particles, hitboxes, dense instanced swarms, robotics/GNC telemetry, and instant-boot embeds; keep **Three.js r170** for GLTF character rigs (like Son Goku SS4).
 
 ---
 
 ## Quick Start
 
 ```bash
-# Root suite: engine (incl. Top 10 SE(3) + fracture/crowd), 24-tool MCP stdio server & examples (46/46 PASS)
+# Root suite: engine (incl. Top 10 SE(3) + fracture/crowd + 6 native subsystems), 27-tool MCP stdio server & examples (53/53 PASS)
 npm test
 
 # Release JS / WASM suite, fair benchmark, cross-kernel validation & examples (21/21 PASS)
@@ -153,7 +154,7 @@ cd release && bash build.sh
 bash cuda/dgx_spark_bench.sh
 ```
 
-### Examples (`21/21 PASS` · Root `npm test` `46/46 PASS`)
+### Examples (`21/21 PASS` · Root `npm test` `53/53 PASS`)
 
 | Example | Measured Result |
 | :--- | :--- |
