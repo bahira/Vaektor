@@ -187,9 +187,10 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
     <div class="top-right">
       <div class="telemetry">
         <span><b id="backend">WASM</b></span>
-        <span><b id="bones">31</b> BONES</span>
+        <span><b id="bones">31</b>+<b id="shards">224</b> SE(3)</span>
+        <span>DESTR <b id="destrPct">0%</b></span>
         <span><b id="fps">60</b> FPS</span>
-        <span><b id="batchUs">0</b> µs/batch</span>
+        <span><b id="batchUs">0</b> µs</span>
         <span class="status-pill" id="statusPill" data-state="idle">READY</span>
       </div>
       <button class="audio-btn" id="audioBtn" title="Toggle Japanese Voice + Cinema SFX (M)">
@@ -202,9 +203,14 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
   <div class="bottom-wrap">
     <div class="fx-pop" id="fxPop">
       <div class="fx-row"><span>Energy</span><input id="energy" type="range" min="0.5" max="2.0" step="0.05" value="1.15"><span id="energyV">1.15</span></div>
+      <div class="fx-row"><span>Destr</span><input id="destrPower" type="range" min="0.5" max="2.0" step="0.05" value="1.25"><span id="destrPowerV">1.25</span></div>
       <div class="fx-row"><span>Bloom</span><input id="bloom" type="range" min="0.1" max="1.6" step="0.05" value="0.68"><span id="bloomV">0.68</span></div>
       <div class="fx-row"><span>Speed</span><input id="speed" type="range" min="0.25" max="1.8" step="0.05" value="1.00"><span id="speedV">1.00</span></div>
       <div class="fx-row"><span>Volume</span><input id="volume" type="range" min="0" max="1" step="0.05" value="1.00"><span id="volumeV">1.00</span></div>
+      <div class="fx-row" style="grid-template-columns: 1fr auto;">
+        <span>Persist Rubble</span>
+        <button id="persistBtn" type="button" style="padding:5px 9px;font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.08em;cursor:pointer;border:1px solid var(--line);background:rgba(255,255,255,0.04);color:var(--muted);">OFF</button>
+      </div>
     </div>
     <div class="dock">
       <button class="fire-cta" id="fireBtn">⚡ KAMEHAMEHA</button>
@@ -214,10 +220,12 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
       <div class="sep"></div>
       <button data-cam-btn="auto" class="active">CINEMA</button>
       <button data-cam-btn="hero">HERO</button>
+      <button data-cam-btn="impact">IMPACT</button>
       <button data-cam-btn="close">CLOSE</button>
       <button data-cam-btn="front">FRONT</button>
       <button data-cam-btn="side">SIDE</button>
       <div class="sep"></div>
+      <button id="rebuildBtn" title="Rebuild Arena (R)">REBUILD</button>
       <button id="loopBtn" class="active">LOOP</button>
       <button id="fxBtn">FX</button>
     </div>

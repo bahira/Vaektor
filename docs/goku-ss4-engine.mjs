@@ -13,6 +13,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createVaektor } from './vaektor-se3.js';
 import { buildGokuSSJ4 } from './goku-ss4-mesh.mjs';
 import { createGokuAudio } from './goku-ss4-audio.mjs';
+import { createDestructionSystem } from './goku-ss4-destruction.mjs';
 
 // ---------------------------------------------------------------------------
 // URL Params for deterministic QA / preview captures
@@ -21,7 +22,7 @@ const params = new URLSearchParams(window.location.search);
 const qaTimeRaw = params.get('t');
 const qaLockedTime = qaTimeRaw !== null && Number.isFinite(parseFloat(qaTimeRaw)) ? parseFloat(qaTimeRaw) : null;
 const initialMode = params.get('mode') === 'blue' ? 'blue' : 'crimson';
-const initialCam = ['auto', 'hero', 'close', 'front', 'side'].includes(params.get('cam')) ? params.get('cam') : 'auto';
+const initialCam = ['auto', 'hero', 'impact', 'close', 'front', 'side'].includes(params.get('cam')) ? params.get('cam') : 'auto';
 const hideHud = params.get('hud') === '0' || params.get('preview') === '1';
 if (hideHud) document.body.classList.add('hud-hidden');
 
@@ -62,9 +63,12 @@ const PALETTES = {
 let activeMode = initialMode;
 let activeCamPreset = initialCam;
 let energy = 1.15;
+let destrPower = 1.25;
 let bloomStrength = 0.68;
 let speed = 1.0;
 let autoLoop = qaLockedTime === null;
+let persistDestruction = false;
+let hitStopTimer = 0;
 let userOrbitOverride = false;
 let userOverrideAt = -999;
 
@@ -225,174 +229,10 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(130, 48, 28), skyMat);
 scene.add(sky);
 
 // ---------------------------------------------------------------------------
-// Volcanic Shattered Crater Arena (NO cheap sci-fi grid!)
+// Progressive GPU Crater, Blast Trench & 224-Shard Destructible Arena (WASM SE(3)!)
 // ---------------------------------------------------------------------------
-function craterHeight(x, z) {
-  const r = Math.hypot(x, z);
-  const flatCenter = THREE.MathUtils.smoothstep(r, 1.8, 7.5);
-  const bowl = Math.pow(Math.max(0, r - 1.5) * 0.095, 1.75) * 0.36;
-  const ridge = Math.sin(x * 0.28 + z * 0.19) * Math.cos(z * 0.24 - x * 0.15) * 0.48;
-  const jagged = Math.abs(Math.sin(Math.atan2(z, x) * 7.0 + r * 0.22)) * 0.42 * THREE.MathUtils.smoothstep(r, 6.0, 20.0);
-  // Keep blast trench slightly recessed forward along +Z
-  const trench = Math.exp(-x * x * 0.28) * THREE.MathUtils.smoothstep(z, 0.8, 3.0) * 0.18;
-  return (bowl + (ridge + jagged) * flatCenter) - trench * (1 - 0.4 * Math.exp(-z * 0.05));
-}
-
-const groundGeo = new THREE.PlaneGeometry(76, 76, 96, 96);
-groundGeo.rotateX(-Math.PI / 2);
-const gPos = groundGeo.attributes.position;
-for (let i = 0; i < gPos.count; i++) {
-  const x = gPos.getX(i);
-  const z = gPos.getZ(i);
-  gPos.setY(i, craterHeight(x, z));
-}
-groundGeo.computeVertexNormals();
-
-const groundMat = new THREE.ShaderMaterial({
-  uniforms: {
-    uTime: { value: 0 },
-    uCharge: { value: 0 },
-    uFire: { value: 0 },
-    uGlowColor: { value: PALETTES[activeMode].inner.clone() },
-    uAuraColor: { value: PALETTES[activeMode].aura.clone() },
-  },
-  vertexShader: `
-    varying vec3 vPosW;
-    varying vec3 vNormalW;
-    void main() {
-      vec4 wp = modelMatrix * vec4(position, 1.0);
-      vPosW = wp.xyz;
-      vNormalW = normalize(mat3(modelMatrix) * normal);
-      gl_Position = projectionMatrix * viewMatrix * wp;
-    }
-  `,
-  fragmentShader: `
-    varying vec3 vPosW;
-    varying vec3 vNormalW;
-    uniform float uTime;
-    uniform float uCharge;
-    uniform float uFire;
-    uniform vec3 uGlowColor;
-    uniform vec3 uAuraColor;
-
-    float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 45758.5453); }
-    vec2 hash2(vec2 p) {
-      return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453);
-    }
-    float noise(vec2 p) {
-      vec2 i = floor(p), f = fract(p);
-      f = f * f * (3.0 - 2.0 * f);
-      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-                 mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-    }
-    float voronoiEdge(vec2 x) {
-      vec2 n = floor(x);
-      vec2 f = fract(x);
-      float md1 = 8.0, md2 = 8.0;
-      for (int j = -1; j <= 1; j++) {
-        for (int i = -1; i <= 1; i++) {
-          vec2 g = vec2(float(i), float(j));
-          vec2 o = hash2(n + g);
-          vec2 r = g + o - f;
-          float d = dot(r, r);
-          if (d < md1) { md2 = md1; md1 = d; }
-          else if (d < md2) { md2 = d; }
-        }
-      }
-      return sqrt(md2) - sqrt(md1);
-    }
-
-    void main() {
-      vec2 p = vPosW.xz;
-      float r = length(p);
-
-      // Rich dark volcanic basalt rock
-      float n1 = noise(p * 0.55);
-      float n2 = noise(p * 2.1);
-      float n3 = noise(p * 6.4);
-      vec3 rockDark = vec3(0.022, 0.015, 0.022);
-      vec3 rockMid = vec3(0.072, 0.044, 0.050);
-      vec3 rockLit = vec3(0.145, 0.088, 0.082);
-      vec3 rock = mix(rockDark, rockMid, n1 * 0.7 + n2 * 0.3);
-      rock = mix(rock, rockLit, smoothstep(0.58, 0.92, n2 * 0.55 + n3 * 0.45));
-
-      vec3 N = normalize(vNormalW);
-      float ndl = clamp(dot(N, normalize(vec3(0.45, 0.78, 0.42))), 0.0, 1.0);
-      vec3 col = rock * (0.45 + 0.85 * ndl);
-
-      // Baked contact shadow grounding Goku's boots solidly
-      float shadow = exp(-dot(p, p) * 1.45);
-      col *= (1.0 - shadow * 0.68);
-
-      // Authentic irregular Voronoi shattered-stone fissures concentrated around Goku!
-      float edge1 = voronoiEdge(p * 0.85 + vec2(n1 * 0.45, n2 * 0.35));
-      float edge2 = voronoiEdge(p * 2.15 + vec2(n2 * 0.25));
-      float patchMask = smoothstep(0.40, 0.72, n1 * 0.7 + n2 * 0.3);
-      float fissure = (smoothstep(0.065, 0.008, edge1) + smoothstep(0.045, 0.006, edge2) * 0.45)
-        * smoothstep(7.2, 0.9, r) * (0.28 + 0.72 * patchMask);
-      float kiHeat = 0.16 + uCharge * 0.65 + uFire * 0.88;
-      col = mix(col, col * 0.22, smoothstep(0.10, 0.012, edge1) * smoothstep(10.0, 1.5, r) * 0.55);
-      col += mix(uAuraColor, uGlowColor, uFire * 0.7) * fissure * kiHeat * 0.55;
-
-      // Subtle dark Ki bounce glow under Goku
-      col += uAuraColor * exp(-r * r * 0.28) * (0.03 + uCharge * 0.10 + uFire * 0.12);
-
-      // Blazing scorched molten trench directly underneath the Kamehameha beam (+Z, smooth onset!)
-      float zFade = smoothstep(-0.1, 2.2, vPosW.z) * smoothstep(30.0, 0.8, vPosW.z);
-      float beamDistX = abs(vPosW.x);
-      float trenchGlow = exp(-beamDistX * beamDistX * 0.95) * zFade;
-      col += uGlowColor * trenchGlow * uFire * 0.45;
-      col += vec3(1.0, 0.88, 0.70) * exp(-beamDistX * beamDistX * 4.2) * zFade * uFire * 0.26;
-
-      // Atmospheric horizon fog blend
-      float fogF = smoothstep(14.0, 38.0, r);
-      col = mix(col, vec3(0.040, 0.016, 0.036), fogF);
-
-      gl_FragColor = vec4(col, 1.0);
-    }
-  `,
-});
-const ground = new THREE.Mesh(groundGeo, groundMat);
-scene.add(ground);
-
-// ---------------------------------------------------------------------------
-// Instanced Levitating Crater Boulders (96 faceted rocks, 1 draw call!)
-// ---------------------------------------------------------------------------
-const ROCK_COUNT = 96;
-const rockGeo = new THREE.DodecahedronGeometry(1, 0);
-const rPosAttr = rockGeo.attributes.position;
-for (let i = 0; i < rPosAttr.count; i++) {
-  const vx = rPosAttr.getX(i), vy = rPosAttr.getY(i), vz = rPosAttr.getZ(i);
-  const bump = 0.78 + 0.42 * Math.sin(vx * 3.1 + vy * 2.3) * Math.cos(vz * 2.7);
-  rPosAttr.setXYZ(i, vx * bump, vy * bump * 0.78, vz * bump);
-}
-rockGeo.computeVertexNormals();
-const rockMat = new THREE.MeshStandardMaterial({
-  color: 0x2a1b1f, roughness: 0.92, metalness: 0.08, flatShading: true,
-});
-const rocks = new THREE.InstancedMesh(rockGeo, rockMat, ROCK_COUNT);
-const rockMeta = [];
+const destruction = createDestructionSystem(scene, vk, PALETTES[activeMode]);
 const dummyObj = new THREE.Object3D();
-for (let i = 0; i < ROCK_COUNT; i++) {
-  const isDebris = i < 42;
-  const ang = (i * 2.399963) + (isDebris ? 0.4 : 1.2);
-  let dist = isDebris ? 2.15 + (i % 11) * 0.45 : 6.8 + (i % 14) * 1.5;
-  let x = Math.cos(ang) * dist;
-  let z = Math.sin(ang) * dist;
-  // Keep hero camera lane (+X/+Z close) and central beam corridor clear!
-  if (Math.abs(x) < 1.55 && z > 0.2 && z < 16.0) x += (x >= 0 ? 1.85 : -1.85);
-  if (x > 0.5 && x < 3.6 && z > 1.2 && z < 5.2) x = -x - 0.8;
-  const baseY = craterHeight(x, z);
-  const sc = isDebris ? 0.07 + ((i * 7) % 10) * 0.015 : 0.28 + ((i * 13) % 10) * 0.11;
-  rockMeta.push({ x, z, baseY, sc, phase: i * 1.37, isDebris, rotS: 0.45 + (i % 7) * 0.22 });
-  dummyObj.position.set(x, baseY + (isDebris ? 0.04 : sc * 0.35), z);
-  dummyObj.rotation.set(i * 0.7, i * 1.3, i * 0.5);
-  dummyObj.scale.setScalar(sc);
-  dummyObj.updateMatrix();
-  rocks.setMatrixAt(i, dummyObj.matrix);
-}
-rocks.instanceMatrix.needsUpdate = true;
-scene.add(rocks);
 
 // ---------------------------------------------------------------------------
 // 3-Layer Rising SSJ4 Crimson-Gold Flame Aura Shell
@@ -900,12 +740,12 @@ const pMat = new THREE.ShaderMaterial({
       if (aAux.y < 0.36) {
         float life = fract(aSeed + uTime * (0.45 + aAux.y * 1.4));
         float ang = aAux.x + life * 3.8 + uTime * 1.2;
-        float rad = (0.42 + 0.95 * aSeed) * (1.0 + uFire * 0.65);
+        float rad = (0.58 + 0.95 * aSeed) * (1.0 + uFire * 0.65);
         pos = vec3(cos(ang) * rad, life * 3.2, sin(ang) * rad);
-        alpha = (1.0 - life) * (0.28 + uCharge * 0.55 + uFire * 0.55);
+        alpha = (1.0 - life) * (0.18 + uCharge * 0.34 + uFire * 0.40);
       } else {
         float inflow = fract(aSeed * 2.3 + uTime * (1.1 + aSeed * 1.4));
-        float rIn = (1.0 - inflow) * 2.4 + 0.08;
+        float rIn = (1.0 - inflow) * 2.4 + 0.26;
         vec3 chargePos = uOrigin + vec3(
           cos(aAux.x + uTime * 3.0) * rIn,
           sin(aAux.x * 1.7 + uTime * 2.1) * rIn * 0.72,
@@ -919,8 +759,8 @@ const pMat = new THREE.ShaderMaterial({
           fly * 28.0
         );
         pos = mix(chargePos, firePos, uFire);
-        alpha = mix(smoothstep(0.0, 0.2, inflow) * (1.0 - inflow * 0.6), 1.0 - fly, uFire)
-          * (0.22 + uCharge * 0.62 + uFire * 0.78);
+        alpha = mix(smoothstep(0.0, 0.2, inflow) * (1.0 - inflow * 0.65), 1.0 - fly, uFire)
+          * (0.16 + uCharge * 0.38 + uFire * 0.62);
       }
       vec4 mv = modelViewMatrix * vec4(pos, 1.0);
       gl_Position = projectionMatrix * mv;
@@ -968,6 +808,9 @@ const gradePass = new ShaderPass({
     uTime: { value: 0 },
     uFire: { value: 0 },
     uImpact: { value: 0 },
+    uShockProgress: { value: 0 },
+    uShockCenter: { value: new THREE.Vector2(0.5, 0.5) },
+    uFlash: { value: 0 },
     uGlowColor: { value: PALETTES[activeMode].inner.clone() },
   },
   vertexShader: `
@@ -979,19 +822,33 @@ const gradePass = new ShaderPass({
     uniform float uTime;
     uniform float uFire;
     uniform float uImpact;
+    uniform float uShockProgress;
+    uniform vec2 uShockCenter;
+    uniform float uFlash;
     uniform vec3 uGlowColor;
     varying vec2 vUv;
 
     float hash(float n) { return fract(sin(n) * 43758.5453); }
 
     void main() {
-      vec2 dir = vUv - 0.5;
+      vec2 uv = vUv;
+      // Subtle radial refractive shockwave ring distortion on ignition/monolith detonation
+      if (uShockProgress > 0.001 && uShockProgress < 0.999) {
+        vec2 sd = uv - uShockCenter;
+        float dist = length(sd);
+        float ringR = uShockProgress * 0.92;
+        float wave = exp(-pow((dist - ringR) * 14.0, 2.0)) * (1.0 - uShockProgress);
+        vec2 nDir = dist > 1e-4 ? (sd / dist) : vec2(0.0);
+        uv = clamp(uv + nDir * wave * 0.016, vec2(0.001), vec2(0.999));
+      }
+
+      vec2 dir = uv - 0.5;
       float r = length(dir);
       float ca = 0.0008 + uImpact * 0.0042 + uFire * 0.0016;
       vec3 col = vec3(
-        texture2D(tDiffuse, vUv + dir * ca).r,
-        texture2D(tDiffuse, vUv).g,
-        texture2D(tDiffuse, vUv - dir * ca).b
+        texture2D(tDiffuse, uv + dir * ca).r,
+        texture2D(tDiffuse, uv).g,
+        texture2D(tDiffuse, uv - dir * ca).b
       );
 
       // Subtle Dragon Ball anime radial speedlines around outer border during peak Fire!
@@ -1001,6 +858,11 @@ const gradePass = new ShaderPass({
         float speedLine = smoothstep(0.90, 0.99, hash(rays + floor(uTime * 18.0) * 1.37));
         float edgeMask = smoothstep(0.32, 0.68, r);
         col += mix(vec3(1.0), uGlowColor, 0.45) * speedLine * edgeMask * uFire * 0.24;
+      }
+
+      // Fleeting anime impact flash on monolith detonation
+      if (uFlash > 0.002) {
+        col = mix(col, mix(vec3(1.0, 0.96, 0.92), uGlowColor, 0.35), clamp(uFlash * 0.55, 0.0, 0.55));
       }
 
       // Cinematic vignette framing Goku & Kamehameha
@@ -1053,6 +915,7 @@ const _qInv = new THREE.Quaternion();
 const _e0 = new THREE.Euler();
 const _camPosT = new THREE.Vector3();
 const _camLookT = new THREE.Vector3();
+const _projV = new THREE.Vector3();
 
 function smoothstep(a, b, x) {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -1182,8 +1045,7 @@ function applyMode(mode) {
   orbLight.color.setHex(pal.lightHex);
   beamLight.color.setHex(pal.lightHex);
   skyMat.uniforms.uGlowColor.value.copy(pal.skyGlow);
-  groundMat.uniforms.uGlowColor.value.copy(pal.inner);
-  groundMat.uniforms.uAuraColor.value.copy(pal.aura);
+  destruction.applyPalette(pal);
   orbShellMat.uniforms.uColorIn.value.copy(pal.inner);
   orbShellMat.uniforms.uColorOut.value.copy(pal.outer);
   orbSpriteMat.color.copy(pal.inner);
@@ -1300,7 +1162,8 @@ function updateGokuPose(t, charge, thrust, fire, recoil, inhale) {
 // Visual Energy, Crater Boulders, Aura & Camera Director
 // ---------------------------------------------------------------------------
 let lastBatchMs = 0;
-function updateScene(t, u, charge, thrust, fire, recoil, inhale) {
+let lastDestrState = { damagePct: 0, debrisBatchMs: 0, shockProgress: 0, flashIntensity: 0 };
+function updateScene(t, u, charge, thrust, fire, recoil, inhale, dt = 0.016) {
   // Exact palm-locked Kamehameha energy midpoint directly from articulated palm anchors!
   goku.palmAnchorL.getWorldPosition(_pL);
   goku.palmAnchorR.getWorldPosition(_pR);
@@ -1348,17 +1211,19 @@ function updateScene(t, u, charge, thrust, fire, recoil, inhale) {
 
     const headSc = 0.72 + fire * 0.58 + Math.sin(t * 28.0) * 0.10;
     beamHead.scale.setScalar(headSc);
+    beamHead.material.opacity = Math.min(0.88, fire * fire * 1.15);
     helix1.scale.set(width, width, len / 20.0);
     helix2.scale.set(width, width, len / 20.0);
     helix1.rotation.z = t * 11.5;
     helix2.rotation.z = -t * 9.2;
-    helixMat1.opacity = Math.min(0.85, fire * 0.72);
-    helixMat2.opacity = Math.min(0.75, fire * 0.58);
+    helixMat1.opacity = Math.min(0.85, fire * fire * 0.82);
+    helixMat2.opacity = Math.min(0.75, fire * fire * 0.66);
 
     // Expanding Mach shockwave cones shooting forward in clean world coordinates!
+    machMat.uniforms.uOpacity.value = Math.min(0.46, fire * fire * 0.55);
     for (let i = 0; i < RING_COUNT; i++) {
       const phase = (i / RING_COUNT + t * 1.9) % 1.0;
-      const z = 1.25 + phase * Math.min(len * 0.80, 18.0);
+      const z = 1.45 + phase * Math.min(len * 0.80, 18.0);
       const sc = (0.48 + phase * 0.92) * width;
       dummyObj.position.set(0, 0, z);
       dummyObj.rotation.set(0, 0, t * 4.0 + i);
@@ -1368,7 +1233,7 @@ function updateScene(t, u, charge, thrust, fire, recoil, inhale) {
     }
     machRings.instanceMatrix.needsUpdate = true;
 
-    flareMat.uniforms.uOpacity.value = Math.min(0.55, fire * 0.44);
+    flareMat.uniforms.uOpacity.value = Math.min(0.34, fire * fire * 0.42);
     const fs = (0.78 + fire * 0.48 + Math.sin(t * 32.0) * 0.08) * width;
     muzzleFlare.scale.set(fs, fs, 1);
 
@@ -1394,38 +1259,28 @@ function updateScene(t, u, charge, thrust, fire, recoil, inhale) {
   pMat.uniforms.uFire.value = fire;
   pMat.uniforms.uOrigin.value.copy(_orbPos);
 
-  // Levitating crater debris rocks rising under Ki pressure!
-  for (let i = 0; i < ROCK_COUNT; i++) {
-    const rm = rockMeta[i];
-    if (!rm.isDebris) continue;
-    const lift = (charge * 0.72 + fire * 1.25) * (0.5 + 0.5 * Math.sin(rm.phase * 1.7));
-    const bob = Math.sin(t * 2.2 + rm.phase) * 0.12 * (charge + fire);
-    const blastPush = fire * Math.max(0, Math.sin(rm.phase)) * 0.45;
-    dummyObj.position.set(
-      rm.x + (rm.x > 0 ? 1 : -1) * blastPush,
-      rm.baseY + 0.05 + lift * 1.4 + bob,
-      rm.z + blastPush * 1.2
-    );
-    dummyObj.rotation.set(t * rm.rotS + rm.phase, t * rm.rotS * 0.7, rm.phase);
-    dummyObj.scale.setScalar(rm.sc);
-    dummyObj.updateMatrix();
-    rocks.setMatrixAt(i, dummyObj.matrix);
-  }
-  rocks.instanceMatrix.needsUpdate = true;
+  // Progressive Ground & Environment Destruction (single disjoint WASM SE(3) batch!)
+  lastDestrState = destruction.update(t, u, charge, fire, recoil, energy, dt, qaLockedTime !== null);
 
-  // Sky & Ground uniforms
+  // Sky uniforms
   skyMat.uniforms.uTime.value = t;
   skyMat.uniforms.uCharge.value = charge;
   skyMat.uniforms.uFire.value = fire;
-  groundMat.uniforms.uTime.value = t;
-  groundMat.uniforms.uCharge.value = charge;
-  groundMat.uniforms.uFire.value = fire;
 
-  // Post-processing (restrained cinematic bloom!)
+  // Post-processing (restrained cinematic bloom + shockwave refraction + flash!)
   bloomPass.strength = Math.min(0.42, bloomStrength * (0.34 + fire * 0.16 + inhale * 0.10));
   gradePass.uniforms.uTime.value = t;
   gradePass.uniforms.uFire.value = fire;
   gradePass.uniforms.uImpact.value = Math.min(1, recoil * 0.55);
+  gradePass.uniforms.uShockProgress.value = lastDestrState.shockProgress;
+  gradePass.uniforms.uFlash.value = qaLockedTime !== null ? lastDestrState.flashIntensity * 0.45 : lastDestrState.flashIntensity;
+  if (lastDestrState.shockProgress > 0.001) {
+    _projV.copy(lastDestrState.shockWorldPos).project(camera);
+    gradePass.uniforms.uShockCenter.value.set(
+      Math.max(0.05, Math.min(0.95, _projV.x * 0.5 + 0.5)),
+      Math.max(0.05, Math.min(0.95, _projV.y * 0.5 + 0.5))
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1437,14 +1292,20 @@ function getPresetPose(preset, u, charge, fire) {
 
   if (preset === 'hero') {
     if (fire > 0.25) {
-      // FighterZ supershot: Goku heroically on right third, colossal beam tearing diagonally left!
-      _camPosT.set(4.15 * portraitBoost, 1.56, 3.15 * portraitBoost);
-      _camLookT.set(0.0, 1.24, aspect < 0.9 ? 1.15 : 1.75);
-      return aspect < 0.9 ? 58 : 45;
+      // FighterZ supershot: Goku heroically on right third, clear of crater rim, beam & trench tearing left!
+      _camPosT.set(4.85 * portraitBoost, aspect < 0.9 ? 2.55 : 2.18, 2.45 * portraitBoost);
+      _camLookT.set(0.0, 1.24, aspect < 0.9 ? 1.55 : 2.85);
+      return aspect < 0.9 ? 60 : 46;
     }
-    _camPosT.set(2.35 * portraitBoost, 1.38, 3.25 * portraitBoost);
+    _camPosT.set(2.35 * portraitBoost, 1.48, 3.25 * portraitBoost);
     _camLookT.set(-0.08, 1.12, 0.08);
     return aspect < 0.9 ? 50 : 40;
+  }
+  if (preset === 'impact') {
+    // 3/4 diagonal panoramic battlefield shot: Goku right, archway bridge center, monolith dome left!
+    _camPosT.set(13.8 * portraitBoost, aspect < 0.9 ? 5.5 : 4.65, 5.2);
+    _camLookT.set(0.0, 1.75, 9.2);
+    return aspect < 0.9 ? 66 : 54;
   }
   if (preset === 'close') {
     _camPosT.set(0.55, 1.56, 1.42);
@@ -1452,21 +1313,21 @@ function getPresetPose(preset, u, charge, fire) {
     return 33;
   }
   if (preset === 'front') {
-    _camPosT.set(2.25 * portraitBoost, 1.28, 4.65 * portraitBoost);
+    _camPosT.set(2.25 * portraitBoost, 1.42, 4.65 * portraitBoost);
     _camLookT.set(-0.05, 1.22, 0.45);
     return aspect < 0.9 ? 52 : 42;
   }
   if (preset === 'side') {
-    _camPosT.set(5.15 * portraitBoost, 1.40, 2.25);
-    _camLookT.set(0.0, 1.18, 2.35);
-    return aspect < 0.9 ? 56 : 46;
+    _camPosT.set(7.4 * portraitBoost, 2.35, 3.8);
+    _camLookT.set(0.0, 1.35, 5.2);
+    return aspect < 0.9 ? 58 : 48;
   }
   // Auto Cinema Director
   if (u < 3.12) {
     const k = u / 3.12;
     const ang = 0.55 - k * 0.95;
     const rad = 3.35 - k * 0.78;
-    _camPosT.set(Math.sin(ang) * rad, 1.32 + Math.sin(k * Math.PI) * 0.22, Math.cos(ang) * rad);
+    _camPosT.set(Math.sin(ang) * rad, 1.40 + Math.sin(k * Math.PI) * 0.22, Math.cos(ang) * rad);
     _camLookT.set(-0.12 * k, 1.18 + k * 0.06, 0.02);
     return 38 - k * 3;
   }
@@ -1475,11 +1336,18 @@ function getPresetPose(preset, u, charge, fire) {
     _camLookT.set(-0.06, 1.34, 0.12);
     return 34;
   }
-  if (u < 7.45) {
-    const k = Math.min(1, (u - 3.36) / 3.8);
-    _camPosT.set(3.25 + Math.sin(k * 1.4) * 0.75, 1.36 + k * 0.38, 3.25 + k * 0.85);
-    _camLookT.set(-0.05, 1.20, 1.85 + k * 1.3);
-    return 46 - k * 3;
+  if (u < 5.2) {
+    const k = Math.min(1, (u - 3.36) / 1.84);
+    _camPosT.set(4.15 + k * 1.4, 1.98 + k * 0.35, 2.85 + k * 0.65);
+    _camLookT.set(-0.05, 1.26, 2.15 + k * 1.65);
+    return 46 + k * 2;
+  }
+  if (u < 7.65) {
+    // Wide panoramic pullback showcasing Goku + trench + archway + monolith detonation!
+    const k = Math.min(1, (u - 5.2) / 2.45);
+    _camPosT.set(5.55 + k * 7.2, 2.33 + k * 1.85, 3.5 + k * 2.9);
+    _camLookT.set(0.0, 1.30 + k * 0.15, 3.8 + k * 5.0);
+    return 48 + k * 4;
   }
   _camPosT.set(2.45, 1.42, 3.35);
   _camLookT.set(0.0, 1.15, 0.25);
@@ -1510,6 +1378,8 @@ function setCamPresetUI(preset) {
 // ---------------------------------------------------------------------------
 const backendEl = document.getElementById('backend');
 const bonesEl = document.getElementById('bones');
+const shardsEl = document.getElementById('shards');
+const destrPctEl = document.getElementById('destrPct');
 const fpsEl = document.getElementById('fps');
 const batchUsEl = document.getElementById('batchUs');
 const audioBtn = document.getElementById('audioBtn');
@@ -1519,6 +1389,7 @@ const statusEl = document.getElementById('statusPill');
 
 if (backendEl) backendEl.textContent = vk.backend.toUpperCase();
 if (bonesEl) bonesEl.textContent = String(N_BONES);
+if (shardsEl) shardsEl.textContent = String(destruction.shardsCount);
 
 async function ensureAudioUnlocked() {
   const ok = await audio.unlock();
@@ -1530,6 +1401,7 @@ function triggerSequence() {
   ensureAudioUnlocked().then(() => audio.triggerManualSequence(activeMode));
   userOrbitOverride = false;
   autoLoop = true;
+  hitStopTimer = 0;
   const loopBtn = document.getElementById('loopBtn');
   if (loopBtn) loopBtn.classList.add('active');
   elapsed = 0.20;
@@ -1537,13 +1409,21 @@ function triggerSequence() {
   audio.resetFlags();
 }
 
+function triggerRebuild() {
+  destruction.rebuild();
+  if (destrPctEl) destrPctEl.textContent = '0%';
+}
+
 document.getElementById('fireBtn')?.addEventListener('click', triggerSequence);
+document.getElementById('rebuildBtn')?.addEventListener('click', triggerRebuild);
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') {
     e.preventDefault();
     triggerSequence();
   } else if (e.code === 'KeyM') {
     toggleMute();
+  } else if (e.code === 'KeyR') {
+    triggerRebuild();
   }
 });
 
@@ -1584,6 +1464,14 @@ loopBtn?.addEventListener('click', () => {
   autoLoop = !autoLoop;
   loopBtn.classList.toggle('active', autoLoop);
 });
+const persistBtn = document.getElementById('persistBtn');
+persistBtn?.addEventListener('click', () => {
+  persistDestruction = !persistDestruction;
+  destruction.setPersist(persistDestruction);
+  persistBtn.textContent = persistDestruction ? 'ON' : 'OFF';
+  persistBtn.style.color = persistDestruction ? 'var(--ink)' : 'var(--muted)';
+  persistBtn.style.borderColor = persistDestruction ? 'var(--accent)' : 'var(--line)';
+});
 const fxBtn = document.getElementById('fxBtn');
 const fxPop = document.getElementById('fxPop');
 fxBtn?.addEventListener('click', (e) => {
@@ -1604,6 +1492,7 @@ const bindSlider = (id, outId, cb) => {
   });
 };
 bindSlider('energy', 'energyV', (v) => { energy = v; });
+bindSlider('destrPower', 'destrPowerV', (v) => { destrPower = v; destruction.setPower(v); });
 bindSlider('bloom', 'bloomV', (v) => { bloomStrength = v; });
 bindSlider('speed', 'speedV', (v) => { speed = v; });
 bindSlider('volume', 'volumeV', (v) => { audio.setVolume(v); });
@@ -1623,9 +1512,10 @@ let lastHudTick = 0;
 
 if (qaLockedTime !== null) {
   const tl = timelineAt(elapsed);
-  updateGokuPose(elapsed, tl.charge, tl.thrust, tl.fire, tl.recoil, tl.inhale);
-  updateScene(elapsed, tl.u, tl.charge, tl.thrust, tl.fire, tl.recoil, tl.inhale);
   snapCamera(initialCam === 'auto' ? 'hero' : initialCam);
+  updateGokuPose(elapsed, tl.charge, tl.thrust, tl.fire, tl.recoil, tl.inhale);
+  updateScene(elapsed, tl.u, tl.charge, tl.thrust, tl.fire, tl.recoil, tl.inhale, 0.016);
+  if (destrPctEl) destrPctEl.textContent = `${lastDestrState.damagePct}%`;
 } else if (initialCam !== 'auto') {
   snapCamera(initialCam);
 } else {
@@ -1636,13 +1526,15 @@ if (qaLockedTime !== null) {
 window.__goku = {
   get backend() { return vk.backend; },
   get bones() { return N_BONES; },
-  get batchUs() { return lastBatchMs * 1000; },
+  get batchUs() { return (lastBatchMs + lastDestrState.debrisBatchMs) * 1000; },
   get calls() { return vk.calls; },
   get mode() { return activeMode; },
   get audioStatus() { return audio.getStatus(); },
+  get destruction() { return destruction.getState(); },
   setMode: applyMode,
   setCamera: snapCamera,
   setTime: (t) => { elapsed = t; },
+  rebuild: triggerRebuild,
   triggerSequence,
   scene,
   camera,
@@ -1666,19 +1558,32 @@ function tick() {
   const dt = Math.min(0.05, Math.max(0.001, (now - lastPerf) / 1000));
   lastPerf = now;
 
+  // Brief Dragon Ball Hit-Stop time dilation on ignition & monolith detonation
+  let timeMul = speed;
+  if (qaLockedTime === null && hitStopTimer > 0) {
+    hitStopTimer = Math.max(0, hitStopTimer - dt);
+    timeMul *= 0.15;
+  }
+
   if (qaLockedTime === null && autoLoop) {
-    elapsed += dt * speed;
+    elapsed += dt * timeMul;
   } else if (qaLockedTime === null) {
     // Subtle alive breathing when paused
     elapsed += dt * 0.08;
   }
 
   const tl = timelineAt(elapsed);
+  if (qaLockedTime === null && autoLoop) {
+    if ((prevU < 3.36 && tl.u >= 3.36) || (prevU < 3.74 && tl.u >= 3.74)) {
+      hitStopTimer = 0.07;
+    }
+  }
+
   lastBatchMs = updateGokuPose(elapsed, tl.charge, tl.thrust, tl.fire, tl.recoil, tl.inhale);
-  updateScene(elapsed, tl.u, tl.charge, tl.thrust, tl.fire, tl.recoil, tl.inhale);
+  updateScene(elapsed, tl.u, tl.charge, tl.thrust, tl.fire, tl.recoil, tl.inhale, dt);
 
   if (qaLockedTime === null) {
-    audio.syncTimeline(tl.u, prevU, activeMode, tl.charge, tl.thrust, tl.fire, tl.recoil, energy);
+    audio.syncTimeline(tl.u, prevU, activeMode, tl.charge, tl.thrust, tl.fire, tl.recoil, energy, destrPower);
   }
   prevU = tl.u;
 
@@ -1692,11 +1597,16 @@ function tick() {
     camera.updateProjectionMatrix();
   }
 
-  // Dynamic damped blast camera shake
-  if (tl.fire > 0.05 && qaLockedTime === null) {
-    const sh = (tl.fire * 0.024 + tl.recoil * 0.042) * energy;
-    camera.position.x += (Math.sin(now * 0.061) + Math.cos(now * 0.037)) * sh;
-    camera.position.y += (Math.cos(now * 0.053) + Math.sin(now * 0.029)) * sh * 0.7;
+  // Frequency-layered seismic camera shake (charge rumble + trench roar + impact impulse!)
+  if (qaLockedTime === null) {
+    const lowRumble = (tl.charge * 0.008 + tl.fire * 0.022) * energy;
+    const archImpulse = Math.exp(-Math.pow((tl.u - 3.55) * 9.0, 2.0)) * 0.055 * destrPower;
+    const monoImpulse = Math.exp(-Math.pow((tl.u - 3.74) * 7.5, 2.0)) * 0.095 * destrPower;
+    const sh = lowRumble + tl.recoil * 0.036 * energy + archImpulse + monoImpulse;
+    if (sh > 0.002) {
+      camera.position.x += (Math.sin(now * 0.061) + Math.cos(now * 0.037)) * sh;
+      camera.position.y += (Math.cos(now * 0.053) + Math.sin(now * 0.029)) * sh * 0.72;
+    }
   }
 
   controls.update();
@@ -1709,7 +1619,9 @@ function tick() {
     lastHudTick = now;
     if (fpsEl) fpsEl.textContent = String(Math.min(120, Math.round(fpsAcc / Math.max(1, fpsFrames))));
     fpsAcc = 0; fpsFrames = 0;
-    if (batchUsEl) batchUsEl.textContent = lastBatchMs > 0 ? (lastBatchMs * 1000).toFixed(0) : '<100';
+    const totalUs = (lastBatchMs + lastDestrState.debrisBatchMs) * 1000;
+    if (batchUsEl) batchUsEl.textContent = totalUs > 0 ? totalUs.toFixed(0) : '<100';
+    if (destrPctEl) destrPctEl.textContent = `${lastDestrState.damagePct}%`;
     if (statusEl) {
       if (tl.fire > 0.25) {
         statusEl.textContent = activeMode === 'crimson' ? '×10 KAMEHAMEHA!!' : 'KAMEHAMEHA!!';

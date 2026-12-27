@@ -67,11 +67,17 @@ export function createGokuAudio() {
   let auraGain = null, auraLP = null, auraOsc1 = null, auraOsc2 = null, auraWindGain = null, auraWindBP = null;
   let chargeGain = null, chargeOsc1 = null, chargeOsc2 = null, chargeLfo = null, chargeLfoGain = null, chargeBP = null;
   let beamGain = null, beamLP = null, beamFormant = null, beamDroneGain = null, beamOsc1 = null, beamOsc2 = null;
+  let trenchGain = null, trenchLP = null, trenchOsc = null;
 
   // Timeline crossing guards
   let chargeVoiceFired = false;
   let vacuumDipFired = false;
   let blastVoiceFired = false;
+  let crack1Fired = false;
+  let crack2Fired = false;
+  let pillarFired = false;
+  let archFired = false;
+  let monolithFired = false;
   let lastSnapAt = 0;
 
   async function fetchAndDecode(url) {
@@ -250,6 +256,33 @@ export function createGokuAudio() {
 
     beamGain.connect(masterGain);
 
+    // 4. Continuous Seismic Trench Grind Bus (34 Hz sub-osc + tearing rock noise)
+    trenchGain = ctx.createGain();
+    trenchGain.gain.value = 0;
+    trenchLP = ctx.createBiquadFilter();
+    trenchLP.type = 'lowpass';
+    trenchLP.frequency.value = 140;
+    trenchLP.Q.value = 2.4;
+
+    trenchOsc = ctx.createOscillator();
+    trenchOsc.type = 'sawtooth';
+    trenchOsc.frequency.value = 34;
+    const tOscG = ctx.createGain(); tOscG.gain.value = 0.28;
+
+    const trenchNoise = ctx.createBufferSource();
+    trenchNoise.buffer = noisePink;
+    trenchNoise.loop = true;
+    const tNoiseBP = ctx.createBiquadFilter();
+    tNoiseBP.type = 'bandpass';
+    tNoiseBP.frequency.value = 195;
+    tNoiseBP.Q.value = 1.2;
+    const tNoiseG = ctx.createGain(); tNoiseG.gain.value = 0.65;
+
+    trenchOsc.connect(tOscG); tOscG.connect(trenchLP);
+    trenchNoise.connect(tNoiseBP); tNoiseBP.connect(tNoiseG); tNoiseG.connect(trenchLP);
+    trenchLP.connect(trenchGain);
+    trenchGain.connect(masterGain);
+
     auraOsc1.start();
     auraOsc2.start();
     auraWindSrc.start();
@@ -259,6 +292,8 @@ export function createGokuAudio() {
     beamNoiseSrc.start();
     beamOsc1.start();
     beamOsc2.start();
+    trenchOsc.start();
+    trenchNoise.start();
   }
 
   function stopActiveVoice() {
@@ -438,7 +473,154 @@ export function createGokuAudio() {
     osc.start(now); osc.stop(now + 0.25);
   }
 
-  function syncTimeline(u, prevU, mode, charge, thrust, fire, recoil, energy) {
+  function triggerGroundCrack(strength = 0.8) {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const amp = Math.min(1.2, strength);
+
+    // Resonant low-mid stone fracture groan
+    const src = ctx.createBufferSource();
+    src.buffer = noisePink;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(160, now);
+    bp.frequency.exponentialRampToValueAtTime(520, now + 0.08);
+    bp.frequency.exponentialRampToValueAtTime(85, now + 0.42);
+    bp.Q.value = 2.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.55 * amp, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    src.connect(bp); bp.connect(g); g.connect(masterGain);
+    src.start(now); src.stop(now + 0.52);
+
+    // Staggered gravel crackle pops
+    for (let i = 0; i < 4; i++) {
+      const dt = 0.04 + i * 0.065 + Math.random() * 0.03;
+      const pSrc = ctx.createBufferSource();
+      pSrc.buffer = noiseWhite;
+      const pBP = ctx.createBiquadFilter();
+      pBP.type = 'bandpass';
+      pBP.frequency.value = 900 + Math.random() * 1400;
+      pBP.Q.value = 2.2;
+      const pG = ctx.createGain();
+      pG.gain.setValueAtTime(0.0001, now + dt);
+      pG.gain.linearRampToValueAtTime(0.18 * amp, now + dt + 0.004);
+      pG.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.06);
+      pSrc.connect(pBP); pBP.connect(pG); pG.connect(masterGain);
+      pSrc.start(now + dt); pSrc.stop(now + dt + 0.08);
+    }
+  }
+
+  function triggerStructureShatter(strength = 1.0, pitchScale = 1.0) {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const amp = Math.min(1.3, strength);
+
+    // Sub-bass masonry punch
+    const sub = ctx.createOscillator();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(110 * pitchScale, now);
+    sub.frequency.exponentialRampToValueAtTime(30, now + 0.38);
+    const subG = ctx.createGain();
+    subG.gain.setValueAtTime(0.001, now);
+    subG.gain.linearRampToValueAtTime(0.65 * amp, now + 0.01);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    sub.connect(subG); subG.connect(masterGain);
+    sub.start(now); sub.stop(now + 0.46);
+
+    // Sharp stone shear transient
+    const crack = ctx.createBufferSource();
+    crack.buffer = noiseWhite;
+    const cLP = ctx.createBiquadFilter();
+    cLP.type = 'bandpass';
+    cLP.frequency.setValueAtTime(1850 * pitchScale, now);
+    cLP.frequency.exponentialRampToValueAtTime(220, now + 0.42);
+    cLP.Q.value = 1.1;
+    const cG = ctx.createGain();
+    cG.gain.setValueAtTime(0.001, now);
+    cG.gain.linearRampToValueAtTime(0.62 * amp, now + 0.005);
+    cG.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+    crack.connect(cLP); cLP.connect(cG); cG.connect(masterGain);
+    crack.start(now); crack.stop(now + 0.50);
+
+    // 5 staggered rock-debris tumble clacks
+    for (let i = 0; i < 5; i++) {
+      const dt = 0.09 + i * 0.09 + Math.random() * 0.06;
+      const dSrc = ctx.createBufferSource();
+      dSrc.buffer = noisePink;
+      const dBP = ctx.createBiquadFilter();
+      dBP.type = 'bandpass';
+      dBP.frequency.value = (420 + Math.random() * 780) * pitchScale;
+      dBP.Q.value = 3.0;
+      const dG = ctx.createGain();
+      dG.gain.setValueAtTime(0.0001, now + dt);
+      dG.gain.linearRampToValueAtTime(0.24 * amp * (1 - i * 0.12), now + dt + 0.005);
+      dG.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.09);
+      dSrc.connect(dBP); dBP.connect(dG); dG.connect(masterGain);
+      dSrc.start(now + dt); dSrc.stop(now + dt + 0.11);
+    }
+  }
+
+  function triggerMonolithDetonation(strength = 1.25) {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const amp = Math.min(1.4, strength);
+
+    // Massive seismic sub-drop (96 Hz -> 22 Hz over 1.4s)
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(96, now);
+    sub.frequency.exponentialRampToValueAtTime(22, now + 1.38);
+    const subG = ctx.createGain();
+    subG.gain.setValueAtTime(0.001, now);
+    subG.gain.linearRampToValueAtTime(0.95 * amp, now + 0.02);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 1.55);
+    sub.connect(subG); subG.connect(masterGain);
+    sub.start(now); sub.stop(now + 1.6);
+
+    // Wide explosion roar
+    const boom = ctx.createBufferSource();
+    boom.buffer = noisePink;
+    const bLP = ctx.createBiquadFilter();
+    bLP.type = 'lowpass';
+    bLP.frequency.setValueAtTime(3200, now);
+    bLP.frequency.exponentialRampToValueAtTime(140, now + 1.45);
+    bLP.Q.value = 1.0;
+    const bG = ctx.createGain();
+    bG.gain.setValueAtTime(0.001, now);
+    bG.gain.linearRampToValueAtTime(0.88 * amp, now + 0.015);
+    bG.gain.exponentialRampToValueAtTime(0.001, now + 1.65);
+    boom.connect(bLP); bLP.connect(bG); bG.connect(masterGain);
+    boom.start(now); boom.stop(now + 1.7);
+
+    // Crumbling rockfall tail
+    for (let i = 0; i < 6; i++) {
+      const dt = 0.25 + i * 0.16 + Math.random() * 0.09;
+      const rSrc = ctx.createBufferSource();
+      rSrc.buffer = noisePink;
+      const rBP = ctx.createBiquadFilter();
+      rBP.type = 'bandpass';
+      rBP.frequency.value = 260 + Math.random() * 680;
+      rBP.Q.value = 2.0;
+      const rG = ctx.createGain();
+      rG.gain.setValueAtTime(0.0001, now + dt);
+      rG.gain.linearRampToValueAtTime(0.26 * amp * (1 - i * 0.11), now + dt + 0.008);
+      rG.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.15);
+      rSrc.connect(rBP); rBP.connect(rG); rG.connect(masterGain);
+      rSrc.start(now + dt); rSrc.stop(now + dt + 0.18);
+    }
+  }
+
+  function resetDestructionFlags() {
+    crack1Fired = false;
+    crack2Fired = false;
+    pillarFired = false;
+    archFired = false;
+    monolithFired = false;
+  }
+
+  function syncTimeline(u, prevU, mode, charge, thrust, fire, recoil, energy, destrPower = 1.25) {
     if (!ctx || !busesReady) return;
     const now = ctx.currentTime;
     const running = ctx.state === 'running' && !muted;
@@ -447,12 +629,21 @@ export function createGokuAudio() {
       chargeVoiceFired = false;
       vacuumDipFired = false;
       blastVoiceFired = false;
+      resetDestructionFlags();
     }
 
     if (running) {
       if (!chargeVoiceFired && prevU < 0.22 && u >= 0.22) {
         chargeVoiceFired = true;
         playChargeVoice(mode);
+      }
+      if (!crack1Fired && prevU < 1.35 && u >= 1.35) {
+        crack1Fired = true;
+        triggerGroundCrack(0.62 * Math.min(1.4, destrPower));
+      }
+      if (!crack2Fired && prevU < 2.45 && u >= 2.45) {
+        crack2Fired = true;
+        triggerGroundCrack(0.88 * Math.min(1.4, destrPower));
       }
       if (!vacuumDipFired && prevU < 3.08 && u >= 3.08) {
         vacuumDipFired = true;
@@ -462,6 +653,18 @@ export function createGokuAudio() {
         blastVoiceFired = true;
         playBlastVoice();
         triggerBlastImpact();
+      }
+      if (!pillarFired && prevU < 3.46 && u >= 3.46) {
+        pillarFired = true;
+        triggerStructureShatter(0.75 * Math.min(1.3, destrPower * 0.8), 1.1);
+      }
+      if (!archFired && prevU < 3.55 && u >= 3.55) {
+        archFired = true;
+        triggerStructureShatter(1.0 * Math.min(1.3, destrPower * 0.85), 0.92);
+      }
+      if (!monolithFired && prevU < 3.74 && u >= 3.74) {
+        monolithFired = true;
+        triggerMonolithDetonation(1.25 * Math.min(1.3, destrPower * 0.85));
       }
     }
 
@@ -492,6 +695,14 @@ export function createGokuAudio() {
     beamDroneGain.gain.setTargetAtTime(running ? fire * 0.42 * eScale : 0, now, 0.05);
     beamOsc1.frequency.setTargetAtTime((mode === 'crimson' ? 68 : 82) + recoil * 14, now, 0.04);
     beamOsc2.frequency.setTargetAtTime((mode === 'crimson' ? 102 : 123) + recoil * 22, now, 0.04);
+
+    // Continuous Seismic Trench Grind Bus
+    if (trenchGain && trenchLP && trenchOsc) {
+      const tLvl = fire * Math.min(1, energy) * Math.min(1.4, destrPower) * 0.48;
+      trenchGain.gain.setTargetAtTime(running ? tLvl : 0, now, 0.06);
+      trenchLP.frequency.setTargetAtTime(110 + fire * 180 + recoil * 90, now, 0.06);
+      trenchOsc.frequency.setTargetAtTime(32 + fire * 10 + recoil * 6, now, 0.05);
+    }
   }
 
   async function unlock() {
@@ -509,6 +720,7 @@ export function createGokuAudio() {
     chargeVoiceFired = false;
     vacuumDipFired = false;
     blastVoiceFired = false;
+    resetDestructionFlags();
     if (ctx && ctx.state === 'running' && !muted) {
       chargeVoiceFired = true;
       playChargeVoice(mode);
@@ -564,6 +776,9 @@ export function createGokuAudio() {
     triggerManualSequence,
     triggerImmediateBlast,
     triggerLightningSnap,
+    triggerGroundCrack,
+    triggerStructureShatter,
+    triggerMonolithDetonation,
     setMuted,
     setVolume,
     getMeterLevel,
@@ -572,6 +787,7 @@ export function createGokuAudio() {
       chargeVoiceFired = false;
       vacuumDipFired = false;
       blastVoiceFired = false;
+      resetDestructionFlags();
     },
   };
 }

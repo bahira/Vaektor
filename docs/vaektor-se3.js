@@ -103,8 +103,10 @@ export async function createVaektor(wasmUrl = './vaektor.wasm') {
     console.warn('[vaektor] WASM unavailable, using JS fallback:', err.message);
   }
 
+  let nextBatchBytes = IN_BYTES + 256;
+
   const createBatch = (maxCount = 64) => {
-    const batchInBytes = IN_BYTES + 256;
+    const batchInBytes = (nextBatchBytes + 7) & ~7;
     const twistsLen = maxCount * 6;
     const posesLen = maxCount * 7;
     const batchOutBytes = batchInBytes + twistsLen * 8;
@@ -114,6 +116,7 @@ export async function createVaektor(wasmUrl = './vaektor.wasm') {
       typeof wasmExports.vaektor_se3_exp_batch === 'function' &&
       wasmExports.memory.buffer.byteLength >= requiredBytes
     );
+    if (useWasm) nextBatchBytes = requiredBytes;
     const twists = useWasm
       ? new Float64Array(wasmExports.memory.buffer, batchInBytes, twistsLen)
       : new Float64Array(twistsLen);
