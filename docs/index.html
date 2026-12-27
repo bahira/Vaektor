@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="VÆKTOR v3.12.0 — Certified Float64 SE(3) Lie Algebra &amp; 2027 WebGL2/WASM Engine Showcase. 11 054 B, 0 imports, beats V8 JS w/ copies.">
   <title>VÆKTOR — Float64 SE(3) Engine Showcase</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23070709'/%3E%3Crect x='7' y='7' width='18' height='18' fill='%23ff4d00'/%3E%3C/svg%3E">
   <style>
 :root {
   color-scheme: dark;
@@ -421,28 +422,65 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .jac-cell { padding: 0.55rem 0.2rem; text-align: center; font-family: var(--font-mono); font-size: 0.72rem; border: 1px solid var(--line); background: var(--bg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jac-alert { margin-top: 0.8rem; padding: 0.6rem 0.8rem; border: 1px solid var(--accent); background: rgba(255, 77, 0, 0.1); color: var(--accent-hi); font-family: var(--font-mono); font-size: 0.74rem; display: none; }
 
-/* Full-bleed Goku SS4 Editorial Showcase */
+/* 4-Demo Editorial Showcase Grid */
+.showcase-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line-strong);
+}
 .showcase-frame {
   position: relative;
-  border: 1px solid var(--line-strong);
   overflow: hidden;
   background: #070709;
-  display: block;
+  display: flex;
+  flex-direction: column;
 }
-.showcase-frame img { width: 100%; height: auto; display: block; transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
-.showcase-frame:hover img { transform: scale(1.022); }
+.showcase-media {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #070709;
+}
+.showcase-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.showcase-frame:hover img { transform: scale(1.03); }
+.showcase-tag {
+  position: absolute;
+  top: 0.7rem;
+  left: 0.7rem;
+  padding: 0.2rem 0.5rem;
+  background: rgba(7, 7, 9, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #f5f5f2;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.showcase-tag.raw { border-color: rgba(0, 229, 153, 0.55); color: #00e599; }
 .showcase-bar {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 1rem;
-  padding: 1.25rem 1.45rem;
+  gap: 0.85rem;
+  padding: 1.05rem 1.25rem;
   border-top: 1px solid var(--line);
   background: var(--surface);
+  margin-top: auto;
 }
-.showcase-title { font-size: 1.15rem; font-weight: 800; letter-spacing: -0.02em; }
-.showcase-meta { font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted); margin-top: 0.18rem; }
+.showcase-title { font-size: 1.04rem; font-weight: 800; letter-spacing: -0.02em; }
+.showcase-meta { font-family: var(--font-mono); font-size: 0.69rem; color: var(--text-muted); margin-top: 0.18rem; }
+@media (max-width: 900px) {
+  .showcase-grid { grid-template-columns: 1fr; }
+}
 
 /* Ledger / Strengths */
 .ledger { border-top: 1px solid var(--line); }
@@ -586,6 +624,7 @@ footer a:hover { color: var(--accent); }
           </p>
           <div class="hero-actions">
             <button id="heroBenchBtn" class="act-btn primary" type="button">Run 16K Benchmark</button>
+            <a class="act-btn" href="raw-webgl2-arena.html">16K Raw WebGL2 ↗</a>
             <a class="act-btn" href="goku-ss4.html">Goku SS4 3D ↗</a>
             <a class="act-btn" href="https://github.com/bahira/Vaektor">GitHub ↗</a>
           </div>
@@ -755,27 +794,74 @@ footer a:hover { color: var(--accent); }
       </div>
     </section>
 
-    <!-- ACT V: FLAGSHIP 3D SHOWCASE -->
+    <!-- ACT V: FLAGSHIP 3D SHOWCASE (4 LIVE DEMOS) -->
     <section id="showcase" class="section">
       <div class="sec-meta">
-        <span>04 · Flagship Engine Demo</span>
-        <span class="right">Three.js r170 × Bob Watertight GLB × vaektor.wasm</span>
+        <span>04 · Flagship Engine Demos (4 Live)</span>
+        <span class="right">3× Zero-Three.js Raw WebGL2 + 1× Three.js r170 GLTF</span>
       </div>
-      <h2 class="sec-title">Son Goku SS4 — Kamehameha.</h2>
+      <h2 class="sec-title">Four Real-Time Engines.<br>One 11 KB WASM Core.</h2>
       <p class="sec-lead">
-        Full real-time character kinematics driven frame-by-frame by VÆKTOR&rsquo;s freestanding Float64 SE(3) <code>exp()</code> WASM kernel, custom energy shaders, bloom, and interactive charge-to-fire loop.
+        Three new zero-dependency Raw WebGL2 demos (<code>vaektor-gl2.mjs</code>, <strong>66.2 KB total — 19.8× lighter than Three.js r170</strong>) alongside the full Three.js + Open JTalk Son Goku SS4 destruction showcase. Every demo executes real <code>vaektor.wasm</code> frame-by-frame in your browser.
       </p>
 
-      <a class="showcase-frame" href="goku-ss4.html">
-        <img src="goku-ss4-preview.png" alt="Son Goku Super Saiyan 4 Kamehameha Three.js scene driven by VAEKTOR WASM">
-        <div class="showcase-bar">
-          <div>
-            <div class="showcase-title">Interactive Three.js Character &amp; Shader Stage</div>
-            <div class="showcase-meta">Orbit camera · Charge/Fire timeline · Bloom · 100% client-side zero-import WASM</div>
+      <div class="showcase-grid">
+        <a class="showcase-frame" href="raw-webgl2-arena.html">
+          <div class="showcase-media">
+            <img src="assets/demo-raw-arena.png" alt="16K Hyper-Swarm Arena running zero-Three.js Raw WebGL2 with vaektor.wasm">
+            <span class="showcase-tag raw">0-THREE.JS · 66.2 KB</span>
           </div>
-          <span class="act-btn primary">Launch 3D Scene ↗</span>
-        </div>
-      </a>
+          <div class="showcase-bar">
+            <div>
+              <div class="showcase-title">16K Hyper-Swarm Arena + A/B Bench</div>
+              <div class="showcase-meta">32 B/inst · 1 batch · 1 draw call · Live Raw WebGL2 vs Three.js r170</div>
+            </div>
+            <span class="act-btn primary">Launch ↗</span>
+          </div>
+        </a>
+
+        <a class="showcase-frame" href="orbital-docking.html">
+          <div class="showcase-media">
+            <img src="assets/demo-orbital.png" alt="Orbital Docking Control with 6x6 Jacobian inverse, S3 filter, and VKP1 codec">
+            <span class="showcase-tag raw">0-THREE.JS · GNC + S³</span>
+          </div>
+          <div class="showcase-bar">
+            <div>
+              <div class="showcase-title">Orbital Docking · J⁻¹ &amp; S³ Healer</div>
+              <div class="showcase-meta">‖J·J⁻¹−I‖ = 5.6e-17 · θ=π flip · 35.9° → 4.0° RMS · 6.0× VKP1</div>
+            </div>
+            <span class="act-btn">Launch ↗</span>
+          </div>
+        </a>
+
+        <a class="showcase-frame" href="biomech-ik-s2.html">
+          <div class="showcase-media">
+            <img src="assets/demo-biomech.png" alt="Bio-Mech 96-joint IK with live S2 branch-and-bound pose memory">
+            <span class="showcase-tag raw">0-THREE.JS · IK + S2</span>
+          </div>
+          <div class="showcase-bar">
+            <div>
+              <div class="showcase-title">Bio-Mech 96-Joint IK · S2 Memory</div>
+              <div class="showcase-meta">6×16 arms in 1 exp_batch(96) · 90.6% pruned · 0 recall misses</div>
+            </div>
+            <span class="act-btn">Launch ↗</span>
+          </div>
+        </a>
+
+        <a class="showcase-frame" href="goku-ss4.html">
+          <div class="showcase-media">
+            <img src="goku-ss4-preview.png" alt="Son Goku Super Saiyan 4 Kamehameha Three.js scene driven by VAEKTOR WASM">
+            <span class="showcase-tag">THREE.JS r170 · GLTF</span>
+          </div>
+          <div class="showcase-bar">
+            <div>
+              <div class="showcase-title">Son Goku SS4 — ×10 Kamehameha</div>
+              <div class="showcase-meta">Ground destruction · Dynamic crater · JP voice · Bloom &amp; shaders</div>
+            </div>
+            <span class="act-btn">Launch ↗</span>
+          </div>
+        </a>
+      </div>
     </section>
 
     <!-- ACT VI: ENGINEERING LEDGER, CODE & CERTIFICATION -->

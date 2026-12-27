@@ -90,14 +90,32 @@ npm run mcp
 
 ## Interactive Live Demos
 
-<p align="center">
-  <a href="https://bahira.github.io/Vaektor/goku-ss4.html">
-    <img src="docs/goku-ss4-preview.png" alt="Son Goku SS4 Kamehameha — Three.js + VAEKTOR WASM SE(3)" width="88%"/>
-  </a>
-</p>
+| Demo | Engine | Highlights | Preview |
+| :--- | :--- | :--- | :---: |
+| **[16K Hyper-Swarm Arena](https://bahira.github.io/Vaektor/raw-webgl2-arena.html)** | **0-Three.js Raw WebGL2** (`vaektor-gl2.mjs`) | 1 `exp_batch` · 1 `bufferSubData` · 1 draw call (`32 B/inst`) · 4 formations · live A/B vs lazy-loaded Three.js r170 | <a href="https://bahira.github.io/Vaektor/raw-webgl2-arena.html"><img src="docs/assets/demo-raw-arena.png" width="220" alt="16K Hyper-Swarm Arena"/></a> |
+| **[Orbital Docking Control](https://bahira.github.io/Vaektor/orbital-docking.html)** | **0-Three.js Raw WebGL2** | `6×6` `vaektor_se3_jacobian_inv` Gauss-Newton (`‖J·J⁻¹−I‖ = 5.55e-17`) · `θ=π` flip · `S³` storm healer (`35.9° → 4.0°` RMS) · live `VKP1` (`5.96×`) | <a href="https://bahira.github.io/Vaektor/orbital-docking.html"><img src="docs/assets/demo-orbital.png" width="220" alt="Orbital Docking Control"/></a> |
+| **[Bio-Mech 96-Joint IK + S2](https://bahira.github.io/Vaektor/biomech-ik-s2.html)** | **0-Three.js Raw WebGL2** | 6×16-joint arms in 1 `exp_batch(96)` · live `1 024`-pose / `32`-page `S2` B&B (`90.6%` pruned, `0` misses) · `XPv4-ADAPTIVE` fallback | <a href="https://bahira.github.io/Vaektor/biomech-ik-s2.html"><img src="docs/assets/demo-biomech.png" width="220" alt="Bio-Mech 96-Joint IK"/></a> |
+| **[Son Goku SS4 · Kamehameha](https://bahira.github.io/Vaektor/goku-ss4.html)** | **Three.js r170** + GLTF | Real-time ground/environment destruction · dynamic crater · Open JTalk JP voice · bloom & custom energy shaders | <a href="https://bahira.github.io/Vaektor/goku-ss4.html"><img src="docs/goku-ss4-preview.png" width="220" alt="Son Goku SS4"/></a> |
+| **[SE(3) & 6×6 Jacobian Workbench](https://bahira.github.io/Vaektor/)** | Three.js r170 + WASM32 | Orbitable geodesic screw helix `exp(t·ξ)`, live 6×6 Jacobian heatmap, in-browser 16K WASM vs JS benchmark | — |
 
-- **[Live SE(3) & 6×6 Jacobian WASM Workbench](https://bahira.github.io/Vaektor/)** — runs the real `11 054 B` `vaektor.wasm` in your browser: orbitable 3D geodesic screw helix `exp(t·ξ)`, live 6×6 Jacobian heatmap (`J_l`, `J_l⁻¹`, `|J·J⁻¹ − I|`), in-browser 16,384-pose WASM vs JS benchmark, and interactive `S2` branch-and-bound pruner.
-- **[Son Goku SS4 · Kamehameha 3D](https://bahira.github.io/Vaektor/goku-ss4.html)** — Bob-sculpted watertight GLB driven by real `vaektor.wasm` `SE(3)` `exp()` joint kinematics, Three.js bloom & custom energy shaders.
+### Raw WebGL2 (`vaektor-gl2.mjs`) vs Three.js r170 — Measured A/B
+
+Measured via [`docs/raw-webgl2-arena.html`](docs/raw-webgl2-arena.html) (`window.__arena.runBenchmark`, median of 24 frames after warmup, `backend = "wasm"`, `11 054 B` 0-import WASM). *Environment note: headless Chromium + SwiftShader (CPU WebGL2 rasterizer); real GPU submit deltas vary with driver overhead.*
+
+| Metric | Raw WebGL2 (`32 B/inst`) | Three.js r170 (`64 B/inst`) | Delta |
+| :--- | ---: | ---: | ---: |
+| Initial JS + WASM payload | **`66.2 KB`** | `1 307.0 KB` | **`19.8×` smaller** |
+| Cold Init / Shader Compile | **`101.4 ms`** | `1 163.6 ms` | **`11.5×` faster** |
+| `N = 8 192` WASM `exp_batch` | `0.6 ms` | `0.6 ms` | identical kernel |
+| `N = 8 192` CPU pack / compose | **`0.1 ms`** | `0.2 ms` | **`2.0×` faster** |
+| `N = 8 192` CPU submit total | **`0.7 ms`** | `1.5 ms` | **`2.14×` faster** |
+| `N = 8 192` GPU upload / frame | **`256 KB`** | `512 KB` | **`2.0×` less** |
+| `N = 16 384` WASM `exp_batch` | `1.2 ms` | `1.2 ms` | identical kernel |
+| `N = 16 384` CPU pack / compose | **`0.2 ms`** | `0.3 ms` | **`1.5×` faster** |
+| `N = 16 384` CPU submit total | **`1.7 ms`** | `1.8 ms` | **`1.06×` faster** |
+| `N = 16 384` GPU upload / frame | **`512 KB`** | `1 024 KB` | **`2.0×` less** |
+
+**Rule of thumb:** use **Raw WebGL2 (`vaektor-gl2.mjs`)** for dense instanced swarms, robotics/GNC telemetry, and instant-boot embeds (`< 70 KB`); keep **Three.js r170** for GLTF character rigs, post-FX bloom, and complex material stacks (like Son Goku SS4).
 
 ---
 

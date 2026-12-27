@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VÆKTOR 16K Hyper-Swarm — Raw WebGL2 vs Three.js Arena</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23090a10'/%3E%3Cpolygon points='16,4 27,25 16,20 5,25' fill='%23ff4d00'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #07080d;
+  --ink: #f4f5f8;
+  --muted: rgba(235, 238, 248, 0.62);
+  --line: rgba(255, 255, 255, 0.13);
+  --panel: rgba(9, 11, 18, 0.78);
+  --accent: #ff4d00;
+  --cyan: #22d3ee;
+  --ok: #34d399;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background: var(--bg); color: var(--ink);
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+#stage { position: fixed; inset: 0; }
+canvas { display: block; width: 100%; height: 100%; outline: none; cursor: grab; }
+canvas:active { cursor: grabbing; }
+.hidden { display: none !important; }
+
+.hud {
+  position: fixed; inset: 0; pointer-events: none; z-index: 10;
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding: 16px 20px;
+}
+body.hud-hidden .hud { display: none; }
+
+.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.brand { pointer-events: auto; }
+.crumbs { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.back {
+  font: 700 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--muted); text-decoration: none;
+  border: 1px solid var(--line); background: var(--panel);
+  padding: 5px 9px; backdrop-filter: blur(10px);
+}
+.back:hover { color: var(--ink); border-color: var(--accent); }
+.eyebrow {
+  font: 700 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.13em; color: var(--cyan); text-transform: uppercase;
+}
+.brand h1 {
+  margin: 0; font-size: clamp(18px, 2.2vw, 28px); line-height: 1.05;
+  font-weight: 900; letter-spacing: -0.025em; text-transform: uppercase;
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.9);
+}
+.sub {
+  margin-top: 4px; font: 600 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--muted);
+}
+
+.stats {
+  pointer-events: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 8px 12px; background: var(--panel); border: 1px solid var(--line);
+  backdrop-filter: blur(12px);
+  font: 600 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.08em; color: var(--muted);
+}
+.stats b { color: var(--ink); }
+.pill {
+  padding: 3px 7px; border: 1px solid rgba(52,211,153,0.45);
+  color: var(--ok); font-weight: 800;
+}
+.pill.three { border-color: rgba(34,211,238,0.5); color: var(--cyan); }
+
+/* Benchmark Results Drawer */
+.bench-panel {
+  pointer-events: auto;
+  position: fixed; right: 20px; top: 82px; width: min(390px, calc(100vw - 40px));
+  background: rgba(8, 10, 16, 0.92); border: 1px solid var(--line);
+  backdrop-filter: blur(14px); padding: 14px 16px;
+  font: 600 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.72);
+  display: none;
+}
+.bench-panel.open { display: block; }
+.bp-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.bp-title { font-weight: 800; letter-spacing: 0.1em; color: var(--ink); font-size: 11px; }
+.bp-close { background: none; border: 1px solid var(--line); color: var(--muted); padding: 3px 7px; cursor: pointer; font: inherit; font-size: 10px; }
+.bp-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 10px; }
+.bp-table th, .bp-table td { padding: 5px 4px; border-bottom: 1px solid rgba(255,255,255,0.08); text-align: right; }
+.bp-table th:first-child, .bp-table td:first-child { text-align: left; color: var(--muted); }
+.bp-win { color: var(--ok); font-weight: 800; }
+.bp-verdict {
+  padding: 8px 10px; border: 1px solid rgba(52,211,153,0.35);
+  background: rgba(52,211,153,0.07); color: #d8fdee; font-size: 10px; line-height: 1.45;
+}
+
+.bottom { display: flex; justify-content: center; }
+.dock {
+  pointer-events: auto;
+  display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap;
+  padding: 7px 9px; background: var(--panel); border: 1px solid var(--line);
+  backdrop-filter: blur(14px);
+}
+.dock button {
+  cursor: pointer; white-space: nowrap;
+  font: 700 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.09em; text-transform: uppercase;
+  color: var(--muted); background: rgba(255,255,255,0.03);
+  border: 1px solid transparent; padding: 8px 10px;
+}
+.dock button:hover { color: var(--ink); background: rgba(255,255,255,0.08); }
+.dock button.active {
+  color: var(--ink); border-color: var(--cyan);
+  background: rgba(34,211,238,0.14);
+}
+.dock button.cta {
+  color: #07080d; font-weight: 900; padding: 9px 13px;
+  background: linear-gradient(95deg, #ff7a18, var(--accent));
+}
+.sep { width: 1px; height: 20px; background: var(--line); }
+
+@media (max-width: 780px) {
+  .hud { padding: 10px; }
+  .stats { font-size: 9px; gap: 7px; padding: 6px 8px; }
+  .sep { display: none; }
+  .bench-panel { top: auto; bottom: 98px; right: 10px; width: calc(100vw - 20px); }
+}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="glCanvas" aria-label="Raw WebGL2 16K SE(3) swarm canvas"></canvas>
+  <canvas id="threeCanvas" class="hidden" aria-label="Three.js InstancedMesh A/B comparison canvas"></canvas>
+</div>
+
+<div class="hud">
+  <div class="top">
+    <div class="brand">
+      <div class="crumbs">
+        <a class="back" href="./index.html">← VAEKTOR</a>
+        <span class="eyebrow">0-THREE.JS RAW WEBGL2 · 32 B/INSTANCE</span>
+      </div>
+      <h1>16K Hyper-Swarm Arena</h1>
+      <div class="sub">1 <code>vaektor_se3_exp_batch</code> call · 1 <code>bufferSubData</code> · 1 draw call · A/B vs Three.js r170</div>
+    </div>
+
+    <div class="stats">
+      <span id="rendererPill" class="pill">RAW WEBGL2</span>
+      <span><b id="statBackend">WASM</b></span>
+      <span>N=<b id="statCount">8192</b></span>
+      <span>WASM <b id="statWasmUs">—</b> µs</span>
+      <span>PACK <b id="statPackUs">—</b> µs</span>
+      <span>BW <b id="statBw">—</b> KB/fr</span>
+      <span><b id="statFps">60</b> FPS</span>
+    </div>
+  </div>
+
+  <aside id="benchPanel" class="bench-panel" aria-live="polite">
+    <div class="bp-head">
+      <span class="bp-title">HEAD-TO-HEAD · RAW WEBGL2 vs THREE.JS r170</span>
+      <button id="benchClose" class="bp-close" type="button">CLOSE</button>
+    </div>
+    <div id="benchStatus" style="color:var(--cyan);font-size:10px;margin-bottom:8px;">Ready. Three.js is lazy-loaded only on click.</div>
+    <table class="bp-table">
+      <thead>
+        <tr><th>Metric</th><th>Raw GL2</th><th>Three.js</th><th>Delta</th></tr>
+      </thead>
+      <tbody id="benchRows">
+        <tr><td>Initial JS+WASM</td><td id="bRawKb">—</td><td id="bThrKb">—</td><td id="bKbRatio" class="bp-win">—</td></tr>
+        <tr><td>Init / Compile</td><td id="bRawInit">—</td><td id="bThrInit">—</td><td id="bInitRatio" class="bp-win">—</td></tr>
+        <tr><td>WASM exp_batch</td><td id="bRawWasm">—</td><td id="bThrWasm">—</td><td>same</td></tr>
+        <tr><td>CPU Pack / Matrix</td><td id="bRawPack">—</td><td id="bThrPack">—</td><td id="bPackRatio" class="bp-win">—</td></tr>
+        <tr><td>CPU Submit Total</td><td id="bRawSub">—</td><td id="bThrSub">—</td><td id="bSubRatio" class="bp-win">—</td></tr>
+        <tr><td>GPU Upload / Frame</td><td id="bRawBw">—</td><td id="bThrBw">—</td><td id="bBwRatio" class="bp-win">—</td></tr>
+      </tbody>
+    </table>
+    <div id="benchVerdict" class="bp-verdict">
+      Raw WebGL2 skips Three.js scene graph &amp; <code>compose()</code> 4×4 matrix rebuilds — sending compact <strong>32 B quaternions</strong> directly to the vertex shader.
+    </div>
+  </aside>
+
+  <div class="bottom">
+    <div class="dock">
+      <button id="runBenchBtn" class="cta" type="button">⚡ BENCH vs THREE.JS</button>
+      <button id="switchRendererBtn" type="button">USE THREE.JS</button>
+      <div class="sep"></div>
+      <button data-formation="vortex" class="active" type="button">VORTEX</button>
+      <button data-formation="helix" type="button">HELIX</button>
+      <button data-formation="shell" type="button">SHELL</button>
+      <button data-formation="torus" type="button">TORUS</button>
+      <div class="sep"></div>
+      <button data-count="2048" type="button">2K</button>
+      <button data-count="4096" type="button">4K</button>
+      <button data-count="8192" class="active" type="button">8K</button>
+      <button data-count="16384" type="button">16K</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="./raw-webgl2-arena.mjs"></script>
+</body>
+</html>
