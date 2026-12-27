@@ -1,0 +1,577 @@
+// Son Goku SSJ4 — Maxed-Out Japanese Voice & Cinema Web Audio SFX Engine.
+// Zero external dependencies. Decodes studio-mastered Open JTalk Japanese voice MP3s
+// with graceful SpeechSynthesis (ja-JP) and procedural vocal-formant fallback.
+
+const VOICE_URLS = {
+  chargeBlue: './assets/kamehameha-charge-jp.mp3',
+  chargeCrimson: './assets/juubai-charge-jp.mp3',
+  blast: './assets/kamehameha-blast-jp.mp3',
+};
+
+function makeSoftClipCurve(amount = 1.6, samples = 1024) {
+  const curve = new Float32Array(samples);
+  const norm = Math.tanh(amount);
+  for (let i = 0; i < samples; i++) {
+    const x = (i * 2) / (samples - 1) - 1;
+    curve[i] = Math.tanh(x * amount) / norm;
+  }
+  return curve;
+}
+
+function makeNoiseBuffer(ctx, durationSec = 2.0, pink = true) {
+  const len = Math.floor(ctx.sampleRate * durationSec);
+  const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buf.getChannelData(ch);
+    if (!pink) {
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    } else {
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.1538520;
+        b3 = 0.86650 * b3 + white * 0.3104856;
+        b4 = 0.55000 * b4 + white * 0.5329522;
+        b5 = -0.7616 * b5 - white * 0.0168980;
+        data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.14;
+        b6 = white * 0.115926;
+      }
+    }
+  }
+  return buf;
+}
+
+export function createGokuAudio() {
+  let ctx = null;
+  let masterGain = null;
+  let analyser = null;
+  let meterBins = null;
+  let muted = false;
+  let volume = 1.0;
+  let unlocked = false;
+  let busesReady = false;
+  let loadPromise = null;
+  let activeVoiceSource = null;
+
+  const buffers = {
+    chargeBlue: null,
+    chargeCrimson: null,
+    blast: null,
+  };
+  let noisePink = null;
+  let noiseWhite = null;
+
+  // Continuous SFX bus nodes
+  let auraGain = null, auraLP = null, auraOsc1 = null, auraOsc2 = null, auraWindGain = null, auraWindBP = null;
+  let chargeGain = null, chargeOsc1 = null, chargeOsc2 = null, chargeLfo = null, chargeLfoGain = null, chargeBP = null;
+  let beamGain = null, beamLP = null, beamFormant = null, beamDroneGain = null, beamOsc1 = null, beamOsc2 = null;
+
+  // Timeline crossing guards
+  let chargeVoiceFired = false;
+  let vacuumDipFired = false;
+  let blastVoiceFired = false;
+  let lastSnapAt = 0;
+
+  async function fetchAndDecode(url) {
+    if (!ctx) return null;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const arr = await res.arrayBuffer();
+      return await ctx.decodeAudioData(arr);
+    } catch {
+      return null;
+    }
+  }
+
+  function preloadBuffers() {
+    if (!ctx || loadPromise) return loadPromise;
+    loadPromise = Promise.all([
+      fetchAndDecode(VOICE_URLS.chargeBlue).then((b) => { buffers.chargeBlue = b; }),
+      fetchAndDecode(VOICE_URLS.chargeCrimson).then((b) => { buffers.chargeCrimson = b; }),
+      fetchAndDecode(VOICE_URLS.blast).then((b) => { buffers.blast = b; }),
+    ]);
+    return loadPromise;
+  }
+
+  function ensureContext() {
+    if (ctx) return ctx;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    ctx = new AudioCtx({ latencyHint: 'interactive' });
+
+    // Mastering chain: Master Gain -> Soft Clipper -> Broadcast Compressor -> Analyser -> Out
+    masterGain = ctx.createGain();
+    masterGain.gain.value = muted ? 0 : volume;
+
+    const clipper = ctx.createWaveShaper();
+    clipper.curve = makeSoftClipCurve(1.45);
+    clipper.oversample = '2x';
+
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -10;
+    comp.knee.value = 12;
+    comp.ratio.value = 8;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.18;
+
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 64;
+    analyser.smoothingTimeConstant = 0.72;
+    meterBins = new Uint8Array(analyser.frequencyBinCount);
+
+    masterGain.connect(clipper);
+    clipper.connect(comp);
+    comp.connect(analyser);
+    analyser.connect(ctx.destination);
+
+    noisePink = makeNoiseBuffer(ctx, 2.5, true);
+    noiseWhite = makeNoiseBuffer(ctx, 1.5, false);
+
+    initContinuousBuses();
+    preloadBuffers();
+    return ctx;
+  }
+
+  function initContinuousBuses() {
+    if (!ctx || busesReady) return;
+    busesReady = true;
+
+    // 1. SSJ4 Primal Aura Bed (sub-bass hum + filtered wind howl)
+    auraGain = ctx.createGain();
+    auraGain.gain.value = 0;
+    auraLP = ctx.createBiquadFilter();
+    auraLP.type = 'lowpass';
+    auraLP.frequency.value = 180;
+    auraLP.Q.value = 3.2;
+
+    auraOsc1 = ctx.createOscillator();
+    auraOsc1.type = 'sawtooth';
+    auraOsc1.frequency.value = 44;
+    const o1g = ctx.createGain(); o1g.gain.value = 0.24;
+
+    auraOsc2 = ctx.createOscillator();
+    auraOsc2.type = 'triangle';
+    auraOsc2.frequency.value = 66.5;
+    const o2g = ctx.createGain(); o2g.gain.value = 0.30;
+
+    auraOsc1.connect(o1g); o1g.connect(auraLP);
+    auraOsc2.connect(o2g); o2g.connect(auraLP);
+    auraLP.connect(auraGain);
+    auraGain.connect(masterGain);
+
+    const auraWindSrc = ctx.createBufferSource();
+    auraWindSrc.buffer = noisePink;
+    auraWindSrc.loop = true;
+    auraWindBP = ctx.createBiquadFilter();
+    auraWindBP.type = 'bandpass';
+    auraWindBP.frequency.value = 420;
+    auraWindBP.Q.value = 0.9;
+    auraWindGain = ctx.createGain();
+    auraWindGain.gain.value = 0;
+    auraWindSrc.connect(auraWindBP);
+    auraWindBP.connect(auraWindGain);
+    auraWindGain.connect(masterGain);
+
+    // 2. Ki Charge Turbine Riser
+    chargeGain = ctx.createGain();
+    chargeGain.gain.value = 0;
+    chargeBP = ctx.createBiquadFilter();
+    chargeBP.type = 'bandpass';
+    chargeBP.frequency.value = 480;
+    chargeBP.Q.value = 2.8;
+
+    chargeOsc1 = ctx.createOscillator();
+    chargeOsc1.type = 'sawtooth';
+    chargeOsc1.frequency.value = 160;
+    chargeOsc2 = ctx.createOscillator();
+    chargeOsc2.type = 'triangle';
+    chargeOsc2.frequency.value = 322;
+
+    chargeLfo = ctx.createOscillator();
+    chargeLfo.type = 'sine';
+    chargeLfo.frequency.value = 7;
+    chargeLfoGain = ctx.createGain();
+    chargeLfoGain.gain.value = 26;
+    chargeLfo.connect(chargeLfoGain);
+    chargeLfoGain.connect(chargeOsc1.frequency);
+    chargeLfoGain.connect(chargeOsc2.frequency);
+
+    const cg1 = ctx.createGain(); cg1.gain.value = 0.16;
+    const cg2 = ctx.createGain(); cg2.gain.value = 0.22;
+    chargeOsc1.connect(cg1); cg1.connect(chargeBP);
+    chargeOsc2.connect(cg2); cg2.connect(chargeBP);
+    chargeBP.connect(chargeGain);
+    chargeGain.connect(masterGain);
+
+    // 3. Sustained Plasma Beam Roar (dual formant noise + harmonic beam drone)
+    beamGain = ctx.createGain();
+    beamGain.gain.value = 0;
+
+    const beamNoiseSrc = ctx.createBufferSource();
+    beamNoiseSrc.buffer = noisePink;
+    beamNoiseSrc.loop = true;
+
+    beamLP = ctx.createBiquadFilter();
+    beamLP.type = 'lowpass';
+    beamLP.frequency.value = 360;
+    beamLP.Q.value = 1.6;
+
+    beamFormant = ctx.createBiquadFilter();
+    beamFormant.type = 'bandpass';
+    beamFormant.frequency.value = 1480;
+    beamFormant.Q.value = 2.2;
+
+    const roarG = ctx.createGain(); roarG.gain.value = 0.85;
+    const screamG = ctx.createGain(); screamG.gain.value = 0.42;
+
+    beamNoiseSrc.connect(beamLP); beamLP.connect(roarG); roarG.connect(beamGain);
+    beamNoiseSrc.connect(beamFormant); beamFormant.connect(screamG); screamG.connect(beamGain);
+
+    beamDroneGain = ctx.createGain();
+    beamDroneGain.gain.value = 0;
+    beamOsc1 = ctx.createOscillator();
+    beamOsc1.type = 'sawtooth';
+    beamOsc1.frequency.value = 78;
+    beamOsc2 = ctx.createOscillator();
+    beamOsc2.type = 'sawtooth';
+    beamOsc2.frequency.value = 117.6;
+    const bdLP = ctx.createBiquadFilter();
+    bdLP.type = 'lowpass';
+    bdLP.frequency.value = 580;
+    const b1g = ctx.createGain(); b1g.gain.value = 0.22;
+    const b2g = ctx.createGain(); b2g.gain.value = 0.16;
+    beamOsc1.connect(b1g); b1g.connect(bdLP);
+    beamOsc2.connect(b2g); b2g.connect(bdLP);
+    bdLP.connect(beamDroneGain);
+    beamDroneGain.connect(masterGain);
+
+    beamGain.connect(masterGain);
+
+    auraOsc1.start();
+    auraOsc2.start();
+    auraWindSrc.start();
+    chargeOsc1.start();
+    chargeOsc2.start();
+    chargeLfo.start();
+    beamNoiseSrc.start();
+    beamOsc1.start();
+    beamOsc2.start();
+  }
+
+  function stopActiveVoice() {
+    if (activeVoiceSource) {
+      try { activeVoiceSource.stop(); } catch { /* already stopped */ }
+      activeVoiceSource = null;
+    }
+    if (typeof window.speechSynthesis !== 'undefined') {
+      try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+    }
+  }
+
+  function speakFallbackJP(text, rate = 0.85, pitch = 0.72) {
+    if (muted || typeof window.speechSynthesis === 'undefined') return false;
+    try {
+      const utt = new SpeechSynthesisUtterance(text);
+      utt.lang = 'ja-JP';
+      utt.rate = rate;
+      utt.pitch = pitch;
+      utt.volume = Math.min(1, volume);
+      const voices = window.speechSynthesis.getVoices();
+      const jp = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('ja'));
+      if (jp) utt.voice = jp;
+      window.speechSynthesis.speak(utt);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function playFormantSyllable(f1, f2, f0, dur, gainVal, startDelay = 0) {
+    if (!ctx || muted) return;
+    const now = ctx.currentTime + startDelay;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(f0 * 0.92, now);
+    osc.frequency.exponentialRampToValueAtTime(f0 * 1.08, now + dur * 0.85);
+
+    const filt1 = ctx.createBiquadFilter();
+    filt1.type = 'bandpass'; filt1.frequency.value = f1; filt1.Q.value = 5.0;
+    const filt2 = ctx.createBiquadFilter();
+    filt2.type = 'bandpass'; filt2.frequency.value = f2; filt2.Q.value = 6.5;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(gainVal, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    osc.connect(filt1); filt1.connect(g);
+    osc.connect(filt2); filt2.connect(g);
+    g.connect(masterGain);
+
+    osc.start(now);
+    osc.stop(now + dur + 0.04);
+  }
+
+  function playVoiceBuffer(buf, gainVal = 1.35, rate = 1.0) {
+    if (!ctx || !buf || muted || ctx.state !== 'running') return false;
+    stopActiveVoice();
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const g = ctx.createGain();
+    g.gain.value = gainVal;
+    src.connect(g);
+    g.connect(masterGain);
+    src.onended = () => { if (activeVoiceSource === src) activeVoiceSource = null; };
+    src.start();
+    activeVoiceSource = src;
+    return true;
+  }
+
+  function playChargeVoice(mode) {
+    if (muted || !ctx || ctx.state !== 'running') return;
+    const key = mode === 'crimson' ? 'chargeCrimson' : 'chargeBlue';
+    if (playVoiceBuffer(buffers[key], 1.45, 1.0)) return;
+    if (!speakFallbackJP(mode === 'crimson' ? '十倍…かめ…はめ…' : 'かー…めー…はー…めー…', 0.80, 0.72)) {
+      // Pure Web Audio formant fallback: KA - ME - HA - ME
+      playFormantSyllable(730, 1090, 145, 0.32, 0.38, 0.0);
+      playFormantSyllable(530, 1840, 165, 0.30, 0.38, 0.58);
+      playFormantSyllable(760, 1140, 188, 0.34, 0.42, 1.15);
+      playFormantSyllable(540, 1900, 215, 0.38, 0.45, 1.72);
+    }
+  }
+
+  function playBlastVoice() {
+    if (muted || !ctx || ctx.state !== 'running') return;
+    if (playVoiceBuffer(buffers.blast, 1.65, 1.0)) return;
+    if (!speakFallbackJP('波ぁぁぁぁぁっ！！', 0.65, 0.82)) {
+      playFormantSyllable(820, 1280, 245, 1.55, 0.52, 0.0);
+    }
+  }
+
+  function triggerBlastImpact() {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+
+    // 1. Sub-bass 808 seismic shock drop
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(125, now);
+    sub.frequency.exponentialRampToValueAtTime(26, now + 0.72);
+    const subG = ctx.createGain();
+    subG.gain.setValueAtTime(0.001, now);
+    subG.gain.linearRampToValueAtTime(0.95, now + 0.015);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+    sub.connect(subG); subG.connect(masterGain);
+    sub.start(now); sub.stop(now + 1.0);
+
+    // 2. Supersonic blast ignition crack (white noise + high-impact resonant filter)
+    const crack = ctx.createBufferSource();
+    crack.buffer = noiseWhite;
+    const cFilt = ctx.createBiquadFilter();
+    cFilt.type = 'bandpass';
+    cFilt.frequency.setValueAtTime(2600, now);
+    cFilt.frequency.exponentialRampToValueAtTime(240, now + 0.55);
+    cFilt.Q.value = 0.8;
+    const cG = ctx.createGain();
+    cG.gain.setValueAtTime(0.001, now);
+    cG.gain.linearRampToValueAtTime(0.88, now + 0.008);
+    cG.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+    crack.connect(cFilt); cFilt.connect(cG); cG.connect(masterGain);
+    crack.start(now); crack.stop(now + 0.9);
+
+    // 3. Harmonic plasma lock chime
+    const chime = ctx.createOscillator();
+    chime.type = 'triangle';
+    chime.frequency.setValueAtTime(620, now);
+    chime.frequency.exponentialRampToValueAtTime(1240, now + 0.09);
+    chime.frequency.exponentialRampToValueAtTime(310, now + 0.65);
+    const chG = ctx.createGain();
+    chG.gain.setValueAtTime(0.001, now);
+    chG.gain.linearRampToValueAtTime(0.32, now + 0.02);
+    chG.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+    chime.connect(chG); chG.connect(masterGain);
+    chime.start(now); chime.stop(now + 0.7);
+  }
+
+  function triggerLightningSnap(strength = 0.7) {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    if (now - lastSnapAt < 0.085) return;
+    lastSnapAt = now;
+
+    const src = ctx.createBufferSource();
+    src.buffer = noiseWhite;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2600 + Math.random() * 4400, now);
+    bp.Q.value = 3.2;
+
+    const g = ctx.createGain();
+    const amp = 0.22 * Math.min(1.4, strength);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(amp, now + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.042);
+    // Double micro-crack
+    g.gain.setValueAtTime(amp * 0.65, now + 0.052);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+
+    src.connect(bp); bp.connect(g); g.connect(masterGain);
+    src.start(now); src.stop(now + 0.12);
+  }
+
+  function triggerVacuumDip() {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(480, now);
+    osc.frequency.exponentialRampToValueAtTime(75, now + 0.22);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.28, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(g); g.connect(masterGain);
+    osc.start(now); osc.stop(now + 0.25);
+  }
+
+  function syncTimeline(u, prevU, mode, charge, thrust, fire, recoil, energy) {
+    if (!ctx || !busesReady) return;
+    const now = ctx.currentTime;
+    const running = ctx.state === 'running' && !muted;
+
+    if (u < prevU - 1.0) {
+      chargeVoiceFired = false;
+      vacuumDipFired = false;
+      blastVoiceFired = false;
+    }
+
+    if (running) {
+      if (!chargeVoiceFired && prevU < 0.22 && u >= 0.22) {
+        chargeVoiceFired = true;
+        playChargeVoice(mode);
+      }
+      if (!vacuumDipFired && prevU < 3.08 && u >= 3.08) {
+        vacuumDipFired = true;
+        triggerVacuumDip();
+      }
+      if (!blastVoiceFired && prevU < 3.30 && u >= 3.30) {
+        blastVoiceFired = true;
+        playBlastVoice();
+        triggerBlastImpact();
+      }
+    }
+
+    const eScale = Math.min(1.5, Math.max(0.4, energy));
+    const isDip = u > 3.08 && u < 3.30;
+    const dipMul = isDip ? 0.22 : 1.0;
+
+    // Continuous SSJ4 Aura Hum + Wind
+    const auraLvl = (0.14 + charge * 0.26 + fire * 0.22) * eScale * dipMul;
+    auraGain.gain.setTargetAtTime(running ? auraLvl : 0, now, 0.06);
+    auraLP.frequency.setTargetAtTime(160 + charge * 260 + fire * 340, now, 0.08);
+    auraWindGain.gain.setTargetAtTime(running ? (0.06 + charge * 0.18 + fire * 0.28) * eScale * dipMul : 0, now, 0.08);
+    auraWindBP.frequency.setTargetAtTime(360 + charge * 480 + fire * 620, now, 0.08);
+
+    // Rising Ki Charge Riser
+    const riserLvl = Math.max(0, charge * (1 - fire * 0.92)) * 0.34 * eScale * dipMul;
+    chargeGain.gain.setTargetAtTime(running ? riserLvl : 0, now, 0.05);
+    chargeOsc1.frequency.setTargetAtTime(145 + charge * 360 + thrust * 240, now, 0.06);
+    chargeOsc2.frequency.setTargetAtTime(290 + charge * 740 + thrust * 460, now, 0.06);
+    chargeBP.frequency.setTargetAtTime(420 + charge * 1800, now, 0.06);
+    chargeLfo.frequency.setTargetAtTime(6 + charge * 20, now, 0.08);
+
+    // Sustained Kamehameha Beam Roar
+    const beamLvl = fire * 0.85 * eScale;
+    beamGain.gain.setTargetAtTime(running ? beamLvl : 0, now, 0.04);
+    beamLP.frequency.setTargetAtTime(240 + fire * 240 + recoil * 180, now, 0.05);
+    beamFormant.frequency.setTargetAtTime((mode === 'crimson' ? 1180 : 1520) + fire * 980, now, 0.05);
+    beamDroneGain.gain.setTargetAtTime(running ? fire * 0.42 * eScale : 0, now, 0.05);
+    beamOsc1.frequency.setTargetAtTime((mode === 'crimson' ? 68 : 82) + recoil * 14, now, 0.04);
+    beamOsc2.frequency.setTargetAtTime((mode === 'crimson' ? 102 : 123) + recoil * 22, now, 0.04);
+  }
+
+  async function unlock() {
+    ensureContext();
+    if (!ctx) return false;
+    if (ctx.state === 'suspended') {
+      try { await ctx.resume(); } catch { /* ignore */ }
+    }
+    await preloadBuffers();
+    unlocked = ctx.state === 'running';
+    return unlocked;
+  }
+
+  function triggerManualSequence(mode) {
+    chargeVoiceFired = false;
+    vacuumDipFired = false;
+    blastVoiceFired = false;
+    if (ctx && ctx.state === 'running' && !muted) {
+      chargeVoiceFired = true;
+      playChargeVoice(mode);
+    }
+  }
+
+  function triggerImmediateBlast() {
+    chargeVoiceFired = true;
+    vacuumDipFired = true;
+    blastVoiceFired = true;
+    if (ctx && ctx.state === 'running' && !muted) {
+      playBlastVoice();
+      triggerBlastImpact();
+    }
+  }
+
+  function setMuted(val) {
+    muted = Boolean(val);
+    if (muted) stopActiveVoice();
+    if (ctx && masterGain) {
+      masterGain.gain.setTargetAtTime(muted ? 0 : volume, ctx.currentTime, 0.03);
+    }
+  }
+
+  function setVolume(v) {
+    volume = Math.max(0, Math.min(1, Number(v) || 0));
+    if (ctx && masterGain && !muted) {
+      masterGain.gain.setTargetAtTime(volume, ctx.currentTime, 0.03);
+    }
+  }
+
+  function getMeterLevel() {
+    if (!analyser || !meterBins || muted || !ctx || ctx.state !== 'running') return 0;
+    analyser.getByteFrequencyData(meterBins);
+    let sum = 0;
+    for (let i = 0; i < meterBins.length; i++) sum += meterBins[i];
+    return Math.min(1, (sum / (meterBins.length * 255)) * 2.2);
+  }
+
+  function getStatus() {
+    return {
+      unlocked: Boolean(ctx && ctx.state === 'running'),
+      muted,
+      volume,
+      voiceLoaded: Boolean(buffers.blast && (buffers.chargeCrimson || buffers.chargeBlue)),
+      state: ctx ? ctx.state : 'uninitialized',
+    };
+  }
+
+  return {
+    unlock,
+    syncTimeline,
+    triggerManualSequence,
+    triggerImmediateBlast,
+    triggerLightningSnap,
+    setMuted,
+    setVolume,
+    getMeterLevel,
+    getStatus,
+    resetFlags: () => {
+      chargeVoiceFired = false;
+      vacuumDipFired = false;
+      blastVoiceFired = false;
+    },
+  };
+}
