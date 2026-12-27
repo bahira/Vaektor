@@ -1,72 +1,131 @@
-// VÆKTOR 16K Hyper-Swarm Arena — Zero-Three.js Raw WebGL2 vs Three.js r170 A/B Benchmark.
-// Initial load fetches zero Three.js bytes. Dynamic import('./vendor/three.module.js') runs
-// strictly when the user clicks "USE THREE.JS" or "BENCH vs THREE.JS" (or ?bench=1).
+// VÆKTOR 16K Hyper-Swarm Arena — Photorealistic Zero-Three.js Raw WebGL2 + Lazy A/B Bench.
+// Live mode: Cook-Torrance GGX PBR + procedural HDRI IBL + 4x MSAA Linear HDR Bloom
+// + exact 32 B/instance quaternion-direct layout (half of Three.js 4x4 matrix 64 B/inst).
+// Three.js r170 is NEVER imported unless the user clicks "USE THREE.JS" or "BENCH vs THREE.JS".
 
 import { createVaektor } from './vaektor-se3.js';
 import {
   createGL2,
   createOrbitCamera,
+  createPostFX,
   createBackdrop,
   createInstancedMesh,
   createLineBatch,
-  geoAeroDart,
+  geoAeroDartPro,
+  geoSphere,
 } from './vaektor-gl2.mjs';
 
 const params = new URLSearchParams(window.location.search);
 const qaTimeRaw = params.get('t');
 const qaLockedTime = qaTimeRaw !== null && Number.isFinite(parseFloat(qaTimeRaw)) ? parseFloat(qaTimeRaw) : null;
-const initialCount = [2048, 4096, 8192, 16384].includes(Number(params.get('n'))) ? Number(params.get('n')) : 8192;
-const initialFormation = ['vortex', 'helix', 'shell', 'torus'].includes(params.get('formation')) ? params.get('formation') : 'vortex';
+const initCount = Math.min(16384, Math.max(2048, Number(params.get('n')) || 8192));
+let formation = ['vortex', 'helix', 'shell', 'torus'].includes(params.get('formation')) ? params.get('formation') : 'vortex';
+let count = initCount;
+let rendererMode = 'raw';
 const autoBench = params.get('bench') === '1';
+
 if (params.get('hud') === '0' || params.get('preview') === '1') {
   document.body.classList.add('hud-hidden');
 }
 
-const MAX_N = 16384;
-let count = initialCount;
-let formation = initialFormation;
-let rendererMode = 'raw'; // 'raw' | 'three'
-
 const glCanvas = document.getElementById('glCanvas');
 const threeCanvas = document.getElementById('threeCanvas');
 
-// Measure Raw WebGL2 + WASM init time
-const rawInitStart = performance.now();
+const tBoot0 = performance.now();
 const vk = await createVaektor('./vaektor.wasm');
+const MAX_N = 16384;
 const batch = vk.createBatch(MAX_N);
+
 const { gl, resize } = createGL2(glCanvas, { preserveDrawingBuffer: qaLockedTime !== null });
-const cam = createOrbitCamera(glCanvas, { yaw: 0.62, pitch: 0.42, dist: 16.5, fov: 0.78 });
-const backdrop = createBackdrop(gl, {
-  top: [0.012, 0.015, 0.028],
-  mid: [0.032, 0.024, 0.044],
-  glow: [0.22, 0.08, 0.025],
-  glowPos: [0.5, 0.44],
-  stars: 0.85,
+const cam = createOrbitCamera(glCanvas, {
+  yaw: 0.58,
+  pitch: 0.44,
+  dist: 15.2,
+  target: [0, 0, 0],
+  fov: 0.72,
 });
-const dartGeo = geoAeroDart();
+
+const postFX = createPostFX(gl, {
+  threshold: 0.86,
+  knee: 0.45,
+  bloomTight: 0.48,
+  bloomWide: 0.34,
+  exposure: 1.06,
+  vignette: 0.28,
+  ca: 0.0020,
+});
+
+const backdrop = createBackdrop(gl, {
+  hdr: true,
+  top: [0.001, 0.002, 0.006],
+  mid: [0.003, 0.003, 0.008],
+  glow: [0.048, 0.014, 0.004],
+  glowPos: [0.5, 0.44],
+  stars: 1.0,
+  nebula: 0.42,
+});
+
+const dartGeo = geoAeroDartPro();
+
+// Compact 32 B/instance HDR PBR metallic swarm mesh!
 const rawMesh = createInstancedMesh(gl, dartGeo, MAX_N, {
   colored: false,
-  fogCol: [0.020, 0.018, 0.034],
-  fogDensity: 0.022,
-  keyDir: [0.45, 0.82, 0.55],
-  rimCol: [0.16, 0.78, 1.0],
+  hdr: true,
+  envMode: 2,
+  detailMode: 0,
+  metalness: 0.90,
+  roughness: 0.20,
+  fogCol: [0.005, 0.005, 0.012],
+  fogDensity: 0.015,
+  keyDir: [0.55, 0.82, 0.45],
+  sunCol: [2.8, 2.55, 2.25],
+  fillDir: [-0.6, -0.35, -0.45],
+  fillCol: [0.22, 0.52, 0.92],
+  point1Pos: [0, 0, 0],
+  point1Col: [9.5, 3.6, 0.85],
 });
-const lines = createLineBatch(gl, 512);
-// Build crisp orbital reference rings
-(function buildGuides() {
-  const radii = [4.0, 7.5, 11.0];
-  for (let ri = 0; ri < radii.length; ri++) {
-    const r = radii[ri];
-    const segs = 64;
+
+// Direct non-HDR mesh used strictly for 1:1 apples-to-apples benchmark vs Three.js (no bloom)
+const rawBenchMesh = createInstancedMesh(gl, dartGeo, MAX_N, {
+  colored: false,
+  hdr: false,
+  envMode: 2,
+  detailMode: 0,
+  metalness: 0.88,
+  roughness: 0.22,
+  fogCol: [0.005, 0.005, 0.012],
+  fogDensity: 0.015,
+});
+
+// Glowing central singularity core (HDR emissive sphere triggering warm golden bloom)
+const coreMesh = createInstancedMesh(gl, geoSphere(0.55, 20, 28), 1, {
+  colored: true,
+  hdr: true,
+  detailMode: 5,
+});
+coreMesh.data[0] = 0; coreMesh.data[1] = 0; coreMesh.data[2] = 0; coreMesh.data[3] = 1;
+coreMesh.data[4] = 0; coreMesh.data[5] = 0; coreMesh.data[6] = 0; coreMesh.data[7] = 1.0;
+coreMesh.data[8] = 1.0; coreMesh.data[9] = 0.44; coreMesh.data[10] = 0.12; coreMesh.data[11] = 1.75;
+coreMesh.upload(1);
+
+// Subtle orbital reference rings
+const lines = createLineBatch(gl, 2048);
+function buildReferenceRings() {
+  lines.clear();
+  const rings = [5.2, 8.8, 12.2];
+  for (let ri = 0; ri < rings.length; ri++) {
+    const r = rings[ri];
+    const segs = 96;
+    const al = ri === 0 ? 0.18 : 0.09;
     for (let i = 0; i < segs; i++) {
       const a0 = (i / segs) * Math.PI * 2;
       const a1 = ((i + 1) / segs) * Math.PI * 2;
-      const al = ri === 1 ? 0.22 : 0.11;
-      lines.seg(Math.cos(a0) * r, -1.8, Math.sin(a0) * r, Math.cos(a1) * r, -1.8, Math.sin(a1) * r, 0.28, 0.72, 1.0, al);
+      lines.seg(Math.cos(a0) * r, -1.6, Math.sin(a0) * r, Math.cos(a1) * r, -1.6, Math.sin(a1) * r, 0.40, 0.65, 1.0, al);
     }
   }
-})();
-const rawInitMs = performance.now() - rawInitStart;
+}
+buildReferenceRings();
+const rawInitMs = performance.now() - tBoot0;
 
 // Deterministic per-instance seeds (0 per-frame allocation)
 const seedA = new Float32Array(MAX_N);
@@ -106,7 +165,6 @@ function writeTwistForPose(tw, o, px, py, pz, rx, ry, rz) {
   tw[o + 5] = rz;
 }
 
-// Fill Lie-algebra twists [rho(3), phi(3)] for the active formation
 function fillTwists(t, n, form) {
   const tw = batch.twists;
   if (form === 'vortex') {
@@ -116,13 +174,9 @@ function fillTwists(t, n, form) {
       const r = 1.05 + Math.pow(f, 0.72) * 8.6;
       const ang = arm + r * 0.52 - t * (0.36 + (1.0 - f) * 0.45);
       const y = (seedB[i] - 0.5) * (0.65 + f * 1.15) + Math.sin(r * 0.85 - t * 1.6 + arm) * 0.42;
-      const x = Math.cos(ang) * r;
-      const z = Math.sin(ang) * r;
       writeTwistForPose(
-        tw, i * 6, x, y, z,
-        Math.sin(t * 1.1 + seedA[i] * 6.28) * 0.28,
-        -ang + Math.PI * 0.5,
-        0.22 * Math.cos(t + f * 8.0)
+        tw, i * 6, Math.cos(ang) * r, y, Math.sin(ang) * r,
+        Math.sin(t * 1.1 + seedA[i] * 6.28) * 0.28, -ang + Math.PI * 0.5, 0.22 * Math.cos(t + f * 8.0)
       );
     }
   } else if (form === 'helix') {
@@ -131,14 +185,9 @@ function fillTwists(t, n, form) {
       const strand = i & 1 ? 0 : Math.PI;
       const turns = f * Math.PI * 8.0 + t * 0.75;
       const rad = 2.9 + Math.sin(f * Math.PI * 4.0 + t * 1.4) * 0.48 + (seedB[i] - 0.5) * 0.65;
-      const x = Math.cos(turns + strand) * rad;
-      const z = Math.sin(turns + strand) * rad;
-      const y = (f - 0.5) * 11.2;
       writeTwistForPose(
-        tw, i * 6, x, y, z,
-        0.28 * Math.sin(turns),
-        -turns - strand,
-        0.35 * Math.cos(turns * 0.5)
+        tw, i * 6, Math.cos(turns + strand) * rad, (f - 0.5) * 11.2, Math.sin(turns + strand) * rad,
+        0.28 * Math.sin(turns), -turns - strand, 0.35 * Math.cos(turns * 0.5)
       );
     }
   } else if (form === 'shell') {
@@ -147,56 +196,40 @@ function fillTwists(t, n, form) {
       const y0 = 1 - (i / Math.max(1, n - 1)) * 2;
       const rr = Math.sqrt(Math.max(0, 1 - y0 * y0));
       const th = phiG * i + t * 0.38;
-      const wave = 1.0 + 0.19 * Math.sin(y0 * 7.0 - t * 2.4) * Math.cos(th * 3.0);
-      const R = 5.1 * wave;
+      const R = 5.1 * (1.0 + 0.19 * Math.sin(y0 * 7.0 - t * 2.4) * Math.cos(th * 3.0));
       writeTwistForPose(
-        tw, i * 6,
-        Math.cos(th) * rr * R, y0 * R, Math.sin(th) * rr * R,
+        tw, i * 6, Math.cos(th) * rr * R, y0 * R, Math.sin(th) * rr * R,
         y0 * 0.9, th + t * 0.5, Math.sin(th * 2.0 + t) * 0.45
       );
     }
   } else {
-    // Knotted trefoil-modulated torus attractor
     for (let i = 0; i < n; i++) {
       const f = i / n;
       const u = f * Math.PI * 2 * 3.0 + t * 0.55;
       const v = f * Math.PI * 2 * 29.0 + t * 1.2 + seedA[i] * 6.28;
       const R = 5.2;
       const r = 1.65 + 0.45 * Math.sin(u * 2.0 - t * 1.4);
-      const x = (R + r * Math.cos(v)) * Math.cos(u);
-      const z = (R + r * Math.cos(v)) * Math.sin(u);
-      const y = r * Math.sin(v) + Math.sin(u * 3.0 + t) * 0.85;
       writeTwistForPose(
-        tw, i * 6, x, y, z,
+        tw, i * 6, (R + r * Math.cos(v)) * Math.cos(u), r * Math.sin(v) + Math.sin(u * 3.0 + t) * 0.85, (R + r * Math.cos(v)) * Math.sin(u),
         Math.sin(v) * 0.45, -u, Math.cos(v) * 0.40
       );
     }
   }
 }
 
-// Pack WASM poses [qw, qx, qy, qz, tx, ty, tz] directly into 32 B/instance Float32Array
-// ZERO matrix multiplies, ZERO heap allocations!
-function packRawGL2(n) {
+function packRawGL2(n, targetMesh = rawMesh) {
   const p = batch.poses;
-  const d = rawMesh.data;
+  const d = targetMesh.data;
   const sc = n >= 16384 ? 0.16 : (n >= 8192 ? 0.21 : 0.26);
   for (let i = 0; i < n; i++) {
     const pi = i * 7;
     const di = i * 8;
-    // aQuat (qx, qy, qz, qw)
-    d[di] = p[pi + 1];
-    d[di + 1] = p[pi + 2];
-    d[di + 2] = p[pi + 3];
-    d[di + 3] = p[pi];
-    // aPosScale (tx, ty, tz, scale)
-    d[di + 4] = p[pi + 4];
-    d[di + 5] = p[pi + 5];
-    d[di + 6] = p[pi + 6];
+    d[di] = p[pi + 1]; d[di + 1] = p[pi + 2]; d[di + 2] = p[pi + 3]; d[di + 3] = p[pi];
+    d[di + 4] = p[pi + 4]; d[di + 5] = p[pi + 5]; d[di + 6] = p[pi + 6];
     d[di + 7] = sc * (0.72 + seedC[i] * 0.65);
   }
 }
 
-// Lazy-loaded Three.js r170 state (stays NULL until user clicks Three.js or Bench!)
 let threeState = null;
 async function ensureThree() {
   if (threeState) return threeState;
@@ -216,11 +249,11 @@ async function ensureThree() {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x07080d);
-  scene.fog = new THREE.FogExp2(0x07080d, 0.022);
+  scene.fog = new THREE.FogExp2(0x07080d, 0.015);
 
-  const camera = new THREE.PerspectiveCamera(44.7, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 180);
-  const key = new THREE.DirectionalLight(0xffffff, 2.1);
-  key.position.set(4.5, 8.5, 5.5);
+  const camera = new THREE.PerspectiveCamera(41.2, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 220);
+  const key = new THREE.DirectionalLight(0xffffff, 2.4);
+  key.position.set(5.5, 8.2, 4.5);
   scene.add(key);
   scene.add(new THREE.AmbientLight(0x3a4262, 0.65));
 
@@ -231,8 +264,8 @@ async function ensureThree() {
 
   const mat = new THREE.MeshStandardMaterial({
     color: 0x3ec5ff,
-    roughness: 0.36,
-    metalness: 0.62,
+    roughness: 0.24,
+    metalness: 0.85,
     flatShading: true,
   });
   const mesh = new THREE.InstancedMesh(geom, mat, MAX_N);
@@ -244,18 +277,9 @@ async function ensureThree() {
   const dummyScale = new THREE.Vector3();
   const dummyMat = new THREE.Matrix4();
 
-  const initMs = performance.now() - t0;
   threeState = {
-    THREE,
-    renderer,
-    scene,
-    camera,
-    mesh,
-    dummyPos,
-    dummyQuat,
-    dummyScale,
-    dummyMat,
-    initMs,
+    THREE, renderer, scene, camera, mesh, dummyPos, dummyQuat, dummyScale, dummyMat,
+    initMs: performance.now() - t0,
   };
   return threeState;
 }
@@ -277,7 +301,6 @@ function packThree(n, st) {
   mesh.instanceMatrix.needsUpdate = true;
 }
 
-// Compute actual asset byte sizes via PerformanceResourceTiming or HEAD fetch
 async function fetchSizeKB(url) {
   try {
     const r = await fetch(url, { method: 'HEAD' });
@@ -297,7 +320,7 @@ function median(arr) {
   return s[Math.floor(s.length / 2)] || 0;
 }
 
-// Head-to-head real A/B benchmark (exact same WASM poses, geometry, camera, count!)
+// 1:1 apples-to-apples instanced pass A/B benchmark (no post-FX bloom on either engine)
 async function runBenchmark(n = count) {
   const panel = document.getElementById('benchPanel');
   const statusEl = document.getElementById('benchStatus');
@@ -327,19 +350,20 @@ async function runBenchmark(n = count) {
   const rawWasm = [], rawPack = [], rawSub = [];
   const thrWasm = [], thrPack = [], thrSub = [];
 
-  // Warmup + measure Raw WebGL2
   for (let i = -4; i < SAMPLES; i++) {
     const tSample = 2.0 + i * 0.016;
     fillTwists(tSample, n, formation);
     const t0 = performance.now();
     batch.run(n);
     const t1 = performance.now();
-    packRawGL2(n);
+    packRawGL2(n, rawBenchMesh);
     const t2 = performance.now();
-    rawMesh.upload(n);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+    rawBenchMesh.upload(n);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     backdrop.draw(tSample);
-    rawMesh.draw(n, cam, tSample);
+    rawBenchMesh.draw(n, cam, tSample);
     const t3 = performance.now();
     if (i >= 0) {
       rawWasm.push(t1 - t0);
@@ -348,7 +372,6 @@ async function runBenchmark(n = count) {
     }
   }
 
-  // Warmup + measure Three.js InstancedMesh
   for (let i = -4; i < SAMPLES; i++) {
     const tSample = 2.0 + i * 0.016;
     fillTwists(tSample, n, formation);
@@ -405,20 +428,19 @@ async function runBenchmark(n = count) {
   set('bRawBw', `${res.rawBwKb} KB`);
   set('bThrBw', `${res.threeBwKb} KB`);
   set('bBwRatio', `2.0× less`);
-  if (statusEl) statusEl.textContent = `DONE · Median of ${SAMPLES} frames @ N=${n.toLocaleString()} (${vk.backend.toUpperCase()})`;
+  if (statusEl) statusEl.textContent = `DONE · 1:1 instanced pass (no post-FX) · Median of ${SAMPLES} @ N=${n.toLocaleString()}`;
   const verdictEl = document.getElementById('benchVerdict');
   if (verdictEl) {
     verdictEl.innerHTML =
-      `Raw WebGL2 is <strong>${res.bundleRatio}× lighter</strong>, uploads <strong>2.0× less GPU data</strong> (` +
+      `Raw WebGL2 (incl. PBR+HDR engine) is <strong>${res.bundleRatio}× lighter</strong>, uploads <strong>2.0× less GPU data</strong> (` +
       `${res.rawBwKb} vs ${res.threeBwKb} KB/fr), and packs <strong>${res.packSpeedup}× faster</strong>. ` +
-      `Use <strong>Raw WebGL2</strong> for swarms/telemetry/instant boot; keep <strong>Three.js</strong> for GLTF/post-FX rigs like Goku SSJ4.`;
+      `Live Raw mode adds 4× MSAA HDR Bloom; Three.js shines on GLTF rigs like Goku SSJ4.`;
   }
 
   lastBench = res;
   return res;
 }
 
-// UI wiring
 const statBackend = document.getElementById('statBackend');
 const statCount = document.getElementById('statCount');
 const statWasmUs = document.getElementById('statWasmUs');
@@ -465,8 +487,6 @@ document.querySelectorAll('[data-count]').forEach((btn) => {
     document.querySelectorAll('[data-count]').forEach((b) => b.classList.toggle('active', b === btn));
   });
 });
-
-// Sync initial active buttons from URL params
 document.querySelectorAll('[data-formation]').forEach((b) => b.classList.toggle('active', b.dataset.formation === formation));
 document.querySelectorAll('[data-count]').forEach((b) => b.classList.toggle('active', Number(b.dataset.count) === count));
 
@@ -479,7 +499,6 @@ window.addEventListener('resize', () => {
   }
 });
 
-// Render loop
 let elapsed = qaLockedTime !== null ? qaLockedTime : 0;
 let lastPerf = performance.now();
 let lastHud = 0;
@@ -505,15 +524,19 @@ function renderFrame(dt) {
     threeState.camera.updateProjectionMatrix();
     threeState.renderer.render(threeState.scene, threeState.camera);
   } else {
-    packRawGL2(count);
+    packRawGL2(count, rawMesh);
     lastPackMs = performance.now() - t1;
     rawMesh.upload(count);
+    postFX.begin(glCanvas.width, glCanvas.height);
+    backdrop.draw(elapsed);
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    backdrop.draw(elapsed);
+    if (formation === 'vortex' || formation === 'shell') {
+      coreMesh.draw(1, cam, elapsed);
+    }
     rawMesh.draw(count, cam, elapsed);
     lines.draw(cam, true);
+    postFX.end();
   }
 }
 
@@ -542,9 +565,7 @@ function tick() {
 }
 
 renderFrame(0.016);
-if (autoBench) {
-  runBenchmark(count).catch((e) => console.error(e));
-}
+if (autoBench) runBenchmark(count).catch((e) => console.error(e));
 tick();
 
 window.__arena = {
@@ -556,6 +577,8 @@ window.__arena = {
   get rendererMode() { return rendererMode; },
   get threeLoaded() { return Boolean(threeState); },
   get lastBench() { return lastBench; },
+  get hdr() { return postFX.isHDR; },
+  get msaa() { return postFX.samples; },
   runBenchmark,
   setFormation: (f) => { formation = f; },
   setCount: (n) => { count = n; },

@@ -798,23 +798,23 @@ footer a:hover { color: var(--accent); }
     <section id="showcase" class="section">
       <div class="sec-meta">
         <span>04 · Flagship Engine Demos (4 Live)</span>
-        <span class="right">3× Zero-Three.js Raw WebGL2 + 1× Three.js r170 GLTF</span>
+        <span class="right">3× Zero-Three.js Photoreal PBR/HDR + 1× Three.js r170 GLTF</span>
       </div>
       <h2 class="sec-title">Four Real-Time Engines.<br>One 11 KB WASM Core.</h2>
       <p class="sec-lead">
-        Three new zero-dependency Raw WebGL2 demos (<code>vaektor-gl2.mjs</code>, <strong>66.2 KB total — 19.8× lighter than Three.js r170</strong>) alongside the full Three.js + Open JTalk Son Goku SS4 destruction showcase. Every demo executes real <code>vaektor.wasm</code> frame-by-frame in your browser.
+        Three zero-dependency Raw WebGL2 demos powered by <code>vaektor-gl2.mjs</code> (<strong>Cook-Torrance GGX PBR, analytical IBL, procedural micro-normals, 4× MSAA Linear HDR Bloom — 115.4 KB total, 11.3× lighter than Three.js r170</strong>) alongside the Three.js + Open JTalk Son Goku SS4 destruction showcase.
       </p>
 
       <div class="showcase-grid">
         <a class="showcase-frame" href="raw-webgl2-arena.html">
           <div class="showcase-media">
-            <img src="assets/demo-raw-arena.png" alt="16K Hyper-Swarm Arena running zero-Three.js Raw WebGL2 with vaektor.wasm">
-            <span class="showcase-tag raw">0-THREE.JS · 66.2 KB</span>
+            <img src="assets/demo-raw-arena.png" alt="16K Hyper-Swarm Arena running zero-Three.js Raw WebGL2 Cook-Torrance PBR and HDR Bloom with vaektor.wasm">
+            <span class="showcase-tag raw">0-THREE.JS · 115.4 KB PBR/HDR</span>
           </div>
           <div class="showcase-bar">
             <div>
               <div class="showcase-title">16K Hyper-Swarm Arena + A/B Bench</div>
-              <div class="showcase-meta">32 B/inst · 1 batch · 1 draw call · Live Raw WebGL2 vs Three.js r170</div>
+              <div class="showcase-meta">32 B/inst · 4× MSAA HDR Bloom · Live Raw WebGL2 vs Three.js r170</div>
             </div>
             <span class="act-btn primary">Launch ↗</span>
           </div>
@@ -822,13 +822,13 @@ footer a:hover { color: var(--accent); }
 
         <a class="showcase-frame" href="orbital-docking.html">
           <div class="showcase-media">
-            <img src="assets/demo-orbital.png" alt="Orbital Docking Control with 6x6 Jacobian inverse, S3 filter, and VKP1 codec">
-            <span class="showcase-tag raw">0-THREE.JS · GNC + S³</span>
+            <img src="assets/demo-orbital.png" alt="Photorealistic Orbital Docking Control over Earth with gold Kapton MLI, Rayleigh atmosphere, 6x6 Jacobian inverse, S3 filter, and VKP1 codec">
+            <span class="showcase-tag raw">0-THREE.JS · LEO PBR + HDR</span>
           </div>
           <div class="showcase-bar">
             <div>
               <div class="showcase-title">Orbital Docking · J⁻¹ &amp; S³ Healer</div>
-              <div class="showcase-meta">‖J·J⁻¹−I‖ = 5.6e-17 · θ=π flip · 35.9° → 4.0° RMS · 6.0× VKP1</div>
+              <div class="showcase-meta">Earth-from-LEO · Gold MLI · ‖J·J⁻¹−I‖ = 2.0e-16 · 5.3× VKP1</div>
             </div>
             <span class="act-btn">Launch ↗</span>
           </div>
@@ -836,13 +836,13 @@ footer a:hover { color: var(--accent); }
 
         <a class="showcase-frame" href="biomech-ik-s2.html">
           <div class="showcase-media">
-            <img src="assets/demo-biomech.png" alt="Bio-Mech 96-joint IK with live S2 branch-and-bound pose memory">
-            <span class="showcase-tag raw">0-THREE.JS · IK + S2</span>
+            <img src="assets/demo-biomech.png" alt="Photorealistic Bio-Mech 96-joint carbon-fiber and titanium IK studio with live S2 branch-and-bound pose memory">
+            <span class="showcase-tag raw">0-THREE.JS · STUDIO PBR + S2</span>
           </div>
           <div class="showcase-bar">
             <div>
               <div class="showcase-title">Bio-Mech 96-Joint IK · S2 Memory</div>
-              <div class="showcase-meta">6×16 arms in 1 exp_batch(96) · 90.6% pruned · 0 recall misses</div>
+              <div class="showcase-meta">Carbon/titanium 6×16 arms · Reflective floor · 90.6% pruned · 0 misses</div>
             </div>
             <span class="act-btn">Launch ↗</span>
           </div>

@@ -92,30 +92,30 @@ npm run mcp
 
 | Demo | Engine | Highlights | Preview |
 | :--- | :--- | :--- | :---: |
-| **[16K Hyper-Swarm Arena](https://bahira.github.io/Vaektor/raw-webgl2-arena.html)** | **0-Three.js Raw WebGL2** (`vaektor-gl2.mjs`) | 1 `exp_batch` · 1 `bufferSubData` · 1 draw call (`32 B/inst`) · 4 formations · live A/B vs lazy-loaded Three.js r170 | <a href="https://bahira.github.io/Vaektor/raw-webgl2-arena.html"><img src="docs/assets/demo-raw-arena.png" width="220" alt="16K Hyper-Swarm Arena"/></a> |
-| **[Orbital Docking Control](https://bahira.github.io/Vaektor/orbital-docking.html)** | **0-Three.js Raw WebGL2** | `6×6` `vaektor_se3_jacobian_inv` Gauss-Newton (`‖J·J⁻¹−I‖ = 5.55e-17`) · `θ=π` flip · `S³` storm healer (`35.9° → 4.0°` RMS) · live `VKP1` (`5.96×`) | <a href="https://bahira.github.io/Vaektor/orbital-docking.html"><img src="docs/assets/demo-orbital.png" width="220" alt="Orbital Docking Control"/></a> |
-| **[Bio-Mech 96-Joint IK + S2](https://bahira.github.io/Vaektor/biomech-ik-s2.html)** | **0-Three.js Raw WebGL2** | 6×16-joint arms in 1 `exp_batch(96)` · live `1 024`-pose / `32`-page `S2` B&B (`90.6%` pruned, `0` misses) · `XPv4-ADAPTIVE` fallback | <a href="https://bahira.github.io/Vaektor/biomech-ik-s2.html"><img src="docs/assets/demo-biomech.png" width="220" alt="Bio-Mech 96-Joint IK"/></a> |
+| **[16K Hyper-Swarm Arena](https://bahira.github.io/Vaektor/raw-webgl2-arena.html)** | **0-Three.js Raw WebGL2** (`vaektor-gl2.mjs`) | Cook-Torrance GGX PBR · **4× MSAA Linear HDR Bloom** · `32 B/inst` · beveled `geoAeroDartPro` · live A/B vs lazy-loaded Three.js r170 | <a href="https://bahira.github.io/Vaektor/raw-webgl2-arena.html"><img src="docs/assets/demo-raw-arena.png" width="220" alt="16K Hyper-Swarm Arena"/></a> |
+| **[Orbital Docking Control](https://bahira.github.io/Vaektor/orbital-docking.html)** | **0-Three.js Raw WebGL2** | Earth-from-LEO Rayleigh atmosphere + clouds · gold Kapton MLI · sapphire PV cells · `6×6 J⁻¹` (`‖J·J⁻¹−I‖ = 2.0e-16`) · `S³` healer (`31.8° → 3.6°`) · `5.3× VKP1` | <a href="https://bahira.github.io/Vaektor/orbital-docking.html"><img src="docs/assets/demo-orbital.png" width="220" alt="Orbital Docking Control"/></a> |
+| **[Bio-Mech 96-Joint IK + S2](https://bahira.github.io/Vaektor/biomech-ik-s2.html)** | **0-Three.js Raw WebGL2** | Reflective robotics studio · `6×16` carbon-fiber & titanium arms (`exp_batch(96)`) · `S2` B&B (`90.6%` pruned, `0` misses) · `XPv4-ADAPTIVE` fallback | <a href="https://bahira.github.io/Vaektor/biomech-ik-s2.html"><img src="docs/assets/demo-biomech.png" width="220" alt="Bio-Mech 96-Joint IK"/></a> |
 | **[Son Goku SS4 · Kamehameha](https://bahira.github.io/Vaektor/goku-ss4.html)** | **Three.js r170** + GLTF | Real-time ground/environment destruction · dynamic crater · Open JTalk JP voice · bloom & custom energy shaders | <a href="https://bahira.github.io/Vaektor/goku-ss4.html"><img src="docs/goku-ss4-preview.png" width="220" alt="Son Goku SS4"/></a> |
 | **[SE(3) & 6×6 Jacobian Workbench](https://bahira.github.io/Vaektor/)** | Three.js r170 + WASM32 | Orbitable geodesic screw helix `exp(t·ξ)`, live 6×6 Jacobian heatmap, in-browser 16K WASM vs JS benchmark | — |
 
 ### Raw WebGL2 (`vaektor-gl2.mjs`) vs Three.js r170 — Measured A/B
 
-Measured via [`docs/raw-webgl2-arena.html`](docs/raw-webgl2-arena.html) (`window.__arena.runBenchmark`, median of 24 frames after warmup, `backend = "wasm"`, `11 054 B` 0-import WASM). *Environment note: headless Chromium + SwiftShader (CPU WebGL2 rasterizer); real GPU submit deltas vary with driver overhead.*
+Measured via [`docs/raw-webgl2-arena.html`](docs/raw-webgl2-arena.html) (`window.__arena.runBenchmark`, 1:1 instanced pass without post-FX bloom, median of 24 frames after warmup, `backend = "wasm"`, `11 054 B` 0-import WASM; live Raw mode additionally enables **4× MSAA Linear HDR Bloom**). *Environment note: headless Chromium + SwiftShader (CPU WebGL2 rasterizer); at `16K` overdraw, Cook-Torrance GGX + procedural noise costs more CPU fragment time in SwiftShader than Three.js's built-in shader.*
 
 | Metric | Raw WebGL2 (`32 B/inst`) | Three.js r170 (`64 B/inst`) | Delta |
 | :--- | ---: | ---: | ---: |
-| Initial JS + WASM payload | **`66.2 KB`** | `1 307.0 KB` | **`19.8×` smaller** |
-| Cold Init / Shader Compile | **`101.4 ms`** | `1 163.6 ms` | **`11.5×` faster** |
+| Initial JS + WASM payload *(incl. PBR + HDR + Earth + Studio)* | **`115.4 KB`** | `1 307.0 KB` | **`11.3×` smaller** |
+| Cold Init / Shader Compile | **`72.7 ms`** | `3 401.3 ms` | **`46.8×` faster** |
 | `N = 8 192` WASM `exp_batch` | `0.6 ms` | `0.6 ms` | identical kernel |
-| `N = 8 192` CPU pack / compose | **`0.1 ms`** | `0.2 ms` | **`2.0×` faster** |
-| `N = 8 192` CPU submit total | **`0.7 ms`** | `1.5 ms` | **`2.14×` faster** |
+| `N = 8 192` CPU pack / compose | **`< 0.1 ms`** | `0.2 ms` | **faster (0 mat4)** |
+| `N = 8 192` CPU submit total | **`0.9 ms`** | `5.2 ms` | **`5.78×` faster** |
 | `N = 8 192` GPU upload / frame | **`256 KB`** | `512 KB` | **`2.0×` less** |
 | `N = 16 384` WASM `exp_batch` | `1.2 ms` | `1.2 ms` | identical kernel |
-| `N = 16 384` CPU pack / compose | **`0.2 ms`** | `0.3 ms` | **`1.5×` faster** |
-| `N = 16 384` CPU submit total | **`1.7 ms`** | `1.8 ms` | **`1.06×` faster** |
+| `N = 16 384` CPU pack / compose | **`0.1 ms`** | `0.3 ms` | **`3.0×` faster** |
+| `N = 16 384` CPU submit total *(SwiftShader CPU GGX)* | `4.2 ms` | **`2.1 ms`** | `0.5×` *(CPU frag)* |
 | `N = 16 384` GPU upload / frame | **`512 KB`** | `1 024 KB` | **`2.0×` less** |
 
-**Rule of thumb:** use **Raw WebGL2 (`vaektor-gl2.mjs`)** for dense instanced swarms, robotics/GNC telemetry, and instant-boot embeds (`< 70 KB`); keep **Three.js r170** for GLTF character rigs, post-FX bloom, and complex material stacks (like Son Goku SS4).
+**Rule of thumb:** use **Raw WebGL2 (`vaektor-gl2.mjs`)** for photorealistic PBR/HDR micro-engines, dense instanced swarms, robotics/GNC telemetry, and instant-boot embeds (`115 KB` incl. full CAD + HDR + Earth + Studio); keep **Three.js r170** for GLTF character rigs (like Son Goku SS4).
 
 ---
 
