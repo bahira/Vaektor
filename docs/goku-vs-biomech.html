@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Son Goku SSJ4 vs Bio-Mech Colossus — VÆKTOR SE(3) Boss Battle</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2307050a'/%3E%3Ccircle cx='11' cy='16' r='8' fill='%23ff2d55'/%3E%3Ccircle cx='21' cy='16' r='8' fill='%2300e599'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23fff6cc'/%3E%3C/svg%3E">
 <style>
@@ -19,13 +19,29 @@
 }
 * { box-sizing: border-box; }
 html, body {
-  margin: 0; height: 100%; overflow: hidden;
+  margin: 0; height: 100%; height: 100dvh; overflow: hidden;
+  overscroll-behavior: none;
   background: var(--bg); color: var(--ink);
   font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 #app { position: fixed; inset: 0; }
-canvas { display: block; width: 100%; height: 100%; outline: none; }
+canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+
+.hud-toggle-fab {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  z-index: 25;
+  width: 30px; height: 30px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  backdrop-filter: blur(10px); cursor: pointer; padding: 0;
+  transition: opacity 0.2s, border-color 0.15s;
+}
+.hud-toggle-fab:hover { border-color: var(--goku); }
+body.hud-hidden .hud-toggle-fab { opacity: 0.45; }
+body.hud-qa-hidden .hud-toggle-fab { display: none; }
 
 .hud {
   position: fixed; inset: 0; pointer-events: none; z-index: 10;
@@ -37,6 +53,7 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
 
 .top-row {
   display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: 16px;
+  padding-right: 40px;
 }
 .brand { pointer-events: auto; }
 .back-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
@@ -45,9 +62,10 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
   letter-spacing: 0.12em; text-transform: uppercase;
   color: var(--muted); text-decoration: none;
   border: 1px solid var(--line); background: var(--panel);
-  padding: 5px 8px; backdrop-filter: blur(8px);
+  padding: 5px 8px; backdrop-filter: blur(8px); white-space: nowrap;
 }
 .back:hover { color: var(--ink); border-color: var(--goku); }
+.back-lbl { display: inline; }
 .eyebrow {
   font: 700 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: 0.14em; text-transform: uppercase;
@@ -65,16 +83,16 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
 .clash-wrap {
   align-self: center; max-width: 560px; width: 100%; justify-self: center;
   background: var(--panel); border: 1px solid var(--line);
-  padding: 7px 10px; backdrop-filter: blur(10px);
+  padding: 7px 10px; backdrop-filter: blur(10px); min-width: 0;
 }
 .clash-labels {
-  display: flex; justify-content: space-between; align-items: center;
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
   font: 700 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 5px;
 }
-.lbl-goku { color: #ff6b86; }
-.lbl-phase { color: var(--goku2); }
-.lbl-boss { color: var(--boss); }
+.lbl-goku { color: #ff6b86; white-space: nowrap; }
+.lbl-phase { color: var(--goku2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+.lbl-boss { color: var(--boss); white-space: nowrap; }
 .clash-track {
   position: relative; height: 9px; background: rgba(255, 255, 255, 0.08); overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -96,6 +114,14 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
 }
 
 /* Telemetry Stack */
+.info-btn {
+  display: none; pointer-events: auto;
+  width: 28px; height: 28px; padding: 0;
+  align-items: center; justify-content: center;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  font: 700 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  backdrop-filter: blur(10px); cursor: pointer;
+}
 .telemetry {
   display: flex; flex-direction: column; gap: 4px; align-items: flex-end;
   font: 600 10px/1.25 ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -110,14 +136,17 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
 
 /* Bottom Combat Dock */
 .dock {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between;
   gap: 10px; background: var(--panel); border: 1px solid var(--line);
   padding: 8px 12px; backdrop-filter: blur(12px); pointer-events: auto;
 }
-.ctrl-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dock-strip {
+  display: contents;
+}
+.ctrl-group { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
 .btn {
   appearance: none; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04);
-  color: var(--ink); padding: 6px 10px; cursor: pointer;
+  color: var(--ink); padding: 6px 10px; cursor: pointer; white-space: nowrap; flex-shrink: 0;
   font: 700 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: 0.09em; text-transform: uppercase;
   transition: border-color 0.14s, background 0.14s, color 0.14s;
@@ -126,7 +155,7 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
 .btn.active { border-color: var(--goku); background: rgba(255, 45, 85, 0.22); color: #fff; }
 .btn.boss-btn.active { border-color: var(--boss); background: rgba(0, 229, 153, 0.18); color: #eafff7; }
 .scrubber-wrap {
-  display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 180px;
+  display: flex; align-items: center; gap: 10px; flex: 1 1 200px; min-width: 140px;
 }
 .scrubber {
   -webkit-appearance: none; appearance: none; flex: 1; height: 4px;
@@ -140,11 +169,86 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
 .time-readout {
   font: 700 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--ink); min-width: 82px; text-align: right; font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-@media (max-width: 860px) {
-  .top-row { grid-template-columns: 1fr; }
-  .telemetry { flex-direction: row; flex-wrap: wrap; align-items: center; }
-  .clash-wrap { order: 3; }
+
+@media (max-width: 900px), (max-height: 500px) {
+  .hud-toggle-fab {
+    top: max(6px, env(safe-area-inset-top));
+    right: max(6px, env(safe-area-inset-right));
+    width: 28px; height: 28px;
+  }
+  .hud {
+    padding:
+      max(6px, env(safe-area-inset-top))
+      max(6px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom))
+      max(6px, env(safe-area-inset-left));
+  }
+  .top-row {
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 6px;
+    padding-right: 34px;
+  }
+  .back-row { margin-bottom: 0; gap: 0; }
+  .back { padding: 6px 8px; }
+  .back-lbl, .eyebrow, .brand h1 { display: none; }
+  .clash-wrap { padding: 4px 7px; max-width: none; }
+  .clash-labels { font-size: 8.5px; letter-spacing: 0.05em; margin-bottom: 3px; }
+  .lbl-goku, .lbl-boss { display: none; }
+  .lbl-phase { flex: 1; text-align: left; }
+  .clash-track { height: 6px; }
+  .info-btn { display: inline-flex; }
+  .telemetry { display: none; }
+  .hud.telemetry-open .telemetry {
+    display: flex;
+    position: fixed;
+    top: calc(max(6px, env(safe-area-inset-top)) + 36px);
+    right: max(6px, env(safe-area-inset-right));
+    z-index: 24;
+    background: rgba(9, 8, 14, 0.92);
+    border: 1px solid var(--line);
+    padding: 6px;
+    backdrop-filter: blur(12px);
+  }
+  .btn { padding: 6px 8px; font-size: 9px; letter-spacing: 0.06em; }
+  .scrubber::-webkit-slider-thumb { width: 14px; height: 14px; }
+  .time-readout { font-size: 9px; min-width: 64px; }
+}
+
+@media (max-width: 900px) and (min-height: 501px) {
+  .dock {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 5px 7px;
+    gap: 5px;
+  }
+  .scrubber-wrap { order: -1; flex: 0 0 auto; width: 100%; min-width: 0; gap: 7px; }
+  .dock-strip {
+    display: flex; align-items: center; gap: 4px;
+    overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    width: 100%;
+  }
+  .dock-strip::-webkit-scrollbar { display: none; }
+  .ctrl-group { flex-shrink: 0; gap: 4px; }
+}
+
+@media (max-height: 500px) {
+  .dock {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    padding: 4px 7px;
+    gap: 6px;
+  }
+  .dock::-webkit-scrollbar { display: none; }
+  .dock-strip { display: contents; }
+  .ctrl-group { flex-shrink: 0; gap: 4px; }
+  .scrubber-wrap { flex: 0 0 auto; min-width: 0; gap: 6px; }
+  .scrubber { width: 84px; flex: 0 0 84px; }
+  .time-readout { min-width: auto; font-size: 9px; }
+  .btn { padding: 5px 7px; font-size: 9px; }
 }
 </style>
 <script type="importmap">
@@ -158,11 +262,14 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
 </head>
 <body>
 <div id="app"></div>
+<button class="hud-toggle-fab" id="btnHudToggle" type="button" aria-label="Toggle HUD" aria-pressed="false" title="Toggle HUD">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+</button>
 <div class="hud">
   <div class="top-row">
     <div class="brand">
       <div class="back-row">
-        <a class="back" href="./index.html">← VÆKTOR</a>
+        <a class="back" href="./index.html" aria-label="Back to VÆKTOR">←<span class="back-lbl"> VÆKTOR</span></a>
         <span class="eyebrow">Boss Battle · WASM SE(3)</span>
       </div>
       <h1>Goku SSJ4 <span class="vs">VS</span> <span class="boss-t">Bio-Mech 96J</span></h1>
@@ -181,6 +288,7 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
       </div>
     </div>
 
+    <button class="info-btn" id="btnInfo" type="button" aria-label="Toggle telemetry" aria-expanded="false" title="Telemetry">ⓘ</button>
     <div class="telemetry">
       <div class="chip">WASM <b id="telWasm">11 054 B · 0 IMP</b></div>
       <div class="chip hot">SE(3) <b id="telJoints">287 JOINTS/F</b></div>
@@ -190,27 +298,29 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
   </div>
 
   <div class="dock">
-    <div class="ctrl-group">
-      <button class="btn active" id="btnPlay" type="button">Pause</button>
-      <button class="btn" id="btnSlow" type="button">0.35×</button>
-      <button class="btn" id="btnSound" type="button">Sound Off</button>
-      <button class="btn boss-btn active" id="btnOst" type="button">OST On</button>
-      <span id="audioMeter" style="display:inline-flex;align-items:flex-end;gap:2px;height:18px;padding:0 4px;" aria-hidden="true"><i style="width:3px;height:20%;background:var(--goku2);display:block;transition:height .06s;"></i><i style="width:3px;height:20%;background:var(--goku);display:block;transition:height .06s;"></i><i style="width:3px;height:20%;background:var(--boss);display:block;transition:height .06s;"></i><i style="width:3px;height:20%;background:var(--goku2);display:block;transition:height .06s;"></i><i style="width:3px;height:20%;background:var(--boss);display:block;transition:height .06s;"></i><i style="width:3px;height:20%;background:var(--goku);display:block;transition:height .06s;"></i></span>
-      <button class="btn" id="btnRestart" type="button">Replay</button>
-    </div>
-
     <div class="scrubber-wrap">
       <input class="scrubber" id="scrubber" type="range" min="0" max="16" step="0.01" value="0">
       <span class="time-readout" id="timeReadout">0.00 / 16.0s</span>
     </div>
 
-    <div class="ctrl-group" id="camButtons">
-      <button class="btn active" data-cam="auto" type="button">Auto</button>
-      <button class="btn" data-cam="clash" type="button">Clash</button>
-      <button class="btn" data-cam="face" type="button">Face</button>
-      <button class="btn" data-cam="melee" type="button">Melee</button>
-      <button class="btn" data-cam="goku" type="button">Goku</button>
-      <button class="btn boss-btn" data-cam="boss" type="button">Boss</button>
+    <div class="dock-strip">
+      <div class="ctrl-group">
+        <button class="btn active" id="btnPlay" type="button">Pause</button>
+        <button class="btn" id="btnSlow" type="button">0.35×</button>
+        <button class="btn" id="btnSound" type="button">Sound Off</button>
+        <button class="btn boss-btn active" id="btnOst" type="button">OST On</button>
+        <span id="audioMeter" style="display:inline-flex;align-items:flex-end;gap:2px;height:16px;padding:0 3px;flex-shrink:0;" aria-hidden="true"><i style="width:3px;height:20%;background:var(--goku2);display:block;transition:height .06s;"></i><i style="width:3px;height:20%;background:var(--goku);display:block;transition:height .06s;"></i><i style="width:3px;height:20%;background:var(--boss);display:block;transition:height .06s;"></i><i style="width:3px;height:20%;background:var(--goku2);display:block;transition:height .06s;"></i><i style="width:3px;height:20%;background:var(--boss);display:block;transition:height .06s;"></i><i style="width:3px;height:20%;background:var(--goku);display:block;transition:height .06s;"></i></span>
+        <button class="btn" id="btnRestart" type="button">Replay</button>
+      </div>
+
+      <div class="ctrl-group" id="camButtons">
+        <button class="btn active" data-cam="auto" type="button">Auto</button>
+        <button class="btn" data-cam="clash" type="button">Clash</button>
+        <button class="btn" data-cam="face" type="button">Face</button>
+        <button class="btn" data-cam="melee" type="button">Melee</button>
+        <button class="btn" data-cam="goku" type="button">Goku</button>
+        <button class="btn boss-btn" data-cam="boss" type="button">Boss</button>
+      </div>
     </div>
   </div>
 </div>

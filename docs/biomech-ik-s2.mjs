@@ -25,8 +25,19 @@ const qaLockedTime = qaTimeRaw !== null && Number.isFinite(parseFloat(qaTimeRaw)
 let cloudMode = params.get('cloud') === 'uniform' ? 'uniform' : 'clustered';
 let showHulls = true;
 if (params.get('hud') === '0' || params.get('preview') === '1') {
-  document.body.classList.add('hud-hidden');
+  document.body.classList.add('hud-hidden', 'hud-qa-hidden');
 }
+const hudEl = document.querySelector('.hud');
+const btnHudToggle = document.getElementById('btnHudToggle');
+const btnInfo = document.getElementById('btnInfo');
+btnHudToggle?.addEventListener('click', () => {
+  const hidden = document.body.classList.toggle('hud-hidden');
+  btnHudToggle.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+});
+btnInfo?.addEventListener('click', () => {
+  const open = hudEl?.classList.toggle('telemetry-open') ?? false;
+  btnInfo.setAttribute('aria-expanded', open ? 'true' : 'false');
+});
 
 const vk = await createVaektor('./vaektor.wasm');
 const glCanvas = document.getElementById('glCanvas');

@@ -26,10 +26,13 @@ const LINK_LEN = 0.255;
 const params = new URLSearchParams(window.location.search);
 const forcedT = params.has('t') ? Math.max(0, Math.min(CYCLE_SEC, parseFloat(params.get('t')) || 0)) : null;
 const initialCam = params.get('cam') || 'auto';
-if (params.get('hud') === '0') document.body.classList.add('hud-hidden');
+if (params.get('hud') === '0') document.body.classList.add('hud-hidden', 'hud-qa-hidden');
 
 // DOM Refs
 const app = document.getElementById('app');
+const hudEl = document.querySelector('.hud');
+const btnHudToggle = document.getElementById('btnHudToggle');
+const btnInfo = document.getElementById('btnInfo');
 const phaseLabel = document.getElementById('phaseLabel');
 const barGoku = document.getElementById('barGoku');
 const barBoss = document.getElementById('barBoss');
@@ -55,6 +58,12 @@ const smoothstep = (e0, e1, x) => {
   const t = clamp((x - e0) / (e1 - e0), 0, 1);
   return t * t * (3 - 2 * t);
 };
+function adaptiveFovDeg(baseFovDeg, aspect) {
+  if (aspect >= 1.0) return baseFovDeg;
+  const rad = (baseFovDeg * Math.PI) / 180;
+  const eff = 2 * Math.atan(Math.tan(rad * 0.5) / Math.max(0.55, aspect * 0.96));
+  return Math.min(72, (eff * 180) / Math.PI);
+}
 const _qTmp = new THREE.Quaternion();
 const _vA = new THREE.Vector3();
 const _vB = new THREE.Vector3();
@@ -72,8 +81,9 @@ telWasm.textContent = vk.backend === 'wasm'
   : 'JS FALLBACK';
 
 // Renderer + Postprocessing
+const isCoarsePointer = window.matchMedia?.('(pointer: coarse)').matches;
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 1.5 : 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
@@ -84,7 +94,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x060409);
 scene.fog = new THREE.FogExp2(0x09050c, 0.024);
 
-const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 220);
+const initAspect = window.innerWidth / Math.max(1, window.innerHeight);
+const camera = new THREE.PerspectiveCamera(adaptiveFovDeg(44, initAspect), initAspect, 0.1, 220);
 camera.position.set(6.8, 2.55, 1.4);
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -702,6 +713,14 @@ btnOst?.addEventListener('click', () => {
   btnOst.classList.toggle('active', ostOn);
   audio.setMusicEnabled?.(ostOn);
 });
+btnHudToggle?.addEventListener('click', () => {
+  const hidden = document.body.classList.toggle('hud-hidden');
+  btnHudToggle.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+});
+btnInfo?.addEventListener('click', () => {
+  const open = hudEl?.classList.toggle('telemetry-open') ?? false;
+  btnInfo.setAttribute('aria-expanded', open ? 'true' : 'false');
+});
 scrubber.addEventListener('input', () => {
   simT = parseFloat(scrubber.value) || 0;
   prevSimT = simT;
@@ -1149,6 +1168,26 @@ function updateScene(t) {
       controls.target.set(0, 1.75, 2.0);
     }
   }
+  // Adaptive portrait framing: keep both Goku SSJ4 & Bio-Mech completely visible on phones
+  const targetFov = camera.aspect < 1.0
+    ? (camMode === 'face' ? Math.min(54, adaptiveFovDeg(38, camera.aspect)) : adaptiveFovDeg(44, camera.aspect))
+    : 44;
+  if (Math.abs(camera.fov - targetFov) > 0.05) {
+    camera.fov = targetFov;
+    camera.updateProjectionMatrix();
+  }
+  if (camera.aspect < 1.0) {
+    const pScale = (camMode === 'clash' || camMode === 'auto')
+      ? Math.min(2.35, 1.0 + (1.0 - camera.aspect) * 2.15)
+      : camMode === 'face'
+        ? Math.min(1.68, 1.0 + (1.0 - camera.aspect) * 1.18)
+        : Math.min(1.65, 1.0 + (1.0 - camera.aspect) * 1.05);
+    camera.position.sub(controls.target).multiplyScalar(pScale).add(controls.target);
+    if (camMode === 'clash' || camMode === 'auto') {
+      camera.position.z += 0.45 * (1.0 - camera.aspect);
+      controls.target.z += 0.25 * (1.0 - camera.aspect);
+    }
+  }
   controls.update();
 
   scrubber.value = t.toFixed(2);
@@ -1159,11 +1198,18 @@ function updateScene(t) {
 updateScene(simT);
 composer.render();
 
-window.addEventListener('resize', () => {
+function handleResize() {
   const w = window.innerWidth, h = window.innerHeight;
-  camera.aspect = w / h; camera.updateProjectionMatrix();
+  const aspect = w / Math.max(1, h);
+  camera.aspect = aspect;
+  camera.fov = aspect < 1.0
+    ? (camMode === 'face' ? Math.min(54, adaptiveFovDeg(38, aspect)) : adaptiveFovDeg(44, aspect))
+    : 44;
+  camera.updateProjectionMatrix();
   renderer.setSize(w, h); composer.setSize(w, h);
-});
+}
+window.addEventListener('resize', handleResize);
+window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
 
 function animate(now) {
   requestAnimationFrame(animate);

@@ -102,20 +102,55 @@ export function createOrbitCamera(canvas, opts = {}) {
   let userDragged = false;
 
   let dragging = false, lastX = 0, lastY = 0;
+  let lastPinchDist = 0;
+  const pointers = new Map();
+  canvas.style.touchAction = 'none';
+
+  const getPinchDist = () => {
+    const pts = Array.from(pointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  };
   const onDown = (e) => {
-    dragging = true;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     userDragged = true;
-    lastX = e.clientX; lastY = e.clientY;
     canvas.setPointerCapture?.(e.pointerId);
+    if (pointers.size === 1) {
+      dragging = true;
+      lastX = e.clientX; lastY = e.clientY;
+    } else if (pointers.size === 2) {
+      dragging = false;
+      lastPinchDist = getPinchDist();
+    }
   };
   const onMove = (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size >= 2) {
+      const curDist = getPinchDist();
+      if (lastPinchDist > 8 && curDist > 8) {
+        tDist = Math.max(minDist, Math.min(maxDist, tDist * (lastPinchDist / curDist)));
+      }
+      lastPinchDist = curDist;
+      return;
+    }
     if (!dragging) return;
     const dx = e.clientX - lastX, dy = e.clientY - lastY;
     lastX = e.clientX; lastY = e.clientY;
     tYaw -= dx * 0.0065;
     tPitch = Math.max(-1.42, Math.min(1.42, tPitch + dy * 0.0065));
   };
-  const onUp = () => { dragging = false; };
+  const onUp = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) lastPinchDist = 0;
+    if (pointers.size === 1) {
+      const rem = pointers.values().next().value;
+      dragging = true;
+      lastX = rem.x; lastY = rem.y;
+    } else if (pointers.size === 0) {
+      dragging = false;
+    }
+  };
   const onWheel = (e) => {
     e.preventDefault();
     userDragged = true;
@@ -124,6 +159,8 @@ export function createOrbitCamera(canvas, opts = {}) {
   canvas.addEventListener('pointerdown', onDown);
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
+  canvas.addEventListener('lostpointercapture', onUp);
   canvas.addEventListener('wheel', onWheel, { passive: false });
 
   function update(aspect, dt = 0.016, autoYawRate = 0) {
@@ -132,11 +169,18 @@ export function createOrbitCamera(canvas, opts = {}) {
     yaw += (tYaw - yaw) * k;
     pitch += (tPitch - pitch) * k;
     dist += (tDist - dist) * k;
+    const safeAspect = Math.max(0.25, aspect);
+    const effFov = safeAspect < 1.0
+      ? Math.min(1.28, 2 * Math.atan(Math.tan(fov * 0.5) / Math.max(0.56, safeAspect * 0.96)))
+      : fov;
+    const effDist = safeAspect < 1.0
+      ? dist * Math.min(1.38, 1 + (1 - safeAspect) * 0.68)
+      : dist;
     const cp = Math.cos(pitch);
-    eye[0] = target[0] + Math.sin(yaw) * cp * dist;
-    eye[1] = target[1] + Math.sin(pitch) * dist;
-    eye[2] = target[2] + Math.cos(yaw) * cp * dist;
-    mat4Perspective(fov, Math.max(0.2, aspect), near, far, proj);
+    eye[0] = target[0] + Math.sin(yaw) * cp * effDist;
+    eye[1] = target[1] + Math.sin(pitch) * effDist;
+    eye[2] = target[2] + Math.cos(yaw) * cp * effDist;
+    mat4Perspective(effFov, safeAspect, near, far, proj);
     mat4LookAt(eye, target, up, view);
     mat4Mul(proj, view, viewProj);
     return viewProj;
@@ -153,6 +197,8 @@ export function createOrbitCamera(canvas, opts = {}) {
     canvas.removeEventListener('pointerdown', onDown);
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
+    canvas.removeEventListener('lostpointercapture', onUp);
     canvas.removeEventListener('wheel', onWheel);
   }
 
@@ -168,7 +214,8 @@ export function createGL2(canvas, opts = {}) {
     preserveDrawingBuffer: opts.preserveDrawingBuffer ?? false,
   });
   if (!gl) throw new Error('WebGL2 unavailable');
-  const maxDpr = opts.maxDpr ?? 2.0;
+  const isCoarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+  const maxDpr = opts.maxDpr ?? (isCoarse ? 1.5 : 2.0);
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);

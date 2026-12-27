@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="VÆKTOR v3.12.0 — Certified Float64 SE(3) Lie Algebra &amp; 2027 WebGL2/WASM Engine Showcase. 11 054 B, 0 imports, beats V8 JS w/ copies.">
   <title>VÆKTOR — Float64 SE(3) Engine Showcase</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23070709'/%3E%3Crect x='7' y='7' width='18' height='18' fill='%23ff4d00'/%3E%3C/svg%3E">
@@ -544,12 +544,62 @@ footer a:hover { color: var(--accent); }
   .bar-row { grid-template-columns: 1fr; gap: 0.35rem; }
   .bar-val { text-align: left; }
 }
+@media (max-width: 760px) {
+  .topbar {
+    padding: 0 max(0.85rem, env(safe-area-inset-right)) 0 max(0.85rem, env(safe-area-inset-left));
+    gap: 0.5rem;
+  }
+  .eco-drawer {
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .hero-stage { height: 100dvh; min-height: 540px; }
+  .stage-top-hud {
+    top: 56px;
+    left: 0.85rem;
+    right: 0.85rem;
+    font-size: 0.62rem;
+  }
+  .stage-top-hud > span:last-child { display: none; }
+  .stage-bottom {
+    padding: 0 0.85rem max(0.85rem, env(safe-area-inset-bottom));
+    gap: 0.55rem;
+  }
+  .hero-kicker, .hero-sub, .stage-hud { display: none; }
+  .hero-title { font-size: clamp(2.1rem, 11vw, 2.75rem); margin-bottom: 0.45rem; }
+  .hero-actions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 0.4rem;
+    max-width: 100%;
+  }
+  .hero-actions::-webkit-scrollbar { display: none; }
+  .act-btn {
+    height: 34px;
+    padding: 0 0.72rem;
+    font-size: 0.64rem;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .mode-dock { width: 100%; }
+  .mode-btn { padding: 0.52rem 0.68rem; font-size: 0.62rem; flex-shrink: 0; }
+}
 @media (max-width: 520px) {
   .ver-tag, .wasm-badge { display: none; }
-  .hero-stage { min-height: 620px; }
-  .hero-title { font-size: 3.1rem; }
-  .mode-btn { padding: 0.56rem 0.58rem; font-size: 0.6rem; letter-spacing: 0.05em; }
   .section { padding: 3.2rem 1rem; }
+}
+@media (max-height: 500px) {
+  .hero-stage { height: 100dvh; min-height: 320px; }
+  .stage-top-hud { top: 54px; }
+  .stage-top-hud > span:last-child { display: none; }
+  .hero-kicker, .hero-sub, .stage-hud { display: none; }
+  .hero-title { font-size: 2.3rem; margin-bottom: 0.35rem; }
+  .stage-bottom { padding: 0 0.9rem max(0.6rem, env(safe-area-inset-bottom)); gap: 0.45rem; }
+  .act-btn { height: 32px; padding: 0 0.68rem; font-size: 0.62rem; }
+  .mode-btn { padding: 0.44rem 0.6rem; font-size: 0.6rem; }
 }
   </style>
 </head>

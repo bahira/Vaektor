@@ -24,7 +24,7 @@ const qaLockedTime = qaTimeRaw !== null && Number.isFinite(parseFloat(qaTimeRaw)
 const initialMode = params.get('mode') === 'blue' ? 'blue' : 'crimson';
 const initialCam = ['auto', 'hero', 'impact', 'close', 'front', 'side'].includes(params.get('cam')) ? params.get('cam') : 'auto';
 const hideHud = params.get('hud') === '0' || params.get('preview') === '1';
-if (hideHud) document.body.classList.add('hud-hidden');
+if (hideHud) document.body.classList.add('hud-hidden', 'hud-qa-hidden');
 
 // ---------------------------------------------------------------------------
 // Palettes (×10 Crimson SSJ4 vs Classic Blue Kamehameha)
@@ -78,7 +78,14 @@ let userOverrideAt = -999;
 const app = document.getElementById('app');
 const width0 = window.innerWidth;
 const height0 = window.innerHeight;
-const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+const isCoarsePointer = window.matchMedia?.('(pointer: coarse)').matches;
+const dpr = Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 1.5 : 1.75);
+function adaptiveFovDeg(baseFovDeg, aspect) {
+  if (aspect >= 1.0) return baseFovDeg;
+  const rad = (baseFovDeg * Math.PI) / 180;
+  const eff = 2 * Math.atan(Math.tan(rad * 0.5) / Math.max(0.55, aspect * 0.96));
+  return Math.min(72, (eff * 180) / Math.PI);
+}
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: false });
 renderer.setPixelRatio(dpr);
@@ -92,7 +99,8 @@ app.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x0b050d, 0.020);
 
-const camera = new THREE.PerspectiveCamera(40, width0 / height0, 0.1, 220);
+const initAspect = width0 / Math.max(1, height0);
+const camera = new THREE.PerspectiveCamera(adaptiveFovDeg(40, initAspect), initAspect, 0.1, 220);
 camera.position.set(2.55, 1.55, 3.25);
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -1362,7 +1370,7 @@ function snapCamera(preset) {
   const fov = getPresetPose(preset === 'free' ? 'hero' : preset, u, charge, fire);
   camera.position.copy(_camPosT);
   controls.target.copy(_camLookT);
-  camera.fov = fov;
+  camera.fov = adaptiveFovDeg(fov, camera.aspect);
   camera.updateProjectionMatrix();
   controls.update();
 }
@@ -1376,6 +1384,11 @@ function setCamPresetUI(preset) {
 // ---------------------------------------------------------------------------
 // UI Wiring
 // ---------------------------------------------------------------------------
+const btnHudToggle = document.getElementById('btnHudToggle');
+btnHudToggle?.addEventListener('click', () => {
+  const hidden = document.body.classList.toggle('hud-hidden');
+  btnHudToggle.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+});
 const backendEl = document.getElementById('backend');
 const bonesEl = document.getElementById('bones');
 const shardsEl = document.getElementById('shards');
@@ -1554,15 +1567,21 @@ window.__goku = {
   goku,
 };
 
-window.addEventListener('resize', () => {
+function handleResize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  camera.aspect = w / h;
+  const aspect = w / Math.max(1, h);
+  camera.aspect = aspect;
+  const { u, charge, fire } = timelineAt(elapsed);
+  const presetFov = getPresetPose(activeCamPreset === 'free' ? 'hero' : activeCamPreset, u, charge, fire);
+  camera.fov = adaptiveFovDeg(presetFov, aspect);
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
   composer.setSize(w, h);
   bloomPass.setSize(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
-});
+}
+window.addEventListener('resize', handleResize);
+window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
 
 function tick() {
   requestAnimationFrame(tick);
@@ -1601,7 +1620,7 @@ function tick() {
 
   // Smooth Camera Director (yields immediately when user drags!)
   if (qaLockedTime === null && activeCamPreset === 'auto' && !userOrbitOverride) {
-    const fov = getPresetPose('auto', tl.u, tl.charge, tl.fire);
+    const fov = adaptiveFovDeg(getPresetPose('auto', tl.u, tl.charge, tl.fire), camera.aspect);
     const kLerp = 1 - Math.exp(-dt * (tl.u > 3.30 && tl.u < 3.65 ? 12.0 : 3.4));
     camera.position.lerp(_camPosT, kLerp);
     controls.target.lerp(_camLookT, kLerp);

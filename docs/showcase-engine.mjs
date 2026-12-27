@@ -524,7 +524,8 @@ function init3DEngine() {
     return init2DFallbackStage(canvas);
   }
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const isCoarsePointer = window.matchMedia?.('(pointer: coarse)').matches;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 1.5 : 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -816,11 +817,16 @@ function init3DEngine() {
   function resize() {
     const w = Math.max(300, canvas.clientWidth || window.innerWidth);
     const h = Math.max(300, canvas.clientHeight || window.innerHeight);
-    camera.aspect = w / h;
+    const aspect = w / h;
+    camera.aspect = aspect;
+    camera.fov = aspect < 1.0
+      ? Math.min(68, (2 * Math.atan(Math.tan((42 * Math.PI) / 360) / Math.max(0.56, aspect * 0.96)) * 180) / Math.PI)
+      : 42;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
   }
   window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => setTimeout(resize, 120));
   resize();
   rebuildHelix();
 
