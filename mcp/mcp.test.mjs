@@ -103,7 +103,7 @@ function createMcpClient({ framed = false, extraHeaders = [] } = {}) {
   return { request, batchRequest, notify, close };
 }
 
-test('vaektor-mcp 2025-06-18 NDJSON: 22 tools, 10 resources, 5 prompts, batch, structured errors', async () => {
+test('vaektor-mcp 2025-06-18 NDJSON: 24 tools, 10 resources, 5 prompts, batch, structured errors', async () => {
   const client = createMcpClient({ framed: false });
   try {
     const init = await client.request('initialize', {
@@ -139,9 +139,9 @@ test('vaektor-mcp 2025-06-18 NDJSON: 22 tools, 10 resources, 5 prompts, batch, s
     assert.deepEqual(batchResp[0].result, {});
     assert.deepEqual(batchResp[1].result, { resourceTemplates: [] });
 
-    // 22 tools with annotations + outputSchema
+    // 24 tools with annotations + outputSchema
     const toolsList = await client.request('tools/list');
-    assert.equal(toolsList.result.tools.length, 22);
+    assert.equal(toolsList.result.tools.length, 24);
     for (const t of toolsList.result.tools) {
       assert.equal(typeof t.title, 'string');
       assert.equal(t.annotations?.readOnlyHint, true);
@@ -370,6 +370,32 @@ test('vaektor-mcp 2025-06-18 NDJSON: 22 tools, 10 resources, 5 prompts, batch, s
     });
     assert.equal(td.structuredContent.frames, 2);
     assert.ok(Math.abs(td.structuredContent.ateTransMax - 0.5) < 1e-12);
+
+    // 23. vaektor_rigid_fracture
+    const rf = await call('vaektor_rigid_fracture', {
+      count: 16, origin: [0, 3, 0], blastOrigin: [0, 0, 0], blastImpulse: 18, steps: 10, dt: 0.05, floorY: 0, seed: 42,
+    });
+    assert.equal(rf.structuredContent.count, 16);
+    assert.equal(rf.structuredContent.poses.length, 16);
+    assert.ok(rf.structuredContent.maxSpeed > 0);
+    for (const p of rf.structuredContent.poses) {
+      assert.ok(Math.abs(Math.hypot(p[0], p[1], p[2], p[3]) - 1) < 1e-12);
+    }
+
+    // 24. vaektor_crowd_step
+    const cs = await call('vaektor_crowd_step', {
+      vehicles: 12,
+      pedestrians: 20,
+      hazards: [{ origin: [0, 0, 0], panicRadius: 20, launchRadius: 10, blastImpulse: 16 }],
+      steps: 8,
+      dt: 0.05,
+      seed: 77,
+    });
+    assert.equal(cs.structuredContent.totalAgents, 32);
+    assert.equal(cs.structuredContent.poses.length, 32);
+    assert.ok(cs.structuredContent.fleeingCount > 0);
+    assert.ok(cs.structuredContent.launchedCount >= 0);
+    assert.ok(cs.structuredContent.maxSpeed > 0);
   } finally {
     const { stderr } = await client.close();
     assert.equal(stderr, '');
@@ -397,7 +423,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   assert.ok(v.stdout.includes('3.12.0') && v.stdout.includes('2025-06-18'));
 
   const h = await execFileAsync(process.execPath, [SERVER_PATH, '--help']);
-  assert.ok(h.stdout.includes('Tools (22)'));
+  assert.ok(h.stdout.includes('Tools (24)'));
 
   const sc = await execFileAsync(process.execPath, [SERVER_PATH, '--selfcheck']);
   assert.equal(JSON.parse(sc.stdout).pass, true);
@@ -408,7 +434,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   const doc = await execFileAsync(process.execPath, [SETUP_PATH, '--doctor', '--json']);
   const report = JSON.parse(doc.stdout);
   assert.equal(report.pass, true);
-  assert.equal(report.counts.tools, 22);
+  assert.equal(report.counts.tools, 24);
   assert.equal(report.counts.resources, 10);
   assert.equal(report.counts.prompts, 5);
   assert.equal(report.framing.multiHeaderContentLength, true);

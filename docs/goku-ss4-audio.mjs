@@ -814,32 +814,32 @@ export function createGokuAudio() {
     if (t < prevT - 1.0) resetBattleFlags();
 
     if (running) {
-      if (!battleIntroFired && prevT < 0.25 && t >= 0.25) {
+      if (!battleIntroFired && prevT < 0.20 && t >= 0.20) {
         battleIntroFired = true;
-        playVoiceKey('battleIntro', 1.48, 1.0);
+        playVoiceKey('battleIntro', 1.58, 1.0);
       }
-      if (!battleParry1Fired && prevT < 4.40 && t >= 4.40) {
+      if (!battleParry1Fired && prevT < 4.35 && t >= 4.35) {
         battleParry1Fired = true;
-        triggerMetalParry(1.1);
-        playVoiceKey('battleParry', 1.52, 1.0);
+        triggerMetalParry(1.15);
+        playVoiceKey('battleParry', 1.65, 1.0);
       }
-      if (!battleParry2Fired && prevT < 5.30 && t >= 5.30) {
+      if (!battleParry2Fired && prevT < 5.05 && t >= 5.05) {
         battleParry2Fired = true;
         triggerMetalParry(1.25);
       }
-      if (!battleChargeFired && prevT < 5.65 && t >= 5.65) {
+      if (!battleChargeFired && prevT < 5.15 && t >= 5.15) {
         battleChargeFired = true;
-        playVoiceKey('chargeCrimson', 1.45, 1.0);
+        playVoiceKey('chargeCrimson', 1.68, 1.0);
       }
       if (!battleBlastFired && prevT < 7.05 && t >= 7.05) {
         battleBlastFired = true;
-        playVoiceKey('blast', 1.65, 1.0);
+        playVoiceKey('blast', 1.85, 1.0);
         triggerBlastImpact();
       }
-      if (!battleOverdriveFired && prevT < 12.45 && t >= 12.45) {
+      if (!battleOverdriveFired && prevT < 12.40 && t >= 12.40) {
         battleOverdriveFired = true;
-        playVoiceKey('battleOverdrive', 1.62, 1.0);
-        triggerMonolithDetonation(1.2);
+        playVoiceKey('battleOverdrive', 1.80, 1.0);
+        triggerMonolithDetonation(1.25);
       }
     }
 
@@ -969,10 +969,34 @@ export function createGokuAudio() {
     resetBattleFlags();
   };
 
+  function playBattlePhaseCatchup(t) {
+    if (!ctx || !busesReady || muted || ctx.state !== 'running') return false;
+    resetBattleFlags();
+    if (t >= 12.40) {
+      battleIntroFired = battleParry1Fired = battleParry2Fired = battleChargeFired = battleBlastFired = battleOverdriveFired = true;
+      return playVoiceKey('battleOverdrive', 1.80, 1.0);
+    }
+    if (t >= 7.05) {
+      battleIntroFired = battleParry1Fired = battleParry2Fired = battleChargeFired = battleBlastFired = true;
+      return playVoiceKey('blast', 1.85, 1.0);
+    }
+    if (t >= 5.15) {
+      battleIntroFired = battleParry1Fired = battleParry2Fired = battleChargeFired = true;
+      return playVoiceKey('chargeCrimson', 1.68, 1.0);
+    }
+    if (t >= 4.20) {
+      battleIntroFired = battleParry1Fired = true;
+      return playVoiceKey('battleParry', 1.65, 1.0);
+    }
+    battleIntroFired = true;
+    return playVoiceKey('battleIntro', 1.58, 1.0);
+  }
+
   return {
     unlock,
     syncTimeline,
     syncBattleTimeline,
+    playBattlePhaseCatchup,
     triggerManualSequence,
     triggerImmediateBlast,
     triggerLightningSnap,

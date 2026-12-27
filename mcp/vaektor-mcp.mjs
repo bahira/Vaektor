@@ -48,6 +48,8 @@ import {
   dualQuatToPose,
   blendDualQuats,
   diffTrajectories,
+  simulateFractureBurst,
+  simulateCrowdFlow,
 } from '../engine/index.mjs';
 
 const SERVER_NAME = 'vaektor-mcp';
@@ -750,6 +752,89 @@ const TOOLS = [
         checks: { type: 'array' },
       },
       required: ['pass', 'checks'],
+    },
+  },
+  {
+    name: 'vaektor_rigid_fracture',
+    title: 'SE(3) Rigid Fracture Burst',
+    description: 'Run a deterministic batched SE(3) rigid-body fracture / blast debris simulation with radial shockwaves and floor bounce.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        count: { type: 'integer', minimum: 1, maximum: 512, default: 32 },
+        origin: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } },
+        spread: { type: 'number', minimum: 0.1, maximum: 40 },
+        blastOrigin: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } },
+        blastRadius: { type: 'number', minimum: 0.5, maximum: 100 },
+        blastImpulse: { type: 'number', minimum: 0, maximum: 200 },
+        dt: { type: 'number', minimum: 0.001, maximum: 0.2 },
+        steps: { type: 'integer', minimum: 0, maximum: 200 },
+        gravity: { type: 'number' },
+        floorY: { type: 'number' },
+        seed: { type: 'integer' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        count: { type: 'integer' },
+        steps: { type: 'integer' },
+        dt: { type: 'number' },
+        airborneCount: { type: 'integer' },
+        groundedCount: { type: 'integer' },
+        maxSpeed: { type: 'number' },
+        finalKineticEnergy: { type: 'number' },
+        poses: { type: 'array' },
+        bounds: { type: 'object' },
+      },
+      required: ['count', 'steps', 'airborneCount', 'maxSpeed', 'poses'],
+    },
+  },
+  {
+    name: 'vaektor_crowd_step',
+    title: 'SE(3) Urban Crowd & Traffic Sim',
+    description: 'Run a deterministic batched SE(3) urban vehicle traffic & fleeing pedestrian simulation with hazard panic and shockwave vehicle launch.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        vehicles: { type: 'integer', minimum: 0, maximum: 256, default: 16 },
+        pedestrians: { type: 'integer', minimum: 0, maximum: 512, default: 32 },
+        hazards: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              origin: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } },
+              panicRadius: { type: 'number' },
+              launchRadius: { type: 'number' },
+              blastImpulse: { type: 'number' },
+            },
+          },
+        },
+        dt: { type: 'number', minimum: 0.001, maximum: 0.2 },
+        steps: { type: 'integer', minimum: 0, maximum: 200 },
+        bounds: { type: 'number', minimum: 4, maximum: 200 },
+        seed: { type: 'integer' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        totalAgents: { type: 'integer' },
+        vehicles: { type: 'integer' },
+        pedestrians: { type: 'integer' },
+        steps: { type: 'integer' },
+        dt: { type: 'number' },
+        fleeingCount: { type: 'integer' },
+        launchedCount: { type: 'integer' },
+        maxSpeed: { type: 'number' },
+        poses: { type: 'array' },
+      },
+      required: ['totalAgents', 'fleeingCount', 'launchedCount', 'maxSpeed', 'poses'],
     },
   },
   {
@@ -1559,6 +1644,41 @@ async function callTool(name, args, runtime) {
         rpeTransRms: d.rpeTransRms,
         rpeRotRmsDeg: d.rpeRotRmsDeg,
       };
+    }
+
+    case 'vaektor_rigid_fracture': {
+      const opts = {};
+      if (a.count !== undefined) opts.count = a.count;
+      if (a.origin !== undefined) opts.origin = Array.from(asFiniteVec(a.origin, 3, 'origin'));
+      if (a.spread !== undefined) opts.spread = a.spread;
+      if (a.blastOrigin !== undefined) opts.blastOrigin = Array.from(asFiniteVec(a.blastOrigin, 3, 'blastOrigin'));
+      if (a.blastRadius !== undefined) opts.blastRadius = a.blastRadius;
+      if (a.blastImpulse !== undefined) opts.blastImpulse = a.blastImpulse;
+      if (a.dt !== undefined) opts.dt = a.dt;
+      if (a.steps !== undefined) opts.steps = a.steps;
+      if (a.gravity !== undefined) opts.gravity = a.gravity;
+      if (a.floorY !== undefined) opts.floorY = a.floorY;
+      if (a.seed !== undefined) opts.seed = a.seed;
+      return simulateFractureBurst(opts);
+    }
+
+    case 'vaektor_crowd_step': {
+      const opts = {};
+      if (a.vehicles !== undefined) opts.vehicles = a.vehicles;
+      if (a.pedestrians !== undefined) opts.pedestrians = a.pedestrians;
+      if (a.hazards !== undefined) {
+        opts.hazards = a.hazards.map((h, i) => ({
+          origin: h.origin ? Array.from(asFiniteVec(h.origin, 3, `hazards[${i}].origin`)) : [0, 0, 0],
+          panicRadius: h.panicRadius,
+          launchRadius: h.launchRadius,
+          blastImpulse: h.blastImpulse,
+        }));
+      }
+      if (a.dt !== undefined) opts.dt = a.dt;
+      if (a.steps !== undefined) opts.steps = a.steps;
+      if (a.bounds !== undefined) opts.bounds = a.bounds;
+      if (a.seed !== undefined) opts.seed = a.seed;
+      return simulateCrowdFlow(opts);
     }
 
     case 'vaektor_verify_selfcheck':

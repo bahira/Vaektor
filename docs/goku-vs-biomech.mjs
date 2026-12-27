@@ -14,12 +14,12 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createVaektor } from './vaektor-se3.js';
 import { buildGokuSSJ4 } from './goku-ss4-mesh.mjs';
 import { createGokuAudio } from './goku-ss4-audio.mjs';
+import { createBattleCity, CITY_TOTAL_SLOTS } from './goku-battle-city.mjs';
 
 const CYCLE_SEC = 16.0;
 const ARMS = 6;
 const JOINTS_PER_ARM = 16;
 const BIOMECH_JOINTS = ARMS * JOINTS_PER_ARM; // 96
-const DEBRIS_COUNT = 160;
 const SPARK_COUNT = 180;
 const LINK_LEN = 0.255;
 
@@ -39,6 +39,7 @@ const barBoss = document.getElementById('barBoss');
 const barSpark = document.getElementById('barSpark');
 const telWasm = document.getElementById('telWasm');
 const telJoints = document.getElementById('telJoints');
+const telDestr = document.getElementById('telDestr');
 const telS2 = document.getElementById('telS2');
 const telBatch = document.getElementById('telBatch');
 const btnPlay = document.getElementById('btnPlay');
@@ -75,7 +76,8 @@ const _dummy = new THREE.Object3D();
 // Boot VÆKTOR WASM
 const vk = await createVaektor();
 const N_GOKU_BONES = 31;
-const vkBatch = vk.createBatch(Math.max(512, N_GOKU_BONES + BIOMECH_JOINTS + DEBRIS_COUNT + 32));
+const TOTAL_SE3 = N_GOKU_BONES + BIOMECH_JOINTS + CITY_TOTAL_SLOTS; // 655 SE(3)/frame
+const vkBatch = vk.createBatch(1024);
 telWasm.textContent = vk.backend === 'wasm'
   ? `${vk.wasmBytes.toLocaleString('en-US').replace(/,/g, ' ')} B · 0 IMP`
   : 'JS FALLBACK';
@@ -106,25 +108,41 @@ controls.minDistance = 0.65;
 controls.target.set(0, 1.45, 0.1);
 
 const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
-const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.36, 0.42, 0.86);
+const mainRenderPass = new RenderPass(scene, camera);
+let lastSceneCalls = 0, lastSceneTris = 0;
+const _origRenderPass = mainRenderPass.render.bind(mainRenderPass);
+mainRenderPass.render = function (...args) {
+  const res = _origRenderPass(...args);
+  lastSceneCalls = renderer.info.render.calls;
+  lastSceneTris = renderer.info.render.triangles;
+  return res;
+};
+composer.addPass(mainRenderPass);
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.24, 0.30, 0.94);
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 
-// Procedural HDR Environment Map for brushed titanium / carbon-fiber reflections
+// Atmospheric rainy-night fog for deep Tokyo skyline depth
+scene.fog = new THREE.FogExp2(0x090c16, 0.014);
+
+// Procedural HDR Environment Map: rainy-night Tokyo skyline + plasma clash reflections
 {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x0a0d14);
-  const keyPanel = new THREE.Mesh(new THREE.PlaneGeometry(18, 12), new THREE.MeshBasicMaterial({ color: 0xffe4cc }));
-  keyPanel.position.set(-10, 9, -8); keyPanel.lookAt(0, 0, 0); envScene.add(keyPanel);
-  const crimsonPanel = new THREE.Mesh(new THREE.PlaneGeometry(20, 14), new THREE.MeshBasicMaterial({ color: 0xff2b55 }));
+  envScene.background = new THREE.Color(0x090d1a);
+  const warmSodium = new THREE.Mesh(new THREE.PlaneGeometry(36, 10), new THREE.MeshBasicMaterial({ color: 0xffb86b }));
+  warmSodium.position.set(-16, 3.5, 0); warmSodium.lookAt(0, 2, 0); envScene.add(warmSodium);
+  const coolSky = new THREE.Mesh(new THREE.PlaneGeometry(40, 24), new THREE.MeshBasicMaterial({ color: 0x3b5998 }));
+  coolSky.position.set(0, 18, 0); coolSky.rotation.x = Math.PI / 2; envScene.add(coolSky);
+  const cyanStrip = new THREE.Mesh(new THREE.PlaneGeometry(14, 10), new THREE.MeshBasicMaterial({ color: 0x4fd1ff }));
+  cyanStrip.position.set(-14, 9, 10); cyanStrip.lookAt(0, 2, 0); envScene.add(cyanStrip);
+  const keyPanel = new THREE.Mesh(new THREE.PlaneGeometry(16, 12), new THREE.MeshBasicMaterial({ color: 0xfff0e0 }));
+  keyPanel.position.set(12, 10, 6); keyPanel.lookAt(0, 0, 0); envScene.add(keyPanel);
+  const crimsonPanel = new THREE.Mesh(new THREE.PlaneGeometry(20, 14), new THREE.MeshBasicMaterial({ color: 0xff2855 }));
   crimsonPanel.position.set(0, 3, -18); crimsonPanel.lookAt(0, 0, 0); envScene.add(crimsonPanel);
   const emeraldPanel = new THREE.Mesh(new THREE.PlaneGeometry(20, 14), new THREE.MeshBasicMaterial({ color: 0x00e599 }));
   emeraldPanel.position.set(0, 4, 18); emeraldPanel.lookAt(0, 0, 0); envScene.add(emeraldPanel);
-  const topPanel = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial({ color: 0x3b4d70 }));
-  topPanel.position.set(0, 16, 0); topPanel.rotation.x = Math.PI / 2; envScene.add(topPanel);
-  scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+  scene.environment = pmrem.fromScene(envScene, 0.035).texture;
   pmrem.dispose();
 }
 
@@ -214,31 +232,33 @@ const skyMat = new THREE.ShaderMaterial({
     void main(){
       vec3 d = normalize(vDir);
       float h = clamp(d.y, -0.2, 1.0);
-      vec3 zenith = vec3(0.012, 0.010, 0.028);
-      vec3 gokuSide = vec3(0.32, 0.04, 0.09);
-      vec3 bossSide = vec3(0.02, 0.24, 0.17);
+      vec3 zenith = vec3(0.015, 0.022, 0.052);
+      vec3 gokuSide = vec3(0.18, 0.05, 0.09);
+      vec3 bossSide = vec3(0.02, 0.16, 0.14);
+      vec3 cityGlow = vec3(0.22, 0.13, 0.09) * exp(-max(0., d.y) * 5.5) * smoothstep(0.3, -0.5, d.x);
       float sideMix = smoothstep(-0.65, 0.65, d.z);
-      vec3 hor = mix(gokuSide, bossSide, sideMix) * (0.7 + 0.65 * uClash);
-      vec3 col = mix(hor, zenith, smoothstep(-0.02, 0.45, h));
+      vec3 hor = mix(gokuSide, bossSide, sideMix) * (0.55 + 0.72 * uClash) + cityGlow;
+      vec3 col = mix(hor, zenith, smoothstep(-0.02, 0.42, h));
 
       if(d.y > -0.05){
-        vec2 cuv = d.xz / (d.y + 0.24);
-        float c1 = fbm(cuv * 1.4 + vec2(uTime * 0.03, -uTime * 0.02));
-        float c2 = fbm(cuv * 3.1 - vec2(uTime * 0.05, uTime * 0.04));
-        float cl = smoothstep(0.40, 0.85, c1 * 0.65 + c2 * 0.35);
-        vec3 rim = mix(vec3(0.9,0.16,0.30), vec3(0.0,0.88,0.62), sideMix) * (0.14 + 0.28 * uClash);
-        col = mix(col, vec3(0.02,0.018,0.03) + rim * smoothstep(0.5, 0.9, c2), cl * smoothstep(-0.05, 0.22, d.y) * 0.72);
+        vec2 cuv = d.xz / (d.y + 0.22);
+        float c1 = fbm(cuv * 1.5 + vec2(uTime * 0.025, -uTime * 0.018));
+        float c2 = fbm(cuv * 3.4 - vec2(uTime * 0.04, uTime * 0.032));
+        float cl = smoothstep(0.36, 0.84, c1 * 0.62 + c2 * 0.38);
+        vec3 rim = mix(vec3(0.92,0.18,0.32), vec3(0.0,0.86,0.62), sideMix) * (0.16 + 0.34 * uClash);
+        vec3 underLight = vec3(0.28, 0.18, 0.14) * smoothstep(0.45, 0.05, d.y) * 0.55;
+        col = mix(col, vec3(0.018,0.020,0.034) + underLight + rim * smoothstep(0.48, 0.88, c2), cl * smoothstep(-0.05, 0.20, d.y) * 0.78);
       }
 
       // Dramatic shatter flash burst
-      col += vec3(1.0, 0.45, 0.55) * uShatter * 0.38 * exp(-max(0., d.y) * 2.5);
+      col += vec3(1.0, 0.42, 0.52) * uShatter * 0.34 * exp(-max(0., d.y) * 2.6);
 
-      // Distant jagged arena mountains
+      // Distant soft horizon silhouette under city glow
       float ang = atan(d.x, d.z);
-      float ridge = 0.032 + 0.058 * fbm(vec2(ang * 5.2, 2.3)) + 0.022 * abs(sin(ang * 11.0));
+      float ridge = 0.028 + 0.048 * fbm(vec2(ang * 5.2, 2.3)) + 0.018 * abs(sin(ang * 11.0));
       if(d.y < ridge){
         float edge = smoothstep(ridge - 0.008, ridge, d.y);
-        vec3 rock = vec3(0.018, 0.014, 0.022) + mix(vec3(0.45,0.08,0.14), vec3(0.0,0.4,0.28), sideMix) * edge * (0.35 + 0.5 * uClash);
+        vec3 rock = vec3(0.014, 0.016, 0.026) + mix(vec3(0.38,0.08,0.14), vec3(0.0,0.34,0.25), sideMix) * edge * (0.30 + 0.45 * uClash);
         col = mix(col, rock, smoothstep(ridge, ridge - 0.004, d.y));
       }
       gl_FragColor = vec4(col, 1.0);
@@ -247,70 +267,7 @@ const skyMat = new THREE.ShaderMaterial({
 });
 scene.add(new THREE.Mesh(new THREE.SphereGeometry(120, 48, 28), skyMat));
 
-// ---------------------------------------------------------------------------
-// Destructible Obsidian Arena Floor + Reactive Scorch Trench + Monoliths
-// ---------------------------------------------------------------------------
-const floorMat = new THREE.MeshStandardMaterial({
-  map: makeBasaltTexture(),
-  roughness: 0.72,
-  metalness: 0.28,
-});
-const floor = new THREE.Mesh(new THREE.CircleGeometry(62, 64), floorMat);
-floor.rotation.x = -Math.PI / 2;
-scene.add(floor);
-
-// Glowing reactive clash fissure overlay on ground
-const scorchMat = new THREE.ShaderMaterial({
-  transparent: true,
-  depthWrite: false,
-  blending: THREE.AdditiveBlending,
-  uniforms: {
-    uTime: { value: 0 },
-    uClashPosZ: { value: 0.2 },
-    uIntensity: { value: 0.2 },
-    uSplit: { value: 0.5 },
-  },
-  vertexShader: `varying vec2 vXZ; void main(){ vec4 wp = modelMatrix * vec4(position,1.0); vXZ = wp.xz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
-  fragmentShader: `
-    varying vec2 vXZ;
-    uniform float uTime, uClashPosZ, uIntensity, uSplit;
-    void main(){
-      vec2 p = vXZ - vec2(0.0, uClashPosZ);
-      float r = length(p);
-      float ang = atan(p.y, p.x);
-      float ring = exp(-pow((r - (1.5 + 0.25 * sin(uTime * 8.0))) * 2.4, 2.0)) * exp(-r * 0.22);
-      float rayNoise = abs(sin(ang * 7.0 + sin(r * 2.2) * 0.35)) * abs(cos(ang * 5.0 - r * 0.25));
-      float cracks = smoothstep(0.76, 0.94, rayNoise) * exp(-r * 0.55);
-      float beamTrail = exp(-abs(vXZ.x) * 2.8) * smoothstep(4.6, 1.0, abs(vXZ.y)) * 0.36;
-      float side = smoothstep(-0.8, 0.8, vXZ.y - uClashPosZ);
-      vec3 cGoku = vec3(0.95, 0.16, 0.30);
-      vec3 cBoss = vec3(0.0, 0.86, 0.56);
-      vec3 col = mix(cGoku, cBoss, side) * (cracks * 1.1 + beamTrail + ring * 0.45);
-      float core = exp(-r * r * 0.95) * 0.55;
-      col += mix(cGoku, vec3(1.0, 0.88, 0.62), 0.45) * core;
-      float alpha = clamp((ring * 0.35 + cracks * 0.72 + beamTrail + core) * uIntensity, 0.0, 0.78);
-      gl_FragColor = vec4(col * uIntensity, alpha);
-    }
-  `,
-});
-const scorch = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), scorchMat);
-scorch.rotation.x = -Math.PI / 2;
-scorch.position.y = 0.015;
-scene.add(scorch);
-
-// Arena perimeter monolith pillars
-const monoGeo = new THREE.CylinderGeometry(0.9, 1.45, 7.5, 6);
-const monoMat = new THREE.MeshStandardMaterial({ color: 0x1b1720, roughness: 0.78, metalness: 0.35 });
-for (let i = 0; i < 10; i++) {
-  const ang = (i / 10) * Math.PI * 2 + 0.18;
-  const dist = 16 + (i % 2) * 3.5;
-  const hScale = 0.7 + (i % 3) * 0.42;
-  const m = new THREE.Mesh(monoGeo, monoMat);
-  m.position.set(Math.cos(ang) * dist, 3.0 * hScale, Math.sin(ang) * dist);
-  m.scale.set(1 + (i % 2) * 0.35, hScale, 1);
-  m.rotation.set((i % 3 - 1) * 0.08, ang, (i % 2 ? 1 : -1) * 0.07);
-  scene.add(m);
-}
+// Destructible urban street intersection, skyline & living metropolis mounted via createBattleCity() below.
 
 // ---------------------------------------------------------------------------
 // Son Goku SSJ4 (Upgraded FighterZ Mesh + 31-Bone SE(3) Rig)
@@ -488,27 +445,169 @@ const lockLaser = new THREE.Line(
 scene.add(lockLaser);
 
 // ---------------------------------------------------------------------------
-// Beam Clash FX: ×10 Crimson Kamehameha vs Emerald Reactor Beam + Clash Sphere
+// Living Destructible Metropolis, Traffic, Citizens, Wounds & Blood/Fluid FX
+// ---------------------------------------------------------------------------
+const battleCity = createBattleCity(scene, goku, bossRoot);
+
+// ---------------------------------------------------------------------------
+// Solo-Goku-Grade Volumetric Beam Clash FX: fBM Plasma + Helices + Mach Cones
 // ---------------------------------------------------------------------------
 const beamGroup = new THREE.Group();
 scene.add(beamGroup);
 
-function makeBeamPair(colorCore, colorGlow) {
-  const core = new THREE.Mesh(
-    new THREE.CylinderGeometry(1, 1, 1, 20, 1, true),
-    new THREE.MeshBasicMaterial({ color: colorCore, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false })
-  );
-  core.rotation.x = Math.PI / 2;
-  const sheath = new THREE.Mesh(
-    new THREE.CylinderGeometry(1, 1, 1, 24, 1, true),
-    new THREE.MeshBasicMaterial({ color: colorGlow, transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
-  );
-  sheath.rotation.x = Math.PI / 2;
-  beamGroup.add(core, sheath);
-  return { core, sheath };
+const beamVert = `
+  varying vec2 vUv;
+  varying vec3 vNormalW;
+  varying vec3 vViewPos;
+  void main() {
+    vUv = uv;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vNormalW = normalize(mat3(modelMatrix) * normal);
+    vec4 mv = viewMatrix * wp;
+    vViewPos = -mv.xyz;
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+const beamFrag = `
+  uniform float uTime, uIntensity, uSpeed, uCoreMix;
+  uniform vec3 uColor, uCoreColor;
+  varying vec2 vUv;
+  varying vec3 vNormalW, vViewPos;
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  float fbm(vec2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.04; a *= 0.5; }
+    return v;
+  }
+  void main() {
+    float along = vUv.y;
+    float around = vUv.x * 6.2831853;
+    float flow1 = fbm(vec2(around * 1.6, along * 9.5 - uTime * uSpeed));
+    float flow2 = fbm(vec2(around * 3.4 + 2.1, along * 18.0 - uTime * uSpeed * 1.6));
+    float ndv = abs(dot(normalize(vNormalW), normalize(vViewPos)));
+    float body = mix(pow(ndv, 1.05), pow(1.0 - ndv, 1.35), uCoreMix);
+    float endFade = smoothstep(0.0, 0.04, along) * smoothstep(1.0, 0.94, along);
+    float alpha = (0.40 + 0.60 * flow1) * (0.48 + 0.52 * flow2) * body * endFade * min(uIntensity, 0.96);
+    vec3 col = mix(uColor, uCoreColor, pow(flow2, 3.0) * 0.36 + (1.0 - step(0.1, uCoreMix)) * 0.58);
+    gl_FragColor = vec4(col * (0.55 + 0.68 * flow1) * uIntensity, clamp(alpha, 0.0, 0.88));
+  }
+`;
+
+function createHelixUnit(turns = 4.2, radius = 1.65, tubeR = 0.085, phase = 0) {
+  const pts = [];
+  const segs = 72;
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const ramp = Math.min(1, t / 0.14);
+    const s = ramp * ramp * (3 - 2 * ramp);
+    const a = t * Math.PI * 2 * turns + phase;
+    const r = 0.2 + radius * s * (0.72 + t * 0.28);
+    pts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, t));
+  }
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 72, tubeR, 5, false);
 }
-const gokuBeam = makeBeamPair(0xfff4ea, 0xff1e4d);
-const bossBeam = makeBeamPair(0xe6fff5, 0x00e599);
+
+function makeVolumetricBeam(colorCore, colorInner, colorOuter) {
+  const root = new THREE.Group();
+  const layers = [
+    { r: 0.62, speed: 18, coreMix: 0.0, mul: 1.15, col: colorCore },
+    { r: 1.18, speed: 13.5, coreMix: 0.32, mul: 0.92, col: colorInner },
+    { r: 1.85, speed: 9.5, coreMix: 0.72, mul: 0.56, col: colorOuter },
+  ].map((cfg) => {
+    const geo = new THREE.CylinderGeometry(cfg.r, cfg.r * 0.92, 1, 28, 1, true);
+    geo.rotateX(Math.PI / 2);
+    geo.translate(0, 0, 0.5);
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: beamVert,
+      fragmentShader: beamFrag,
+      uniforms: {
+        uTime: { value: 0 },
+        uIntensity: { value: 0 },
+        uColor: { value: new THREE.Color(cfg.col) },
+        uCoreColor: { value: new THREE.Color(colorCore) },
+        uSpeed: { value: cfg.speed },
+        uCoreMix: { value: cfg.coreMix },
+      },
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    root.add(mesh);
+    return { mat, mul: cfg.mul };
+  });
+
+  const h1 = new THREE.Mesh(
+    createHelixUnit(4.0, 1.55, 0.075, 0),
+    new THREE.MeshBasicMaterial({ color: colorInner, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  const h2 = new THREE.Mesh(
+    createHelixUnit(3.5, 1.82, 0.06, Math.PI),
+    new THREE.MeshBasicMaterial({ color: colorOuter, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  root.add(h1, h2);
+  beamGroup.add(root);
+  return { root, layers, h1, h2 };
+}
+
+const gokuBeam = makeVolumetricBeam(0xfff5e8, 0xff1e4d, 0xff7b00);
+const bossBeam = makeVolumetricBeam(0xe6fff5, 0x00e599, 0x00b8d4);
+
+// 12 Swept Tapered Anime Mach Shockwave Cones (6 per beam!)
+const MACH_PER_BEAM = 6;
+const machGeo = new THREE.CylinderGeometry(0.28, 0.72, 0.42, 32, 1, true);
+machGeo.rotateX(Math.PI / 2);
+function makeMachMat(colorHex, coreHex) {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { uColor: { value: new THREE.Color(colorHex) }, uCore: { value: new THREE.Color(coreHex) }, uOpacity: { value: 0.34 } },
+    vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      varying vec2 vUv; uniform vec3 uColor, uCore; uniform float uOpacity;
+      void main() {
+        float lead = smoothstep(0.68, 0.92, vUv.y) * smoothstep(1.0, 0.92, vUv.y);
+        float wake = pow(vUv.y, 1.8) * 0.52;
+        float alpha = (lead * 0.95 + wake) * smoothstep(1.0, 0.94, vUv.y) * uOpacity;
+        gl_FragColor = vec4(mix(uColor, uCore, lead * 0.85) * 1.15, clamp(alpha, 0.0, 0.88));
+      }
+    `,
+  });
+}
+const gokuMach = new THREE.InstancedMesh(machGeo, makeMachMat(0xff2255, 0xfff5e8), MACH_PER_BEAM);
+const bossMach = new THREE.InstancedMesh(machGeo, makeMachMat(0x00e599, 0xe8fff5), MACH_PER_BEAM);
+beamGroup.add(gokuMach, bossMach);
+
+// Feathered radial muzzle shockwave discs at Goku palms & Bio-Mech core
+function makeMuzzleDisc(colorHex) {
+  return new THREE.Mesh(
+    new THREE.PlaneGeometry(1.55, 1.55),
+    new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      uniforms: { uColor: { value: new THREE.Color(colorHex) }, uOpacity: { value: 0 } },
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        varying vec2 vUv; uniform vec3 uColor; uniform float uOpacity;
+        void main() {
+          float d = length(vUv - 0.5) * 2.0;
+          float ring = exp(-pow((d - 0.48) * 5.0, 2.0));
+          float core = exp(-d * d * 7.5) * 0.48;
+          float mask = (ring + core) * smoothstep(1.0, 0.72, d);
+          gl_FragColor = vec4(mix(uColor, vec3(1.0, 0.96, 0.9), core * 0.82) * 1.18, mask * uOpacity);
+        }
+      `,
+    })
+  );
+}
+const gokuMuzzle = makeMuzzleDisc(0xff2255);
+const bossMuzzle = makeMuzzleDisc(0x00e599);
+scene.add(gokuMuzzle, bossMuzzle);
 
 // Goku charging Kamehameha orb at cupped hands
 const gokuOrb = new THREE.Mesh(
@@ -554,36 +653,30 @@ const shockwaveRing = new THREE.Mesh(
 );
 scene.add(shockwaveRing);
 
-// Lightning Arcs (10 jagged dynamic bolts around clash/aura)
-const lightningBolts = [];
-for (let i = 0; i < 10; i++) {
-  const geo = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 8 }, () => new THREE.Vector3()));
-  const col = i < 5 ? 0xff9bb0 : 0x7affd4;
-  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending }));
-  scene.add(line);
-  lightningBolts.push(line);
+// Lightning Arcs (16 jagged dynamic bolts merged into 1 LineSegments draw call!)
+const BOLT_COUNT = 16;
+const BOLT_SEGS = 7; // 8 points -> 7 segments per bolt
+const boltPositions = new Float32Array(BOLT_COUNT * BOLT_SEGS * 2 * 3);
+const boltColors = new Float32Array(BOLT_COUNT * BOLT_SEGS * 2 * 3);
+const _bCol = new THREE.Color();
+for (let i = 0; i < BOLT_COUNT; i++) {
+  _bCol.setHex(i < 6 ? 0xff7b94 : (i < 10 ? 0xffdf6e : 0x62ffcb));
+  for (let s = 0; s < BOLT_SEGS * 2; s++) {
+    const o = (i * BOLT_SEGS * 2 + s) * 3;
+    boltColors[o + 0] = _bCol.r;
+    boltColors[o + 1] = _bCol.g;
+    boltColors[o + 2] = _bCol.b;
+  }
 }
-
-// ---------------------------------------------------------------------------
-// 160 Tumbling SE(3) Debris Shards (rotation via vaektor.wasm expBatch!)
-// ---------------------------------------------------------------------------
-const debrisGeo = new THREE.DodecahedronGeometry(0.20, 0);
-const debrisMat = new THREE.MeshStandardMaterial({ color: 0x3b313a, roughness: 0.78, metalness: 0.35 });
-const debrisMesh = new THREE.InstancedMesh(debrisGeo, debrisMat, DEBRIS_COUNT);
-scene.add(debrisMesh);
-
-const debrisSeeds = Array.from({ length: DEBRIS_COUNT }, (_, i) => {
-  const ang = (i / DEBRIS_COUNT) * Math.PI * 2 * 3.7 + (i * 1.13);
-  const rad = 4.2 + ((i * 0.713) % 1) * 9.5;
-  return {
-    ang,
-    rad,
-    baseY: 0.14 + ((i * 0.391) % 1) * 0.25,
-    lift: 0.5 + ((i * 0.619) % 1) * 3.4,
-    spin: [(i % 3 - 1) * 2.4 + 0.8, ((i * 2) % 3 - 1) * 2.2 - 0.5, ((i * 3) % 3 - 1) * 1.9 + 0.6],
-    scale: 0.42 + ((i * 0.827) % 1) * 1.15,
-  };
+const lightningGeo = new THREE.BufferGeometry();
+lightningGeo.setAttribute('position', new THREE.BufferAttribute(boltPositions, 3));
+lightningGeo.setAttribute('color', new THREE.BufferAttribute(boltColors, 3));
+const lightningMat = new THREE.LineBasicMaterial({
+  vertexColors: true, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false,
 });
+const lightningLines = new THREE.LineSegments(lightningGeo, lightningMat);
+lightningLines.frustumCulled = false;
+scene.add(lightningLines);
 
 // Sparks InstancedMesh (parry hits + clash + shatter!)
 const sparkGeo = new THREE.BoxGeometry(0.018, 0.018, 0.18);
@@ -693,20 +786,34 @@ btnRestart.addEventListener('click', () => {
   audio.resetTimeline?.();
   if (!playing) { playing = true; btnPlay.textContent = 'Pause'; btnPlay.classList.add('active'); }
 });
-btnSound.addEventListener('click', async () => {
-  soundOn = !soundOn;
-  btnSound.textContent = soundOn ? 'Sound On' : 'Sound Off';
-  btnSound.classList.toggle('active', soundOn);
+let userExplicitMute = false;
+async function enableBattleAudio() {
+  soundOn = true;
+  btnSound.textContent = 'Sound On';
+  btnSound.classList.add('active');
   try {
-    if (soundOn) {
-      await audio.unlock?.();
-      audio.setMusicEnabled?.(ostOn);
-      audio.setMuted?.(false);
-    } else {
-      audio.setMuted?.(true);
-    }
+    await audio.unlock?.();
+    audio.setMusicEnabled?.(ostOn);
+    audio.setMuted?.(false);
+    audio.playBattlePhaseCatchup?.(simT);
   } catch { /* ignore headless audio restriction */ }
+}
+btnSound.addEventListener('click', async () => {
+  if (!soundOn) {
+    userExplicitMute = false;
+    await enableBattleAudio();
+  } else {
+    soundOn = false;
+    userExplicitMute = true;
+    btnSound.textContent = 'Sound Off';
+    btnSound.classList.remove('active');
+    try { audio.setMuted?.(true); } catch { /* ignore */ }
+  }
 });
+const onFirstSceneTap = () => {
+  if (!soundOn && !userExplicitMute) enableBattleAudio();
+};
+renderer.domElement.addEventListener('pointerdown', onFirstSceneTap, { once: true });
 btnOst?.addEventListener('click', () => {
   ostOn = !ostOn;
   btnOst.textContent = ostOn ? 'OST On' : 'OST Off';
@@ -851,24 +958,9 @@ function updateScene(t) {
   _poleArm.set(-1, -0.35, -0.75);
   solveTwoBoneIK(goku.boneMap.upperArmR, goku.boneMap.foreArmR, gokuBoneIdx.upperArmR, gokuBoneIdx.foreArmR, _handR, 0.295, 0.265, _poleArm);
 
-  // --- 2. Debris 160 SO(3) rotations packed right after Goku bones (exact world pos stored separately) ---
-  const debrisBaseSlot = N_GOKU_BONES;
-  const levitate = clamp(beamW * 1.1 + shatterW * 1.6 + p2 * 0.2, 0.08, 1.6);
-  const debrisPosX = new Float32Array(DEBRIS_COUNT);
-  const debrisPosY = new Float32Array(DEBRIS_COUNT);
-  const debrisPosZ = new Float32Array(DEBRIS_COUNT);
-  for (let i = 0; i < DEBRIS_COUNT; i++) {
-    const sd = debrisSeeds[i];
-    const swirlAng = sd.ang + t * (0.28 + levitate * 0.42);
-    const rad = sd.rad + shatterW * 3.8 * (i % 2 === 0 ? 1 : 0.4);
-    debrisPosX[i] = Math.cos(swirlAng) * rad;
-    debrisPosZ[i] = Math.sin(swirlAng) * rad + 0.2;
-    debrisPosY[i] = sd.baseY + Math.max(0, Math.sin(t * 2.2 + i * 0.5) * 0.5 + 0.5) * sd.lift * levitate;
-    writeEulerTwist(debrisBaseSlot + i, 0, 0, 0, sd.spin[0] * t * levitate, sd.spin[1] * t * levitate, sd.spin[2] * t * levitate);
-  }
-
-  // --- 3. Bio-Mech 96-joint FABRIK solve + pack pure SO(3) link orientations into WASM expBatch! ---
-  const bioBaseSlot = debrisBaseSlot + DEBRIS_COUNT;
+  // --- 2. Bio-Mech 96-joint FABRIK solve + pack pure SO(3) link orientations into WASM expBatch! ---
+  const bioBaseSlot = N_GOKU_BONES;
+  const cityBaseSlot = bioBaseSlot + BIOMECH_JOINTS;
   const parryPulse1 = Math.exp(-Math.pow((t - 4.45) * 6.5, 2));
   const parryPulse2 = Math.exp(-Math.pow((t - 5.35) * 6.5, 2));
   const parryMax = Math.max(parryPulse1, parryPulse2);
@@ -923,12 +1015,16 @@ function updateScene(t) {
     }
   }
 
-  // Execute ONE single zero-alloc vaektor.wasm expBatch for all 287 SE(3) transforms!
-  const totalBatch = bioBaseSlot + BIOMECH_JOINTS;
+  // --- 3. Living Destructible City (224 chunks + 48 vehicles + 96 citizens + 96 droplets + 64 props) ---
+  battleCity.writeTwists(vkBatch, cityBaseSlot, t, lastAudioState);
+
+  // Execute ONE single zero-alloc vaektor.wasm expBatch for all 655 SE(3) transforms!
+  const totalBatch = cityBaseSlot + CITY_TOTAL_SLOTS;
   vkBatch.run(totalBatch);
   const batchMs = performance.now() - tBatch0;
   telBatch.textContent = `${(batchMs * 1000).toFixed(0)} µs`;
   telJoints.textContent = `${totalBatch} SE(3)/F`;
+  if (telDestr) telDestr.textContent = `${battleCity.getDestructionPct()}%`;
 
   // Apply Goku WASM poses to skeleton
   for (let i = 0; i < N_GOKU_BONES; i++) {
@@ -946,17 +1042,8 @@ function updateScene(t) {
   goku.palmAnchorR.getWorldPosition(_palmR);
   const handMid = _vD.addVectors(_palmL, _palmR).multiplyScalar(0.5);
 
-  // Apply Debris WASM SO(3) orientations + exact world positions
-  for (let i = 0; i < DEBRIS_COUNT; i++) {
-    const o = (debrisBaseSlot + i) * 7;
-    const sd = debrisSeeds[i];
-    _dummy.quaternion.set(vkBatch.poses[o + 1], vkBatch.poses[o + 2], vkBatch.poses[o + 3], vkBatch.poses[o + 0]);
-    _dummy.position.set(debrisPosX[i], debrisPosY[i], debrisPosZ[i]);
-    _dummy.scale.setScalar(sd.scale);
-    _dummy.updateMatrix();
-    debrisMesh.setMatrixAt(i, _dummy.matrix);
-  }
-  debrisMesh.instanceMatrix.needsUpdate = true;
+  // Apply all 528 living metropolis / traffic / crowd / droplet / prop WASM poses!
+  battleCity.applyPoses(vkBatch, cityBaseSlot, t);
 
   // Apply Bio-Mech 96-joint WASM SO(3) orientations + millimeter-tight link midpoints
   for (let a = 0; a < ARMS; a++) {
@@ -1026,25 +1113,71 @@ function updateScene(t) {
   const clashZ = lerp(-0.15, 3.35, clamp((dom - 0.36) / 0.62, 0, 1));
   _clashPos.set(0, 1.38 + Math.sin(t * 22) * 0.04, clashZ);
 
-  const orbScale = chargeW > 0.05 ? 0.55 + 0.35 * Math.sin(t * 32) : beamW > 0.05 ? 0.62 : 0.001;
-  gokuOrb.visible = orbScale > 0.05;
+  const orbScale = chargeW > 0.05 ? 0.52 + 0.28 * Math.sin(t * 32) : beamW > 0.05 ? 0.48 : 0.001;
+  gokuOrb.visible = orbScale > 0.05 && camMode !== 'face';
   gokuOrb.position.copy(handMid);
   gokuOrb.scale.setScalar(orbScale);
 
-  const placeBeam = (pair, pA, pB, rCore, rSheath, active) => {
+  const placeVolumetricBeam = (beam, pA, pB, r, intensity, active, tNow, spinDir) => {
     const len = pA.distanceTo(pB);
-    pair.core.visible = pair.sheath.visible = active && len > 0.05;
-    if (!pair.core.visible) return;
-    const mid = _vA.addVectors(pA, pB).multiplyScalar(0.5);
-    pair.core.position.copy(mid); pair.sheath.position.copy(mid);
-    pair.core.lookAt(pB); pair.sheath.lookAt(pB);
-    pair.core.scale.set(rCore, rCore, len);
-    pair.sheath.scale.set(rSheath, rSheath, len);
+    beam.root.visible = active && len > 0.05;
+    if (!beam.root.visible) return;
+    beam.root.position.copy(pA);
+    beam.root.lookAt(pB);
+    beam.root.scale.set(r, r, len);
+    for (let i = 0; i < beam.layers.length; i++) {
+      const l = beam.layers[i];
+      l.mat.uniforms.uTime.value = tNow;
+      l.mat.uniforms.uIntensity.value = intensity * l.mul;
+    }
+    beam.h1.rotation.z = tNow * 5.2 * spinDir;
+    beam.h2.rotation.z = -tNow * 4.4 * spinDir;
+    const hAlpha = clamp(intensity * 0.85, 0, 1);
+    beam.h1.material.opacity = 0.78 * hAlpha;
+    beam.h2.material.opacity = 0.65 * hAlpha;
   };
-  const gokuBeamR = 0.15 + beamW * 0.11 + shatterW * 0.10;
-  const bossBeamR = 0.14 + clashW * 0.10;
-  placeBeam(gokuBeam, handMid, _clashPos, gokuBeamR * 0.68, gokuBeamR * 1.48, beamW > 0.04);
-  placeBeam(bossBeam, _bossCoreWorld, _clashPos, bossBeamR * 0.65, bossBeamR * 1.42, clashW > 0.04 && shatterW < 0.72);
+  const updateMachCones = (mesh, pA, pB, baseR, active, tNow, speed) => {
+    mesh.visible = active;
+    if (!active) return;
+    for (let i = 0; i < MACH_PER_BEAM; i++) {
+      const phase = ((tNow * speed + i / MACH_PER_BEAM) % 1 + 1) % 1;
+      _dummy.position.lerpVectors(pA, pB, phase);
+      _dummy.lookAt(pB);
+      const sc = baseR * (0.78 + 0.55 * phase);
+      _dummy.scale.set(sc, sc, 0.85 + 0.45 * phase);
+      _dummy.updateMatrix();
+      mesh.setMatrixAt(i, _dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  };
+
+  const gokuBeamActive = beamW > 0.04;
+  const bossBeamActive = clashW > 0.04 && shatterW < 0.72;
+  const gokuBeamR = 0.14 + beamW * 0.10 + shatterW * 0.08;
+  const bossBeamR = 0.13 + clashW * 0.09;
+  const gokuIntensity = clamp(beamW * 0.86 + shatterW * 0.22, 0, 1.02);
+  const bossIntensity = clamp(clashW * 0.82 * (1 - shatterW * 0.78), 0, 0.96);
+
+  placeVolumetricBeam(gokuBeam, handMid, _clashPos, gokuBeamR, gokuIntensity, gokuBeamActive, t, 1);
+  placeVolumetricBeam(bossBeam, _bossCoreWorld, _clashPos, bossBeamR, bossIntensity, bossBeamActive, t, -1);
+
+  updateMachCones(gokuMach, handMid, _clashPos, gokuBeamR * 2.15, gokuBeamActive, t, 2.3);
+  updateMachCones(bossMach, _bossCoreWorld, _clashPos, bossBeamR * 2.0, bossBeamActive, t, 2.1);
+
+  gokuMuzzle.visible = gokuBeamActive && camMode !== 'face';
+  if (gokuMuzzle.visible) {
+    gokuMuzzle.position.copy(handMid);
+    gokuMuzzle.lookAt(_clashPos);
+    gokuMuzzle.scale.setScalar(0.68 + beamW * 0.42);
+    gokuMuzzle.material.uniforms.uOpacity.value = clamp(beamW * 0.58, 0, 0.65);
+  }
+  bossMuzzle.visible = bossBeamActive;
+  if (bossMuzzle.visible) {
+    bossMuzzle.position.copy(_bossCoreWorld);
+    bossMuzzle.lookAt(_clashPos);
+    bossMuzzle.scale.setScalar(0.75 + clashW * 0.42);
+    bossMuzzle.material.uniforms.uOpacity.value = clamp(clashW * (1 - shatterW * 0.8) * 0.58, 0, 0.65);
+  }
 
   clashGroup.visible = beamW > 0.06;
   clashGroup.position.copy(_clashPos);
@@ -1070,23 +1203,31 @@ function updateScene(t) {
     shockwaveRing.material.opacity = swActive * 0.62;
   }
 
-  // Lightning arcs crackling from clash sphere & Goku aura
-  for (let i = 0; i < lightningBolts.length; i++) {
-    const line = lightningBolts[i];
-    const lp = line.geometry.attributes.position;
-    const isClashBolt = beamW > 0.15;
-    const center = isClashBolt ? _clashPos : new THREE.Vector3(gokuX, gokuY + 1.2, gokuZ);
-    const reach = isClashBolt ? 1.9 + shatterW * 1.4 : 1.05;
-    const ang = (i / lightningBolts.length) * Math.PI * 2 + Math.floor(t * 20) * 0.9;
+  // Lightning arcs crackling from clash sphere & Goku aura (1 draw call!)
+  const isClashBolt = beamW > 0.15;
+  const lcX = isClashBolt ? _clashPos.x : gokuX;
+  const lcY = isClashBolt ? _clashPos.y : gokuY + 1.2;
+  const lcZ = isClashBolt ? _clashPos.z : gokuZ;
+  const lReach = isClashBolt ? 1.9 + shatterW * 1.4 : 1.05;
+  for (let i = 0; i < BOLT_COUNT; i++) {
+    const ang = (i / BOLT_COUNT) * Math.PI * 2 + Math.floor(t * 20) * 0.9;
     const dirX = Math.cos(ang), dirY = Math.sin(ang * 1.3 + i) * 0.7, dirZ = Math.sin(ang);
-    for (let s = 0; s < 8; s++) {
-      const f = s / 7;
-      const jit = Math.sin(t * 60 + s * 3.7 + i * 2.1) * 0.18 * (1 - Math.abs(f - 0.5) * 1.6);
-      lp.setXYZ(s, center.x + dirX * f * reach + jit, center.y + dirY * f * reach + jit * 0.8, center.z + dirZ * f * reach - jit * 0.6);
+    for (let s = 0; s < BOLT_SEGS; s++) {
+      const f0 = s / BOLT_SEGS;
+      const f1 = (s + 1) / BOLT_SEGS;
+      const j0 = Math.sin(t * 60 + s * 3.7 + i * 2.1) * 0.18 * (1 - Math.abs(f0 - 0.5) * 1.6);
+      const j1 = Math.sin(t * 60 + (s + 1) * 3.7 + i * 2.1) * 0.18 * (1 - Math.abs(f1 - 0.5) * 1.6);
+      const o = (i * BOLT_SEGS * 2 + s * 2) * 3;
+      boltPositions[o + 0] = lcX + dirX * f0 * lReach + j0;
+      boltPositions[o + 1] = lcY + dirY * f0 * lReach + j0 * 0.8;
+      boltPositions[o + 2] = lcZ + dirZ * f0 * lReach - j0 * 0.6;
+      boltPositions[o + 3] = lcX + dirX * f1 * lReach + j1;
+      boltPositions[o + 4] = lcY + dirY * f1 * lReach + j1 * 0.8;
+      boltPositions[o + 5] = lcZ + dirZ * f1 * lReach - j1 * 0.6;
     }
-    lp.needsUpdate = true;
-    line.material.opacity = (isClashBolt ? 0.78 : 0.42) * (0.5 + 0.5 * Math.sin(t * 48 + i * 1.7));
   }
+  lightningGeo.attributes.position.needsUpdate = true;
+  lightningMat.opacity = (isClashBolt ? 0.78 : 0.42) * (0.6 + 0.4 * Math.sin(t * 48));
 
   // Kinetic spark bursts (parry & shatter!)
   const sparkActive = clamp(Math.max(parryMax * 0.75, beamW * 0.48, shatterW * 0.85), 0, 0.9);
@@ -1112,9 +1253,6 @@ function updateScene(t) {
   skyMat.uniforms.uTime.value = t;
   skyMat.uniforms.uClash.value = beamW * 0.75;
   skyMat.uniforms.uShatter.value = shatterW * 0.65;
-  scorchMat.uniforms.uTime.value = t;
-  scorchMat.uniforms.uClashPosZ.value = clashZ;
-  scorchMat.uniforms.uIntensity.value = 0.22 + beamW * 0.65 + shatterW * 0.42;
   auraMat.uniforms.uTime.value = t;
   auraMat.uniforms.uPower.value = 0.38 + chargeW * 0.42 + beamW * 0.62 + shatterW * 0.25;
 
@@ -1124,12 +1262,12 @@ function updateScene(t) {
   goku.sharedUniforms.uAuraStrength.value = 0.25 + beamW * 0.45;
 
   gokuLight.position.set(gokuX, gokuY + 1.4, gokuZ + 0.5);
-  gokuLight.intensity = 1.6 + beamW * 1.8;
+  gokuLight.intensity = 1.25 + beamW * 1.1;
   bossLight.position.copy(_bossCoreWorld).add(new THREE.Vector3(0, 0, -0.8));
-  bossLight.intensity = 2.0 + clashW * 1.8 * (1 - shatterW * 0.65);
+  bossLight.intensity = 1.55 + clashW * 1.15 * (1 - shatterW * 0.65);
   clashLight.position.copy(_clashPos);
-  clashLight.intensity = beamW * 3.0 + shatterW * 3.5;
-  bloomPass.strength = 0.36 + beamW * 0.16 + shatterW * 0.12;
+  clashLight.intensity = beamW * 1.7 + shatterW * 1.9;
+  bloomPass.strength = 0.24 + beamW * 0.09 + shatterW * 0.07;
 
   // --- 6. Camera Rig (Deterministic Presets + Cinematic Auto Director!) ---
   const shake = (parryMax * 0.16 + beamW * 0.045 + shatterW * 0.18 * (1 - smoothstep(14.0, 15.8, t)));
@@ -1197,6 +1335,16 @@ function updateScene(t) {
 // Initial deterministic render (instant ready for QA screenshots!)
 updateScene(simT);
 composer.render();
+window.__battleStats = () => ({
+  totalBatch: TOTAL_SE3,
+  cityDestrPct: battleCity.getDestructionPct(),
+  vehicles: 48,
+  citizens: 96,
+  chunks: 224,
+  droplets: 96,
+  drawCalls: lastSceneCalls,
+  triangles: lastSceneTris,
+});
 
 function handleResize() {
   const w = window.innerWidth, h = window.innerHeight;

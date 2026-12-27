@@ -185,3 +185,47 @@ export function encodeSeekableVKP1(poses: ArrayLike<number>[], opts?: { keyframe
 export function seekVKP1Pose(indexBundle: Record<string, unknown>, frameIndex: number): { frameIndex: number; chunkIndex: number; decodedChunkFrames: number; pose: Float64Array };
 export function diffTrajectories(trajA: ArrayLike<number>[], trajB: ArrayLike<number>[], opts?: { rpeDelta?: number }): Record<string, unknown>;
 
+export interface FractureBody {
+  pose: Float64Array;
+  vel: Float64Array;
+  angularVel: Float64Array;
+  radius: number;
+  restitution: number;
+  grounded: boolean;
+}
+export function createFractureField(
+  seeds: Array<{ pos?: ArrayLike<number>; quat?: ArrayLike<number>; vel?: ArrayLike<number>; angularVel?: ArrayLike<number>; radius?: number; restitution?: number; grounded?: boolean }>,
+  opts?: { blastOrigin?: ArrayLike<number>; blastRadius?: number; blastImpulse?: number; upwardBias?: number; angularImpulse?: number; seed?: number }
+): FractureBody[];
+export function stepFractureBodies(
+  bodies: FractureBody[],
+  dt: number,
+  opts?: { gravity?: number; drag?: number; floorY?: number; shockwaves?: Array<{ origin?: ArrayLike<number>; radius?: number; impulse?: number; upwardBias?: number }>; batch?: { twists: Float64Array; poses: Float64Array; run: (count: number) => unknown } | null }
+): { bodies: FractureBody[]; poses: number[][]; airborneCount: number; maxSpeed: number; kineticEnergy: number };
+export function simulateFractureBurst(
+  opts?: { count?: number; origin?: ArrayLike<number>; spread?: number; blastOrigin?: ArrayLike<number>; blastRadius?: number; blastImpulse?: number; dt?: number; steps?: number; gravity?: number; floorY?: number; seed?: number }
+): { count: number; steps: number; dt: number; airborneCount: number; groundedCount: number; maxSpeed: number; finalKineticEnergy: number; poses: number[][]; bounds: { min: number[]; max: number[] } };
+
+export interface CrowdAgent {
+  kind: 'vehicle' | 'pedestrian';
+  laneAxis?: 'x' | 'z';
+  laneOffset?: number;
+  dir?: number;
+  baseSpeed?: number;
+  yaw?: number;
+  heightOffset?: number;
+  launched: boolean;
+  fleeing: boolean;
+  pose: Float64Array;
+  vel: Float64Array;
+  angularVel: Float64Array;
+}
+export function stepCrowdAgents(
+  agents: CrowdAgent[],
+  dt: number,
+  opts?: { hazards?: Array<{ origin?: ArrayLike<number>; panicRadius?: number; launchRadius?: number; blastImpulse?: number }>; bounds?: number; gravity?: number; floorY?: number; batch?: { twists: Float64Array; poses: Float64Array; run: (count: number) => unknown } | null }
+): { agents: CrowdAgent[]; poses: number[][]; fleeingCount: number; launchedCount: number; maxSpeed: number };
+export function simulateCrowdFlow(
+  opts?: { vehicles?: number; pedestrians?: number; hazards?: Array<{ origin?: ArrayLike<number>; panicRadius?: number; launchRadius?: number; blastImpulse?: number }>; dt?: number; steps?: number; bounds?: number; seed?: number }
+): { totalAgents: number; vehicles: number; pedestrians: number; steps: number; dt: number; fleeingCount: number; launchedCount: number; maxSpeed: number; poses: number[][] };
+

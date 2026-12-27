@@ -862,13 +862,13 @@ footer a:hover { color: var(--accent); }
       <div class="showcase-grid">
         <a class="showcase-frame featured" href="goku-vs-biomech.html">
           <div class="showcase-media">
-            <img src="assets/demo-goku-vs-biomech.png" alt="Son Goku SSJ4 unleashing x10 Crimson Kamehameha against the Bio-Mech 96-joint Colossus emerald reactor beam">
-            <span class="showcase-tag">BOSS BATTLE · 287 SE(3)/F · NEURAL JP + OST</span>
+            <img src="assets/demo-goku-vs-biomech.png" alt="Son Goku SSJ4 unleashing x10 Crimson Kamehameha against the Bio-Mech 96-joint Colossus across a rainy-night destructible Tokyo metropolis">
+            <span class="showcase-tag">BOSS BATTLE · 655 SE(3)/F · TOKYO PBR + SCREAMING JP</span>
           </div>
           <div class="showcase-bar">
             <div>
               <div class="showcase-title">Goku SSJ4 vs Bio-Mech 96J Colossus</div>
-              <div class="showcase-meta">FighterZ face · 6×16 FABRIK · 6 neural JP voices · 48s Boss OST · 9% mobile HUD</div>
+              <div class="showcase-meta">Rainy-night Tokyo PBR · 224 chunks · 48 cars · 96 citizens · screaming JP + 48s OST · 5.8% mobile HUD</div>
             </div>
             <span class="act-btn primary">Launch ↗</span>
           </div>
@@ -924,7 +924,7 @@ footer a:hover { color: var(--accent); }
           <div class="showcase-bar">
             <div>
               <div class="showcase-title">Son Goku SS4 — ×10 Kamehameha</div>
-              <div class="showcase-meta">FighterZ face · Ground destruction · Neural JP voices · 48s Boss OST · 7% mobile HUD</div>
+              <div class="showcase-meta">FighterZ face · Ground destruction · Screaming JP voices · 48s Boss OST · 7% mobile HUD</div>
             </div>
             <span class="act-btn">Launch ↗</span>
           </div>
@@ -979,15 +979,15 @@ footer a:hover { color: var(--accent); }
         </div>
         <div class="ledger-row">
           <span class="ledger-idx">07</span>
-          <span class="ledger-name">Top 10 SE(3) Toolkit &amp; MCP <code>2025-06-18</code></span>
-          <span class="ledger-desc">Unified <code>engine/index.mjs</code> (B-spline, Fréchet mean, Horn/GN reg., N-link IK, EKF, pose-graph SLAM, Chasles screw, DQS, fuzzer, seekable <code>VKP1</code>) + zero-dep stdio MCP server (<code>mcp/vaektor-mcp.mjs</code>).</span>
-          <span class="ledger-stat">22 TOOLS · 10 RES · 509 FUZZ</span>
+          <span class="ledger-name">Top 10 + Sim Toolkit &amp; MCP <code>2025-06-18</code></span>
+          <span class="ledger-desc">Unified <code>engine/index.mjs</code> (Top 10 + <code>rigid-fracture.mjs</code> &amp; <code>crowd-traffic.mjs</code>) + zero-dep stdio MCP server (<code>mcp/vaektor-mcp.mjs</code>, incl. <code>vaektor_rigid_fracture</code> &amp; <code>vaektor_crowd_step</code>).</span>
+          <span class="ledger-stat">24 TOOLS · 10 RES · 509 FUZZ</span>
         </div>
         <div class="ledger-row">
           <span class="ledger-idx">08</span>
-          <span class="ledger-name">Mobile-First HUDs &amp; Cinema Audio</span>
-          <span class="ledger-desc"><code>7–17%</code> mobile HUD coverage, eye/info toggles, pinch-to-zoom, adaptive portrait FOV, 6 neural <code>ja-JP-KeitaNeural</code> voices (<code>192 kbps</code>), and 48.04 s Boss OST with <code>0.46×</code> ducking.</span>
-          <span class="ledger-stat">42/42 PASS · 6/6 MOBILE</span>
+          <span class="ledger-name">Tokyo PBR City, Mobile HUDs &amp; Screaming JP</span>
+          <span class="ledger-desc"><code>655 SE(3)/F</code> rainy-night Tokyo city, <code>5.8–17%</code> mobile HUDs, pinch-to-zoom, 6 seiyuu-mastered <code>ja-JP-KeitaNeural</code> screams (<code>192 kbps</code>, <code>-11.7..−12.3 dB</code>), and 48.04 s Boss OST with <code>0.46×</code> ducking.</span>
+          <span class="ledger-stat">46/46 PASS · 6/6 MOBILE</span>
         </div>
       </div>
 
@@ -1010,11 +1010,11 @@ const J = jacobian(xi);         // 6x6 row-major Float64Array(36)
 const Ji = jacobianInverse(xi); // throws RangeError at 2*pi*k</code></pre>
           </div>
           <div class="code-pane" data-cpane="mcp">
-            <pre><code># Zero-dep MCP 2025-06-18 (22 tools, 10 resources, 5 prompts)
+            <pre><code># Zero-dep MCP 2025-06-18 (24 tools, 10 resources, 5 prompts)
 npm run mcp &amp;&amp; npm run mcp:doctor
 npm run cert:fuzz  # 509 cases, 0 failures (~41 ms)
 
-import { se3Spline, se3Ekf, solvePoseGraph } from './engine/index.mjs';</code></pre>
+import { se3Spline, simulateFractureBurst, simulateCrowdFlow } from './engine/index.mjs';</code></pre>
           </div>
           <div class="code-pane" data-cpane="c99">
             <pre><code>#include "vaektor.h"

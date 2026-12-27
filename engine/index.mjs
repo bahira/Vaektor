@@ -81,4 +81,6 @@ export {
 } from './dual-quat.mjs';
 export { runSe3FuzzSuite } from './fuzzer.mjs';
 export { encodeSeekableVKP1, seekVKP1Pose, diffTrajectories } from './trajectory-diff.mjs';
+export { createFractureField, stepFractureBodies, simulateFractureBurst } from './rigid-fracture.mjs';
+export { stepCrowdAgents, simulateCrowdFlow } from './crowd-traffic.mjs';
 

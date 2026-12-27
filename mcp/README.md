@@ -29,7 +29,7 @@ node mcp/setup.mjs --install cursor --write  # merge cleanly
 
 Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./mcp/vaektor-mcp.mjs`).
 
-## Tools (`22`)
+## Tools (`24`)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -55,6 +55,8 @@ Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./
 | `vaektor_screw_decompose` | Chasles' theorem screw axis, pitch, angle, moment, swept radius |
 | `vaektor_dual_quat` | Unit dual-quaternion conversion & candy-wrapper-free DLB blending |
 | `vaektor_trajectory_diff` | Geodesic ATE/RPE trajectory drift report & peak error frame |
+| `vaektor_rigid_fracture` | Deterministic 6-DOF `SE(3)` rigid fracture & shockwave debris simulation (`expBatch`) |
+| `vaektor_crowd_step` | Deterministic lane-based traffic & fleeing pedestrian crowd simulation on `SE(3)` |
 
 ## Resources (`10`)
 

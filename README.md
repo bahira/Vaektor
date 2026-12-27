@@ -74,13 +74,13 @@ Zero external npm dependencies (`Node 22+` built-ins only), backed directly by t
 
 | Surface | Entry Point | What It Provides |
 | :--- | :--- | :--- |
-| **Unified ESM Toolkit** | [`engine/index.mjs`](engine/index.mjs) ([`index.d.ts`](engine/index.d.ts)) | Universal Node/Browser `loadVaektorWasm()` + zero-alloc `createBatch()`, `SE(3)` ops + converters, 2-bone IK + batched FK, `VKP1` codec, `S³` filter, `S2` search, plus **[Top 10 Must-Haves](docs/TOP10_MUST_HAVES.md)** (B-spline, Fréchet mean, Horn/GN registration, N-link IK, `SE(3)`-EKF, pose-graph SLAM, Chasles screw, DQS, fuzzer, seekable `VKP1-IDX`/ATE/RPE) |
-| **Stdio MCP Server (`2025-06-18`)** | [`mcp/vaektor-mcp.mjs`](mcp/vaektor-mcp.mjs) ([`README`](mcp/README.md) · [`Report`](docs/MCP_INTEGRATION_REPORT.md)) | Zero-dep JSON-RPC 2.0 (NDJSON, multi-header `Content-Length`, batch arrays, compact JSON `-29.7%` bytes, **`72.46 ms`** cold start, **`84.3k poses/s`** batch): **22 annotated tools** w/ `outputSchema`, **10 resources** (incl. `vaektor://top10`), **5 prompts**, self-healing error codes |
+| **Unified ESM Toolkit** | [`engine/index.mjs`](engine/index.mjs) ([`index.d.ts`](engine/index.d.ts)) | Universal Node/Browser `loadVaektorWasm()` + zero-alloc `createBatch()`, `SE(3)` ops + converters, 2-bone IK + batched FK, `VKP1` codec, `S³` filter, `S2` search, **`rigid-fracture.mjs` & `crowd-traffic.mjs`**, plus **[Top 10 Must-Haves](docs/TOP10_MUST_HAVES.md)** (B-spline, Fréchet mean, Horn/GN registration, N-link IK, `SE(3)`-EKF, pose-graph SLAM, Chasles screw, DQS, fuzzer, seekable `VKP1-IDX`/ATE/RPE) |
+| **Stdio MCP Server (`2025-06-18`)** | [`mcp/vaektor-mcp.mjs`](mcp/vaektor-mcp.mjs) ([`README`](mcp/README.md) · [`Report`](docs/MCP_INTEGRATION_REPORT.md)) | Zero-dep JSON-RPC 2.0 (NDJSON, multi-header `Content-Length`, batch arrays, compact JSON `-29.7%` bytes, **`72.46 ms`** cold start, **`84.3k poses/s`** batch): **24 annotated tools** w/ `outputSchema` (incl. `vaektor_rigid_fracture` & `vaektor_crowd_step`), **10 resources** (incl. `vaektor://top10`), **5 prompts**, self-healing error codes |
 | **Auto-Discovery & Setup CLI** | [`.mcp.json`](.mcp.json) · [`mcp/setup.mjs`](mcp/setup.mjs) | Portable repo discovery + `--config` / `--install` (8 clients: Antigravity, Claude Code/Desktop, Cursor, Windsurf, VS Code, Codex, Generic) + live `--doctor` latency & framing probe |
 | **Agent Skill** | [`.agents/skills/vaektor-engine/SKILL.md`](.agents/skills/vaektor-engine/SKILL.md) | Reusable AI agent skill with backend selection, `[rho, phi]` / `[qw, qx, qy, qz, tx, ty, tz]` conventions, `2π`/`θ=π` pitfalls, and verification commands |
 
 ```bash
-# Run engine (incl. Top 10), MCP stdio (22 tools), and example tests
+# Run engine (incl. Top 10 + rigid-fracture + crowd-traffic), MCP stdio (24 tools), and example tests
 npm test
 
 # Run deterministic SE(3) property fuzzer (509 cases, 0 failures, ~41 ms)
@@ -97,17 +97,17 @@ npm run mcp:doctor
 
 | Demo | Engine | Highlights | Preview |
 | :--- | :--- | :--- | :---: |
-| **[Goku SSJ4 vs Bio-Mech 96J](https://bahira.github.io/Vaektor/goku-vs-biomech.html)** | **Three.js r170 + WASM SE(3)** | FighterZ Goku SSJ4 (`31` bones) vs **6×16-joint Colossus** (`96` joints) · `287` `exp_batch`/fr · `S²` lock-on (`0` misses) · **6 neural `ja-JP-KeitaNeural` voices (`192 kbps`, `-13 LUFS`) + 48.04 s Symphonic-Metal Boss OST (`938.8 KB`, `160 BPM`, `0.46×` ducking, parry SFX)** · mobile HUD **`9%` / `15%`** + adaptive portrait FOV | <a href="https://bahira.github.io/Vaektor/goku-vs-biomech.html"><img src="docs/assets/demo-goku-vs-biomech.png" width="220" alt="Goku SSJ4 vs Bio-Mech Colossus"/></a> |
+| **[Goku SSJ4 vs Bio-Mech 96J](https://bahira.github.io/Vaektor/goku-vs-biomech.html)** | **Three.js r170 + WASM SE(3)** | FighterZ Goku SSJ4 (`31` bones) vs **6×16-joint Colossus** (`96` joints) + **528-body rainy-night Tokyo PBR city** (`64` glass towers, `224` concrete chunks, `48` clearcoat cars, `96` fleeing citizens, `64` cobra lamps/barriers, `96` blood/coolant droplets) · **`655 SE(3)/F`** (`expBatch`, `~300–400 µs`, `353` draw calls clash) · **volumetric fBM plasma beams + 12 Mach cones** · **6 screaming `ja-JP-KeitaNeural` voices (`192 kbps`, `-11.7..−12.3 dB`) + 48.04 s Boss OST (`0.46×` ducking)** · mobile HUD **`5.8%` / `6.9%`** | <a href="https://bahira.github.io/Vaektor/goku-vs-biomech.html"><img src="docs/assets/demo-goku-vs-biomech.png" width="220" alt="Goku SSJ4 vs Bio-Mech Colossus"/></a> |
 | **[16K Hyper-Swarm Arena](https://bahira.github.io/Vaektor/raw-webgl2-arena.html)** | **0-Three.js Raw WebGL2** (`vaektor-gl2.mjs`) | Cook-Torrance GGX PBR · **4× MSAA Linear HDR Bloom** · `32 B/inst` · beveled `geoAeroDartPro` · live A/B vs lazy-loaded Three.js r170 · mobile-first **`8%` HUD** + pinch-zoom | <a href="https://bahira.github.io/Vaektor/raw-webgl2-arena.html"><img src="docs/assets/demo-raw-arena.png" width="220" alt="16K Hyper-Swarm Arena"/></a> |
 | **[Orbital Docking Control](https://bahira.github.io/Vaektor/orbital-docking.html)** | **0-Three.js Raw WebGL2** | Earth-from-LEO Rayleigh atmosphere + clouds · gold Kapton MLI · sapphire PV cells · `6×6 J⁻¹` (`‖J·J⁻¹−I‖ = 2.0e-16`) · `S³` healer (`31.8° → 3.6°`) · `5.3× VKP1` · mobile-first **`8%` HUD** + pinch-zoom | <a href="https://bahira.github.io/Vaektor/orbital-docking.html"><img src="docs/assets/demo-orbital.png" width="220" alt="Orbital Docking Control"/></a> |
 | **[Bio-Mech 96-Joint IK + S2](https://bahira.github.io/Vaektor/biomech-ik-s2.html)** | **0-Three.js Raw WebGL2** | Reflective robotics studio · `6×16` carbon-fiber & titanium arms (`exp_batch(96)`) · `S2` B&B (`90.6%` pruned, `0` misses) · `XPv4-ADAPTIVE` fallback · mobile-first **`8%` HUD** + pinch-zoom | <a href="https://bahira.github.io/Vaektor/biomech-ik-s2.html"><img src="docs/assets/demo-biomech.png" width="220" alt="Bio-Mech 96-Joint IK"/></a> |
-| **[Son Goku SS4 · Kamehameha](https://bahira.github.io/Vaektor/goku-ss4.html)** | **Three.js r170** + GLTF | FighterZ face/hair sculpt · real-time ground destruction · dynamic crater · **neural `ja-JP-KeitaNeural` voices + 48.04 s Boss OST toggle** · bloom & energy shaders · mobile HUD **`7%` / `16%`** | <a href="https://bahira.github.io/Vaektor/goku-ss4.html"><img src="docs/goku-ss4-preview.png" width="220" alt="Son Goku SS4"/></a> |
+| **[Son Goku SS4 · Kamehameha](https://bahira.github.io/Vaektor/goku-ss4.html)** | **Three.js r170** + GLTF | FighterZ face/hair sculpt · real-time ground destruction · dynamic crater · **screaming `ja-JP-KeitaNeural` voices + 48.04 s Boss OST toggle** · bloom & energy shaders · mobile HUD **`7%` / `16%`** | <a href="https://bahira.github.io/Vaektor/goku-ss4.html"><img src="docs/goku-ss4-preview.png" width="220" alt="Son Goku SS4"/></a> |
 | **[SE(3) & 6×6 Jacobian Workbench](https://bahira.github.io/Vaektor/)** | Three.js r170 + WASM32 | Orbitable geodesic screw helix `exp(t·ξ)`, live 6×6 Jacobian heatmap, in-browser 16K WASM vs JS benchmark · mobile hero **`17%` HUD** | — |
 
 ### Mobile UX & Cinema Audio
 
-- **Mobile-first HUDs (`e3eb848`, Playwright verified, `0` console/page/HTTP errors, `0` horizontal overflow):** HUD coverage cut from `39% → 9%` portrait & `55% → 15%` landscape on Boss Battle, `35% → 16%` landscape on Goku SS4 (`7%` portrait), `29–35% → 8%` across all 3 Raw WebGL2 demos, and `67% → 17%` on `index.html`. Includes `100dvh`/`viewport-fit=cover`, one-tap eye toggle (`👁`) to hide the full HUD, collapsible telemetry popover (`ⓘ`), multi-touch **pinch-to-zoom**, adaptive portrait FOV/pullback framing both fighters, and `1.5×` DPR cap on coarse pointers.
-- **Neural JP Audio & Symphonic-Metal OST (`32d5edc`, Web Audio zero-dependency):** 6 studio-mastered `ja-JP-KeitaNeural` voicelines (`192 kbps` stereo MP3, `-13 LUFS`) + 48.04 s seamless-loop Symphonic-Metal Boss OST (`docs/assets/ost-ssj4-boss-battle.mp3`, `938.8 KB`, `160 kbps`, `160 BPM`, D minor / Phrygian dominant, `mean -16.7 dB` / `max -3.0 dB`) with automatic `0.46×` vocal ducking, titanium parry SFX, and reactive 6-bar meter.
+- **Mobile-first HUDs (`e3eb848` + Tokyo PBR pass, Playwright verified, `0` console/page/HTTP errors, `0` horizontal overflow):** HUD coverage **`5.8%` portrait / `6.9%` landscape** on Boss Battle (`7.9%` desktop), `7%` / `16%` on Goku SS4, `8%` across all 3 Raw WebGL2 demos, and `17%` on `index.html`. Includes `100dvh`/`viewport-fit=cover`, one-tap eye toggle (`👁`), collapsible telemetry popover (`ⓘ`), multi-touch **pinch-to-zoom**, adaptive portrait FOV/pullback, and `1.5×` DPR cap on coarse pointers.
+- **Screaming Neural JP Audio & Symphonic-Metal OST (`ja-JP-KeitaNeural` + `sox`/`ffmpeg`, Web Audio zero-dependency):** 6 seiyuu-mastered screaming voicelines (`192 kbps` stereo MP3, `mean -11.7..−12.3 dB`, `max -0.2..−1.3 dB`: `blast 3.11 s` full-lung roar, `juubai 1.78 s`, `charge 2.38 s`, `overdrive 3.47 s`, `parry 1.20 s`, `intro 1.85 s`) with zero-overlap timeline triggers + instant `playBattlePhaseCatchup(t)` on first click/tap + 48.04 s seamless-loop Boss OST (`938.8 KB`, `160 BPM`, `0.46×` vocal ducking, parry SFX).
 
 ### Raw WebGL2 (`vaektor-gl2.mjs`) vs Three.js r170 — Measured A/B
 
@@ -133,7 +133,7 @@ Measured via [`docs/raw-webgl2-arena.html`](docs/raw-webgl2-arena.html) (`window
 ## Quick Start
 
 ```bash
-# Root suite: engine (incl. Top 10 SE(3)), 22-tool MCP stdio server & examples (42/42 PASS)
+# Root suite: engine (incl. Top 10 SE(3) + fracture/crowd), 24-tool MCP stdio server & examples (46/46 PASS)
 npm test
 
 # Release JS / WASM suite, fair benchmark, cross-kernel validation & examples (21/21 PASS)
@@ -153,7 +153,7 @@ cd release && bash build.sh
 bash cuda/dgx_spark_bench.sh
 ```
 
-### Examples (`21/21 PASS` · Root `npm test` `42/42 PASS`)
+### Examples (`21/21 PASS` · Root `npm test` `46/46 PASS`)
 
 | Example | Measured Result |
 | :--- | :--- |
