@@ -1,11 +1,24 @@
 {
-  "name": "vaektor-examples",
+  "name": "vaektor-workspace",
   "private": true,
   "type": "module",
-  "description": "Examples and tests for the VAEKTOR SE(3) engine",
+  "description": "Unified VÆKTOR SE(3) engine toolkit, zero-dependency MCP server, examples, and tests",
   "license": "MIT",
+  "exports": {
+    ".": "./engine/index.mjs",
+    "./engine": "./engine/index.mjs",
+    "./mcp": "./mcp/vaektor-mcp.mjs",
+    "./release": "./release/index.mjs"
+  },
+  "bin": {
+    "vaektor-mcp": "./mcp/vaektor-mcp.mjs"
+  },
   "scripts": {
-    "test": "node --test \"examples/*.test.mjs\"",
+    "test": "node --test \"examples/*.test.mjs\" \"engine/*.test.mjs\" \"mcp/*.test.mjs\"",
+    "test:examples": "node --test \"examples/*.test.mjs\"",
+    "test:engine": "node --test \"engine/*.test.mjs\"",
+    "test:mcp": "node --test \"mcp/*.test.mjs\"",
+    "mcp": "node mcp/vaektor-mcp.mjs",
     "demo:codec": "node examples/pose-codec.mjs",
     "demo:filter": "node examples/quaternion-filter.mjs"
   }

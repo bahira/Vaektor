@@ -68,6 +68,26 @@ Most SE(3) libraries pull in Eigen/BLAS/Emscripten glue, lose precision near $\t
 
 ---
 
+## Engine Toolkit, MCP Server & Agent Skill
+
+Zero external npm dependencies (`Node 22+` built-ins only), backed directly by the frozen `11 054 B` zero-import [`release/vaektor.wasm`](release/vaektor.wasm):
+
+| Surface | Entry Point | What It Provides |
+| :--- | :--- | :--- |
+| **Unified ESM Toolkit** | [`engine/index.mjs`](engine/index.mjs) ([`index.d.ts`](engine/index.d.ts)) | Universal Node/Browser `loadVaektorWasm()` + zero-alloc `createBatch()`, `SE(3)` ops (`compose`/`invert`/`relative`/`interpolate`/`geodesicDistance`), 3D `solveTwoBoneIK()` + batched `forwardKinematics()`, `VKP1` base64 pose codec, `S³` filter, `S2` search, `runSelfCheck()` |
+| **Stdio MCP Server** | [`mcp/vaektor-mcp.mjs`](mcp/vaektor-mcp.mjs) ([`README`](mcp/README.md)) | JSON-RPC 2.0 (NDJSON + `Content-Length`) exposing **11 tools** (`vaektor_se3_{exp,log,jacobian,compose,interpolate}`, `vaektor_ik_2bone`, `vaektor_fk_chain`, `vaektor_pose_codec`, `vaektor_s2_nearest_pose`, `vaektor_info`, `vaektor_verify_selfcheck`) and **4 resources** (`vaektor://{receipt,claims,abi,skill}`) |
+| **Agent Skill** | [`.agents/skills/vaektor-engine/SKILL.md`](.agents/skills/vaektor-engine/SKILL.md) | Reusable AI agent skill with backend selection, `[rho, phi]` / `[qw, qx, qy, qz, tx, ty, tz]` conventions, `2π`/`θ=π` pitfalls, and verification commands |
+
+```bash
+# Run engine, MCP stdio, and example tests
+npm test
+
+# Launch the zero-dependency stdio MCP server (see mcp/mcp_config.json)
+npm run mcp
+```
+
+---
+
 ## Interactive Live Demos
 
 <p align="center">

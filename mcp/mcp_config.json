@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "vaektor": {
+      "command": "node",
+      "args": ["./mcp/vaektor-mcp.mjs"]
+    }
+  }
+}
