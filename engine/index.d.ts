@@ -320,12 +320,57 @@ export const BLUEPRINT_TEMPLATES: ReadonlyArray<string>;
 export function generateSceneBlueprint(opts?: { template?: string; name?: string; slug?: string; worldSize?: number; climates?: string[]; rooms?: string[]; expansionTarget?: string; includeMobileHud?: boolean }): { template: string; name: string; slug: string; expansionTarget?: string; invariants: string[]; files: Array<{ path: string; role: string; imports: string[]; exports: string[]; snippet: string }>; mcpWorkflow: string[]; qaChecklist: string[] };
 
 // --- Exact SE(3) Lie-group Meet-in-the-Middle (se3-mitm) ---
-export interface MitmBlock { start: number; end: number; mu: number[]; Rq: number; Rt: number; muTNorm: number; }
-export interface MitmSearchResult { bestA: number; bestB: number; bestDist: number; bestPose: number[]; blocksOpened: number; blocksTotal: number; prunedPct: number; }
+export interface MitmBlock { start: number; end: number; mu: number[]; Rq: number; Rop: number; Rt: number; muTNorm: number; }
+export interface MitmEntropyCert { rotRadiusRatio: number; transRadiusRatio: number; blockSpreadRatio: number; recommendBB: boolean; }
+export interface MitmSearchResult { bestA: number; bestB: number; bestDist: number; bestPose: number[]; blocksOpened: number; blocksTotal: number; prunedPct: number; usedFlatFallback: boolean; entropyCert: MitmEntropyCert; }
+export interface MitmIndex { nA: number; nB: number; nbA: number; nbB: number; blockSize: number; clustered: boolean; entropyCert: MitmEntropyCert; query: (target: ArrayLike<number>, opts?: { wRot?: number; wTrans?: number; mode?: 'auto' | 'bnb' | 'flat' }) => MitmSearchResult; }
 export function quatDistZ2(a: ArrayLike<number>, b: ArrayLike<number>): number;
+export function rotOpDiff(a: ArrayLike<number>, b: ArrayLike<number>): number;
 export function transDist(a: ArrayLike<number>, b: ArrayLike<number>): number;
-export function poseDistSE3(a: ArrayLike<number>, b: ArrayLike<number>, wTrans?: number): number;
+export function poseDistSE3(a: ArrayLike<number>, b: ArrayLike<number>, wTrans?: number, wRot?: number): number;
+export function greedyClusterPoses(poses: ArrayLike<number>[], blockSize?: number, opts?: { wRot?: number; wTrans?: number }): { poses: ArrayLike<number>[]; origIndex: Int32Array };
 export function buildMitmBlocks(poses: ArrayLike<number>[], blockSize?: number): MitmBlock[];
-export function mitmSearchSE3(libA: ArrayLike<number>[], libB: ArrayLike<number>[], target: ArrayLike<number>, opts?: { blockSize?: number; wTrans?: number }): MitmSearchResult;
-export function bruteForceMitmSE3(libA: ArrayLike<number>[], libB: ArrayLike<number>[], target: ArrayLike<number>, opts?: { wTrans?: number }): { bestA: number; bestB: number; bestDist: number; bestPose: number[] };
+export function createMitmIndex(libA: ArrayLike<number>[], libB: ArrayLike<number>[], opts?: { blockSize?: number; cluster?: boolean; wRot?: number; wTrans?: number }): MitmIndex;
+export function mitmSearchSE3(libA: ArrayLike<number>[], libB: ArrayLike<number>[], target: ArrayLike<number>, opts?: { blockSize?: number; wTrans?: number; wRot?: number; cluster?: boolean; mode?: 'auto' | 'bnb' | 'flat' }): MitmSearchResult;
+export function bruteForceMitmSE3(libA: ArrayLike<number>[], libB: ArrayLike<number>[], target: ArrayLike<number>, opts?: { wTrans?: number; wRot?: number }): { bestA: number; bestB: number; bestDist: number; bestPose: number[] };
 export function makeClusteredPoseLibrary(n: number, blockSize?: number, sigma?: number, seed?: number): number[][];
+export function loadSe3MitmWasm(wasmInput: Uint8Array | ArrayBuffer | Response | string): Promise<{ imports: WebAssembly.ModuleImportDescriptor[]; byteSize: number; dist: (a: ArrayLike<number>, b: ArrayLike<number>, wRot?: number, wTrans?: number) => number; buildIndex: (posesA: ArrayLike<number>[], posesB: ArrayLike<number>[], blockSz?: number, wRot?: number, wTrans?: number) => { query: (tgt: ArrayLike<number>, wR?: number, wT?: number) => { bestA: number; bestB: number; blocksOpened: number; blocksTotal: number; bestDist: number }; dispose: () => void } }>;
+
+// --- S2 Entropy Auto-Tuner ---
+export interface S2EntropyCert { avgPageDiag: number; globalDiag: number; avgRotRadius: number; transSpreadRatio: number; recommendBB: boolean; }
+export function s2EntropyCertificate(pages: PoseSuperPage[]): S2EntropyCert;
+export function certifiedNearestPoseAuto(poses: Float64Array, pages: PoseSuperPage[], queryPose: ArrayLike<number>, rotWeight?: number, options?: { adaptive?: boolean; forceMode?: 'auto' | 'bb' }): { index: number; distance: number; logCalls: number; pagesPruned: number; totalPages: number; usedFlatFallback: boolean; entropyCert: S2EntropyCert };
+
+// --- Exact Numerics & Zero-Trust Verification (exact-numerics) ---
+export const MERSENNE61: bigint;
+export function kulischSum(values: ArrayLike<number>): number;
+export function kulischDot(a: ArrayLike<number>, b: ArrayLike<number>): number;
+export function compensatedSum(values: ArrayLike<number>): number;
+export function compensatedDot(a: ArrayLike<number>, b: ArrayLike<number>): number;
+export function welfordStats(values: ArrayLike<number>): { count: number; mean: number; variance: number; sampleVariance: number; stdDev: number; min: number; max: number };
+export function addM61(a: bigint, b: bigint): bigint;
+export function subM61(a: bigint, b: bigint): bigint;
+export function mulM61(a: bigint, b: bigint): bigint;
+export function toM61(v: number | bigint): bigint;
+export function quantizeToM61(x: number, scaleBits?: number): bigint;
+export interface FreivaldsResult { valid: boolean; trials: number; falsePositiveBound: number; mismatchTrial: number; }
+export function freivaldsVerifyMatVec(W: ArrayLike<number | bigint>, x: ArrayLike<number | bigint>, y: ArrayLike<number | bigint>, rows: number, cols: number, opts?: { trials?: number; seed?: number | bigint; csprng?: boolean; scaleBits?: number }): FreivaldsResult;
+export function freivaldsVerifyMatMul(A: ArrayLike<number | bigint>, B: ArrayLike<number | bigint>, C: ArrayLike<number | bigint>, n: number, opts?: { trials?: number; seed?: number | bigint; csprng?: boolean; scaleBits?: number }): FreivaldsResult;
+export function freivaldsVerifyConv1D(x: ArrayLike<number | bigint>, w: ArrayLike<number | bigint>, y: ArrayLike<number | bigint>, opts?: { trials?: number; seed?: number | bigint; csprng?: boolean; scaleBits?: number }): FreivaldsResult;
+export function freivaldsVerifyLinearSystem(A: ArrayLike<number>, x: ArrayLike<number>, b: ArrayLike<number>, n: number, opts?: { scaleBits?: number; trials?: number; seed?: number | bigint; csprng?: boolean; tol?: number }): FreivaldsResult & { residualOk: boolean; freivaldsOk: boolean; maxAbsResidual: number };
+export function mahlerCirculantLogDet(coeffs: ArrayLike<number>): { n: number; singular: boolean; logDetPerDim: number; minSpec: number; maxSpec: number; conditionNumber: number };
+export function sha256Hex(input: string | Uint8Array): string;
+export function createComputeReceipt(kind: string, summary: Record<string, unknown>): { kind: string; summary: Record<string, unknown>; canonicalJson: string; receiptSha256: string };
+
+// --- 0-Mul Valuation-Window RBF & 64-bit BITBUCKET (valuation-filter) ---
+export interface ValuationFilterResult { keepMask: Uint8Array; keptCount: number; prunedCount: number; prunedPct: number; uCut: number; eCut: number; mode: 'ieee-order' | 'dyadic'; dCut?: number; }
+export function valuationRbfPrefilterF32(x: ArrayLike<number> | Float32Array, tau: number, opts?: { mode?: 'ieee-order' | 'dyadic'; outMask?: Uint8Array | null }): ValuationFilterResult;
+export function valuationGaussianPrefilterF32(dist: ArrayLike<number> | Float32Array, sigma: number, tau: number, opts?: { mode?: 'ieee-order' | 'dyadic'; outMask?: Uint8Array | null }): ValuationFilterResult;
+export function encodePoseBitSignature64(pose: ArrayLike<number>, bounds?: { tMin?: number[]; tMax?: number[] }): { hi: number; lo: number };
+export function createBitbucketIndex(codes: Array<{ hi: number; lo: number } | bigint>, opts?: { chunkSize?: number; superPageChunks?: number; sortMsd?: boolean }): Record<string, unknown>;
+export function bitbucketEntropyCertificate(index: Record<string, unknown>): { avgFreeBitsSp: number; avgFreeBitsChunk: number; deltaHBits: number; uniformFloor: number; recommendBB: boolean };
+export function bitbucketQueryAuto(index: Record<string, unknown>, weights64: ArrayLike<number>, opts?: { beta?: number; deltaCut?: number; forceMode?: 'auto' | 'bb' | 'scan' }): { bestIdx: number; maxScore: number; logZ: number; chunksOpened: number; chunksTotal: number; usedBB: boolean; entropyCert: { avgFreeBitsSp: number; avgFreeBitsChunk: number; deltaHBits: number; uniformFloor: number; recommendBB: boolean } };
+
+// --- Upgraded Linear Algebra ---
+export function solveCholesky(A: ArrayLike<number>, b: ArrayLike<number>, n: number): Float64Array;
+export function svdMaxSpectralNorm(M: ArrayLike<number>, rows: number, cols: number): number;

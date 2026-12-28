@@ -61,6 +61,8 @@ export {
   certifiedNearestPose,
   bruteForceNearestPose,
   geodesicDistViaLog,
+  s2EntropyCertificate,
+  certifiedNearestPoseAuto,
 } from './s2-search.mjs';
 
 export { getEngineInfo, runSelfCheck } from './verify.mjs';
@@ -148,10 +150,43 @@ export {
 export { BLUEPRINT_TEMPLATES, generateSceneBlueprint } from './scene-blueprint.mjs';
 export {
   quatDistZ2,
+  rotOpDiff,
   transDist,
   poseDistSE3,
+  greedyClusterPoses,
   buildMitmBlocks,
+  createMitmIndex,
   mitmSearchSE3,
   bruteForceMitmSE3,
   makeClusteredPoseLibrary,
+  loadSe3MitmWasm,
 } from './se3-mitm.mjs';
+export {
+  MERSENNE61,
+  kulischSum,
+  kulischDot,
+  compensatedSum,
+  compensatedDot,
+  welfordStats,
+  addM61,
+  subM61,
+  mulM61,
+  toM61,
+  quantizeToM61,
+  freivaldsVerifyMatVec,
+  freivaldsVerifyMatMul,
+  freivaldsVerifyConv1D,
+  freivaldsVerifyLinearSystem,
+  mahlerCirculantLogDet,
+  sha256Hex,
+  createComputeReceipt,
+} from './exact-numerics.mjs';
+export {
+  valuationRbfPrefilterF32,
+  valuationGaussianPrefilterF32,
+  encodePoseBitSignature64,
+  createBitbucketIndex,
+  bitbucketEntropyCertificate,
+  bitbucketQueryAuto,
+} from './valuation-filter.mjs';
+export { solveCholesky, svdMaxSpectralNorm } from './linalg.mjs';

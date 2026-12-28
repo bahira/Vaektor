@@ -29,7 +29,7 @@ node mcp/setup.mjs --install cursor --write  # merge cleanly
 
 Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./mcp/vaektor-mcp.mjs`).
 
-## Tools (`35`)
+## Tools (`39`)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -67,11 +67,15 @@ Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./
 | `vaektor_mesh_generate` | Indexed polygon primitives (`sphere`, `torus`, `grid`, `capsule`, `box`) + optional OBJ export |
 | `vaektor_particle_sim` | Deterministic SoA particle burst simulation (gravity, drag, turbulence, floor bounce, forces) |
 | `vaektor_scene_scaffold` | Zero-CDN architecture blueprints, ESM snippets, MCP workflows & QA checklists (`4` templates) |
-| `vaektor_se3_mitm_search` | Exact `SE(3)` Meet-in-the-Middle pose-library search modulo `q ~ -q` with certified block-pair pruning |
+| `vaektor_se3_mitm_search` | Exact `SE(3)` Meet-in-the-Middle pose-library search modulo `q ~ -q` with tight `Rop` bound, greedy clustering & auto-tuner |
+| `vaektor_exact_numerics` | Exact Kulisch FP64 sum/dot (0 ULP), Welford stats, Mahler `(2-U)` circulant log-det + SHA-256 receipt |
+| `vaektor_freivalds_verify` | Zero-trust Freivalds verification over `F_{2^61-1}` (`matvec`, `matmul`, `conv1d`, `linear_system`) |
+| `vaektor_valuation_rbf_filter` | 0-mul IEEE-754 bit-order / dyadic valuation-window RBF & Gaussian pre-filter (`0 FN`) |
+| `vaektor_se3_mitm_benchmark` | Benchmarks greedy `SE(3)` MITM vs brute force w/ `θ=π` antipodal flip check & entropy cert |
 
-## Resources (`12`)
+## Resources (`13`)
 
-`vaektor://receipt` · `vaektor://claims` · `vaektor://abi` · `vaektor://skill` · `vaektor://conventions` · `vaektor://engine-types` · `vaektor://readme` · `vaektor://gl2-engine` · `vaektor://glb-engine` · `vaektor://game-systems` · `vaektor://examples` · `vaektor://top10`
+`vaektor://receipt` · `vaektor://claims` · `vaektor://abi` · `vaektor://skill` · `vaektor://conventions` · `vaektor://engine-types` · `vaektor://readme` · `vaektor://gl2-engine` · `vaektor://glb-engine` · `vaektor://game-systems` · `vaektor://examples` · `vaektor://top10` · `vaektor://algebraic-jewels`
 
 ## Prompts (`7`)
 

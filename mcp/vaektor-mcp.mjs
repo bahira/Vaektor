@@ -58,7 +58,21 @@ import {
   createClothGrid,
   stepCloth,
   computeMeshBounds,
+  createMitmIndex,
   mitmSearchSE3,
+  bruteForceMitmSE3,
+  makeClusteredPoseLibrary,
+  kulischSum,
+  kulischDot,
+  welfordStats,
+  freivaldsVerifyMatVec,
+  freivaldsVerifyMatMul,
+  freivaldsVerifyConv1D,
+  freivaldsVerifyLinearSystem,
+  mahlerCirculantLogDet,
+  createComputeReceipt,
+  valuationRbfPrefilterF32,
+  valuationGaussianPrefilterF32,
   buildUVSphere,
   buildTorus,
   buildGrid,
@@ -105,7 +119,8 @@ const SERVER_INSTRUCTIONS = [
   'Conventions: twist=[rho_x,rho_y,rho_z,phi_x,phi_y,phi_z] (translation rho first, rotation rad phi second); pose=[qw,qx,qy,qz,tx,ty,tz] (scalar-first unit quat); 6x6 left Jacobian is row-major.',
   'Use vaektor_convert_pose to convert losslessly between vaektor [wxyz,t], xyzw (Three.js/glTF/ROS), Matrix4 (col/row-major), Euler (XYZ/ZYX), and axis-angle.',
   'Use vaektor_pipeline to chain up to 32 tool calls in one round-trip with $prev / $step[i].field references.',
-  'Game/scene builders: vaektor_camera_director, vaektor_world_layout, vaektor_rpg_simulate, vaektor_glb_inspect, vaektor_mesh_generate, vaektor_particle_sim, and vaektor_scene_scaffold mirror the 10 browser-verbatim docs/engine/*.mjs modules.',
+  'Game/scene builders: vaektor_camera_director, vaektor_world_layout, vaektor_rpg_simulate, vaektor_glb_inspect, vaektor_mesh_generate, vaektor_particle_sim, and vaektor_scene_scaffold mirror the 13 browser-verbatim docs/engine/*.mjs modules.',
+  'Algebraic Jewels (from bahira/xeno-algebraic-jewels): vaektor_exact_numerics (Kulisch92/Welford/Mahler 2-U), vaektor_freivalds_verify (F_{2^61-1}), vaektor_valuation_rbf_filter (0-mul IEEE-754 0 FN), vaektor_se3_mitm_search & vaektor_se3_mitm_benchmark (greedy clustering, Rop bound, entropy auto-tuner).',
   'Canonical half-turn sign is enforced at theta=pi (q == -q). Left Jacobian inverse guards theta=2*pi*k singularities (code: SINGULARITY_2PI).',
 ].join(' ');
 
@@ -140,6 +155,44 @@ const EXAMPLES_CATALOG_JSON = JSON.stringify({
     { name: '10-Subsystem Native Engine Lab (Raw WebGL2 PBR/SSAO/DoF/SSS)', url: 'https://bahira.github.io/Vaektor/vaektor-engine-lab.html' },
     { name: 'Naruto vs Son Goku (2.5D Fighter + SSS Anime Cel)', url: 'https://bahira.github.io/Vaektor/naruto-vs-goku.html' },
     { name: 'Secret of Levier-IA · Grand World Edition (HD-2D Action RPG)', url: 'https://bahira.github.io/Vaektor/secret-of-levier-ia.html' },
+    { name: 'SE(3) MITM & Algebraic Jewels Lab', url: 'https://bahira.github.io/Vaektor/se3-mitm-demo.html' },
+  ],
+}, null, 2);
+
+const ALGEBRAIC_JEWELS_JSON = JSON.stringify({
+  source: 'https://github.com/bahira/xeno-algebraic-jewels (MIT License)',
+  modules: [
+    {
+      file: 'docs/engine/exact-numerics.mjs',
+      mcpTools: ['vaektor_exact_numerics', 'vaektor_freivalds_verify'],
+      primitives: [
+        'Kulisch FP64 superaccumulator (kulischSum, kulischDot) via BigInt — 0 ULP single rounding',
+        'Ogita-Rump-Oishi compensated Sum2/Dot2 (~106-bit effective precision)',
+        'Anti-cancellation Welford variance & stats (variance >= 0)',
+        'Freivalds zero-tolerance verification over Mersenne prime field F_{2^61 - 1} (matvec, matmul, conv1d, linear_system)',
+        'O(N log N) Mahler / Fuglede-Kadison circulant log-determinant (radix-2 FFT + Kulisch)',
+        'Pure-JS FIPS 180-4 SHA-256 & canonical compute receipts',
+      ],
+    },
+    {
+      file: 'docs/engine/valuation-filter.mjs',
+      mcpTools: ['vaektor_valuation_rbf_filter'],
+      primitives: [
+        '0-mul IEEE-754 monotonic bit-order & dyadic exponent valuation-window RBF pre-filter (0 FN)',
+        'Generalized Gaussian kernel pre-filter exp(-d^2/(2*sigma^2)) >= tau (0 FN)',
+        '64-bit BITBUCKET Dual-Bound Index (min(bitmask, disagree)) + Phase-3 MSD Entropy Auto-Tuner',
+      ],
+    },
+    {
+      file: 'docs/engine/se3-mitm.mjs',
+      mcpTools: ['vaektor_se3_mitm_search', 'vaektor_se3_mitm_benchmark'],
+      primitives: [
+        'Exact SO(3) operator-norm bound: ||R_a - R_mu||_op = 2*sin(theta/2)',
+        'Greedy SE(3) clustering (greedyClusterPoses) for arbitrary unsorted pose libraries',
+        'Zero-alloc flat Float64Array MITM index (createMitmIndex) with incumbent-primed B&B',
+        'Phase-3 Entropy Auto-Tuner fallback on unstructured clouds + optional 0-import WASM loader',
+      ],
+    },
   ],
 }, null, 2);
 
@@ -155,6 +208,9 @@ const GAME_SYSTEMS_JSON = JSON.stringify({
     { file: 'docs/engine/world-graph.mjs', mcpTools: ['vaektor_world_layout'], summary: 'Multi-biome world spec, rivers/bridges, barriers, rooms, BFS portal pathing & QA validator' },
     { file: 'docs/engine/rpg-systems.mjs', mcpTools: ['vaektor_rpg_simulate'], summary: 'Tactical strikes, breakable parts, Style Rank D->SSS, evolving weapons, quests & sandbox-safe saves' },
     { file: 'docs/engine/scene-blueprint.mjs', mcpTools: ['vaektor_scene_scaffold'], summary: 'Zero-CDN starter blueprints & QA checklists for new games or expansions' },
+    { file: 'docs/engine/exact-numerics.mjs', mcpTools: ['vaektor_exact_numerics', 'vaektor_freivalds_verify'], summary: 'Kulisch92 0-ULP FP64 accumulator, compensated Sum2/Dot2, Welford stats, Freivalds F_{2^61-1}, Mahler (2-U) FFT & SHA-256 receipts' },
+    { file: 'docs/engine/valuation-filter.mjs', mcpTools: ['vaektor_valuation_rbf_filter'], summary: '0-mul IEEE-754 bit-order & dyadic valuation RBF/Gaussian pre-filter (0 FN) + 64-bit BITBUCKET Dual-Bound & MSD entropy auto-tuner' },
+    { file: 'docs/engine/se3-mitm.mjs', mcpTools: ['vaektor_se3_mitm_search', 'vaektor_se3_mitm_benchmark'], summary: 'Greedy-clustered zero-alloc SE(3) Z₂ MITM with exact SO(3) operator-norm bound, entropy auto-tuner & optional 0-import WASM loader' },
   ],
   standaloneWebGL2Modules: [
     { file: 'docs/vaektor-gl2.mjs', resource: 'vaektor://gl2-engine', summary: 'Raw WebGL2 Cook-Torrance PBR, HDR Bloom, Volumetric Fog, SSAO, Bokeh DoF, SSS & ACES Color Grading' },
@@ -229,7 +285,7 @@ const RESOURCES = [
   {
     uri: 'vaektor://game-systems',
     name: 'Reusable Browser Game & Scene Modules',
-    description: 'Catalog mapping all 10 verbatim docs/engine/*.mjs modules plus WebGL2/GLB engines to MCP tools',
+    description: 'Catalog mapping all 13 verbatim docs/engine/*.mjs modules plus WebGL2/GLB engines to MCP tools',
     mimeType: 'application/json',
     inlineText: GAME_SYSTEMS_JSON,
   },
@@ -246,6 +302,13 @@ const RESOURCES = [
     description: 'Architecture, APIs, MCP tools, and verified fuzzer metrics for all 10 new SE(3) modules (docs/TOP10_MUST_HAVES.md)',
     mimeType: 'text/markdown',
     relPath: 'docs/TOP10_MUST_HAVES.md',
+  },
+  {
+    uri: 'vaektor://algebraic-jewels',
+    name: 'Algebraic Jewels Exact Numerics & Search',
+    description: 'Ported Kulisch92, Freivalds F_{2^61-1}, Mahler (2-U), 0-mul valuation RBF filter, BITBUCKET dual-bound, and greedy SE(3) MITM catalog',
+    mimeType: 'application/json',
+    inlineText: ALGEBRAIC_JEWELS_JSON,
   },
 ];
 
@@ -1481,7 +1544,7 @@ const TOOLS = [
   {
     name: 'vaektor_se3_mitm_search',
     title: 'Exact SE(3) MITM Pose-Library Search',
-    description: 'Exact SE(3) Lie-group Meet-in-the-Middle retrieval finding argmin_{a,b} (d_Z2(qA*qB, qT) + wTrans*||tA + R(qA)*tB - tT||) modulo quaternion double cover (q ~ -q) with certified block-pair pruning.',
+    description: 'Exact SE(3) Lie-group Meet-in-the-Middle retrieval finding argmin_{a,b} (wRot*d_Z2(qA*qB, qT) + wTrans*||tA + R(qA)*tB - tT||) modulo quaternion double cover (q ~ -q) with tight SO(3) operator-norm bound, optional greedy clustering, and entropy auto-tuner.',
     annotations: READONLY_ANNOTATIONS,
     inputSchema: {
       type: 'object',
@@ -1500,7 +1563,10 @@ const TOOLS = [
         },
         target: vecSchema(7, 'Target pose [qw, qx, qy, qz, tx, ty, tz]'),
         blockSize: { type: 'integer', minimum: 1, maximum: 512, description: 'Block size for certified bounds (default 16)' },
+        wRot: { type: 'number', minimum: 0, description: 'Rotation chord weight (default 1.0)' },
         wTrans: { type: 'number', minimum: 0, description: 'Translation weight vs Z_2 rotation chord distance (default 0.5)' },
+        cluster: { type: 'boolean', description: 'Apply greedy SE(3) clustering before block indexing (default false)' },
+        mode: { type: 'string', enum: ['auto', 'bnb', 'flat'], description: 'Search mode (default auto)' },
       },
       required: ['libA', 'libB', 'target'],
       additionalProperties: false,
@@ -1515,8 +1581,141 @@ const TOOLS = [
         blocksOpened: { type: 'integer' },
         blocksTotal: { type: 'integer' },
         prunedPct: { type: 'number' },
+        usedFlatFallback: { type: 'boolean' },
       },
-      required: ['bestA', 'bestB', 'bestDist', 'bestPose', 'blocksOpened', 'blocksTotal', 'prunedPct'],
+      required: ['bestA', 'bestB', 'bestDist', 'bestPose', 'blocksOpened', 'blocksTotal', 'prunedPct', 'usedFlatFallback'],
+    },
+  },
+  {
+    name: 'vaektor_exact_numerics',
+    title: 'Exact Numerics (Kulisch92 / Welford / Mahler)',
+    description: 'Certified exact IEEE-754 FP64 summation/dot product (Kulisch BigInt superaccumulator, 0 ULP), anti-cancellation Welford stats, or O(N log N) Mahler/Fuglede-Kadison circulant log-determinant with naive comparison and SHA-256 receipt.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['kulisch_sum', 'kulisch_dot', 'welford_stats', 'mahler_logdet'] },
+        values: { type: 'array', items: { type: 'number' }, maxItems: MAX_BATCH },
+        a: { type: 'array', items: { type: 'number' }, maxItems: MAX_BATCH },
+        b: { type: 'array', items: { type: 'number' }, maxItems: MAX_BATCH },
+        coeffs: { type: 'array', items: { type: 'number' }, maxItems: 16384 },
+      },
+      required: ['op'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string' },
+        receiptSha256: { type: 'string' },
+      },
+      required: ['op', 'receiptSha256'],
+    },
+  },
+  {
+    name: 'vaektor_freivalds_verify',
+    title: 'Zero-Trust Freivalds Verifier (F_{2^61-1})',
+    description: 'Verifies matvec, matmul, conv1d, or linear_system computations over the Mersenne prime field F_{2^61-1} with P[miss] <= 2^{-61*trials} and returns a SHA-256 receipt.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['matvec', 'matmul', 'conv1d', 'linear_system'] },
+        rows: { type: 'integer', minimum: 1, maximum: 256 },
+        cols: { type: 'integer', minimum: 1, maximum: 256 },
+        n: { type: 'integer', minimum: 1, maximum: 256 },
+        W: { type: 'array', items: { type: 'number' } },
+        A: { type: 'array', items: { type: 'number' } },
+        B: { type: 'array', items: { type: 'number' } },
+        C: { type: 'array', items: { type: 'number' } },
+        x: { type: 'array', items: { type: 'number' } },
+        w: { type: 'array', items: { type: 'number' } },
+        y: { type: 'array', items: { type: 'number' } },
+        b: { type: 'array', items: { type: 'number' } },
+        trials: { type: 'integer', minimum: 1, maximum: 16 },
+        seed: { type: 'integer' },
+        scaleBits: { type: 'integer', minimum: 0, maximum: 30 },
+        tol: { type: 'number', minimum: 0 },
+      },
+      required: ['op'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string' },
+        valid: { type: 'boolean' },
+        trials: { type: 'integer' },
+        falsePositiveBound: { type: 'number' },
+        mismatchTrial: { type: 'integer' },
+        receiptSha256: { type: 'string' },
+      },
+      required: ['op', 'valid', 'trials', 'falsePositiveBound', 'mismatchTrial', 'receiptSha256'],
+    },
+  },
+  {
+    name: 'vaektor_valuation_rbf_filter',
+    title: '0-Mul Valuation-Window RBF Pre-Filter',
+    description: 'Certifies exp(-x^2) >= tau (or Gaussian exp(-d^2/(2*sigma^2)) >= tau) using 0-multiplication IEEE-754 monotonic bit-order or dyadic exponent comparisons with mathematically guaranteed 0 false negatives.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        values: { type: 'array', items: { type: 'number' }, minItems: 1, maxItems: MAX_BATCH },
+        tau: { type: 'number' },
+        sigma: { type: 'number', exclusiveMinimum: 0 },
+        mode: { type: 'string', enum: ['ieee-order', 'dyadic'] },
+        includeIndices: { type: 'boolean' },
+      },
+      required: ['values', 'tau'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        keptCount: { type: 'integer' },
+        prunedCount: { type: 'integer' },
+        prunedPct: { type: 'number' },
+        falseNegatives: { type: 'integer' },
+        mode: { type: 'string' },
+        uCut: { type: 'integer' },
+        eCut: { type: 'integer' },
+      },
+      required: ['keptCount', 'prunedCount', 'prunedPct', 'falseNegatives', 'mode', 'uCut', 'eCut'],
+    },
+  },
+  {
+    name: 'vaektor_se3_mitm_benchmark',
+    title: 'SE(3) MITM Greedy Benchmark & Antipodal Parity',
+    description: 'Benchmarks greedy-clustered SE(3) MITM vs brute force on nA x nB poses (clustered or uniform), including theta=pi antipodal q ~ -q flip verification and Phase-3 Entropy Auto-Tuner telemetry.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        nA: { type: 'integer', minimum: 16, maximum: 512 },
+        nB: { type: 'integer', minimum: 16, maximum: 512 },
+        blockSize: { type: 'integer', minimum: 4, maximum: 64 },
+        sigma: { type: 'number', minimum: 0 },
+        cluster: { type: 'boolean' },
+        mode: { type: 'string', enum: ['auto', 'bnb', 'flat'] },
+        seed: { type: 'integer' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        exactMatch: { type: 'boolean' },
+        antipodalMatch: { type: 'boolean' },
+        blocksOpened: { type: 'integer' },
+        blocksTotal: { type: 'integer' },
+        prunedPct: { type: 'number' },
+        usedFlatFallback: { type: 'boolean' },
+        mitmMs: { type: 'number' },
+        bfMs: { type: 'number' },
+        speedup: { type: 'number' },
+      },
+      required: ['exactMatch', 'antipodalMatch', 'blocksOpened', 'blocksTotal', 'prunedPct', 'usedFlatFallback', 'mitmMs', 'bfMs', 'speedup'],
     },
   },
 ];
@@ -2576,13 +2775,148 @@ async function callTool(name, args, runtime) {
       if (!Number.isInteger(blockSize) || blockSize < 1 || blockSize > 512) {
         throw new RangeError('blockSize: expected integer in [1, 512]');
       }
+      const wRot = a.wRot ?? 1.0;
       const wTrans = a.wTrans ?? 0.5;
+      if (typeof wRot !== 'number' || !Number.isFinite(wRot) || wRot < 0) {
+        throw new RangeError('wRot: expected non-negative finite number');
+      }
       if (typeof wTrans !== 'number' || !Number.isFinite(wTrans) || wTrans < 0) {
         throw new RangeError('wTrans: expected non-negative finite number');
       }
       const libA = unpackRows(matA.flat, matA.count, 7);
       const libB = unpackRows(matB.flat, matB.count, 7);
-      return mitmSearchSE3(libA, libB, target, { blockSize, wTrans });
+      return mitmSearchSE3(libA, libB, target, {
+        blockSize,
+        wRot,
+        wTrans,
+        cluster: Boolean(a.cluster),
+        mode: a.mode ?? 'auto',
+      });
+    }
+
+    case 'vaektor_exact_numerics': {
+      if (a.op === 'kulisch_sum') {
+        if (!Array.isArray(a.values)) throw new RangeError('values: expected array of numbers');
+        const exact = kulischSum(a.values);
+        let naive = 0;
+        for (let i = 0; i < a.values.length; i++) naive += Number(a.values[i]);
+        const absDelta = Math.abs(exact - naive);
+        const rec = createComputeReceipt('kulisch_sum', { count: a.values.length, exact, naive, absDelta });
+        return { op: a.op, count: a.values.length, exact, naive, absDelta, receiptSha256: rec.receiptSha256 };
+      }
+      if (a.op === 'kulisch_dot') {
+        if (!Array.isArray(a.a) || !Array.isArray(a.b) || a.a.length !== a.b.length) {
+          throw new RangeError('a, b: expected equal-length number arrays');
+        }
+        const exact = kulischDot(a.a, a.b);
+        let naive = 0;
+        for (let i = 0; i < a.a.length; i++) naive += Number(a.a[i]) * Number(a.b[i]);
+        const absDelta = Math.abs(exact - naive);
+        const rec = createComputeReceipt('kulisch_dot', { count: a.a.length, exact, naive, absDelta });
+        return { op: a.op, count: a.a.length, exact, naive, absDelta, receiptSha256: rec.receiptSha256 };
+      }
+      if (a.op === 'welford_stats') {
+        if (!Array.isArray(a.values) || a.values.length === 0) throw new RangeError('values: expected non-empty array');
+        const stats = welfordStats(a.values);
+        const rec = createComputeReceipt('welford_stats', stats);
+        return { op: a.op, ...stats, receiptSha256: rec.receiptSha256 };
+      }
+      if (a.op === 'mahler_logdet') {
+        if (!Array.isArray(a.coeffs) || a.coeffs.length === 0) throw new RangeError('coeffs: expected power-of-2 array');
+        const res = mahlerCirculantLogDet(a.coeffs);
+        const rec = createComputeReceipt('mahler_logdet', res);
+        return { op: a.op, ...res, receiptSha256: rec.receiptSha256 };
+      }
+      throw new RangeError(`Unsupported op: ${String(a.op)}`);
+    }
+
+    case 'vaektor_freivalds_verify': {
+      const fvOpts = { trials: a.trials ?? 2, seed: a.seed ?? 42, scaleBits: a.scaleBits ?? 0 };
+      let res;
+      if (a.op === 'matvec') {
+        res = freivaldsVerifyMatVec(a.W, a.x, a.y, a.rows, a.cols, fvOpts);
+      } else if (a.op === 'matmul') {
+        res = freivaldsVerifyMatMul(a.A, a.B, a.C, a.n, fvOpts);
+      } else if (a.op === 'conv1d') {
+        res = freivaldsVerifyConv1D(a.x, a.w, a.y, fvOpts);
+      } else if (a.op === 'linear_system') {
+        res = freivaldsVerifyLinearSystem(a.A, a.x, a.b, a.n, {
+          ...fvOpts,
+          scaleBits: a.scaleBits ?? 20,
+          tol: a.tol ?? 1e-9,
+        });
+      } else {
+        throw new RangeError(`Unsupported op: ${String(a.op)}`);
+      }
+      const rec = createComputeReceipt(`freivalds_${a.op}`, res);
+      return { op: a.op, ...res, receiptSha256: rec.receiptSha256 };
+    }
+
+    case 'vaektor_valuation_rbf_filter': {
+      const f32 = Float32Array.from(a.values);
+      const tau = a.tau;
+      const mode = a.mode ?? 'ieee-order';
+      const hasSigma = a.sigma !== undefined;
+      const out = hasSigma
+        ? valuationGaussianPrefilterF32(f32, a.sigma, tau, { mode })
+        : valuationRbfPrefilterF32(f32, tau, { mode });
+      let falseNegatives = 0;
+      const keptIndices = a.includeIndices ? [] : undefined;
+      for (let i = 0; i < f32.length; i++) {
+        const val = f32[i];
+        const kVal = hasSigma ? Math.exp(-(val * val) / (2 * a.sigma * a.sigma)) : Math.exp(-(val * val));
+        if (out.keepMask[i] === 0 && kVal >= tau) falseNegatives++;
+        if (keptIndices && out.keepMask[i] === 1) keptIndices.push(i);
+      }
+      const payload = {
+        keptCount: out.keptCount,
+        prunedCount: out.prunedCount,
+        prunedPct: out.prunedPct,
+        falseNegatives,
+        mode: out.mode,
+        uCut: out.uCut,
+        eCut: out.eCut,
+      };
+      if (out.dCut !== undefined) payload.dCut = out.dCut;
+      if (keptIndices) payload.keptIndices = keptIndices;
+      return payload;
+    }
+
+    case 'vaektor_se3_mitm_benchmark': {
+      const nA = a.nA ?? 128;
+      const nB = a.nB ?? 128;
+      const blockSize = a.blockSize ?? 16;
+      const sigma = a.sigma ?? 0.02;
+      const seed = a.seed ?? 101;
+      const A = makeClusteredPoseLibrary(nA, blockSize, sigma, seed);
+      const B = makeClusteredPoseLibrary(nB, blockSize, sigma, seed + 101);
+      const ia = Math.min(nA - 1, Math.floor(nA * 0.37));
+      const ib = Math.min(nB - 1, Math.floor(nB * 0.63));
+      const tgt = compose(A[ia], B[ib]);
+      const negTgt = [-tgt[0], -tgt[1], -tgt[2], -tgt[3], tgt[4], tgt[5], tgt[6]];
+
+      const t0 = performance.now();
+      const idx = createMitmIndex(A, B, { blockSize, cluster: a.cluster !== false });
+      const res = idx.query(tgt, { mode: a.mode ?? 'auto' });
+      const mitmMs = performance.now() - t0;
+      const resFlip = idx.query(negTgt, { mode: a.mode ?? 'auto' });
+
+      const t1 = performance.now();
+      const bf = bruteForceMitmSE3(A, B, tgt);
+      const bfMs = performance.now() - t1;
+
+      return {
+        exactMatch: res.bestA === bf.bestA && res.bestB === bf.bestB && Math.abs(res.bestDist - bf.bestDist) < 1e-12,
+        antipodalMatch: resFlip.bestA === res.bestA && resFlip.bestB === res.bestB && Math.abs(resFlip.bestDist - res.bestDist) < 1e-12,
+        blocksOpened: res.blocksOpened,
+        blocksTotal: res.blocksTotal,
+        prunedPct: res.prunedPct,
+        usedFlatFallback: res.usedFlatFallback,
+        entropyCert: res.entropyCert,
+        mitmMs: Number(mitmMs.toFixed(3)),
+        bfMs: Number(bfMs.toFixed(3)),
+        speedup: Number((bfMs / Math.max(0.001, mitmMs)).toFixed(2)),
+      };
     }
 
     case 'vaektor_verify_selfcheck':

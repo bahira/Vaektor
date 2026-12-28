@@ -103,7 +103,7 @@ function createMcpClient({ framed = false, extraHeaders = [] } = {}) {
   return { request, batchRequest, notify, close };
 }
 
-test('vaektor-mcp 2025-06-18 NDJSON: 35 tools, 12 resources, 7 prompts, batch, structured errors', async () => {
+test('vaektor-mcp 2025-06-18 NDJSON: 39 tools, 13 resources, 7 prompts, batch, structured errors', async () => {
   const client = createMcpClient({ framed: false });
   try {
     const init = await client.request('initialize', {
@@ -139,9 +139,9 @@ test('vaektor-mcp 2025-06-18 NDJSON: 35 tools, 12 resources, 7 prompts, batch, s
     assert.deepEqual(batchResp[0].result, {});
     assert.deepEqual(batchResp[1].result, { resourceTemplates: [] });
 
-    // 35 tools with annotations + outputSchema
+    // 39 tools with annotations + outputSchema
     const toolsList = await client.request('tools/list');
-    assert.equal(toolsList.result.tools.length, 35);
+    assert.equal(toolsList.result.tools.length, 39);
     for (const t of toolsList.result.tools) {
       assert.equal(typeof t.title, 'string');
       assert.equal(t.annotations?.readOnlyHint, true);
@@ -151,9 +151,9 @@ test('vaektor-mcp 2025-06-18 NDJSON: 35 tools, 12 resources, 7 prompts, batch, s
       assert.ok(t.outputSchema, `Missing outputSchema on ${t.name}`);
     }
 
-    // 12 resources
+    // 13 resources
     const resList = await client.request('resources/list');
-    assert.equal(resList.result.resources.length, 12);
+    assert.equal(resList.result.resources.length, 13);
     for (const r of resList.result.resources) {
       const read = await client.request('resources/read', { uri: r.uri });
       assert.equal(read.result.contents.length, 1);
@@ -531,16 +531,51 @@ test('vaektor-mcp 2025-06-18 NDJSON: 35 tools, 12 resources, 7 prompts, batch, s
     assert.equal(scf.structuredContent.slug, 'chrono-spire');
     assert.ok(scf.structuredContent.files.length >= 3);
 
-    // 35. vaektor_se3_mitm_search (Z_2 q ~ -q invariance + pruning)
+    // 35. vaektor_se3_mitm_search (Z_2 q ~ -q invariance + pruning + greedy clustering)
     const mitmA = Array.from({ length: 32 }, (_, i) => [1, 0, 0, 0, Math.floor(i / 8) * 10 + (i % 8) * 0.05, 0, 0]);
     const mitmB = Array.from({ length: 32 }, (_, i) => [1, 0, 0, 0, 0, Math.floor(i / 8) * 10 + (i % 8) * 0.05, 0]);
     const mitmTgt = [-1, 0, 0, 0, 20.1, 30.15, 0]; // negated quaternion q ~ -q
-    const mitm = await call('vaektor_se3_mitm_search', { libA: mitmA, libB: mitmB, target: mitmTgt, blockSize: 8, wTrans: 0.5 });
+    const mitm = await call('vaektor_se3_mitm_search', { libA: mitmA, libB: mitmB, target: mitmTgt, blockSize: 8, wTrans: 0.5, cluster: true });
     assert.equal(mitm.structuredContent.bestA, 18);
     assert.equal(mitm.structuredContent.bestB, 27);
     assert.ok(mitm.structuredContent.bestDist < 1e-12);
     assert.ok(mitm.structuredContent.blocksOpened < mitm.structuredContent.blocksTotal);
     assert.ok(mitm.structuredContent.prunedPct > 0);
+    assert.equal(mitm.structuredContent.usedFlatFallback, false);
+
+    // 36. vaektor_exact_numerics (Kulisch92 + Mahler (2-U))
+    const kSum = await call('vaektor_exact_numerics', { op: 'kulisch_sum', values: [1e100, Math.PI, -1e100] });
+    assert.equal(kSum.structuredContent.exact, Math.PI);
+    assert.equal(kSum.structuredContent.naive, 0);
+    assert.equal(kSum.structuredContent.receiptSha256.length, 64);
+
+    const ghost = new Array(256).fill(0);
+    ghost[0] = 2; ghost[1] = -1;
+    const mh = await call('vaektor_exact_numerics', { op: 'mahler_logdet', coeffs: ghost });
+    assert.ok(Math.abs(mh.structuredContent.logDetPerDim - Math.LN2) < 1e-13);
+
+    // 37. vaektor_freivalds_verify (valid + CRT blind-spot forgery catch)
+    const convOk = await call('vaektor_freivalds_verify', { op: 'conv1d', x: [1, 2, 3, 4, 5], w: [2, -1], y: [0, 1, 2, 3] });
+    assert.equal(convOk.structuredContent.valid, true);
+    const convBad = await call('vaektor_freivalds_verify', { op: 'conv1d', x: [1, 2, 3, 4, 5], w: [2, -1], y: [0, 1 + 30030, 2, 3] });
+    assert.equal(convBad.structuredContent.valid, false);
+
+    // 38. vaektor_valuation_rbf_filter (0 false negatives)
+    const rbfVals = [0, 0.2, 0.8, 1.5, 2.0, 3.0, 5.0, -4.0, 0.01];
+    const vf = await call('vaektor_valuation_rbf_filter', { values: rbfVals, tau: 0.05, mode: 'ieee-order', includeIndices: true });
+    assert.equal(vf.structuredContent.falseNegatives, 0);
+    assert.ok(vf.structuredContent.prunedCount > 0);
+    assert.ok(Array.isArray(vf.structuredContent.keptIndices));
+
+    // 39. vaektor_se3_mitm_benchmark
+    const mb = await call('vaektor_se3_mitm_benchmark', { nA: 64, nB: 64, blockSize: 16, sigma: 0.02, cluster: true });
+    assert.equal(mb.structuredContent.exactMatch, true);
+    assert.equal(mb.structuredContent.antipodalMatch, true);
+    assert.ok(mb.structuredContent.prunedPct > 50);
+
+    // Resource #13: vaektor://algebraic-jewels
+    const ajRes = await client.request('resources/read', { uri: 'vaektor://algebraic-jewels' });
+    assert.ok(ajRes.result.contents[0].text.includes('xeno-algebraic-jewels'));
   } finally {
     const { stderr } = await client.close();
     assert.equal(stderr, '');
@@ -568,7 +603,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   assert.ok(v.stdout.includes('3.12.0') && v.stdout.includes('2025-06-18'));
 
   const h = await execFileAsync(process.execPath, [SERVER_PATH, '--help']);
-  assert.ok(h.stdout.includes('Tools (35)'));
+  assert.ok(h.stdout.includes('Tools (39)'));
 
   const sc = await execFileAsync(process.execPath, [SERVER_PATH, '--selfcheck']);
   assert.equal(JSON.parse(sc.stdout).pass, true);
@@ -579,8 +614,8 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   const doc = await execFileAsync(process.execPath, [SETUP_PATH, '--doctor', '--json']);
   const report = JSON.parse(doc.stdout);
   assert.equal(report.pass, true);
-  assert.equal(report.counts.tools, 35);
-  assert.equal(report.counts.resources, 12);
+  assert.equal(report.counts.tools, 39);
+  assert.equal(report.counts.resources, 13);
   assert.equal(report.counts.prompts, 7);
   assert.equal(report.framing.multiHeaderContentLength, true);
   assert.ok(report.compactJsonSavings.savedPct > 25);

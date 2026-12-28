@@ -2,6 +2,14 @@
 
 ## v3.12.0 (2026-12-26)
 
+### Added (2026-12-28 — Algebraic Jewels & Demo Integration)
+- **`engine/exact-numerics.mjs`** (+ verbatim mirror `docs/engine/exact-numerics.mjs`): zero-dependency Kulisch92 FP64 `BigInt` superaccumulator (`kulischSum`, `kulischDot`, 0 ULP), Ogita-Rump-Oishi compensated `Sum2`/`Dot2`, anti-cancellation `welfordStats`, Freivalds zero-trust verifiers over `F_{2^61-1}` (`matvec`, `matmul`, `conv1d`, `linear_system`), `O(N log N)` Mahler / Fuglede-Kadison circulant FFT log-determinant, and pure-JS FIPS 180-4 SHA-256 compute receipts.
+- **`engine/valuation-filter.mjs`** (+ verbatim mirror `docs/engine/valuation-filter.mjs`): 0-multiplication IEEE-754 monotonic bit-order & dyadic exponent valuation-window RBF/Gaussian pre-filters (mathematically guaranteed 0 false negatives, including `tau = 1` IEEE-754 epsilon boundary) and 64-bit `BITBUCKET` Dual-Bound index with Phase-3 MSD entropy auto-tuner.
+- **Upgraded `engine/se3-mitm.mjs`** (+ verbatim mirror `docs/engine/se3-mitm.mjs`): exact `SO(3)` operator-norm bound (`rotOpDiff = 2 sin(theta/2)`), `greedyClusterPoses` for unsorted pose libraries, zero-alloc flat `Float64Array` `createMitmIndex` with incumbent-primed B&B and entropy auto-tuner fallback, plus optional 0-import `loadSe3MitmWasm` loader.
+- **Upgraded core solvers**: `solveCholesky`, `svdMaxSpectralNorm`, and 1-step compensated iterative refinement in `engine/linalg.mjs`; Cholesky fast-path + optional `verifyReceipt` in `engine/pose-graph.mjs`; compensated centroid/cross-covariance in `engine/registration.mjs` (`1e7` offset robust); compensated symmetric covariance in `engine/manifold-stats.mjs`; `s2EntropyCertificate` & `certifiedNearestPoseAuto` in `engine/s2-search.mjs`.
+- **Interactive lab & Hub integration**: published `docs/se3-mitm-demo.html` (+ `docs/assets/demo-se3-mitm.png`) as a zero-CDN 3-tab browser lab (`SE(3) Z₂ MITM`, `Kulisch92 / Freivalds / Mahler`, `0-Mul Valuation RBF`), expanded `docs/index.html` Showcase to 9 live demos & 21-Site Ecosystem Observatory, and expanded `docs/engine/` mirror parity to `13/13`.
+- **MCP Server (`35 → 39` tools, `12 → 13` resources, `7` prompts)**: enhanced `vaektor_se3_mitm_search`, added `vaektor_exact_numerics`, `vaektor_freivalds_verify`, `vaektor_valuation_rbf_filter`, `vaektor_se3_mitm_benchmark`, and resource `vaektor://algebraic-jewels`; verified `81/81` tests, `509` fuzz cases (`0` failures), and `mcp:doctor` PASS.
+
 ### Fixed & Hardened
 - **`SHA256SUMS` & Gate G4**: regenerated all `release/` checksums (eliminating 15 stale mismatches) and upgraded `release/verify_production_cert.mjs` Gate G4 from `fs.existsSync` to real SHA-256 verification of every listed file.
 - **Packaging & License Hygiene**: removed stale `vaektor-3.11.0.tgz` (contained legacy `UNLICENSED` metadata) and orphan `release/vaektor_zig.wasm`; bumped `release/package.json` to `3.12.0` (`MIT`) and added all headers and verification suites to `"files"`.

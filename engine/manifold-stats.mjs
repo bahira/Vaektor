@@ -2,6 +2,7 @@
 import { exp, log } from '../release/index.mjs';
 import { compose, relative, canonicalQuat } from './se3-ops.mjs';
 import { invertMatrix, matVec } from './linalg.mjs';
+import { compensatedSum } from './exact-numerics.mjs';
 
 function normPose(p) {
   const q = canonicalQuat(p);
@@ -33,12 +34,18 @@ export function frechetMeanSE3(poses, opts = {}) {
   let iter = 0;
   let residual = Infinity;
 
+  const xis = new Array(n);
+  const compBuf = new Float64Array(n);
   for (; iter < maxIters; iter++) {
-    const acc = new Float64Array(6);
     for (let i = 0; i < n; i++) {
-      if (wArr[i] === 0) continue;
-      const xi = log(relative(mean, poses[i]));
-      for (let k = 0; k < 6; k++) acc[k] += wArr[i] * xi[k];
+      xis[i] = wArr[i] === 0 ? null : log(relative(mean, poses[i]));
+    }
+    const acc = new Float64Array(6);
+    for (let k = 0; k < 6; k++) {
+      for (let i = 0; i < n; i++) {
+        compBuf[i] = xis[i] ? wArr[i] * xis[i][k] : 0;
+      }
+      acc[k] = compensatedSum(compBuf);
     }
     residual = Math.hypot(acc[0], acc[1], acc[2], acc[3], acc[4], acc[5]);
     mean = normPose(compose(mean, exp(acc)));
@@ -58,15 +65,17 @@ export function poseCovarianceSE3(poses, meanPose = null, opts = {}) {
   const n = poses.length;
   const denom = opts.population ? n : Math.max(1, n - 1);
   const cov = new Float64Array(36);
-  for (let i = 0; i < n; i++) {
-    const xi = log(relative(mu, poses[i]));
-    for (let r = 0; r < 6; r++) {
-      for (let c = 0; c < 6; c++) {
-        cov[r * 6 + c] += xi[r] * xi[c];
-      }
+  const xis = new Array(n);
+  for (let i = 0; i < n; i++) xis[i] = log(relative(mu, poses[i]));
+  const terms = new Float64Array(n);
+  for (let r = 0; r < 6; r++) {
+    for (let c = r; c < 6; c++) {
+      for (let i = 0; i < n; i++) terms[i] = xis[i][r] * xis[i][c];
+      const v = compensatedSum(terms) / denom;
+      cov[r * 6 + c] = v;
+      cov[c * 6 + r] = v; // enforce exact symmetry
     }
   }
-  for (let k = 0; k < 36; k++) cov[k] /= denom;
   return { mean: mu, covariance: cov };
 }
 

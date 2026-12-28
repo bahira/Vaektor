@@ -3,7 +3,8 @@
 // with anchor node 0 fixed and exact 6x6 SE(3) adjoint + left-Jacobian-inverse updates.
 import { exp, log, jacobianInverse } from '../release/index.mjs';
 import { compose, invert, relative, canonicalQuat } from './se3-ops.mjs';
-import { adjointSE3, matMul, solveLinear, transpose } from './linalg.mjs';
+import { adjointSE3, matMul, solveCholesky, solveLinear, transpose } from './linalg.mjs';
+import { kulischSum, freivaldsVerifyLinearSystem, createComputeReceipt } from './exact-numerics.mjs';
 
 function normPose(p) {
   const q = canonicalQuat(p);
@@ -67,6 +68,7 @@ export function optimizePoseGraph(nodes, edges, opts = {}) {
   const dim = freeNodes.length * 6;
   let lambda = opts.damping ?? 1e-6;
   let curCost = initial.cost;
+  let lastSystem = null;
   let iter = 0;
   let converged = false;
 
@@ -132,11 +134,20 @@ export function optimizePoseGraph(nodes, edges, opts = {}) {
 
     for (let d = 0; d < dim; d++) H[d * dim + d] += lambda;
     let dx;
+    let usedCholesky = false;
     try {
-      dx = solveLinear(H, b, dim);
+      dx = solveCholesky(H, b, dim);
+      usedCholesky = true;
     } catch {
-      lambda *= 10;
-      continue;
+      try {
+        dx = solveLinear(H, b, dim);
+      } catch {
+        lambda *= 10;
+        continue;
+      }
+    }
+    if (opts.verifyReceipt) {
+      lastSystem = { H, dx, b, dim, usedCholesky };
     }
 
     let stepSq = 0;
@@ -162,7 +173,7 @@ export function optimizePoseGraph(nodes, edges, opts = {}) {
   }
 
   const final = edgeCost(poses, edges);
-  return {
+  const result = {
     poses,
     initialCost: initial.cost,
     finalCost: final.cost,
@@ -171,4 +182,39 @@ export function optimizePoseGraph(nodes, edges, opts = {}) {
     iterations: iter,
     converged: converged || final.cost <= tol,
   };
+  if (opts.verifyReceipt) {
+    const edgeCosts = [];
+    for (let k = 0; k < edges.length; k++) {
+      const e = edges[k];
+      const xi = log(relative(e.measurement, relative(poses[e.from], poses[e.to])));
+      const W = edgeWeightMat(e);
+      let c = 0;
+      for (let r = 0; r < 6; r++) {
+        let s = 0;
+        for (let m = 0; m < 6; m++) s += W[r * 6 + m] * xi[m];
+        c += xi[r] * s;
+      }
+      edgeCosts.push(c);
+    }
+    const kulischFinalCost = kulischSum(edgeCosts);
+    const linCheck = lastSystem
+      ? freivaldsVerifyLinearSystem(lastSystem.H, lastSystem.dx, lastSystem.b, lastSystem.dim, {
+          scaleBits: 20,
+          trials: 2,
+          tol: 1e-6,
+        })
+      : { valid: true, maxAbsResidual: 0, freivaldsOk: true };
+    result.receipt = createComputeReceipt('pose_graph_slam', {
+      nodes: n,
+      edges: edges.length,
+      iterations: result.iterations,
+      converged: result.converged,
+      kulischFinalCost,
+      finalMaxError: result.finalMaxError,
+      usedCholesky: lastSystem?.usedCholesky ?? false,
+      linearSystemValid: linCheck.valid,
+      linearMaxResidual: linCheck.maxAbsResidual,
+    });
+  }
+  return result;
 }

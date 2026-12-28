@@ -619,15 +619,15 @@ footer a:hover { color: var(--accent); }
       <a href="#specs">05 SPECS</a>
     </nav>
     <div class="top-right">
-      <button id="ecoBtn" class="top-btn" type="button" aria-expanded="false">ECOSYSTEM (20)</button>
+      <button id="ecoBtn" class="top-btn" type="button" aria-expanded="false">ECOSYSTEM (21)</button>
       <button id="themeToggle" class="top-btn" type="button">PAPER</button>
     </div>
   </header>
 
-  <!-- 20-SITE ECOSYSTEM DRAWER -->
-  <aside id="ecoDrawer" class="eco-drawer" aria-label="XENO 20-Site Ecosystem">
+  <!-- 21-SITE ECOSYSTEM DRAWER -->
+  <aside id="ecoDrawer" class="eco-drawer" aria-label="XENO 21-Site Ecosystem">
     <div class="eco-head">
-      <span>XENO 20-SITE SILICON OBSERVATORY</span>
+      <span>XENO 21-SITE SILICON OBSERVATORY</span>
       <button id="ecoClose" class="top-btn" type="button">CLOSE [ESC]</button>
     </div>
     <div class="eco-grid">
@@ -651,6 +651,7 @@ footer a:hover { color: var(--accent); }
       <a class="eco-item" href="https://bahira.github.io/xeno-arch/"><span>xeno-arch</span><span>ARCH</span></a>
       <a class="eco-item" href="https://bahira.github.io/xeno-olap-wasm/"><span>xeno-olap-wasm</span><span>OLAP</span></a>
       <a class="eco-item" href="https://bahira.github.io/xpv4-quantum-d128/"><span>xpv4-quantum-d128</span><span>ISING</span></a>
+      <a class="eco-item" href="https://bahira.github.io/xeno-algebraic-jewels/"><span>xeno-algebraic-jewels</span><span>EXACT</span></a>
     </div>
   </aside>
 
@@ -679,6 +680,8 @@ footer a:hover { color: var(--accent); }
             <a class="act-btn" href="goku-vs-biomech.html">Goku vs Bio-Mech ↗</a>
             <a class="act-btn" href="naruto-vs-goku.html">Naruto vs Goku ↗</a>
             <a class="act-btn" href="goku-ss4.html">Goku SS4 3D ↗</a>
+            <a class="act-btn" href="vaektor-engine-lab.html">Engine Lab ↗</a>
+            <a class="act-btn" href="se3-mitm-demo.html">SE(3) MITM &amp; Jewels ↗</a>
             <a class="act-btn" href="https://github.com/bahira/Vaektor">GitHub ↗</a>
           </div>
         </div>
@@ -847,13 +850,13 @@ footer a:hover { color: var(--accent); }
       </div>
     </section>
 
-    <!-- ACT V: FLAGSHIP 3D SHOWCASE (8 LIVE DEMOS) -->
+    <!-- ACT V: FLAGSHIP 3D SHOWCASE (9 LIVE DEMOS) -->
     <section id="showcase" class="section">
       <div class="sec-meta">
-        <span>04 · Flagship Engine Demos (8 Live)</span>
-        <span class="right">4× Zero-Three.js Photoreal PBR/HDR/SSS + 4× Three.js r170 · Mobile-First</span>
+        <span>04 · Flagship Engine Demos (9 Live)</span>
+        <span class="right">4× Zero-Three.js Photoreal PBR/HDR/SSS + 4× Three.js r170 + Exact Algebra Lab</span>
       </div>
-      <h2 class="sec-title">Eight Real-Time Engines.<br>One 11 KB WASM Core.</h2>
+      <h2 class="sec-title">Nine Real-Time Engines.<br>One 11 KB WASM Core.</h2>
       <p class="sec-lead">
         Four zero-dependency Raw WebGL2 demos powered by <code>vaektor-gl2.mjs</code> (<strong>Volumetric Fog, half-res SSAO, Bokeh DoF, ACES Color Grading, Subsurface Scattering (SSS), GPU DQS Skeletal Rig, PBR Textures, Instanced Particles, Hitboxes, XPBD Cloth, Cook-Torrance GGX PBR, 4× MSAA HDR Bloom</strong>) alongside four Three.js r170 showcases including <strong>Secret of Levier-IA · Grand World Edition</strong> (<strong>Playable Lv.50 Prologue</strong>, <strong>7 climates</strong>, <strong>Evolving Signature Weapons</strong>, <strong>3 Summons</strong>, <strong>12 quests</strong>, <strong>persistent chests</strong>, <strong>tiled PBR Catacombs</strong>, <strong>5 orchestral OSTs</strong>) and <strong>28 neural JP voices (6 Goku + 4 Naruto + 18 Levier-IA)</strong>.
       </p>
@@ -970,6 +973,20 @@ footer a:hover { color: var(--accent); }
             <span class="act-btn">Launch ↗</span>
           </div>
         </a>
+
+        <a class="showcase-frame featured" href="se3-mitm-demo.html">
+          <div class="showcase-media">
+            <img src="assets/demo-se3-mitm.png" alt="SE(3) Meet-in-the-Middle pose-library search and xeno-algebraic-jewels exact numerics lab">
+            <span class="showcase-tag raw">ALGEBRAIC JEWELS · MITM · KULISCH92 · FREIVALDS F61</span>
+          </div>
+          <div class="showcase-bar">
+            <div>
+              <div class="showcase-title">SE(3) MITM &amp; Algebraic Jewels Lab</div>
+              <div class="showcase-meta">256²/512² greedy SE(3) Z₂ MITM (q ~ −q) · Kulisch92 0 ULP · Freivalds F<sub>2^61−1</sub> · Mahler (2−U) FFT · 0-mul IEEE-754 RBF filter (0 FN)</div>
+            </div>
+            <span class="act-btn primary">Launch ↗</span>
+          </div>
+        </a>
       </div>
     </section>
 
@@ -1021,14 +1038,14 @@ footer a:hover { color: var(--accent); }
         <div class="ledger-row">
           <span class="ledger-idx">07</span>
           <span class="ledger-name">Native Engine Subsystems &amp; MCP <code>2025-06-18</code></span>
-          <span class="ledger-desc">Unified <code>engine/index.mjs</code> (Top 10 + <code>10/10</code> browser-verbatim <code>docs/engine/*.mjs</code> incl. <code>camera-director</code>, <code>world-graph</code>, <code>rpg-systems</code>, <code>scene-blueprint</code> + standalone <code>vaektor-glb.mjs</code>) &amp; zero-dep stdio MCP server.</span>
-          <span class="ledger-stat">34 TOOLS · 12 RES · 509 FUZZ</span>
+          <span class="ledger-desc">Unified <code>engine/index.mjs</code> (Top 10 + <code>13/13</code> browser-verbatim <code>docs/engine/*.mjs</code> incl. <code>exact-numerics</code>, <code>valuation-filter</code>, <code>se3-mitm</code>, <code>camera-director</code>, <code>world-graph</code>, <code>rpg-systems</code>, <code>scene-blueprint</code> + standalone <code>vaektor-glb.mjs</code>) &amp; zero-dep stdio MCP server.</span>
+          <span class="ledger-stat">39 TOOLS · 13 RES · 509 FUZZ</span>
         </div>
         <div class="ledger-row">
           <span class="ledger-idx">08</span>
           <span class="ledger-name">Depth PostFX, SSS, Levier-IA RPG &amp; Audio</span>
           <span class="ledger-desc">Volumetric fog, SSAO, bokeh DoF, SSS &amp; ACES color grading in <code>vaektor-gl2.mjs</code>; <strong>Secret of Levier-IA · Grand World</strong> (7 climates, evolving weapons, 3 Summons, persistent chests, tiled PBR Catacombs, Lv.50 Prologue); SSS anime cel in <code>goku-ss4-mesh.mjs</code> &amp; <code>naruto-vs-goku</code>; 28 neural JP voices + 6 OSTs.</span>
-          <span class="ledger-stat">66/66 PASS · 9/9 DEMOS</span>
+          <span class="ledger-stat">81/81 PASS · 10/10 PAGES</span>
         </div>
       </div>
 
@@ -1051,11 +1068,11 @@ const J = jacobian(xi);         // 6x6 row-major Float64Array(36)
 const Ji = jacobianInverse(xi); // throws RangeError at 2*pi*k</code></pre>
           </div>
           <div class="code-pane" data-cpane="mcp">
-            <pre><code># Zero-dep MCP 2025-06-18 (34 tools, 12 resources, 7 prompts)
+            <pre><code># Zero-dep MCP 2025-06-18 (39 tools, 13 resources, 7 prompts)
 npm run mcp &amp;&amp; npm run mcp:doctor
 npm run cert:fuzz  # 509 cases, 0 failures (~42 ms)
 
-import { evalCutsceneDirector, validateWorldGraph, resolveTacticalStrike, generateSceneBlueprint } from './engine/index.mjs';</code></pre>
+import { kulischDot, valuationRbfPrefilterF32, createMitmIndex, evalCutsceneDirector } from './engine/index.mjs';</code></pre>
           </div>
           <div class="code-pane" data-cpane="c99">
             <pre><code>#include "vaektor.h"
@@ -1121,7 +1138,7 @@ cc -std=c99 -O3 -Wall -Wextra -I../xeno-lang/runtime \
       <a href="https://github.com/bahira/Vaektor/blob/main/docs/DGX_SPARK_AGENT_BOOK.md">DGX Spark Book</a>
       <a href="https://github.com/bahira/Vaektor/blob/main/docs/CAVEATS_AND_ROADMAP.md">Caveats &amp; Top 25</a>
       <a href="https://github.com/bahira/Vaektor/blob/main/CHANGELOG.md">Changelog</a>
-      <a href="https://bahira.github.io/">20-Site Hub</a>
+      <a href="https://bahira.github.io/">21-Site Hub</a>
     </div>
   </footer>
 

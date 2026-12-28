@@ -2,6 +2,7 @@
 import { exp } from '../release/index.mjs';
 import { compose, transformPoint, canonicalQuat } from './se3-ops.mjs';
 import { eigenSym3, solveLinear } from './linalg.mjs';
+import { compensatedSum, compensatedDot } from './exact-numerics.mjs';
 
 function det3(M) {
   return (
@@ -31,31 +32,35 @@ function rot3ToQuat(R) {
 }
 
 // Closed-form Horn's quaternion Kabsch solver (zero SVD dependency, exact proper SO(3)).
+// Uses compensated summation to prevent catastrophic cancellation on large-offset point clouds.
 function hornInitPose(src, dst, weights) {
   const n = src.length;
-  let wSum = 0;
-  let cx = 0, cy = 0, cz = 0, dx = 0, dy = 0, dz = 0;
+  const wSum = compensatedSum(weights);
+  const wSrcX = new Float64Array(n), wSrcY = new Float64Array(n), wSrcZ = new Float64Array(n);
+  const wDstX = new Float64Array(n), wDstY = new Float64Array(n), wDstZ = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const w = weights[i];
-    wSum += w;
-    cx += w * src[i][0]; cy += w * src[i][1]; cz += w * src[i][2];
-    dx += w * dst[i][0]; dy += w * dst[i][1]; dz += w * dst[i][2];
+    wSrcX[i] = w * src[i][0]; wSrcY[i] = w * src[i][1]; wSrcZ[i] = w * src[i][2];
+    wDstX[i] = w * dst[i][0]; wDstY[i] = w * dst[i][1]; wDstZ[i] = w * dst[i][2];
   }
-  cx /= wSum; cy /= wSum; cz /= wSum;
-  dx /= wSum; dy /= wSum; dz /= wSum;
+  const cx = compensatedSum(wSrcX) / wSum;
+  const cy = compensatedSum(wSrcY) / wSum;
+  const cz = compensatedSum(wSrcZ) / wSum;
+  const dx = compensatedSum(wDstX) / wSum;
+  const dy = compensatedSum(wDstY) / wSum;
+  const dz = compensatedSum(wDstZ) / wSum;
 
-  // Cross-covariance H = sum w * (p - cp) * (q - dq)^T
-  let sxx = 0, sxy = 0, sxz = 0;
-  let syx = 0, syy = 0, syz = 0;
-  let szx = 0, szy = 0, szz = 0;
+  // Cross-covariance H = sum w * (p - cp) * (q - dq)^T with compensated dot products
+  const pxc = new Float64Array(n), pyc = new Float64Array(n), pzc = new Float64Array(n);
+  const wqx = new Float64Array(n), wqy = new Float64Array(n), wqz = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const w = weights[i];
-    const px = src[i][0] - cx, py = src[i][1] - cy, pz = src[i][2] - cz;
-    const qx = dst[i][0] - dx, qy = dst[i][1] - dy, qz = dst[i][2] - dz;
-    sxx += w * px * qx; sxy += w * px * qy; sxz += w * px * qz;
-    syx += w * py * qx; syy += w * py * qy; syz += w * py * qz;
-    szx += w * pz * qx; szy += w * pz * qy; szz += w * pz * qz;
+    pxc[i] = src[i][0] - cx; pyc[i] = src[i][1] - cy; pzc[i] = src[i][2] - cz;
+    wqx[i] = w * (dst[i][0] - dx); wqy[i] = w * (dst[i][1] - dy); wqz[i] = w * (dst[i][2] - dz);
   }
+  const sxx = compensatedDot(pxc, wqx), sxy = compensatedDot(pxc, wqy), sxz = compensatedDot(pxc, wqz);
+  const syx = compensatedDot(pyc, wqx), syy = compensatedDot(pyc, wqy), syz = compensatedDot(pyc, wqz);
+  const szx = compensatedDot(pzc, wqx), szy = compensatedDot(pzc, wqy), szz = compensatedDot(pzc, wqz);
 
   // Horn's 4x4 symmetric matrix N — solved via 16-iter cyclic Jacobi for exact max eigenvector
   const N = Float64Array.of(

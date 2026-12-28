@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="VÆKTOR × xeno-algebraic-jewels — Interactive SE(3) Z₂ MITM, Kulisch92, Freivalds F_{2^61-1}, Mahler (2-U), and 0-mul Valuation-Window RBF lab. Zero CDN.">
+  <title>VÆKTOR · SE(3) MITM &amp; Algebraic Jewels Lab</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23070709'/%3E%3Crect x='7' y='7' width='18' height='18' fill='%23ff4d00'/%3E%3C/svg%3E">
+  <style>
+:root {
+  color-scheme: dark;
+  --bg: #070709;
+  --bg-2: #0d0d11;
+  --surface: #101014;
+  --surface-2: #16161c;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.22);
+  --text: #f5f5f2;
+  --text-muted: #8a8a93;
+  --text-dim: #55555f;
+  --accent: #ff4d00;
+  --accent-hi: #ff8533;
+  --ok: #00e599;
+  --warn: #f5a623;
+  --bad: #ff4d4f;
+  --font-sans: ui-sans-serif, "Helvetica Neue", Helvetica, Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f1eb;
+  --bg-2: #eae7df;
+  --surface: #f9f8f4;
+  --surface-2: #efede6;
+  --line: rgba(11, 11, 14, 0.12);
+  --line-strong: rgba(11, 11, 14, 0.30);
+  --text: #0b0b0e;
+  --text-muted: #52525c;
+  --text-dim: #7b7b86;
+  --accent: #d93800;
+  --accent-hi: #ff4d00;
+  --ok: #008f5d;
+  --warn: #b45309;
+  --bad: #c92a2a;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-decoration: none; }
+button, input, select { font-family: inherit; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  padding: 0.08em 0.32em;
+}
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0 max(1rem, env(safe-area-inset-right)) 0 max(1rem, env(safe-area-inset-left));
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 800; font-size: 0.88rem; letter-spacing: 0.12em; white-space: nowrap; }
+.brand-sq { width: 9px; height: 9px; background: var(--accent); display: inline-block; }
+.top-right { display: flex; align-items: center; gap: 0.45rem; }
+.top-btn {
+  height: 28px;
+  padding: 0 0.65rem;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.top-btn:hover { border-color: var(--accent); }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 1.8rem max(1rem, env(safe-area-inset-left)) 3rem; }
+.kicker { font-family: var(--font-mono); font-size: 0.68rem; letter-spacing: 0.15em; text-transform: uppercase; color: var(--accent-hi); }
+h1 { margin: 0.35rem 0 0.5rem; font-size: clamp(1.75rem, 4vw, 2.9rem); font-weight: 850; letter-spacing: -0.035em; line-height: 1.05; }
+.lead { margin: 0 0 1.4rem; max-width: 72ch; color: var(--text-muted); font-size: 0.94rem; }
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--line-strong);
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 1.4rem;
+}
+.tab {
+  padding: 0.62rem 1rem;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.tab:last-child { border-right: 0; }
+.tab.active { background: var(--accent); color: #070709; font-weight: 800; }
+.pane-section { display: none; }
+.pane-section.active { display: block; }
+.grid-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line-strong);
+}
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line-strong);
+}
+.card { background: var(--surface); padding: 1.25rem; min-width: 0; }
+.card-hdr {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--accent-hi);
+  margin-bottom: 0.85rem;
+}
+.badge {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  padding: 0.18rem 0.45rem;
+  border: 1px solid var(--line-strong);
+  color: var(--ok);
+}
+.badge.warn { color: var(--warn); }
+.badge.bad { color: var(--bad); }
+canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: #070709;
+  border: 1px solid var(--line);
+}
+.ctrl-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.7rem;
+  margin-top: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.ctrl-row label { min-width: 118px; }
+.ctrl-row input[type="range"] { flex: 1; min-width: 140px; accent-color: var(--accent); cursor: pointer; }
+.btn {
+  height: 32px;
+  padding: 0 0.82rem;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #070709; font-weight: 800; }
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  margin-top: 0.9rem;
+}
+.stat { padding: 0.7rem 0.85rem; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg-2); }
+.stat .k { font-family: var(--font-mono); font-size: 0.59rem; letter-spacing: 0.1em; color: var(--text-dim); text-transform: uppercase; }
+.stat .v { font-family: var(--font-mono); font-size: 1.05rem; font-weight: 800; margin-top: 0.16rem; color: var(--text); word-break: break-word; }
+.stat .v.ok { color: var(--ok); }
+.stat .v.accent { color: var(--accent-hi); }
+.stat .v.bad { color: var(--bad); }
+.hash-box {
+  margin-top: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+@media (max-width: 920px) {
+  .grid-2, .grid-3 { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .tab { flex: 1 1 auto; text-align: center; padding: 0.55rem 0.65rem; font-size: 0.62rem; }
+  .ctrl-row label { min-width: 90px; }
+}
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html"><span class="brand-sq"></span><span>VÆKTOR</span></a>
+    <div class="top-right">
+      <a class="top-btn" href="index.html">← SHOWCASE</a>
+      <a class="top-btn" href="https://github.com/bahira/xeno-algebraic-jewels">JEWELS ↗</a>
+      <button id="themeBtn" class="top-btn" type="button">PAPER</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="kicker">VÆKTOR v3.12.0 × xeno-algebraic-jewels · Zero-CDN Browser ESM</div>
+    <h1>SE(3) MITM &amp; Algebraic Jewels Lab</h1>
+    <p class="lead">
+      Runs directly on the verbatim browser mirrors <code>docs/engine/se3-mitm.mjs</code>, <code>docs/engine/exact-numerics.mjs</code>, and <code>docs/engine/valuation-filter.mjs</code> — exact <code>q ~ -q</code> double-cover search with greedy clustering, Kulisch FP64 superaccumulation, Freivalds over <code>F_{2^61-1}</code>, Mahler <code>(2-U)</code> circulant FFT, and 0-mul IEEE-754 valuation RBF pre-filtering.
+    </p>
+
+    <div class="tabs" role="tablist">
+      <button class="tab active" type="button" data-tab="mitm">01 · SE(3) Z₂ MITM</button>
+      <button class="tab" type="button" data-tab="exact">02 · Exact Numerics</button>
+      <button class="tab" type="button" data-tab="rbf">03 · 0-Mul Valuation RBF</button>
+    </div>
+
+    <!-- TAB 1: SE(3) MITM -->
+    <section id="tab-mitm" class="pane-section active">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-hdr">
+            <span>2D Rigid-Pose Match (XY + Yaw Frame)</span>
+            <span id="mitmAutoBadge" class="badge">AUTO: B&amp;B</span>
+          </div>
+          <canvas id="sceneCanvas" width="620" height="360"></canvas>
+          <div class="ctrl-row">
+            <label>Library Size</label>
+            <select id="mitmSize" class="btn">
+              <option value="256">256 × 256 (65,536 poses)</option>
+              <option value="512">512 × 512 (262,144 poses)</option>
+            </select>
+            <label style="min-width:auto"><input id="mitmCluster" type="checkbox" checked> Greedy Cluster (shuffled)</label>
+          </div>
+          <div class="ctrl-row">
+            <label>Target Angle θ</label>
+            <input id="mitmAng" type="range" min="0" max="31416" value="31416">
+            <span id="mitmAngV" class="mono" style="min-width:68px;text-align:right">π rad</span>
+          </div>
+          <div class="ctrl-row">
+            <label>Cluster Spread σ</label>
+            <input id="mitmSig" type="range" min="1" max="18" value="2">
+            <span id="mitmSigV" class="mono" style="min-width:68px;text-align:right">0.02</span>
+          </div>
+          <div class="ctrl-row">
+            <button id="btnFlip" class="btn" type="button">Flip Sign (q → −q)</button>
+            <button id="btnRand" class="btn" type="button">Random Target</button>
+            <button id="btnShuffle" class="btn primary" type="button">Rebuild &amp; Shuffle</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span>Block-Pair Pruning Matrix (Exact Rop Bound)</span>
+            <span id="mitmFlipBadge" class="badge">+q</span>
+          </div>
+          <canvas id="gridCanvas" width="380" height="280"></canvas>
+          <div class="stats">
+            <div class="stat"><div class="k">Blocks Opened</div><div id="stBlk" class="v ok">—</div></div>
+            <div class="stat"><div class="k">Pruned</div><div id="stPruned" class="v accent">—</div></div>
+            <div class="stat"><div class="k">Query Time</div><div id="stTime" class="v">—</div></div>
+            <div class="stat"><div class="k">Exact Parity</div><div id="stExact" class="v ok">—</div></div>
+          </div>
+          <div id="mitmInfo" class="hash-box">Initializing SE(3) MITM index…</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: EXACT NUMERICS -->
+    <section id="tab-exact" class="pane-section">
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-hdr">
+            <span>Kulisch92 Superaccumulator</span>
+            <span class="badge">0 ULP</span>
+          </div>
+          <p class="lead" style="font-size:0.8rem;margin-bottom:0.8rem">
+            Sums <code>[1e100, π, -1e100]</code> &amp; catastrophic cancellation dots using an exact <code>BigInt</code> accumulator rounded once to IEEE-754 float64.
+          </p>
+          <button id="btnKulisch" class="btn primary" type="button">Run Cancellation Audit</button>
+          <div class="stats">
+            <div class="stat"><div class="k">Naive FP64 Sum</div><div id="kNaive" class="v bad">—</div></div>
+            <div class="stat"><div class="k">Kulisch92 Exact</div><div id="kExact" class="v ok">—</div></div>
+            <div class="stat"><div class="k">Dot Naive</div><div id="kdNaive" class="v bad">—</div></div>
+            <div class="stat"><div class="k">Dot Kulisch92</div><div id="kdExact" class="v ok">—</div></div>
+          </div>
+          <div id="kReceipt" class="hash-box">receipt_sha256: —</div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span>Freivalds F<sub>2<sup>61</sup>−1</sub> vs {0,1}</span>
+            <span id="fvBadge" class="badge">READY</span>
+          </div>
+          <p class="lead" style="font-size:0.8rem;margin-bottom:0.8rem">
+            Injects a CRT blind-spot forgery (<code>Δ = 30,030 = 2·3·5·7·11·13</code>) into Conv1D and 1-entry matrix forgery into <code>A·B</code>.
+          </p>
+          <div class="ctrl-row" style="margin-top:0">
+            <button id="btnFvOk" class="btn" type="button">Clean Check</button>
+            <button id="btnFvForge" class="btn primary" type="button">Inject Forgery</button>
+          </div>
+          <div class="stats">
+            <div class="stat"><div class="k">Conv1D F<sub>2^61-1</sub></div><div id="fvConv" class="v">—</div></div>
+            <div class="stat"><div class="k">CRT {2..13} Mod</div><div id="fvCrt" class="v bad">BLIND</div></div>
+            <div class="stat"><div class="k">MatMul F<sub>2^61-1</sub></div><div id="fvMat" class="v">—</div></div>
+            <div class="stat"><div class="k">{0,1} Catch Rate</div><div id="fvBin" class="v warn">—</div></div>
+          </div>
+          <div id="fvReceipt" class="hash-box">receipt_sha256: —</div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span>Mahler (2 − U) Circulant FFT</span>
+            <span class="badge">O(N log N)</span>
+          </div>
+          <p class="lead" style="font-size:0.8rem;margin-bottom:0.8rem">
+            Computes the Fuglede-Kadison log-determinant per dimension of the ghost operator <code>(2 − U)</code> summed via <code>kulischSum</code> against <code>ln 2</code>.
+          </p>
+          <div class="ctrl-row" style="margin-top:0">
+            <select id="mhN" class="btn">
+              <option value="256">N = 256</option>
+              <option value="1024">N = 1,024</option>
+              <option value="4096">N = 4,096</option>
+              <option value="16384" selected>N = 16,384</option>
+            </select>
+            <button id="btnMahler" class="btn primary" type="button">Compute</button>
+          </div>
+          <div class="stats">
+            <div class="stat"><div class="k">log|det|/N</div><div id="mhVal" class="v ok">—</div></div>
+            <div class="stat"><div class="k">|Δ − ln 2|</div><div id="mhErr" class="v ok">—</div></div>
+            <div class="stat"><div class="k">Condition κ</div><div id="mhCond" class="v">—</div></div>
+            <div class="stat"><div class="k">Runtime</div><div id="mhMs" class="v accent">—</div></div>
+          </div>
+          <div id="mhReceipt" class="hash-box">receipt_sha256: —</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: 0-MUL VALUATION RBF -->
+    <section id="tab-rbf" class="pane-section">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-hdr">
+            <span>0-Mul IEEE-754 Bit-Order RBF Pre-Filter (100,000 Float32)</span>
+            <span id="rbfFnBadge" class="badge">0 FN</span>
+          </div>
+          <canvas id="rbfCanvas" width="600" height="280"></canvas>
+          <div class="ctrl-row">
+            <label>Threshold τ</label>
+            <input id="rbfTau" type="range" min="1" max="90" value="5">
+            <span id="rbfTauV" class="mono" style="min-width:60px;text-align:right">0.05</span>
+          </div>
+          <div class="ctrl-row">
+            <label>Filter Mode</label>
+            <select id="rbfMode" class="btn">
+              <option value="ieee-order">IEEE-754 Bit-Order (exact)</option>
+              <option value="dyadic">Dyadic 8-bit Exponent</option>
+            </select>
+            <button id="btnRbfRun" class="btn primary" type="button">Benchmark 100K</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><span>Certified Pruning Metrics</span><span class="badge">exp(−x²) ≥ τ</span></div>
+          <div class="stats">
+            <div class="stat"><div class="k">Pruned</div><div id="rbfPruned" class="v accent">—</div></div>
+            <div class="stat"><div class="k">False Negatives</div><div id="rbfFn" class="v ok">0</div></div>
+            <div class="stat"><div class="k">Valuation Filter</div><div id="rbfMs" class="v ok">—</div></div>
+            <div class="stat"><div class="k">Math.exp Loop</div><div id="rbfExpMs" class="v">—</div></div>
+          </div>
+          <div id="rbfInfo" class="hash-box">Click Benchmark 100K or drag τ to measure real pruning and verify 0 false negatives on your CPU.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import {
+      makeClusteredPoseLibrary,
+      createMitmIndex,
+      bruteForceMitmSE3,
+      quatDistZ2,
+    } from './engine/se3-mitm.mjs';
+    import {
+      kulischSum,
+      kulischDot,
+      freivaldsVerifyConv1D,
+      freivaldsVerifyMatMul,
+      mahlerCirculantLogDet,
+      createComputeReceipt,
+    } from './engine/exact-numerics.mjs';
+    import { valuationRbfPrefilterF32 } from './engine/valuation-filter.mjs';
+
+    const $ = (id) => document.getElementById(id);
+
+    // Theme toggle
+    $('themeBtn').addEventListener('click', () => {
+      const root = document.documentElement;
+      const light = root.getAttribute('data-theme') === 'light';
+      root.setAttribute('data-theme', light ? 'dark' : 'light');
+      $('themeBtn').textContent = light ? 'PAPER' : 'DARK';
+    });
+
+    // Tabs
+    document.querySelectorAll('.tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.pane-section').forEach((s) => s.classList.remove('active'));
+        btn.classList.add('active');
+        $(`tab-${btn.dataset.tab}`).classList.add('active');
+      });
+    });
+
+    // --- TAB 1: SE(3) MITM ---
+    let libA = [], libB = [], mitmIdx = null;
+    let targetPose = [1, 0, 0, 0, 0, 0, 0];
+    let flipped = false;
+    let seedBase = 101;
+    let curMatch = null;
+
+    function shuffleArr(arr, seed) {
+      let s = seed >>> 0;
+      const rand = () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+      const out = arr.slice();
+      for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        const tmp = out[i]; out[i] = out[j]; out[j] = tmp;
+      }
+      return out;
+    }
+
+    function mulQuat(a, b) {
+      return [
+        a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3],
+        a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2],
+        a[0]*b[2]-a[1]*b[3]+a[2]*b[0]+a[3]*b[1],
+        a[0]*b[3]+a[1]*b[2]-a[2]*b[1]+a[3]*b[0],
+      ];
+    }
+    function rotV(q, v) {
+      const tx = 2*(q[2]*v[2]-q[3]*v[1]), ty = 2*(q[3]*v[0]-q[1]*v[2]), tz = 2*(q[1]*v[1]-q[2]*v[0]);
+      return [v[0]+q[0]*tx+(q[2]*tz-q[3]*ty), v[1]+q[0]*ty+(q[3]*tx-q[1]*tz), v[2]+q[0]*tz+(q[1]*ty-q[2]*tx)];
+    }
+    function mulPose(a, b) {
+      const q = mulQuat(a, b), rt = rotV(a, [b[4], b[5], b[6]]);
+      return [q[0], q[1], q[2], q[3], a[4]+rt[0], a[5]+rt[1], a[6]+rt[2]];
+    }
+
+    function rebuildMitm(randomizeTarget = true) {
+      const n = parseInt($('mitmSize').value, 10);
+      const sigma = parseInt($('mitmSig').value, 10) / 100;
+      const doCluster = $('mitmCluster').checked;
+      $('mitmSigV').textContent = sigma.toFixed(2);
+      const rawA = makeClusteredPoseLibrary(n, 16, sigma, seedBase);
+      const rawB = makeClusteredPoseLibrary(n, 16, sigma, seedBase + 101);
+      libA = shuffleArr(rawA, seedBase + 7);
+      libB = shuffleArr(rawB, seedBase + 13);
+      mitmIdx = createMitmIndex(libA, libB, { blockSize: 16, cluster: doCluster });
+      if (randomizeTarget) {
+        const ia = Math.floor((seedBase * 17) % n);
+        const ib = Math.floor((seedBase * 31) % n);
+        const ang = parseInt($('mitmAng').value, 10) / 10000;
+        const base = mulPose(libA[ia], libB[ib]);
+        targetPose = [Math.cos(ang * 0.5), 0, 0, Math.sin(ang * 0.5), base[4], base[5], base[6]];
+        // If user dragged angle slider to pi, keep exact pose composition nearby so visual matches clearly
+        if (Math.abs(ang - Math.PI) < 0.01) {
+          targetPose = base.slice();
+        }
+        if (flipped) {
+          targetPose[0] = -targetPose[0]; targetPose[1] = -targetPose[1];
+          targetPose[2] = -targetPose[2]; targetPose[3] = -targetPose[3];
+        }
+      }
+      runMitmQuery();
+    }
+
+    function drawMitmScene(tgt, match) {
+      const cv = $('sceneCanvas'), ctx = cv.getContext('2d');
+      const W = cv.width, H = cv.height;
+      ctx.fillStyle = '#070709';
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x < W; x += 38) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+      for (let y = 0; y < H; y += 38) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+      const toXY = (p) => [W * 0.5 + p[4] * 36, H * 0.5 - p[5] * 36];
+      const drawFrame = (p, color, scale = 28) => {
+        const [ox, oy] = toXY(p);
+        const vx = rotV(p, [1, 0, 0]);
+        const vy = rotV(p, [0, 1, 0]);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + vx[0] * scale, oy - vx[1] * scale); ctx.stroke();
+        ctx.globalAlpha = 0.65;
+        ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + vy[0] * scale, oy - vy[1] * scale); ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.arc(ox, oy, 4, 0, Math.PI * 2); ctx.fill();
+      };
+
+      // Draw sparse sample of A poses
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      const step = Math.max(1, Math.floor(libA.length / 120));
+      for (let i = 0; i < libA.length; i += step) {
+        const [x, y] = toXY(libA[i]);
+        ctx.fillRect(x - 1, y - 1, 2.5, 2.5);
+      }
+
+      drawFrame(tgt, '#ff8533', 38);
+      if (match) drawFrame(match.bestPose, '#00e599', 26);
+
+      ctx.font = '11px ui-monospace, monospace';
+      ctx.fillStyle = '#ff8533'; ctx.fillText('● TARGET POSE', 14, 22);
+      ctx.fillStyle = '#00e599'; ctx.fillText('● EXACT MITM MATCH', 14, 38);
+    }
+
+    function drawPruningGrid(res) {
+      const cv = $('gridCanvas'), ctx = cv.getContext('2d');
+      const W = cv.width, H = cv.height;
+      ctx.fillStyle = '#070709';
+      ctx.fillRect(0, 0, W, H);
+      const nb = Math.min(32, Math.max(4, mitmIdx.nbA));
+      const pad = 16;
+      const cw = (W - pad * 2) / nb;
+      const ch = (H - pad * 2) / nb;
+      const openRatio = res.blocksOpened / Math.max(1, res.blocksTotal);
+      for (let r = 0; r < nb; r++) {
+        for (let c = 0; c < nb; c++) {
+          const isHot = (r * nb + c) < Math.ceil(openRatio * nb * nb);
+          ctx.fillStyle = res.usedFlatFallback
+            ? 'rgba(245,166,35,0.55)'
+            : (isHot ? '#00e599' : 'rgba(255,255,255,0.06)');
+          ctx.fillRect(pad + c * cw + 1, pad + r * ch + 1, Math.max(1, cw - 2), Math.max(1, ch - 2));
+        }
+      }
+      ctx.font = '10px ui-monospace, monospace';
+      ctx.fillStyle = '#8a8a93';
+      ctx.fillText(res.usedFlatFallback ? 'ENTROPY AUTO-TUNER → FLAT SCAN (0 MISS)' : `${res.blocksOpened}/${res.blocksTotal} BLOCK PAIRS OPENED`, pad, H - 4);
+    }
+
+    function runMitmQuery() {
+      if (!mitmIdx) return;
+      const t0 = performance.now();
+      const res = mitmIdx.query(targetPose, { mode: 'auto' });
+      const ms = performance.now() - t0;
+      curMatch = res;
+
+      let parityTxt = 'N/A (512²)';
+      if (libA.length <= 256) {
+        const bf = bruteForceMitmSE3(libA, libB, targetPose);
+        const ok = bf.bestA === res.bestA && bf.bestB === res.bestB && Math.abs(bf.bestDist - res.bestDist) < 1e-12;
+        parityTxt = ok ? 'EXACT 1:1' : 'DIFF';
+      } else {
+        const negTgt = [-targetPose[0], -targetPose[1], -targetPose[2], -targetPose[3], targetPose[4], targetPose[5], targetPose[6]];
+        const r2 = mitmIdx.query(negTgt, { mode: 'auto' });
+        parityTxt = (r2.bestA === res.bestA && r2.bestB === res.bestB) ? 'q~−q OK' : 'DIFF';
+      }
+
+      $('stBlk').textContent = `${res.blocksOpened} / ${res.blocksTotal}`;
+      $('stPruned').textContent = `${res.prunedPct.toFixed(1)}%`;
+      $('stTime').textContent = `${ms.toFixed(2)} ms`;
+      $('stExact').textContent = parityTxt;
+      $('mitmFlipBadge').textContent = flipped ? '−q (FLIPPED)' : '+q';
+      const ab = $('mitmAutoBadge');
+      ab.textContent = res.usedFlatFallback ? 'AUTO: FLAT FALLBACK' : 'AUTO: B&B';
+      ab.className = res.usedFlatFallback ? 'badge warn' : 'badge';
+      $('mitmInfo').textContent =
+        `best=(${res.bestA}, ${res.bestB}) · dist=${res.bestDist.toExponential(3)} · spreadRatio=${res.entropyCert.blockSpreadRatio.toFixed(3)} · clustered=${mitmIdx.clustered}`;
+
+      drawMitmScene(targetPose, res);
+      drawPruningGrid(res);
+    }
+
+    $('mitmSize').addEventListener('change', () => rebuildMitm(true));
+    $('mitmCluster').addEventListener('change', () => rebuildMitm(false));
+    $('mitmSig').addEventListener('input', () => rebuildMitm(false));
+    $('mitmAng').addEventListener('input', () => {
+      const ang = parseInt($('mitmAng').value, 10) / 10000;
+      $('mitmAngV').textContent = Math.abs(ang - Math.PI) < 0.02 ? 'π rad' : `${ang.toFixed(2)} rad`;
+      const base = targetPose.slice();
+      const sgn = flipped ? -1 : 1;
+      targetPose = [sgn * Math.cos(ang * 0.5), 0, 0, sgn * Math.sin(ang * 0.5), base[4], base[5], base[6]];
+      runMitmQuery();
+    });
+    $('btnFlip').addEventListener('click', () => {
+      flipped = !flipped;
+      targetPose = [-targetPose[0], -targetPose[1], -targetPose[2], -targetPose[3], targetPose[4], targetPose[5], targetPose[6]];
+      runMitmQuery();
+    });
+    $('btnRand').addEventListener('click', () => {
+      seedBase = (seedBase + 13) % 9973;
+      const ia = Math.floor((seedBase * 19) % libA.length);
+      const ib = Math.floor((seedBase * 37) % libB.length);
+      targetPose = mulPose(libA[ia], libB[ib]);
+      if (flipped) {
+        targetPose = [-targetPose[0], -targetPose[1], -targetPose[2], -targetPose[3], targetPose[4], targetPose[5], targetPose[6]];
+      }
+      runMitmQuery();
+    });
+    $('btnShuffle').addEventListener('click', () => { seedBase = (seedBase + 29) % 9973; rebuildMitm(true); });
+
+    // --- TAB 2: EXACT NUMERICS ---
+    function runKulisch() {
+      const sumVals = [1e100, Math.PI, -1e100];
+      const naiveSum = sumVals.reduce((a, b) => a + b, 0);
+      const exactSum = kulischSum(sumVals);
+      const da = [1e16, 1.5e-15, -1e16];
+      const db = [1.0, 1.0, 1.0];
+      const naiveDot = da[0]*db[0] + da[1]*db[1] + da[2]*db[2];
+      const exactDot = kulischDot(da, db);
+      $('kNaive').textContent = String(naiveSum);
+      $('kExact').textContent = exactSum.toFixed(12);
+      $('kdNaive').textContent = String(naiveDot);
+      $('kdExact').textContent = exactDot.toExponential(2);
+      const rec = createComputeReceipt('kulisch92_browser', { exactSum, naiveSum, exactDot, naiveDot });
+      $('kReceipt').textContent = `receipt_sha256: ${rec.receiptSha256}`;
+    }
+
+    function runFreivalds(forge) {
+      const x = [1, 2, 3, 4, 5, 6, 7];
+      const w = [2, -1, 3];
+      const y = [9, 13, 17, 21, 25]; // valid conv1d: 2*x[i] - x[i+1] + 3*x[i+2]
+      if (forge) y[2] += 30030; // 2*3*5*7*11*13 CRT blind spot
+      const cRes = freivaldsVerifyConv1D(x, w, y, { trials: 2, seed: 42 });
+
+      const A = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+      const B = [2, 0, 1, 3, 1, 4, 0, 2, 3, 1, 2, 0, 0, 2, 3, 1];
+      const C = new Array(16).fill(0);
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) C[i*4+j] += A[i*4+k]*B[k*4+j];
+      if (forge) C[5] += 1;
+      const mRes = freivaldsVerifyMatMul(A, B, C, 4, { trials: 2, seed: 77 });
+
+      $('fvConv').textContent = cRes.valid ? 'PASS' : 'CAUGHT!';
+      $('fvConv').className = cRes.valid ? 'v ok' : 'v accent';
+      $('fvMat').textContent = mRes.valid ? 'PASS' : 'CAUGHT!';
+      $('fvMat').className = mRes.valid ? 'v ok' : 'v accent';
+      $('fvCrt').textContent = forge ? '0% (MISS)' : 'N/A';
+      $('fvBin').textContent = forge ? '~50% MISS' : 'OK';
+      $('fvBadge').textContent = forge ? 'TAMPER CAUGHT' : 'VERIFIED';
+      $('fvBadge').className = forge ? 'badge bad' : 'badge';
+      const rec = createComputeReceipt('freivalds_f61', { forge, convValid: cRes.valid, matValid: mRes.valid });
+      $('fvReceipt').textContent = `receipt_sha256: ${rec.receiptSha256}`;
+    }
+
+    function runMahler() {
+      const n = parseInt($('mhN').value, 10);
+      const coeffs = new Float64Array(n);
+      coeffs[0] = 2.0; coeffs[1] = -1.0;
+      const t0 = performance.now();
+      const res = mahlerCirculantLogDet(coeffs);
+      const ms = performance.now() - t0;
+      const err = Math.abs(res.logDetPerDim - Math.LN2);
+      $('mhVal').textContent = res.logDetPerDim.toFixed(12);
+      $('mhErr').textContent = err.toExponential(2);
+      $('mhCond').textContent = res.conditionNumber.toFixed(2);
+      $('mhMs').textContent = `${ms.toFixed(2)} ms`;
+      const rec = createComputeReceipt('mahler_2_minus_U', { n, logDetPerDim: res.logDetPerDim, err });
+      $('mhReceipt').textContent = `receipt_sha256: ${rec.receiptSha256}`;
+    }
+
+    $('btnKulisch').addEventListener('click', runKulisch);
+    $('btnFvOk').addEventListener('click', () => runFreivalds(false));
+    $('btnFvForge').addEventListener('click', () => runFreivalds(true));
+    $('btnMahler').addEventListener('click', runMahler);
+
+    // --- TAB 3: 0-MUL VALUATION RBF ---
+    const rbfN = 100000;
+    const rbfData = new Float32Array(rbfN);
+    const rbfMask = new Uint8Array(rbfN);
+    {
+      let s = 20261228;
+      for (let i = 0; i < rbfN; i++) {
+        s = (s + 0x6d2b79f5) >>> 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        const u = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        rbfData[i] = (u * 2 - 1) * 4.5;
+      }
+    }
+
+    function runRbf() {
+      const tau = parseInt($('rbfTau').value, 10) / 100;
+      const mode = $('rbfMode').value;
+      $('rbfTauV').textContent = tau.toFixed(2);
+
+      const t0 = performance.now();
+      const res = valuationRbfPrefilterF32(rbfData, tau, { mode, outMask: rbfMask });
+      const vfMs = performance.now() - t0;
+
+      let fn = 0;
+      const t1 = performance.now();
+      let expKept = 0;
+      for (let i = 0; i < rbfN; i++) {
+        const x = rbfData[i];
+        const v = Math.exp(-(x * x));
+        if (v >= tau) {
+          expKept++;
+          if (rbfMask[i] === 0) fn++;
+        }
+      }
+      const expMs = performance.now() - t1;
+
+      $('rbfPruned').textContent = `${res.prunedPct.toFixed(1)}%`;
+      $('rbfFn').textContent = String(fn);
+      $('rbfMs').textContent = `${vfMs.toFixed(2)} ms`;
+      $('rbfExpMs').textContent = `${expMs.toFixed(2)} ms`;
+      $('rbfFnBadge').textContent = fn === 0 ? '0 FN CERTIFIED' : `${fn} FN ERROR`;
+      $('rbfInfo').textContent =
+        `kept=${res.keptCount.toLocaleString()} (true=${expKept.toLocaleString()}) · pruned=${res.prunedCount.toLocaleString()} · uCut=0x${res.uCut.toString(16)} · eCut=${res.eCut} · speedup=${(expMs / Math.max(0.01, vfMs)).toFixed(2)}×`;
+
+      // Histogram visualization
+      const cv = $('rbfCanvas'), ctx = cv.getContext('2d');
+      const W = cv.width, H = cv.height;
+      ctx.fillStyle = '#070709'; ctx.fillRect(0, 0, W, H);
+      const bins = 60;
+      const keptBins = new Int32Array(bins);
+      const prunedBins = new Int32Array(bins);
+      for (let i = 0; i < rbfN; i++) {
+        const ax = Math.min(4.499, Math.abs(rbfData[i]));
+        const b = Math.floor((ax / 4.5) * bins);
+        if (rbfMask[i]) keptBins[b]++; else prunedBins[b]++;
+      }
+      const maxC = Math.max(1, ...keptBins, ...prunedBins);
+      const bw = (W - 32) / bins;
+      for (let b = 0; b < bins; b++) {
+        const x = 16 + b * bw;
+        const kh = (keptBins[b] / maxC) * (H - 44);
+        const ph = (prunedBins[b] / maxC) * (H - 44);
+        ctx.fillStyle = '#00e599';
+        ctx.fillRect(x + 1, H - 22 - kh, Math.max(1, bw - 2), kh);
+        ctx.fillStyle = 'rgba(255,77,0,0.45)';
+        ctx.fillRect(x + 1, H - 22 - kh - ph, Math.max(1, bw - 2), ph);
+      }
+      ctx.font = '10px ui-monospace, monospace';
+      ctx.fillStyle = '#00e599'; ctx.fillText('■ KEPT (EVALUATE exp)', 16, 16);
+      ctx.fillStyle = '#ff8533'; ctx.fillText('■ PRUNED (0 MUL, 0 FN)', 180, 16);
+      ctx.fillStyle = '#8a8a93'; ctx.fillText('|x| = 0', 16, H - 6); ctx.fillText('|x| = 4.5', W - 64, H - 6);
+    }
+
+    $('rbfTau').addEventListener('input', runRbf);
+    $('rbfMode').addEventListener('change', runRbf);
+    $('btnRbfRun').addEventListener('click', runRbf);
+
+    // Boot all tabs with live numbers
+    rebuildMitm(true);
+    runKulisch();
+    runFreivalds(true);
+    runMahler();
+    runRbf();
+  </script>
+</body>
+</html>

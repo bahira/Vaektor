@@ -13,7 +13,7 @@
 [![GitHub Pages](https://img.shields.io/badge/Live_Lab-0--Import_WASM-0ea5e9?logo=github)](https://bahira.github.io/Vaektor/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-34d399.svg)](LICENSE)
 
-**[Live WASM Workbench](https://bahira.github.io/Vaektor/)** · **[Secret of Levier-IA](https://bahira.github.io/Vaektor/secret-of-levier-ia.html)** · **[Naruto vs Son Goku](https://bahira.github.io/Vaektor/naruto-vs-goku.html)** · **[Goku vs Bio-Mech Boss](https://bahira.github.io/Vaektor/goku-vs-biomech.html)** · **[16K Raw WebGL2](https://bahira.github.io/Vaektor/raw-webgl2-arena.html)** · **[Son Goku SS4 3D](https://bahira.github.io/Vaektor/goku-ss4.html)** · **[Top 10 Must-Haves](docs/TOP10_MUST_HAVES.md)** · **[DGX Spark Agent Book](docs/DGX_SPARK_AGENT_BOOK.md)** · **[Caveats & Top 25](docs/CAVEATS_AND_ROADMAP.md)** · **[CHANGELOG](CHANGELOG.md)** · **[CODEX](CODEX.md)** · **[AUDIT](AUDIT.md)**
+**[Live WASM Workbench](https://bahira.github.io/Vaektor/)** · **[SE(3) MITM & Jewels Lab](https://bahira.github.io/Vaektor/se3-mitm-demo.html)** · **[Secret of Levier-IA](https://bahira.github.io/Vaektor/secret-of-levier-ia.html)** · **[Naruto vs Son Goku](https://bahira.github.io/Vaektor/naruto-vs-goku.html)** · **[Goku vs Bio-Mech Boss](https://bahira.github.io/Vaektor/goku-vs-biomech.html)** · **[16K Raw WebGL2](https://bahira.github.io/Vaektor/raw-webgl2-arena.html)** · **[Son Goku SS4 3D](https://bahira.github.io/Vaektor/goku-ss4.html)** · **[Top 10 Must-Haves](docs/TOP10_MUST_HAVES.md)** · **[DGX Spark Agent Book](docs/DGX_SPARK_AGENT_BOOK.md)** · **[Caveats & Top 25](docs/CAVEATS_AND_ROADMAP.md)** · **[CHANGELOG](CHANGELOG.md)** · **[CODEX](CODEX.md)** · **[AUDIT](AUDIT.md)**
 
 </div>
 
@@ -74,13 +74,13 @@ Zero external npm dependencies (`Node 22+` built-ins only), backed directly by t
 
 | Surface | Entry Point | What It Provides |
 | :--- | :--- | :--- |
-| **Unified ESM Toolkit** | [`engine/index.mjs`](engine/index.mjs) ([`index.d.ts`](engine/index.d.ts)) | Universal Node/Browser `loadVaektorWasm()` + zero-alloc `createBatch()`, `SE(3)` ops + converters, 2-bone IK + batched FK, `VKP1` codec, `S³` filter, `S2` search, **`rigid-fracture.mjs`, `crowd-traffic.mjs`, `mesh-ops.mjs`, `procedural-textures.mjs`, `skeletal-rig.mjs`, `hitboxes.mjs`, `cloth.mjs`, `particles.mjs`, `camera-director.mjs`, `world-graph.mjs`, `rpg-systems.mjs`, `scene-blueprint.mjs`** (`10/10` mirrored verbatim to `docs/engine/`), standalone **[`vaektor-glb.mjs`](docs/vaektor-glb.mjs)** (GLB 2.0 + GPU DQS), plus **[Top 10 Must-Haves](docs/TOP10_MUST_HAVES.md)** |
-| **Stdio MCP Server (`2025-06-18`)** | [`mcp/vaektor-mcp.mjs`](mcp/vaektor-mcp.mjs) ([`README`](mcp/README.md) · [`Report`](docs/MCP_INTEGRATION_REPORT.md)) | Zero-dep JSON-RPC 2.0 (NDJSON, multi-header `Content-Length`, batch arrays, compact JSON `-29.7%` bytes, **`65.07 ms`** cold start, **`104.3k poses/s`** batch): **34 annotated tools** w/ `outputSchema` (incl. `vaektor_camera_director`, `vaektor_world_layout`, `vaektor_rpg_simulate`, `vaektor_glb_inspect`, `vaektor_mesh_generate`, `vaektor_particle_sim`, `vaektor_scene_scaffold`), **12 resources** (incl. `vaektor://glb-engine`, `vaektor://game-systems`), **7 prompts** (incl. `build_vaektor_game_scene`, `expand_vaektor_world`), self-healing error codes |
+| **Unified ESM Toolkit** | [`engine/index.mjs`](engine/index.mjs) ([`index.d.ts`](engine/index.d.ts)) | Universal Node/Browser `loadVaektorWasm()` + zero-alloc `createBatch()`, `SE(3)` ops + converters, 2-bone IK + batched FK, `VKP1` codec, `S³` filter, `S2` search (+ auto-tuner), **`exact-numerics.mjs`, `valuation-filter.mjs`, `se3-mitm.mjs`** (ported from [`xeno-algebraic-jewels`](https://github.com/bahira/xeno-algebraic-jewels)), **`rigid-fracture.mjs`, `crowd-traffic.mjs`, `mesh-ops.mjs`, `procedural-textures.mjs`, `skeletal-rig.mjs`, `hitboxes.mjs`, `cloth.mjs`, `particles.mjs`, `camera-director.mjs`, `world-graph.mjs`, `rpg-systems.mjs`, `scene-blueprint.mjs`** (`13/13` mirrored verbatim to `docs/engine/`), standalone **[`vaektor-glb.mjs`](docs/vaektor-glb.mjs)** (GLB 2.0 + GPU DQS), plus **[Top 10 Must-Haves](docs/TOP10_MUST_HAVES.md)** |
+| **Stdio MCP Server (`2025-06-18`)** | [`mcp/vaektor-mcp.mjs`](mcp/vaektor-mcp.mjs) ([`README`](mcp/README.md) · [`Report`](docs/MCP_INTEGRATION_REPORT.md)) | Zero-dep JSON-RPC 2.0 (NDJSON, multi-header `Content-Length`, batch arrays, compact JSON `-29.7%` bytes, **`65.07 ms`** cold start, **`104.3k poses/s`** batch): **39 annotated tools** w/ `outputSchema` (incl. `vaektor_se3_mitm_search`, `vaektor_se3_mitm_benchmark`, `vaektor_exact_numerics`, `vaektor_freivalds_verify`, `vaektor_valuation_rbf_filter`, `vaektor_camera_director`, `vaektor_world_layout`, `vaektor_rpg_simulate`, `vaektor_glb_inspect`, `vaektor_mesh_generate`, `vaektor_particle_sim`, `vaektor_scene_scaffold`), **13 resources** (incl. `vaektor://algebraic-jewels`, `vaektor://glb-engine`, `vaektor://game-systems`), **7 prompts**, self-healing error codes |
 | **Auto-Discovery & Setup CLI** | [`.mcp.json`](.mcp.json) · [`mcp/setup.mjs`](mcp/setup.mjs) | Portable repo discovery + `--config` / `--install` (8 clients: Antigravity, Claude Code/Desktop, Cursor, Windsurf, VS Code, Codex, Generic) + live `--doctor` latency & framing probe |
 | **Agent Skill** | [`.agents/skills/vaektor-engine/SKILL.md`](.agents/skills/vaektor-engine/SKILL.md) | Reusable AI agent skill with backend selection, `[rho, phi]` / `[qw, qx, qy, qz, tx, ty, tz]` conventions, `2π`/`θ=π` pitfalls, and verification commands |
 
 ```bash
-# Run engine (incl. Top 10 + fracture/crowd + 10 browser subsystems), MCP stdio (34 tools), GLB & example tests
+# Run engine (incl. Top 10 + fracture/crowd + 13 browser subsystems), MCP stdio (39 tools), GLB & example tests
 npm test
 
 # Run deterministic SE(3) property fuzzer (509 cases, 0 failures, ~41 ms)
@@ -106,6 +106,7 @@ npm run mcp:doctor
 | **[Bio-Mech 96-Joint IK + S2](https://bahira.github.io/Vaektor/biomech-ik-s2.html)** | **0-Three.js Raw WebGL2** | Reflective robotics studio · `6×16` carbon-fiber & titanium arms (`exp_batch(96)`) · `S2` B&B (`90.6%` pruned, `0` misses) · `XPv4-ADAPTIVE` fallback · mobile-first **`8%` HUD** + pinch-zoom | <a href="https://bahira.github.io/Vaektor/biomech-ik-s2.html"><img src="docs/assets/demo-biomech.png" width="220" alt="Bio-Mech 96-Joint IK"/></a> |
 | **[Son Goku SS4 · Kamehameha](https://bahira.github.io/Vaektor/goku-ss4.html)** | **Three.js r170** + GLTF | FighterZ face/hair sculpt (**SSS cel fur, skin, pants & sash**) · real-time ground destruction · dynamic crater · **screaming `ja-JP-KeitaNeural` voices + 48.04 s Boss OST toggle** · bloom & energy shaders · mobile HUD **`7%` / `16%`** | <a href="https://bahira.github.io/Vaektor/goku-ss4.html"><img src="docs/goku-ss4-preview.png" width="220" alt="Son Goku SS4"/></a> |
 | **[SE(3) & 6×6 Jacobian Workbench](https://bahira.github.io/Vaektor/)** | Three.js r170 + WASM32 | Orbitable geodesic screw helix `exp(t·ξ)`, live 6×6 Jacobian heatmap, in-browser 16K WASM vs JS benchmark · mobile hero **`17%` HUD** | — |
+| **[SE(3) MITM & Algebraic Jewels Lab](https://bahira.github.io/Vaektor/se3-mitm-demo.html)** | Zero-CDN Browser ESM | Interactive `256²`/`512²` greedy `SE(3)` `Z₂` MITM (`q ~ −q`) + pruning matrix + Entropy Auto-Tuner · live **Kulisch92** `0 ULP`, **Freivalds `F_{2^61−1}`** vs CRT blind-spot, **Mahler `(2−U)`** circulant FFT & **0-mul IEEE-754 RBF** pre-filter (`0 FN`) | <a href="https://bahira.github.io/Vaektor/se3-mitm-demo.html"><img src="docs/assets/demo-se3-mitm.png" width="220" alt="SE(3) MITM and Algebraic Jewels Lab"/></a> |
 
 ### Mobile UX & Cinema Audio
 
@@ -136,7 +137,7 @@ Measured via [`docs/raw-webgl2-arena.html`](docs/raw-webgl2-arena.html) (`window
 ## Quick Start
 
 ```bash
-# Root suite: engine (incl. Top 10 SE(3) + fracture/crowd + 10 browser subsystems), GLB, 34-tool MCP stdio server & examples (66/66 PASS)
+# Root suite: engine (incl. Top 10 SE(3) + fracture/crowd + 13 browser subsystems), GLB, 39-tool MCP stdio server & examples (81/81 PASS)
 npm test
 
 # Release JS / WASM suite, fair benchmark, cross-kernel validation & examples (21/21 PASS)
@@ -156,7 +157,7 @@ cd release && bash build.sh
 bash cuda/dgx_spark_bench.sh
 ```
 
-### Examples (`21/21 PASS` · Root `npm test` `66/66 PASS`)
+### Examples (`21/21 PASS` · Root `npm test` `81/81 PASS`)
 
 | Example | Measured Result |
 | :--- | :--- |
@@ -204,7 +205,7 @@ Grounded via `xeno-audit-cli --ground-claims` (**`12/12` claims verified**, `0` 
 Contact: **`romain@levier-ia.fr`** · Portal: **[ko-fi.com/bahira](https://ko-fi.com/bahira)**
 
 <details>
-<summary><strong>XENO 20-Site Ecosystem Observatory</strong></summary>
+<summary><strong>XENO 21-Site Ecosystem Observatory</strong></summary>
 
 | Repository | Layer | Live GitHub Pages |
 | :--- | :--- | :--- |
@@ -228,5 +229,6 @@ Contact: **`romain@levier-ia.fr`** · Portal: **[ko-fi.com/bahira](https://ko-fi
 | **[`bahira/xeno-arch`](https://github.com/bahira/xeno-arch)** | `XENO-BUCKET-IEEE`, Engine v2.1 CUDA Graphs, `XIB-v4` WASM | **[bahira.github.io/xeno-arch](https://bahira.github.io/xeno-arch/)** |
 | **[`bahira/xeno-olap-wasm`](https://github.com/bahira/xeno-olap-wasm)** | Zero-import `wasm32` OLAP over compressed FP32 tiles | **[bahira.github.io/xeno-olap-wasm](https://bahira.github.io/xeno-olap-wasm/)** |
 | **[`bahira/xpv4-quantum-d128`](https://github.com/bahira/xpv4-quantum-d128)** | Zero-mat Ising B&B, `THERMO_CERTIFIED(eps)`, CUDA quantum kernel | **[bahira.github.io/xpv4-quantum-d128](https://bahira.github.io/xpv4-quantum-d128/)** |
+| **[`bahira/xeno-algebraic-jewels`](https://github.com/bahira/xeno-algebraic-jewels)** | Kulisch92, Freivalds `F_{2^61-1}`, Mahler `(2-U)`, 0-mul RBF, greedy `SE(3)` MITM | **[bahira.github.io/xeno-algebraic-jewels](https://bahira.github.io/xeno-algebraic-jewels/)** |
 
 </details>

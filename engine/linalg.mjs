@@ -1,5 +1,8 @@
 // Internal zero-dependency Float64 linear algebra helpers for SE(3) engine modules.
-// Uses partial-pivoted Gaussian elimination for small dense systems (3x3, 6x6, NxN).
+// Uses partial-pivoted Gaussian elimination with compensated iterative refinement,
+// SPD Cholesky fast-path, and exact Jacobi Gram spectral norm (from xeno-algebraic-jewels).
+
+import { compensatedDot } from './exact-numerics.mjs';
 
 export const toF64 = (a) => (a instanceof Float64Array ? a : Float64Array.from(a));
 
@@ -88,7 +91,179 @@ export function solveLinear(A, b, n) {
     for (let c = r + 1; c < n; c++) s -= M[r * n + c] * x[c];
     x[r] = s / M[r * n + r];
   }
+
+  // 1-step compensated iterative refinement against original A, b
+  const res = new Float64Array(n);
+  let maxRes = 0;
+  for (let r = 0; r < n; r++) {
+    const rowAx = compensatedDot(A.subarray ? A.subarray(r * n, r * n + n) : A.slice(r * n, r * n + n), x);
+    res[r] = b[r] - rowAx;
+    const ar = Math.abs(res[r]);
+    if (ar > maxRes) maxRes = ar;
+  }
+  if (maxRes > 0 && Number.isFinite(maxRes)) {
+    // Factor-free back-solve on original M via single fresh LU only when residual is noticeable
+    let bNorm = 0;
+    for (let r = 0; r < n; r++) { const ab = Math.abs(b[r]); if (ab > bNorm) bNorm = ab; }
+    if (maxRes > 1e-15 * Math.max(1, bNorm)) {
+      try {
+        const M2 = new Float64Array(n * n);
+        M2.set(A);
+        const dx = new Float64Array(n);
+        dx.set(res);
+        for (let col = 0; col < n; col++) {
+          let pr = col, ma = Math.abs(M2[col * n + col]);
+          for (let r = col + 1; r < n; r++) {
+            const v = Math.abs(M2[r * n + col]);
+            if (v > ma) { ma = v; pr = r; }
+          }
+          if (ma < 1e-15 || !Number.isFinite(ma)) throw new Error('skip');
+          if (pr !== col) {
+            for (let c = col; c < n; c++) { const tmp = M2[col * n + c]; M2[col * n + c] = M2[pr * n + c]; M2[pr * n + c] = tmp; }
+            const td = dx[col]; dx[col] = dx[pr]; dx[pr] = td;
+          }
+          const diag = M2[col * n + col];
+          for (let r = col + 1; r < n; r++) {
+            const f = M2[r * n + col] / diag;
+            if (f === 0) continue;
+            M2[r * n + col] = 0;
+            for (let c = col + 1; c < n; c++) M2[r * n + c] -= f * M2[col * n + c];
+            dx[r] -= f * dx[col];
+          }
+        }
+        for (let r = n - 1; r >= 0; r--) {
+          let s = dx[r];
+          for (let c = r + 1; c < n; c++) s -= M2[r * n + c] * dx[c];
+          dx[r] = s / M2[r * n + r];
+        }
+        const cand = new Float64Array(n);
+        for (let r = 0; r < n; r++) cand[r] = x[r] + dx[r];
+        let nextMaxRes = 0;
+        for (let r = 0; r < n; r++) {
+          const rowAx = compensatedDot(A.subarray ? A.subarray(r * n, r * n + n) : A.slice(r * n, r * n + n), cand);
+          const ar = Math.abs(b[r] - rowAx);
+          if (ar > nextMaxRes) nextMaxRes = ar;
+        }
+        if (nextMaxRes < maxRes) x.set(cand);
+      } catch {
+        // Keep initial pivoted Gaussian solution
+      }
+    }
+  }
   return x;
+}
+
+// SPD Cholesky L*L^T linear solver with compensated dot products.
+// Throws RangeError if matrix is not strictly positive definite.
+export function solveCholesky(A, b, n) {
+  const L = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) {
+    const iOff = i * n;
+    for (let j = 0; j <= i; j++) {
+      const jOff = j * n;
+      let sum = A[iOff + j];
+      if (j > 0) {
+        sum -= compensatedDot(L.subarray(iOff, iOff + j), L.subarray(jOff, jOff + j));
+      }
+      if (i === j) {
+        if (!(sum > 1e-15) || !Number.isFinite(sum)) {
+          throw new RangeError('solveCholesky: matrix is not positive definite');
+        }
+        L[iOff + j] = Math.sqrt(sum);
+      } else {
+        L[iOff + j] = sum / L[jOff + j];
+      }
+    }
+  }
+  // Forward substitution L y = b
+  const y = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const iOff = i * n;
+    let s = b[i];
+    if (i > 0) s -= compensatedDot(L.subarray(iOff, iOff + i), y.subarray(0, i));
+    y[i] = s / L[iOff + i];
+  }
+  // Back substitution L^T x = y
+  const x = new Float64Array(n);
+  for (let i = n - 1; i >= 0; i--) {
+    let s = y[i];
+    for (let k = i + 1; k < n; k++) s -= L[k * n + i] * x[k];
+    x[i] = s / L[i * n + i];
+  }
+  return x;
+}
+
+// Exact largest singular value sigma_max(M) for arbitrary rows x cols matrix M
+// via cyclic Jacobi eigendecomposition of the smaller Gram matrix (M*M^T or M^T*M).
+export function svdMaxSpectralNorm(M, rows, cols) {
+  if (rows <= 0 || cols <= 0) return 0;
+  const useLeft = rows <= cols;
+  const g = useLeft ? rows : cols;
+  const kLen = useLeft ? cols : rows;
+  const G = new Float64Array(g * g);
+
+  for (let i = 0; i < g; i++) {
+    for (let j = i; j < g; j++) {
+      let s = 0;
+      if (useLeft) {
+        const ri = i * cols;
+        const rj = j * cols;
+        for (let k = 0; k < kLen; k++) s += M[ri + k] * M[rj + k];
+      } else {
+        for (let k = 0; k < kLen; k++) s += M[k * cols + i] * M[k * cols + j];
+      }
+      G[i * g + j] = s;
+      G[j * g + i] = s;
+    }
+  }
+
+  if (g === 1) return Math.sqrt(Math.max(0, G[0]));
+  if (g === 2) {
+    // Closed-form 5-FLOP sigma_max for 2xD (matches xj_mat2_sigma_max)
+    const a = G[0], b = G[1], d = G[3];
+    const tr = a + d;
+    const disc = Math.sqrt((a - d) * (a - d) + 4 * b * b);
+    return Math.sqrt(Math.max(0, 0.5 * (tr + disc)));
+  }
+
+  const maxIters = Math.max(50, g * g * 6);
+  for (let iter = 0; iter < maxIters; iter++) {
+    let p = 0, q = 1, maxOff = 0;
+    for (let r = 0; r < g; r++) {
+      for (let c = r + 1; c < g; c++) {
+        const v = Math.abs(G[r * g + c]);
+        if (v > maxOff) { maxOff = v; p = r; q = c; }
+      }
+    }
+    if (maxOff < 1e-14 * Math.max(1, maxOff)) break;
+    if (maxOff < 1e-15) break;
+    const app = G[p * g + p];
+    const aqq = G[q * g + q];
+    const apq = G[p * g + q];
+    const tau = (aqq - app) / (2 * apq);
+    const t = tau >= 0 ? 1 / (tau + Math.hypot(1, tau)) : -1 / (-tau + Math.hypot(1, tau));
+    const c = 1 / Math.hypot(1, t);
+    const s = t * c;
+    G[p * g + p] = app - t * apq;
+    G[q * g + q] = aqq + t * apq;
+    G[p * g + q] = 0;
+    G[q * g + p] = 0;
+    for (let r = 0; r < g; r++) {
+      if (r === p || r === q) continue;
+      const grp = G[r * g + p];
+      const grq = G[r * g + q];
+      G[r * g + p] = c * grp - s * grq;
+      G[p * g + r] = G[r * g + p];
+      G[r * g + q] = s * grp + c * grq;
+      G[q * g + r] = G[r * g + q];
+    }
+  }
+
+  let maxEig = 0;
+  for (let i = 0; i < g; i++) {
+    if (G[i * g + i] > maxEig) maxEig = G[i * g + i];
+  }
+  return Math.sqrt(Math.max(0, maxEig));
 }
 
 export function invertMatrix(A, n) {
