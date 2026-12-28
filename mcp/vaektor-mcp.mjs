@@ -58,6 +58,7 @@ import {
   createClothGrid,
   stepCloth,
   computeMeshBounds,
+  mitmSearchSE3,
   buildUVSphere,
   buildTorus,
   buildGrid,
@@ -1477,6 +1478,47 @@ const TOOLS = [
       required: ['template', 'name', 'slug', 'invariants', 'files', 'mcpWorkflow', 'qaChecklist'],
     },
   },
+  {
+    name: 'vaektor_se3_mitm_search',
+    title: 'Exact SE(3) MITM Pose-Library Search',
+    description: 'Exact SE(3) Lie-group Meet-in-the-Middle retrieval finding argmin_{a,b} (d_Z2(qA*qB, qT) + wTrans*||tA + R(qA)*tB - tT||) modulo quaternion double cover (q ~ -q) with certified block-pair pruning.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        libA: {
+          type: 'array',
+          items: vecSchema(7, 'Left pose [qw, qx, qy, qz, tx, ty, tz]'),
+          minItems: 1,
+          maxItems: MAX_BATCH,
+        },
+        libB: {
+          type: 'array',
+          items: vecSchema(7, 'Right pose [qw, qx, qy, qz, tx, ty, tz]'),
+          minItems: 1,
+          maxItems: MAX_BATCH,
+        },
+        target: vecSchema(7, 'Target pose [qw, qx, qy, qz, tx, ty, tz]'),
+        blockSize: { type: 'integer', minimum: 1, maximum: 512, description: 'Block size for certified bounds (default 16)' },
+        wTrans: { type: 'number', minimum: 0, description: 'Translation weight vs Z_2 rotation chord distance (default 0.5)' },
+      },
+      required: ['libA', 'libB', 'target'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        bestA: { type: 'integer' },
+        bestB: { type: 'integer' },
+        bestDist: { type: 'number' },
+        bestPose: { type: 'array', items: { type: 'number' } },
+        blocksOpened: { type: 'integer' },
+        blocksTotal: { type: 'integer' },
+        prunedPct: { type: 'number' },
+      },
+      required: ['bestA', 'bestB', 'bestDist', 'bestPose', 'blocksOpened', 'blocksTotal', 'prunedPct'],
+    },
+  },
 ];
 
 function asFiniteVec(val, len, label) {
@@ -2525,6 +2567,23 @@ async function callTool(name, args, runtime) {
         expansionTarget: a.expansionTarget,
         includeMobileHud: a.includeMobileHud,
       });
+
+    case 'vaektor_se3_mitm_search': {
+      const matA = asPoseMatrix(a.libA, 'libA');
+      const matB = asPoseMatrix(a.libB, 'libB');
+      const target = Array.from(asFiniteVec(a.target, 7, 'target'));
+      const blockSize = a.blockSize ?? 16;
+      if (!Number.isInteger(blockSize) || blockSize < 1 || blockSize > 512) {
+        throw new RangeError('blockSize: expected integer in [1, 512]');
+      }
+      const wTrans = a.wTrans ?? 0.5;
+      if (typeof wTrans !== 'number' || !Number.isFinite(wTrans) || wTrans < 0) {
+        throw new RangeError('wTrans: expected non-negative finite number');
+      }
+      const libA = unpackRows(matA.flat, matA.count, 7);
+      const libB = unpackRows(matB.flat, matB.count, 7);
+      return mitmSearchSE3(libA, libB, target, { blockSize, wTrans });
+    }
 
     case 'vaektor_verify_selfcheck':
       return await runSelfCheck();

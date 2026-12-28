@@ -146,3 +146,12 @@ export {
   deserializeWorldState,
 } from './rpg-systems.mjs';
 export { BLUEPRINT_TEMPLATES, generateSceneBlueprint } from './scene-blueprint.mjs';
+export {
+  quatDistZ2,
+  transDist,
+  poseDistSE3,
+  buildMitmBlocks,
+  mitmSearchSE3,
+  bruteForceMitmSE3,
+  makeClusteredPoseLibrary,
+} from './se3-mitm.mjs';

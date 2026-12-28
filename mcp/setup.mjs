@@ -236,7 +236,7 @@ async function cmdDoctor(asJson) {
     pass: false,
   };
 
-  // 1. NDJSON probe (full 34 tools, 12 resources, 7 prompts, latency & token benchmarks)
+  // 1. NDJSON probe (full 35 tools, 12 resources, 7 prompts, latency & token benchmarks)
   const c = createProbeClient({ framed: false });
   try {
     const init = await c.request('initialize', {
@@ -356,7 +356,7 @@ async function cmdDoctor(asJson) {
     report.framing.multiHeaderContentLength &&
     report.wasm.bytes === 11054 &&
     report.wasm.imports === 0 &&
-    report.counts.tools === 34 &&
+    report.counts.tools === 35 &&
     report.counts.resources === 12 &&
     report.counts.prompts === 7 &&
     report.metadata.allToolsAnnotated &&

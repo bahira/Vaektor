@@ -318,3 +318,14 @@ export function deserializeWorldState(json: string | Record<string, unknown> | n
 
 export const BLUEPRINT_TEMPLATES: ReadonlyArray<string>;
 export function generateSceneBlueprint(opts?: { template?: string; name?: string; slug?: string; worldSize?: number; climates?: string[]; rooms?: string[]; expansionTarget?: string; includeMobileHud?: boolean }): { template: string; name: string; slug: string; expansionTarget?: string; invariants: string[]; files: Array<{ path: string; role: string; imports: string[]; exports: string[]; snippet: string }>; mcpWorkflow: string[]; qaChecklist: string[] };
+
+// --- Exact SE(3) Lie-group Meet-in-the-Middle (se3-mitm) ---
+export interface MitmBlock { start: number; end: number; mu: number[]; Rq: number; Rt: number; muTNorm: number; }
+export interface MitmSearchResult { bestA: number; bestB: number; bestDist: number; bestPose: number[]; blocksOpened: number; blocksTotal: number; prunedPct: number; }
+export function quatDistZ2(a: ArrayLike<number>, b: ArrayLike<number>): number;
+export function transDist(a: ArrayLike<number>, b: ArrayLike<number>): number;
+export function poseDistSE3(a: ArrayLike<number>, b: ArrayLike<number>, wTrans?: number): number;
+export function buildMitmBlocks(poses: ArrayLike<number>[], blockSize?: number): MitmBlock[];
+export function mitmSearchSE3(libA: ArrayLike<number>[], libB: ArrayLike<number>[], target: ArrayLike<number>, opts?: { blockSize?: number; wTrans?: number }): MitmSearchResult;
+export function bruteForceMitmSE3(libA: ArrayLike<number>[], libB: ArrayLike<number>[], target: ArrayLike<number>, opts?: { wTrans?: number }): { bestA: number; bestB: number; bestDist: number; bestPose: number[] };
+export function makeClusteredPoseLibrary(n: number, blockSize?: number, sigma?: number, seed?: number): number[][];
