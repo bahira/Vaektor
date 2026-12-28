@@ -29,7 +29,7 @@ node mcp/setup.mjs --install cursor --write  # merge cleanly
 
 Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./mcp/vaektor-mcp.mjs`).
 
-## Tools (`34`)
+## Tools (`35`)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -67,6 +67,7 @@ Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./
 | `vaektor_mesh_generate` | Indexed polygon primitives (`sphere`, `torus`, `grid`, `capsule`, `box`) + optional OBJ export |
 | `vaektor_particle_sim` | Deterministic SoA particle burst simulation (gravity, drag, turbulence, floor bounce, forces) |
 | `vaektor_scene_scaffold` | Zero-CDN architecture blueprints, ESM snippets, MCP workflows & QA checklists (`4` templates) |
+| `vaektor_se3_mitm_search` | Exact `SE(3)` Meet-in-the-Middle pose-library search modulo `q ~ -q` with certified block-pair pruning |
 
 ## Resources (`12`)
 
