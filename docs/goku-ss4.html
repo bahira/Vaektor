@@ -212,6 +212,13 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
     width: min(260px, calc(100vw - 20px));
   }
 }
+body.hud-qa-hidden [data-vaektor-portal-return="goku-ss4"] { display: none !important; }
+@media (max-width: 960px), (max-height: 500px) {
+  [data-vaektor-portal-return="goku-ss4"] {
+    bottom: calc(58px + env(safe-area-inset-bottom, 0px)) !important;
+    left: calc(8px + env(safe-area-inset-left, 0px)) !important;
+  }
+}
 </style>
 <script type="importmap">
 {"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/"}}
@@ -285,5 +292,44 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
 </div>
 
 <script type="module" src="./goku-ss4-engine.mjs"></script>
+<script type="module">
+  import { mountPortalReturnButton } from './engine/portal-bridge.mjs';
+  const params = new URLSearchParams(window.location.search);
+  const qaLocked = params.has('t') || params.get('preview') === '1';
+  const portal = mountPortalReturnButton({
+    gameId: 'goku-ss4',
+    defaultReturn: 'arcade.html',
+    label: '← Arcade',
+    position: 'bottom-left',
+  });
+  if (!qaLocked) {
+    let climaxReported = false;
+    let prevState = 'idle';
+    let peakDestr = 0;
+    const statusEl = document.getElementById('statusPill');
+    const destrEl = document.getElementById('destrPct');
+    document.getElementById('fireBtn')?.addEventListener('click', () => {
+      climaxReported = false;
+      peakDestr = 0;
+    });
+    if (statusEl) {
+      const observer = new MutationObserver(() => {
+        const next = statusEl.dataset.state || 'idle';
+        const dPct = parseInt(destrEl?.textContent || '0', 10) || 0;
+        if (next === 'fire' && dPct > peakDestr) peakDestr = dPct;
+        if (!climaxReported && prevState === 'fire' && next !== 'fire') {
+          climaxReported = true;
+          portal.emit({
+            type: 'complete',
+            score: 250 + peakDestr * 5,
+            label: '×10 Kamehameha Climax',
+          });
+        }
+        prevState = next;
+      });
+      observer.observe(statusEl, { attributes: true, attributeFilter: ['data-state'] });
+    }
+  }
+</script>
 </body>
 </html>

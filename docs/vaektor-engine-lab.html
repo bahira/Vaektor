@@ -113,6 +113,14 @@
     .title-box { padding: 4px 8px; }
     .dock { padding: 4px 6px; }
   }
+  body.hud-hidden [data-vaektor-portal-return="vaektor-engine-lab"],
+  body.hud-qa-hidden [data-vaektor-portal-return="vaektor-engine-lab"] { display: none !important; }
+  @media (max-width: 900px), (max-height: 500px) {
+    [data-vaektor-portal-return="vaektor-engine-lab"] {
+      bottom: calc(56px + env(safe-area-inset-bottom, 0px)) !important;
+      left: calc(8px + env(safe-area-inset-left, 0px)) !important;
+    }
+  }
 </style>
 </head>
 <body>

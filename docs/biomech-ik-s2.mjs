@@ -18,8 +18,16 @@ import {
   geoTorusRing,
   geoSphere,
 } from './vaektor-gl2.mjs';
+import { mountPortalReturnButton } from './engine/portal-bridge.mjs';
 
 const params = new URLSearchParams(window.location.search);
+const portal = mountPortalReturnButton({
+  gameId: 'biomech-ik-s2',
+  defaultReturn: 'arcade.html',
+  label: '← Arcade',
+  position: 'bottom-left',
+});
+const reportedPresets = new Set();
 const qaTimeRaw = params.get('t');
 const qaLockedTime = qaTimeRaw !== null && Number.isFinite(parseFloat(qaTimeRaw)) ? parseFloat(qaTimeRaw) : null;
 let cloudMode = params.get('cloud') === 'uniform' ? 'uniform' : 'clustered';
@@ -516,22 +524,37 @@ const telFallback = document.getElementById('telAdapt');
 const telMisses = document.getElementById('telMisses');
 const telIkErr = document.getElementById('telIkErr');
 const telBatchUs = document.getElementById('telBatch');
-const btnClust = document.getElementById('cloudClusteredBtn');
-const btnUnif = document.getElementById('cloudUniformBtn');
-const btnHulls = document.getElementById('hullsBtn');
+const btnClust = document.getElementById('btnClustered') || document.getElementById('cloudClusteredBtn');
+const btnUnif = document.getElementById('btnUniform') || document.getElementById('cloudUniformBtn');
+const btnHulls = document.getElementById('btnHulls') || document.getElementById('hullsBtn');
 
 function syncCloudBtns() {
   btnClust?.classList.toggle('active', cloudMode === 'clustered');
-  btnUnif?.classList.toggle('warn', cloudMode === 'uniform');
+  btnUnif?.classList.toggle('warn-active', cloudMode === 'uniform');
   btnUnif?.classList.toggle('active', false);
 }
 syncCloudBtns();
 
-btnClust?.addEventListener('click', () => { buildCloud('clustered'); syncCloudBtns(); });
-btnUnif?.addEventListener('click', () => { buildCloud('uniform'); syncCloudBtns(); });
+function reportPreset(key, evType, score, label) {
+  if (qaLockedTime !== null || reportedPresets.has(key)) return;
+  reportedPresets.add(key);
+  portal.emit({ type: evType, score, label });
+}
+
+btnClust?.addEventListener('click', () => {
+  buildCloud('clustered');
+  syncCloudBtns();
+  reportPreset('clustered', 'complete', Math.max(100, Math.round((1 - lastS2.logCalls / CLOUD_N) * 200)), 'S2 Clustered Search');
+});
+btnUnif?.addEventListener('click', () => {
+  buildCloud('uniform');
+  syncCloudBtns();
+  reportPreset('uniform', 'complete', 150, 'S2 Uniform Adaptive Fallback');
+});
 btnHulls?.addEventListener('click', () => {
   showHulls = !showHulls;
   btnHulls.classList.toggle('active', showHulls);
+  reportPreset('hulls', 'play', undefined, 'S2 Hulls Inspect');
 });
 
 let elapsed = qaLockedTime !== null ? qaLockedTime : 0;

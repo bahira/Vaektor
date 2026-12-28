@@ -59,13 +59,13 @@ Frozen 6-function FP64 ABI (`release/vaektor.h`) preserved verbatim; zero extern
 | 12 | Opt-in FP32 CSE fast header (SuperSPEAR UC5) | **DONE** | `release/vaektor_fast_f32.h` |
 | 13 | Header-only C99 `S2` B&B + `XPv4-ADAPTIVE` fallback | **DONE** | `release/vaektor_s2_bnb.h` |
 | 14 | JS `S2` adaptive mode + CLI JSON stdout for `bench.yml` | **DONE** | `examples/certified-se3-argmax.mjs` |
-| 15 | `XL v1.8.0` batch FP64 SE(3) kernel | **DONE** | `xl/vaektor_se3_batch.xl` |
+| 15 | `XL v2.0.0` batch FP64 SE(3) kernel | **DONE** | `xl/vaektor_se3_batch.xl` |
 | 16 | CUDA unit-quaternion SE(3) + 6×6 Jacobian + S2 B&B + `PATH` fix | **DONE** *(GPU `unverified`)* | `cuda/vaektor_se3_cuda.cu`, `cuda/dgx_spark_bench.sh` |
 | 17 | Browser bridge `quatToTwist` shortest-arc sign fix | **DONE** | `docs/vaektor-se3.js` |
 | 18 | ASan/UBSan CI coverage for ecosystem synergy tests | **DONE** | `.github/workflows/ci.yml` |
 | 19 | Signed receipt (`receipt_sha256`) + `xeno-audit-cli --ground-claims` | **DONE** | `release/vaektor_receipt.json`, `release/claims.json`, `ground-claims.yml` |
 | 20 | Reusable `community.yml` (no `pull_request_target`) | **DONE** | `.github/workflows/community.yml` |
-| 21 | `CHANGELOG.md` + 20-Site Observatory + `XL v1.8.0` docs | **DONE** | `CHANGELOG.md`, `README.md`, `docs/index.html` |
+| 21 | `CHANGELOG.md` + 20-Site Observatory + `XL v2.0.0` docs | **DONE** | `CHANGELOG.md`, `README.md`, `docs/index.html` |
 | 22 | `docs/vaektor.wasm` byte-identical parity with `release/vaektor.wasm` | **DONE** | `md5sum` verified |
 | 23 | Tag-triggered `v3.12.0` GitHub Release & npm publish | **DEFERRED** | Requires explicit maintainer push/tag |
 | 24 | Real GB10 `sm_121` CUDA execution receipt | **DEFERRED** | Needs DGX Spark hardware (`nvcc` unavailable in VM) |

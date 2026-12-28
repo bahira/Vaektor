@@ -15,8 +15,16 @@ import { createVaektor } from './vaektor-se3.js';
 import { buildGokuSSJ4 } from './goku-ss4-mesh.mjs';
 import { createGokuAudio } from './goku-ss4-audio.mjs';
 import { createBattleCity, CITY_TOTAL_SLOTS } from './goku-battle-city.mjs';
+import { mountPortalReturnButton } from './engine/portal-bridge.mjs';
 
 const CYCLE_SEC = 16.0;
+const portal = mountPortalReturnButton({
+  gameId: 'goku-vs-biomech',
+  defaultReturn: 'arcade.html',
+  label: '← Arcade',
+  position: 'bottom-left',
+});
+let clashRunReported = false;
 const ARMS = 6;
 const JOINTS_PER_ARM = 16;
 const BIOMECH_JOINTS = ARMS * JOINTS_PER_ARM; // 96
@@ -783,6 +791,7 @@ btnSlow.addEventListener('click', () => {
 btnRestart.addEventListener('click', () => {
   simT = 0;
   prevSimT = 0;
+  clashRunReported = false;
   audio.resetTimeline?.();
   if (!playing) { playing = true; btnPlay.textContent = 'Pause'; btnPlay.classList.add('active'); }
 });
@@ -1367,6 +1376,16 @@ function animate(now) {
   const oldT = prevSimT;
   if (playing) {
     simT = (simT + dt * (slowMo ? 0.35 : 1.0)) % CYCLE_SEC;
+    if (!clashRunReported && forcedT === null && ((oldT < 15.6 && simT >= 15.6) || (oldT > 14.0 && simT < oldT))) {
+      clashRunReported = true;
+      portal.emit({
+        type: 'boss_defeated',
+        won: true,
+        bossDefeated: true,
+        score: 500 + Math.round((battleCity.getDestructionPct?.() || 0) * 10),
+        label: 'Bio-Mech 96J Overdrive Shatter',
+      });
+    }
   }
   updateScene(simT);
   if (soundOn) {

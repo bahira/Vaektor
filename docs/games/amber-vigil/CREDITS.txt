@@ -1,0 +1,2 @@
+Music includes the tavern track supplied for this project.
+All Amber Vigil artwork, tokens, audio effects, and voice clips are loaded locally with zero external CDNs.

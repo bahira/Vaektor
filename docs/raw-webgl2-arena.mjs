@@ -14,8 +14,17 @@ import {
   geoAeroDartPro,
   geoSphere,
 } from './vaektor-gl2.mjs';
+import { mountPortalReturnButton } from './engine/portal-bridge.mjs';
 
 const params = new URLSearchParams(window.location.search);
+const portal = mountPortalReturnButton({
+  gameId: 'raw-webgl2-arena',
+  defaultReturn: 'arcade.html',
+  label: '← Arcade',
+  position: 'bottom-left',
+});
+const reportedBenchCounts = new Set();
+let togglePlayReported = false;
 const qaTimeRaw = params.get('t');
 const qaLockedTime = qaTimeRaw !== null && Number.isFinite(parseFloat(qaTimeRaw)) ? parseFloat(qaTimeRaw) : null;
 const initCount = Math.min(16384, Math.max(2048, Number(params.get('n')) || 8192));
@@ -450,6 +459,14 @@ async function runBenchmark(n = count) {
   }
 
   lastBench = res;
+  if (qaLockedTime === null && !reportedBenchCounts.has(n)) {
+    reportedBenchCounts.add(n);
+    portal.emit({
+      type: 'complete',
+      score: Math.min(2000, Math.round(res.bundleRatio * 10 + n / 16)),
+      label: `lab_bench_done:${n}`,
+    });
+  }
   return res;
 }
 
@@ -482,14 +499,24 @@ async function setRendererMode(mode) {
   }
 }
 
+function reportFirstToggle(action) {
+  if (qaLockedTime !== null || togglePlayReported) return;
+  togglePlayReported = true;
+  portal.emit({ type: 'play', label: `lab_play:${action}` });
+}
+
 document.getElementById('runBenchBtn')?.addEventListener('click', () => runBenchmark(count));
 document.getElementById('benchClose')?.addEventListener('click', () => document.getElementById('benchPanel')?.classList.remove('open'));
-switchBtn?.addEventListener('click', () => setRendererMode(rendererMode === 'raw' ? 'three' : 'raw'));
+switchBtn?.addEventListener('click', () => {
+  setRendererMode(rendererMode === 'raw' ? 'three' : 'raw');
+  reportFirstToggle('renderer');
+});
 
 document.querySelectorAll('[data-formation]').forEach((btn) => {
   btn.addEventListener('click', () => {
     formation = btn.dataset.formation;
     document.querySelectorAll('[data-formation]').forEach((b) => b.classList.toggle('active', b === btn));
+    reportFirstToggle(`formation:${formation}`);
   });
 });
 document.querySelectorAll('[data-count]').forEach((btn) => {
@@ -497,6 +524,7 @@ document.querySelectorAll('[data-count]').forEach((btn) => {
     count = Number(btn.dataset.count);
     if (statCount) statCount.textContent = String(count);
     document.querySelectorAll('[data-count]').forEach((b) => b.classList.toggle('active', b === btn));
+    reportFirstToggle(`count:${count}`);
   });
 });
 document.querySelectorAll('[data-formation]').forEach((b) => b.classList.toggle('active', b.dataset.formation === formation));

@@ -235,6 +235,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
   let onVictory = () => {};
   let onBossEnter = () => {};
   let onBossPhase2 = () => {};
+  let onBossDefeated = () => {};
   let onOrbDestroyed = () => {};
   let onChestOpened = () => {};
   let onGameOver = () => {};
@@ -625,6 +626,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         unlockSummon('valkyrie');
         audio.sfxVictoryFanfare();
         fx.levelUpPillar?.(en.x, en.y, en.z);
+        onBossDefeated({ id: 'archon', name: 'Obsidian Archon', lv: hero.lv, maxCombo });
         onMessage('Obsidian Archon defeated! +3 Shards · Astral Valkyrie Summon unlocked!');
         saveToStorage();
       } else if (en.isBoss && !en.isArchon && !victoryTriggered) {
@@ -633,6 +635,7 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         clearCrystalOrbs();
         audio.setTrack('sanctuary');
         audio.sfxVictoryFanfare();
+        onBossDefeated({ id: 'vespera', name: 'Vespera', lv: hero.lv, maxCombo });
         story.triggerEpilogue(() => onVictory(story.computeRank(maxCombo, hero.lv)));
       }
     }
@@ -1348,11 +1351,12 @@ export function createCombatSystem(scene, world, fx, audio, story, assetsDir = '
         localStorage.removeItem('levier_ia_save_v2');
       } catch {}
     },
-    setCallbacks({ message, victory, bossEnter, bossPhase2, orbDestroyed, chestOpened, onGameOver: goCb, onPrologueComplete: proCb }) {
+    setCallbacks({ message, victory, bossEnter, bossPhase2, bossDefeated, orbDestroyed, chestOpened, onGameOver: goCb, onPrologueComplete: proCb }) {
       if (message) onMessage = message;
       if (victory) onVictory = victory;
       if (bossEnter) onBossEnter = bossEnter;
       if (bossPhase2) onBossPhase2 = bossPhase2;
+      if (bossDefeated) onBossDefeated = bossDefeated;
       if (orbDestroyed) onOrbDestroyed = orbDestroyed;
       if (chestOpened) onChestOpened = chestOpened;
       if (goCb) onGameOver = goCb;

@@ -1,0 +1,48 @@
+diff --git a/xlc_core/propcheck.py b/xlc_core/propcheck.py
+index 64610e7..c95948e 100644
+--- a/xlc_core/propcheck.py
++++ b/xlc_core/propcheck.py
+@@ -338,20 +338,29 @@ def check_xl_properties(
+         if res.returncode != 0:
+             raise xlc_mod.XLError(f"propcheck C99 compile failed:\n{res.stderr}")
+         lib = ctypes.CDLL(so_path)
+-        for fn_name, ptypes, ret_base in targets:
+-            fn = getattr(lib, f"xl_{fn_name}")
+-            fn.argtypes = [PROP_SCALAR_CTYPES[t] for t in ptypes]
+-            fn.restype = PROP_SCALAR_CTYPES[ret_base]
+-            prop_seed = seed
+-            r = check_kernel_property(
+-                fn,
+-                ptypes,
+-                lambda *vals: bool(vals[-1]),
+-                runs=runs,
+-                seed=prop_seed,
+-                name=fn_name,
+-            )
+-            results.append(r)
++        try:
++            for fn_name, ptypes, ret_base in targets:
++                fn = getattr(lib, f"xl_{fn_name}")
++                fn.argtypes = [PROP_SCALAR_CTYPES[t] for t in ptypes]
++                fn.restype = PROP_SCALAR_CTYPES[ret_base]
++                prop_seed = seed
++                r = check_kernel_property(
++                    fn,
++                    ptypes,
++                    lambda *vals: bool(vals[-1]),
++                    runs=runs,
++                    seed=prop_seed,
++                    name=fn_name,
++                )
++                results.append(r)
++        finally:
++            if os.name == "nt":
++                import _ctypes
++
++                handle = getattr(lib, "_handle", None)
++                if handle is not None:
++                    _ctypes.FreeLibrary(handle)
++                del lib
+ 
+     passed = sum(1 for r in results if r["status"] == "PASS")
+     failed = len(results) - passed

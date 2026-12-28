@@ -9,6 +9,12 @@ export const ELDER_POS = { x: 3.3, z: 24.4 };
 export const STELE_POS = { x: -4.2, z: 6.4 };
 export const SHRINE_POS = { x: -6.8, z: 4.4 };
 export const CHEST_POS = { x: 6.8, z: 4.4 };
+export const ARCADE_PORTALS = [
+  { id: 'arcade-hub',  x: -6.0, z: 29.0, radius: 1.85, label: 'Gold Saucer Hub',   shortTag: 'ARCADE', color: '#f5cb5c', href: 'arcade.html',                                portal: 'secret-of-levier-ia-hub', marquee: 'ARCADE' },
+  { id: 'amber-vigil', x: -2.0, z: 30.2, radius: 1.85, label: 'Tavern Oracle',     shortTag: 'ORACLE', color: '#ffad52', href: 'games/amber-vigil/Amber-Vigil.html',         portal: 'tavern-oracle',           marquee: 'ORACLE' },
+  { id: 'neon-coven',  x:  2.0, z: 30.2, radius: 1.85, label: 'Black Static Club', shortTag: 'COVEN',  color: '#d97aff', href: 'games/neon-coven/index.html',                portal: 'black-static',            marquee: 'COVEN' },
+  { id: 'ashen-veil',  x:  6.0, z: 29.0, radius: 1.85, label: '4v4 Colosseum',     shortTag: 'ARENA',  color: '#5ef5eb', href: 'games/ashen-veil/Ashen_Veil_Arene_4v4.html', portal: 'colosseum-4v4',           marquee: 'ARENA' },
+];
 export const SEAL_POSITIONS = [
   { x: -6.8, z: -3.2, label: 'Sovereignty Seal' },
   { x: 6.8, z: -3.2, label: 'Operational AI Seal' },
@@ -670,6 +676,63 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     overworldPortalMeshes.push({ grp: pg, ring: pRing, vortex: pg.userData.vortex });
   }
 
+  // Gold Saucer Arcade Promenade (4 non-blocking brass kiosks lining the south village square)
+  const arcadeCabinetMeshes = [];
+  const cabBodyMat = new THREE.MeshStandardMaterial({ color: '#1b1d2e', roughness: 0.45, metalness: 0.55 });
+  const cabBrassMat = new THREE.MeshStandardMaterial({ color: '#d8ab4e', emissive: '#593d08', emissiveIntensity: 0.25, roughness: 0.28, metalness: 0.85 });
+  for (const ap of ARCADE_PORTALS) {
+    const ay = getWalkHeight(ap.x, ap.z);
+    const ag = new THREE.Group();
+    ag.position.set(ap.x, ay, ap.z);
+    // Face gently inward toward village square center (0, 24.8)
+    ag.rotation.y = Math.atan2(0 - ap.x, 24.8 - ap.z) * 0.42;
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.88, 1.16, 28),
+      new THREE.MeshBasicMaterial({ color: ap.color, transparent: true, opacity: 0.72, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    ring.rotation.x = -Math.PI * 0.5;
+    ring.position.y = 0.05;
+    const disc = new THREE.Mesh(
+      new THREE.CircleGeometry(0.88, 24),
+      new THREE.MeshBasicMaterial({ color: ap.color, transparent: true, opacity: 0.16, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    disc.rotation.x = -Math.PI * 0.5;
+    disc.position.y = 0.04;
+
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.18, 0.74), cabBrassMat);
+    plinth.position.y = 0.09;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.96, 1.48, 0.54), cabBodyMat);
+    body.position.y = 0.92;
+    const trimL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.56, 0.6), cabBrassMat);
+    trimL.position.set(-0.48, 0.95, 0);
+    const trimR = trimL.clone();
+    trimR.position.x = 0.48;
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.16, 0.66), cabBrassMat);
+    crown.position.y = 1.72;
+
+    const screenTex = makeArcadeMarqueeTex(ap.marquee, ap.color);
+    const screenMat = new THREE.MeshBasicMaterial({ map: screenTex });
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.56), screenMat);
+    screen.position.set(0, 1.18, 0.285);
+    const screenBack = screen.clone();
+    screenBack.position.z = -0.285;
+    screenBack.rotation.y = Math.PI;
+
+    const crystal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.18, 0),
+      new THREE.MeshBasicMaterial({ color: ap.color, transparent: true, opacity: 0.92 })
+    );
+    crystal.position.y = 2.08;
+
+    const glowLight = new THREE.PointLight(ap.color, 1.9, 6.2);
+    glowLight.position.set(0, 1.65, 0.55);
+
+    ag.add(ring, disc, plinth, body, trimL, trimR, crown, screen, screenBack, crystal, glowLight);
+    worldGroup.add(ag);
+    arcadeCabinetMeshes.push({ ring, crystal, light: glowLight, phase: ap.x * 0.4 });
+  }
+
   // East Stepping-Stone River Ford (x in [13.0..16.4])
   const fordMat = new THREE.MeshStandardMaterial({ map: stoneCol, normalMap: stoneNrm, color: '#9eb0a8', roughness: 0.78 });
   for (let i = 0; i < 6; i++) {
@@ -1241,6 +1304,7 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
     chestLight,
     chestOpened: false,
     extraChests,
+    arcadePortals: ARCADE_PORTALS,
     campCrystal,
     tundraCrystal,
     seals,
@@ -1343,6 +1407,12 @@ export function buildManaWorld(scene, assetsDir = './assets/levier-ia/') {
         }
         if (pm.grp.userData.runeOuter) pm.grp.userData.runeOuter.rotation.z = t * 0.7;
         if (pm.grp.userData.runeInner) pm.grp.userData.runeInner.rotation.z = -t * 1.2;
+      }
+      for (const ac of arcadeCabinetMeshes) {
+        ac.ring.rotation.z = t * 0.95 + ac.phase;
+        ac.crystal.rotation.y = t * 1.9 + ac.phase;
+        ac.crystal.position.y = 2.08 + Math.sin(t * 2.8 + ac.phase) * 0.08;
+        ac.light.intensity = 1.7 + Math.sin(t * 3.1 + ac.phase) * 0.35;
       }
       campCrystal.rotation.y = t * 1.7;
       campCrystal.position.y = getWalkHeight(19.0, 21.5) + 1.55 + Math.sin(t * 2.8) * 0.18;
@@ -1488,6 +1558,37 @@ function makeGrassTuftTex() {
     g.arc(fx, fy, 2.2, 0, Math.PI * 2);
     g.fill();
   }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function makeArcadeMarqueeTex(text, accentHex) {
+  const c = document.createElement('canvas');
+  c.width = 192; c.height = 144;
+  const g = c.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, 0, 144);
+  bg.addColorStop(0, '#101428');
+  bg.addColorStop(1, '#1e1938');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 192, 144);
+  g.strokeStyle = accentHex;
+  g.lineWidth = 6;
+  g.strokeRect(8, 8, 176, 128);
+  g.fillStyle = accentHex;
+  g.globalAlpha = 0.16;
+  for (let y = 18; y < 126; y += 12) g.fillRect(14, y, 164, 3);
+  g.globalAlpha = 1;
+  g.font = 'bold 16px ui-monospace, monospace';
+  g.textAlign = 'center';
+  g.fillStyle = '#fff5cf';
+  g.fillText('GOLD SAUCER', 96, 48);
+  g.font = '900 30px ui-monospace, monospace';
+  g.fillStyle = accentHex;
+  g.fillText(text, 96, 94);
+  g.font = 'bold 12px ui-monospace, monospace';
+  g.fillStyle = 'rgba(255,245,207,0.82)';
+  g.fillText('[E] ENTER', 96, 120);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;

@@ -1,6 +1,6 @@
 // Live tactical radar minimap for Overworld, 3 enterable Buildings, and 3-floor Catacombs.
 import { OVERWORLD_PORTALS } from './interiors.mjs';
-import { SEAL_POSITIONS, SHRINE_POS, ELDER_POS, STELE_POS, riverCenterZ } from './world.mjs';
+import { SEAL_POSITIONS, SHRINE_POS, ELDER_POS, STELE_POS, ARCADE_PORTALS, riverCenterZ } from './world.mjs';
 
 export function createMinimap(canvasEl) {
   if (!canvasEl) return { draw() {} };
@@ -84,6 +84,18 @@ export function createMinimap(canvasEl) {
         for (const p of OVERWORLD_PORTALS) {
           g.fillStyle = p.color;
           g.fillRect(mapX(p.x) - 3, mapY(p.z) - 3, 6, 6);
+        }
+        // Gold Saucer Arcade Portals
+        for (const ap of ARCADE_PORTALS) {
+          const ax = mapX(ap.x), ay = mapY(ap.z);
+          g.fillStyle = ap.color;
+          g.beginPath();
+          g.moveTo(ax, ay - 3.2);
+          g.lineTo(ax + 3.2, ay);
+          g.lineTo(ax, ay + 3.2);
+          g.lineTo(ax - 3.2, ay);
+          g.closePath();
+          g.fill();
         }
         // Seals & Shrine & Stele & Elder
         SEAL_POSITIONS.forEach((s, i) => {

@@ -374,3 +374,166 @@ export function bitbucketQueryAuto(index: Record<string, unknown>, weights64: Ar
 // --- Upgraded Linear Algebra ---
 export function solveCholesky(A: ArrayLike<number>, b: ArrayLike<number>, n: number): Float64Array;
 export function svdMaxSpectralNorm(M: ArrayLike<number>, rows: number, cols: number): number;
+
+// --- Gold Saucer Arcade Portal Bridge & Audio Mixer ---
+export const PORTAL_STORAGE_KEY: 'vaektor_arcade_save';
+export const PORTAL_MESSAGE_SOURCE: 'vaektor-portal';
+export const ARCADE_SAVE_VERSION: number;
+export type ArcadeWing = 'hub' | 'arena' | 'tavern' | 'lab';
+export interface ArcadeCatalogEntry {
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly wing: ArcadeWing;
+  readonly href: string;
+  readonly badge: string;
+  readonly description: string;
+  readonly rewardGp: number;
+  readonly tags: ReadonlyArray<string>;
+  readonly featured: boolean;
+}
+export interface ArcadeQuestDef {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly eventType: string;
+  readonly need: number;
+  readonly rewardGp: number;
+  readonly rewardGold: number;
+  readonly badge: string;
+}
+export interface ArcadeGameStats {
+  plays: number;
+  wins: number;
+  bestScore: number;
+  lastScore: number;
+  bossesDefeated: number;
+  totalGp: number;
+  lastPlayedAt: string | null;
+  lastLabel: string;
+}
+export interface ArcadeSave {
+  version: number;
+  gp: number;
+  totalPlays: number;
+  totalWins: number;
+  bossesDefeated: number;
+  styleScore: number;
+  styleRank: { rank: string; index: number; score: number; nextThreshold: number | null; progress: number };
+  games: Record<string, ArcadeGameStats>;
+  visitedGames: string[];
+  visitedWings: string[];
+  quests: Record<string, unknown>;
+  history: Array<{ at: string | null; gameId: string; type: string; label: string; gpDelta: number; score: number | null }>;
+  updatedAt: string | null;
+  receipt: { kind: string; summary: Record<string, unknown>; canonicalJson: string; receiptSha256: string } | null;
+}
+export interface ArcadeEventInput {
+  type?: string;
+  score?: number;
+  won?: boolean;
+  gp?: number;
+  bossDefeated?: boolean;
+  label?: string;
+  wing?: ArcadeWing;
+  questId?: string;
+  amount?: number;
+}
+export const ARCADE_CATALOG: ReadonlyArray<ArcadeCatalogEntry>;
+export const ARCADE_MAIN_STAGES: ReadonlyArray<{ readonly id: string; readonly title: string; readonly goal: string }>;
+export const ARCADE_QUESTS: ReadonlyArray<ArcadeQuestDef>;
+export function getCatalogEntry(gameId: string): ArcadeCatalogEntry | null;
+export function createDefaultArcadeSave(): ArcadeSave;
+export function signArcadeSave(save: Partial<ArcadeSave>): ArcadeSave;
+export function loadArcadeSave(storage?: { getItem(key: string): string | null } | null): ArcadeSave;
+export function saveArcadeSave(save: Partial<ArcadeSave>, storage?: { setItem(key: string, value: string): void } | null): ArcadeSave;
+export function resetArcadeSave(storage?: { setItem(key: string, value: string): void } | null): ArcadeSave;
+export function verifyArcadeReceipt(save: unknown): { ok: boolean; expected: string; actual: string | null };
+export function recordGameEvent(
+  gameId: string,
+  event?: ArcadeEventInput,
+  storage?: { getItem(key: string): string | null; setItem(key: string, value: string): void } | null,
+): {
+  save: ArcadeSave;
+  gpDelta: number;
+  styleDelta: number;
+  newlyReady: string[];
+  styleRank: ArcadeSave['styleRank'];
+  receipt: ArcadeSave['receipt'];
+};
+export function claimArcadeQuest(
+  questId: string,
+  storage?: { getItem(key: string): string | null; setItem(key: string, value: string): void } | null,
+): { ok: boolean; reason?: string; save: ArcadeSave; reward: { gold: number; shards: number; wxp: number; unlockSummon: string | null; gp: number } | null };
+export function buildPortalUrl(targetHref: string, options?: { portal?: string; returnUrl?: string; baseOrigin?: string }): string;
+export function getReturnUrl(defaultHref?: string, locationSearch?: string, baseOrigin?: string | null): string;
+export function postPortalEvent(gameId: string, event?: ArcadeEventInput): boolean;
+export function mountPortalReturnButton(options?: {
+  gameId?: string;
+  defaultReturn?: string;
+  label?: string;
+  position?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+  onEvent?: (result: ReturnType<typeof recordGameEvent>, event: ArcadeEventInput) => void;
+}): { destroy(): void; emit(event?: ArcadeEventInput): ReturnType<typeof recordGameEvent> };
+
+export type AudioLang = 'en' | 'fr' | 'ja' | 'zh';
+export const SUPPORTED_AUDIO_LANGS: ReadonlyArray<AudioLang>;
+export interface AudioMixerSettings {
+  muted: boolean;
+  music: number;
+  fx: number;
+  voice: 'auto' | 'off' | AudioLang;
+  lang: AudioLang;
+}
+export class ArcadeAudioMixer {
+  settings: AudioMixerSettings;
+  unlocked: boolean;
+  constructor(opts?: Record<string, unknown>);
+  unlock(): boolean;
+  isDucked(): boolean;
+  getEffectiveMusicVolume(): number;
+  getSettings(): AudioMixerSettings & { duckRatio: number; unlocked: boolean; ducked: boolean; track: string; activeVoiceLang: AudioLang | null; playedTones: number };
+  updateSettings(patch?: Partial<AudioMixerSettings>): ReturnType<ArcadeAudioMixer['getSettings']>;
+  setMuted(muted: boolean): ReturnType<ArcadeAudioMixer['getSettings']>;
+  setLang(lang: AudioLang): ReturnType<ArcadeAudioMixer['getSettings']>;
+  setVolumes(vols?: { music?: number; fx?: number; voice?: AudioMixerSettings['voice'] }): ReturnType<ArcadeAudioMixer['getSettings']>;
+  playTone(opts?: { freq?: number; endFreq?: number | null; duration?: number; type?: string; volume?: number; delay?: number }): boolean;
+  playCue(name: string): boolean;
+  sound(key: string, volume?: number, pitch?: number): { played: boolean; mode: string; url?: string };
+  score(key: string, urlOverride?: string | null): { active: boolean; mode: string; track: string; volume: number; ducked: boolean };
+  endVoice(): void;
+  voice(id: string, forceOrOpts?: boolean | { force?: boolean; url?: string | null; volume?: number }): { played: boolean; reason?: string; lang?: AudioLang; url?: string; duckedVolume?: number };
+  hush(): void;
+  dispose(): void;
+}
+export function createAudioMixer(opts?: Record<string, unknown>): ArcadeAudioMixer;
+
+// --- Self-Contained Browser-Safe VKP1 Replay Codec ---
+export const VKP1_MAGIC: 'VKP1';
+export const VKP1_MAGIC_BYTES: ReadonlyArray<number>;
+export function vkp1BytesToBase64(bytes: Uint8Array): string;
+export function vkp1Base64ToBytes(base64: string): Uint8Array;
+export interface Vkp1EncodeResult {
+  bytes: Uint8Array;
+  base64: string;
+  rawBytes: number;
+  encodedBytes: number;
+  count: number;
+  delta: boolean;
+  ratio: number;
+}
+export interface Vkp1DecodeResult {
+  poses: Float64Array;
+  count: number;
+  delta: boolean;
+  stepRotation: number;
+  stepTranslation: number;
+  rawBytes: number;
+  encodedBytes: number;
+  ratio: number;
+}
+export function encodeVkp1Replay(
+  poses: Float64Array | Float32Array | ArrayLike<number>[] | number[],
+  opts?: { stepRotation?: number; stepTranslation?: number; delta?: boolean },
+): Vkp1EncodeResult;
+export function decodeVkp1Replay(input: string | Uint8Array | ArrayBuffer | ArrayBufferView): Vkp1DecodeResult;

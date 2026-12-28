@@ -190,3 +190,40 @@ export {
   bitbucketQueryAuto,
 } from './valuation-filter.mjs';
 export { solveCholesky, svdMaxSpectralNorm } from './linalg.mjs';
+
+export {
+  PORTAL_STORAGE_KEY,
+  PORTAL_MESSAGE_SOURCE,
+  ARCADE_SAVE_VERSION,
+  ARCADE_CATALOG,
+  ARCADE_MAIN_STAGES,
+  ARCADE_QUESTS,
+  getCatalogEntry,
+  createDefaultArcadeSave,
+  signArcadeSave,
+  loadArcadeSave,
+  saveArcadeSave,
+  resetArcadeSave,
+  verifyArcadeReceipt,
+  recordGameEvent,
+  claimArcadeQuest,
+  buildPortalUrl,
+  getReturnUrl,
+  postPortalEvent,
+  mountPortalReturnButton,
+} from './portal-bridge.mjs';
+
+export {
+  SUPPORTED_AUDIO_LANGS,
+  ArcadeAudioMixer,
+  createAudioMixer,
+} from './audio-mixer.mjs';
+
+export {
+  VKP1_MAGIC,
+  VKP1_MAGIC_BYTES,
+  vkp1BytesToBase64,
+  vkp1Base64ToBytes,
+  encodeVkp1Replay,
+  decodeVkp1Replay,
+} from './vkp1-codec.mjs';

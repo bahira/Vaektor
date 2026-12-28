@@ -72,7 +72,7 @@
       <text x="0" y="112" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="76" font-weight="850" letter-spacing="-2.4" fill="#f1f5f9">V<tspan fill="url(#accentText)">Æ</tspan>KTOR</text>
 
       <!-- Tagline -->
-      <text x="2" y="148" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="17.5" font-weight="500" fill="#cbd5e1">Certified Float64 SE(3) · <tspan fill="#7dd3fc">C99</tspan> · <tspan fill="#6ee7b7">0-Import WASM</tspan> · <tspan fill="#cbd5e1">JS</tspan> · <tspan fill="#c4b5fd">XL v1.8</tspan> · <tspan fill="#fcd34d">CUDA</tspan></text>
+      <text x="2" y="148" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="17.5" font-weight="500" fill="#cbd5e1">Certified Float64 SE(3) · <tspan fill="#7dd3fc">C99</tspan> · <tspan fill="#6ee7b7">0-Import WASM</tspan> · <tspan fill="#cbd5e1">JS</tspan> · <tspan fill="#c4b5fd">XL v2.0</tspan> · <tspan fill="#fcd34d">CUDA</tspan></text>
       <text x="2" y="174" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#94a3b8">exp / log / 6×6 left Jacobian · kernel-forge S1 Bernstein · S2 XPv4-ADAPTIVE B&amp;B</text>
 
       <!-- 4 Telemetry Pills -->

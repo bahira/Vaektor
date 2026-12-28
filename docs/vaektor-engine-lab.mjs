@@ -38,8 +38,16 @@ import { createSkeleton, evaluateRig } from './engine/skeletal-rig.mjs';
 import { detectHitboxCollisions } from './engine/hitboxes.mjs';
 import { createClothGrid, stepCloth } from './engine/cloth.mjs';
 import { createParticleSystem, emitParticleBurst, stepParticleSystem } from './engine/particles.mjs';
+import { mountPortalReturnButton } from './engine/portal-bridge.mjs';
 
 const params = new URLSearchParams(window.location.search);
+const portal = mountPortalReturnButton({
+  gameId: 'vaektor-engine-lab',
+  defaultReturn: 'arcade.html',
+  label: '← Arcade',
+  position: 'bottom-left',
+});
+let subsystemReported = false;
 const forcedT = params.has('t') ? Number(params.get('t')) : null;
 const initGrade = COLOR_GRADE_PRESETS[params.get('grade')] ? params.get('grade') : 'cyber-tokyo';
 const initHitboxes = params.has('hitboxes') ? params.get('hitboxes') !== '0' : true;
@@ -77,6 +85,12 @@ const state = {
   grade: initGrade,
 };
 
+function reportSubsystemInspect(key) {
+  if (forcedT !== null || subsystemReported) return;
+  subsystemReported = true;
+  portal.emit({ type: 'play', label: `lab_play:${key}` });
+}
+
 const bindToggle = (id, key, onChange) => {
   const el = document.getElementById(id);
   el.classList.toggle('on', state[key]);
@@ -84,6 +98,7 @@ const bindToggle = (id, key, onChange) => {
     state[key] = !state[key];
     el.classList.toggle('on', state[key]);
     if (key === 'playing') el.textContent = state.playing ? 'Pause' : 'Play';
+    else reportSubsystemInspect(key);
     onChange?.();
   });
 };
@@ -95,7 +110,10 @@ bindToggle('btnCloth', 'cloth');
 bindToggle('btnHitbox', 'hitboxes');
 const selGrade = document.getElementById('selGrade');
 selGrade.value = state.grade;
-selGrade.addEventListener('change', () => { state.grade = selGrade.value; });
+selGrade.addEventListener('change', () => {
+  state.grade = selGrade.value;
+  reportSubsystemInspect(`grade:${state.grade}`);
+});
 
 // Initialize WebGL2 + Depth-Enabled PostFX Pipeline
 const canvas = document.getElementById('glCanvas');

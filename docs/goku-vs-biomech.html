@@ -259,6 +259,23 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
   .time-readout { min-width: auto; font-size: 9px; }
   .btn { padding: 5px 8px; min-height: 28px; font-size: 9px; }
 }
+[data-vaektor-portal-return="goku-vs-biomech"] {
+  bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
+  left: calc(16px + env(safe-area-inset-left, 0px)) !important;
+}
+body.hud-qa-hidden [data-vaektor-portal-return="goku-vs-biomech"] { display: none !important; }
+@media (max-width: 900px) and (min-height: 501px) {
+  [data-vaektor-portal-return="goku-vs-biomech"] {
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
+    left: calc(8px + env(safe-area-inset-left, 0px)) !important;
+  }
+}
+@media (max-height: 500px) {
+  [data-vaektor-portal-return="goku-vs-biomech"] {
+    bottom: calc(52px + env(safe-area-inset-bottom, 0px)) !important;
+    left: calc(8px + env(safe-area-inset-left, 0px)) !important;
+  }
+}
 </style>
 <script type="importmap">
 {

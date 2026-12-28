@@ -1,4 +1,7 @@
-// WebAudio engine: fighting SFX + screaming JP seiyuu voices + Symphonic-Metal OST w/ smart 0.45x ducking.
+// WebAudio engine: fighting SFX + screaming JP seiyuu voices + Symphonic-Metal OST w/ smart 0.44x ducking.
+// Aligned with shared ArcadeAudioMixer state + visibilitychange/blur/pagehide hush.
+import { createAudioMixer } from '../engine/audio-mixer.mjs';
+
 const VOICE_FILES = {
   naruto_rasengan: './assets/nvg-naruto-rasengan-jp.mp3',
   naruto_clone: './assets/nvg-naruto-kagebunshin-jp.mp3',
@@ -28,6 +31,29 @@ export class AudioSys {
     this.musicOn = true;
     this.voicesOn = true;
     this.lastVoiceAt = 0;
+    this.mixer = createAudioMixer({
+      music: 0.36,
+      fx: 0.85,
+      voice: 'ja',
+      lang: 'ja',
+      duckRatio: 0.44,
+      resolveUnlistedUrls: false,
+      useProceduralFallback: false,
+    });
+  }
+
+  hush() {
+    this.mixer.hush();
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  _tryResume() {
+    if (!this.ctx || document.hidden) return;
+    if (this.mixer.settings.muted || this.volume <= 0) return;
+    if (typeof document.hasFocus === 'function' && !document.hasFocus()) return;
+    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
   }
 
   unlock() {
@@ -56,17 +82,17 @@ export class AudioSys {
       if (!this._visBound) {
         this._visBound = true;
         document.addEventListener('visibilitychange', () => {
-          if (!this.ctx) return;
-          if (document.hidden) {
-            if (this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
-          } else if (this.volume > 0 && this.ctx.state === 'suspended') {
-            this.ctx.resume().catch(() => {});
-          }
+          if (document.hidden) this.hush();
+          else this._tryResume();
         });
+        window.addEventListener('blur', () => this.hush());
+        window.addEventListener('pagehide', () => this.hush());
+        window.addEventListener('focus', () => this._tryResume());
       }
       void this.preload();
     }
-    if (this.ctx.state === 'suspended' && !document.hidden) void this.ctx.resume();
+    this.mixer.unlock();
+    this._tryResume();
   }
 
   async preload() {
@@ -95,11 +121,15 @@ export class AudioSys {
 
   setVolume(v) {
     this.volume = v;
+    this.mixer.setMuted(v <= 0);
     if (this.master) this.master.gain.value = v;
+    if (v <= 0) this.hush();
+    else this._tryResume();
   }
 
   setMusic(on) {
     this.musicOn = on;
+    this.mixer.updateSettings({ music: on ? 0.36 : 0 });
     if (this.musicGain && this.ctx) {
       this.musicGain.gain.setTargetAtTime(on ? 0.36 : 0, this.ctx.currentTime, 0.06);
     }
@@ -108,6 +138,7 @@ export class AudioSys {
 
   setVoices(on) {
     this.voicesOn = on;
+    this.mixer.updateSettings({ voice: on ? 'ja' : 'off' });
     if (this.voiceGain && this.ctx) {
       this.voiceGain.gain.setTargetAtTime(on ? 1.05 : 0, this.ctx.currentTime, 0.04);
     }

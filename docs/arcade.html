@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#070914">
+  <meta name="description" content="VÆKTOR Gold Saucer Arcade Hub — Portail unifié vers 12 attractions, jeux et simulateurs SE(3) WebGL2/WASM. Zéro CDN, sauvegarde locale signée SHA-256.">
+  <title>VÆKTOR Arcade — Gold Saucer Hub</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23070914'/%3E%3Cpolygon points='16,4 27,16 16,28 5,16' fill='none' stroke='%23f5d27e' stroke-width='2.4'/%3E%3Cpolygon points='16,9 22,16 16,23 10,16' fill='%23d9a441'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./arcade.css">
+</head>
+<body>
+  <canvas id="skyCanvas" aria-hidden="true"></canvas>
+  <div class="atmosphere-grain" aria-hidden="true"></div>
+  <div class="atmosphere-vignette" aria-hidden="true"></div>
+
+  <!-- TOP PASSPORT BAR -->
+  <header class="passport-bar">
+    <div class="passport-inner">
+      <div class="brand-group">
+        <a class="brand-link" href="#top" aria-label="VÆKTOR Gold Saucer Arcade">
+          <svg class="brand-crest" viewBox="0 0 40 40" aria-hidden="true">
+            <defs>
+              <linearGradient id="crestGold" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#fff1b8"/>
+                <stop offset="55%" stop-color="#e7b44b"/>
+                <stop offset="100%" stop-color="#9e6d1d"/>
+              </linearGradient>
+            </defs>
+            <polygon points="20,2 37,20 20,38 3,20" fill="rgba(217,164,65,0.12)" stroke="url(#crestGold)" stroke-width="2"/>
+            <circle cx="20" cy="20" r="10.5" fill="none" stroke="rgba(245,210,126,0.45)" stroke-width="1"/>
+            <polygon points="20,9 29,20 20,31 11,20" fill="url(#crestGold)"/>
+            <circle cx="20" cy="20" r="3" fill="#090c1c"/>
+          </svg>
+          <span class="brand-text">
+            <span class="brand-title">GOLD SAUCER</span>
+            <span class="brand-sub">VÆKTOR Arcade Hub</span>
+          </span>
+        </a>
+        <a class="back-lab-btn" href="index.html">← Lab</a>
+      </div>
+
+      <div class="passport-stats" role="status" aria-live="polite">
+        <div id="gpPill" class="stat-pill gp" title="Points Gold Saucer cumulés">
+          <span class="gp-coin" aria-hidden="true"></span>
+          <span id="gpValue">0</span>
+          <span>GP</span>
+        </div>
+
+        <div class="stat-pill" title="Rang de style global (D → SSS)">
+          <span>RANK</span>
+          <span id="rankBadge" class="rank-badge" data-rank="D">D</span>
+        </div>
+
+        <button id="questsBtn" class="pill-btn" type="button" aria-expanded="false" aria-controls="questsDrawer">
+          <span>Quests</span>
+          <span id="questsCount" class="mono">0/0</span>
+          <span id="claimPip" class="claim-pip" hidden>0</span>
+        </button>
+
+        <button id="receiptPill" class="pill-btn receipt-pill verified" type="button" title="Vérifier l'intégrité SHA-256 de la sauvegarde locale">
+          <span class="receipt-dot" aria-hidden="true"></span>
+          <span class="receipt-text-long">SHA-256:</span>
+          <span id="receiptLabel">Verified</span>
+        </button>
+
+        <button id="audioToggleBtn" class="pill-btn" type="button" aria-pressed="true" title="Activer ou couper le mixeur audio procédural">
+          <span id="audioIcon" aria-hidden="true">♪</span>
+          <span id="audioLabel">ON</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="hub-shell">
+    <!-- HERO PAVILION -->
+    <section class="hero-pavilion" aria-labelledby="hubHeroTitle">
+      <svg class="hero-corner-ornament" viewBox="0 0 96 96" aria-hidden="true">
+        <path d="M12,1 H95 V84" fill="none" stroke="rgba(245,210,126,0.38)" stroke-width="1"/>
+        <path d="M32,1 H95 V64" fill="none" stroke="rgba(245,210,126,0.2)" stroke-width="1"/>
+        <circle cx="80" cy="16" r="3.5" fill="#f5d27e"/>
+      </svg>
+
+      <div class="hero-grid">
+        <div>
+          <div class="hero-kicker">Pavillon unifié · 12 Attractions · Zéro CDN</div>
+          <h1 id="hubHeroTitle" class="hero-title">VÆKTOR <span>Gold Saucer</span></h1>
+          <p class="hero-lead">
+            Quatre ailes — Action-RPG, Colisée, Taverne &amp; Laboratoires SE(3) — réunies sous un même passeport local à rang <strong>D → SSS</strong>, jetons <strong>GP</strong> et reçus cryptographiques <strong>SHA-256</strong>.
+          </p>
+          <div class="hero-ctas">
+            <a id="featuredCta" class="btn-brass" href="secret-of-levier-ia.html">Lancer l'attraction phare ↗</a>
+            <button id="heroQuestsBtn" class="btn-ghost" type="button">Quêtes inter-jeux</button>
+            <a class="btn-ghost" href="gdd/README.md">Index GDD ↗</a>
+            <a class="btn-ghost" href="gdd/00-portal-gold-saucer.md">GDD Portail ↗</a>
+          </div>
+        </div>
+
+        <aside class="passport-panel" aria-label="Progression du Passeport Arcade">
+          <div class="pp-head">
+            <span class="pp-label">Échelle de Style</span>
+            <span id="styleScoreLabel" class="pp-score">0 pts · D</span>
+          </div>
+          <div id="rankLadder" class="rank-ladder" role="list" aria-label="Rangs D à SSS"></div>
+          <div class="meter-track" aria-hidden="true">
+            <div id="rankMeterFill" class="meter-fill"></div>
+          </div>
+          <div class="pp-stats-row">
+            <div>
+              <div class="pp-stat-k">Parties</div>
+              <div id="statPlays" class="pp-stat-v">0</div>
+            </div>
+            <div>
+              <div class="pp-stat-k">Découvertes</div>
+              <div id="statDiscovered" class="pp-stat-v">0/12</div>
+            </div>
+            <div>
+              <div class="pp-stat-k">Victoires</div>
+              <div id="statWins" class="pp-stat-v">0</div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- WINGS FILTER & SEARCH -->
+    <nav class="controls-bar" aria-label="Filtrer les ailes de l'arcade">
+      <div id="wingTabs" class="wing-tabs" role="tablist" aria-label="Ailes"></div>
+      <div class="filter-tools">
+        <label class="sr-only" for="searchInput">Rechercher une attraction</label>
+        <input id="searchInput" class="search-input" type="search" placeholder="Filtrer par titre ou tag…">
+        <label class="sr-only" for="filterSelect">Filtrer par statut</label>
+        <select id="filterSelect" class="sort-select">
+          <option value="all">Tout afficher</option>
+          <option value="featured">Vedettes</option>
+          <option value="played">Déjà joués</option>
+          <option value="unplayed">À découvrir</option>
+        </select>
+      </div>
+    </nav>
+
+    <!-- WINGS & ATTRACTIONS MOUNT POINT -->
+    <div id="wingsContainer" class="wings-container"></div>
+
+    <!-- DATA VAULT / SAVE & INTEGRITY -->
+    <section class="vault-section" id="vaultSection" aria-labelledby="vaultTitle">
+      <div>
+        <h2 id="vaultTitle" class="vault-title">Coffre Passeport &amp; Intégrité SHA-256</h2>
+        <p class="vault-desc">
+          Votre progression (GP, rang, meilleurs scores, quêtes) reste strictement locale dans ce navigateur via <code>localStorage</code>. Aucun traceur, aucun serveur externe.
+        </p>
+        <div id="vaultHash" class="vault-hash">receipt_sha256: —</div>
+      </div>
+
+      <div class="vault-actions">
+        <button id="exportSaveBtn" class="btn-ghost" type="button">Exporter JSON</button>
+        <button id="importSaveBtn" class="btn-ghost" type="button">Importer JSON</button>
+        <input id="importFileInput" type="file" accept=".json,application/json" hidden>
+        <button id="resetRequestBtn" class="btn-danger" type="button">Réinitialiser</button>
+        <div id="resetConfirmWrap" class="reset-confirm" hidden>
+          <span class="mono" style="font-size:0.65rem;color:#ffb0ab">Confirmer ?</span>
+          <button id="resetConfirmBtn" class="btn-danger solid" type="button">Oui</button>
+          <button id="resetCancelBtn" class="btn-ghost" type="button" style="height:32px;padding:0 0.65rem">Non</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- FOOTER -->
+    <footer class="hub-footer">
+      <div><strong>VÆKTOR GOLD SAUCER</strong> · 12 Attractions · Zéro CDN · Stockage local signé</div>
+      <div class="footer-links">
+        <a href="index.html">Technical Lab</a>
+        <a href="gdd/README.md">GDD Index</a>
+        <a href="gdd/00-portal-gold-saucer.md">Portal GDD</a>
+        <a href="https://github.com/bahira/Vaektor">GitHub</a>
+      </div>
+    </footer>
+  </main>
+
+  <!-- QUESTS DRAWER -->
+  <div id="drawerScrim" class="drawer-scrim" aria-hidden="true"></div>
+  <aside id="questsDrawer" class="quests-drawer" aria-label="Quêtes inter-jeux Gold Saucer" aria-hidden="true">
+    <div class="drawer-head">
+      <div>
+        <h2 class="drawer-title">Quêtes Inter-Jeux</h2>
+        <div id="drawerSub" class="drawer-sub">Progression unifiée sur les 4 ailes</div>
+      </div>
+      <button id="questsCloseBtn" class="pill-btn" type="button">Fermer [Esc]</button>
+    </div>
+    <div id="questsList" class="drawer-body"></div>
+    <div class="drawer-foot">
+      <span id="drawerSummary">0 / 0 complétées</span>
+      <span id="drawerPotentialGp" style="color:var(--brass-hi)">+0 GP à réclamer</span>
+    </div>
+  </aside>
+
+  <!-- SANDBOXED SAME-ORIGIN OVERLAY MODAL -->
+  <div id="overlayModal" class="overlay-modal" role="dialog" aria-modal="true" aria-labelledby="overlayTitle" hidden>
+    <div class="overlay-bar">
+      <div class="overlay-info">
+        <span id="overlayTitle" class="overlay-title">Attraction</span>
+        <span id="overlayStatus" class="overlay-status">Canal portail actif</span>
+      </div>
+      <div class="overlay-controls">
+        <a id="overlayPopout" class="pill-btn" href="arcade.html">Plein écran ↗</a>
+        <button id="overlayCloseBtn" class="btn-brass" type="button" style="height:34px;padding:0 0.85rem">Fermer [Esc]</button>
+      </div>
+    </div>
+    <div class="overlay-frame-wrap">
+      <iframe
+        id="overlayFrame"
+        title="Attraction VÆKTOR"
+        sandbox="allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-modals allow-popups allow-downloads"
+        allow="autoplay; fullscreen; gamepad"
+        referrerpolicy="same-origin"
+      ></iframe>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATIONS -->
+  <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="./arcade.mjs"></script>
+</body>
+</html>

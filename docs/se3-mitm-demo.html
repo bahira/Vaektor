@@ -420,6 +420,20 @@ canvas {
       createComputeReceipt,
     } from './engine/exact-numerics.mjs';
     import { valuationRbfPrefilterF32 } from './engine/valuation-filter.mjs';
+    import { mountPortalReturnButton } from './engine/portal-bridge.mjs';
+
+    const portal = mountPortalReturnButton({
+      gameId: 'se3-mitm-demo',
+      defaultReturn: 'arcade.html',
+      label: '← Arcade',
+      position: 'bottom-left',
+    });
+    const reportedBenchKinds = new Set();
+    function reportLabBench(kind, score, label) {
+      if (reportedBenchKinds.has(kind)) return;
+      reportedBenchKinds.add(kind);
+      portal.emit({ type: 'complete', score, label });
+    }
 
     const $ = (id) => document.getElementById(id);
 
@@ -602,9 +616,9 @@ canvas {
       drawPruningGrid(res);
     }
 
-    $('mitmSize').addEventListener('change', () => rebuildMitm(true));
-    $('mitmCluster').addEventListener('change', () => rebuildMitm(false));
-    $('mitmSig').addEventListener('input', () => rebuildMitm(false));
+    $('mitmSize').addEventListener('change', () => { rebuildMitm(true); reportLabBench('mitm', 180, 'lab_play:mitm'); });
+    $('mitmCluster').addEventListener('change', () => { rebuildMitm(false); reportLabBench('mitm', 180, 'lab_play:mitm'); });
+    $('mitmSig').addEventListener('input', () => { rebuildMitm(false); reportLabBench('mitm', 180, 'lab_play:mitm'); });
     $('mitmAng').addEventListener('input', () => {
       const ang = parseInt($('mitmAng').value, 10) / 10000;
       $('mitmAngV').textContent = Math.abs(ang - Math.PI) < 0.02 ? 'π rad' : `${ang.toFixed(2)} rad`;
@@ -612,11 +626,13 @@ canvas {
       const sgn = flipped ? -1 : 1;
       targetPose = [sgn * Math.cos(ang * 0.5), 0, 0, sgn * Math.sin(ang * 0.5), base[4], base[5], base[6]];
       runMitmQuery();
+      reportLabBench('mitm', 180, 'lab_play:mitm');
     });
     $('btnFlip').addEventListener('click', () => {
       flipped = !flipped;
       targetPose = [-targetPose[0], -targetPose[1], -targetPose[2], -targetPose[3], targetPose[4], targetPose[5], targetPose[6]];
       runMitmQuery();
+      reportLabBench('mitm', 180, 'lab_play:mitm');
     });
     $('btnRand').addEventListener('click', () => {
       seedBase = (seedBase + 13) % 9973;
@@ -627,8 +643,9 @@ canvas {
         targetPose = [-targetPose[0], -targetPose[1], -targetPose[2], -targetPose[3], targetPose[4], targetPose[5], targetPose[6]];
       }
       runMitmQuery();
+      reportLabBench('mitm', 180, 'lab_play:mitm');
     });
-    $('btnShuffle').addEventListener('click', () => { seedBase = (seedBase + 29) % 9973; rebuildMitm(true); });
+    $('btnShuffle').addEventListener('click', () => { seedBase = (seedBase + 29) % 9973; rebuildMitm(true); reportLabBench('mitm', 180, 'lab_play:mitm'); });
 
     // --- TAB 2: EXACT NUMERICS ---
     function runKulisch() {
@@ -689,10 +706,10 @@ canvas {
       $('mhReceipt').textContent = `receipt_sha256: ${rec.receiptSha256}`;
     }
 
-    $('btnKulisch').addEventListener('click', runKulisch);
-    $('btnFvOk').addEventListener('click', () => runFreivalds(false));
-    $('btnFvForge').addEventListener('click', () => runFreivalds(true));
-    $('btnMahler').addEventListener('click', runMahler);
+    $('btnKulisch').addEventListener('click', () => { runKulisch(); reportLabBench('kulisch', 150, 'lab_play:kulisch'); });
+    $('btnFvOk').addEventListener('click', () => { runFreivalds(false); reportLabBench('freivalds', 160, 'lab_play:freivalds'); });
+    $('btnFvForge').addEventListener('click', () => { runFreivalds(true); reportLabBench('freivalds', 160, 'lab_play:freivalds'); });
+    $('btnMahler').addEventListener('click', () => { runMahler(); reportLabBench('mahler', 170, 'lab_play:mahler'); });
 
     // --- TAB 3: 0-MUL VALUATION RBF ---
     const rbfN = 100000;
@@ -768,9 +785,9 @@ canvas {
       ctx.fillStyle = '#8a8a93'; ctx.fillText('|x| = 0', 16, H - 6); ctx.fillText('|x| = 4.5', W - 64, H - 6);
     }
 
-    $('rbfTau').addEventListener('input', runRbf);
-    $('rbfMode').addEventListener('change', runRbf);
-    $('btnRbfRun').addEventListener('click', runRbf);
+    $('rbfTau').addEventListener('input', () => { runRbf(); reportLabBench('rbf', 200, 'lab_play:rbf'); });
+    $('rbfMode').addEventListener('change', () => { runRbf(); reportLabBench('rbf', 200, 'lab_play:rbf'); });
+    $('btnRbfRun').addEventListener('click', () => { runRbf(); reportLabBench('rbf', 200, 'lab_play:rbf'); });
 
     // Boot all tabs with live numbers
     rebuildMitm(true);

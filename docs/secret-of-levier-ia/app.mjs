@@ -9,7 +9,9 @@ import { ShaderPass } from '../vendor/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from '../vendor/jsm/postprocessing/OutputPass.js';
 import { initSE3, getBackend, getWasmBytes, getBatchCount, resetBatchCount } from './se3.mjs';
 import { createManaAudio } from './audio.mjs';
-import { buildManaWorld, getZoneName, getClimateAt } from './world.mjs';
+import { buildManaWorld, getZoneName, getClimateAt, getWalkHeight, ARCADE_PORTALS } from './world.mjs';
+import { mountPortalReturnButton, buildPortalUrl } from '../engine/portal-bridge.mjs';
+import { evalSE3CameraSpline, lookAtPose } from '../engine/camera-director.mjs';
 import { createManaFX } from './fx.mjs';
 import { createRingMenu } from './ring-menu.mjs';
 import { createStoryManager } from './story.mjs';
@@ -196,7 +198,133 @@ function clearAllInputs() {
   }
 }
 
+const RETURN_POS_KEY = 'vaektor_levier_return_pos';
+const portal = mountPortalReturnButton({
+  gameId: 'secret-of-levier-ia',
+  defaultReturn: 'arcade.html',
+  label: '← Arcade',
+  position: 'top-left',
+});
+function dockPortalPill() {
+  const pill = document.querySelector('[data-vaektor-portal-return="secret-of-levier-ia"]');
+  const row = document.querySelector('.top-left-row');
+  if (pill && row && pill.parentElement !== row) {
+    row.insertBefore(pill, row.firstChild);
+  }
+}
+dockPortalPill();
+
+const emittedPortalEvents = new Set();
+function emitPortalEvent(dedupKey, event) {
+  if (dedupKey && emittedPortalEvents.has(dedupKey)) return null;
+  if (dedupKey) emittedPortalEvents.add(dedupKey);
+  try {
+    return portal.emit(event);
+  } catch {
+    return null;
+  }
+}
+
+function saveReturnPosition(portalId) {
+  const ld = combat.getLeader();
+  const payload = JSON.stringify({
+    x: +ld.x.toFixed(3),
+    z: +ld.z.toFixed(3),
+    interiorId: interiors.getActiveId() || null,
+    portalId: portalId || null,
+    savedAt: Date.now(),
+  });
+  try { sessionStorage.setItem(RETURN_POS_KEY, payload); } catch {}
+  try { localStorage.setItem(RETURN_POS_KEY, payload); } catch {}
+}
+
+function consumeReturnPosition() {
+  if (params.get('fresh') === '1' || sceneParam) return null;
+  let raw = null;
+  try { raw = sessionStorage.getItem(RETURN_POS_KEY); } catch {}
+  if (!raw) {
+    try { raw = localStorage.getItem(RETURN_POS_KEY); } catch {}
+  }
+  if (!raw) return null;
+  try { sessionStorage.removeItem(RETURN_POS_KEY); } catch {}
+  try { localStorage.removeItem(RETURN_POS_KEY); } catch {}
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const x = Number(parsed.x);
+    const z = Number(parsed.z);
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+    if (Math.abs(x) > 52 || z < -42 || z > 48) return null;
+    return {
+      x,
+      z,
+      interiorId: typeof parsed.interiorId === 'string' && INTERIOR_DEFS[parsed.interiorId] ? parsed.interiorId : null,
+      portalId: typeof parsed.portalId === 'string' ? parsed.portalId : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+const arcadeTransition = {
+  active: false,
+  elapsed: 0,
+  duration: 0.35,
+  targetUrl: '',
+  poses: null,
+  portal: null,
+};
+
+function enterArcadePortal(ap) {
+  if (!ap || arcadeTransition.active) return false;
+  let targetUrl = '';
+  try {
+    targetUrl = buildPortalUrl(ap.href, { portal: ap.portal, returnUrl: 'secret-of-levier-ia.html' });
+  } catch {
+    showToast('Arcade portal URL rejected', 2.2);
+    return false;
+  }
+  clearAllInputs();
+  closeModals();
+  closeTactics();
+  ring.open(false);
+  updateRingLabel();
+  combat.saveToStorage();
+  saveReturnPosition(ap.id);
+  audio.sfxDoorPortal?.();
+
+  const reducedMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  if (reducedMotion) {
+    window.location.href = targetUrl;
+    return true;
+  }
+
+  const py = getWalkHeight(ap.x, ap.z);
+  const startPose = lookAtPose(
+    [camera.position.x, camera.position.y, camera.position.z],
+    [state.camLook.x, state.camLook.y, state.camLook.z]
+  );
+  const midEye = [
+    camera.position.x * 0.45 + ap.x * 0.55,
+    camera.position.y * 0.45 + (py + 2.35) * 0.55,
+    camera.position.z * 0.45 + (ap.z + 3.4) * 0.55,
+  ];
+  const midPose = lookAtPose(midEye, [ap.x, py + 1.35, ap.z]);
+  const endPose = lookAtPose([ap.x, py + 1.45, ap.z + 1.25], [ap.x, py + 1.3, ap.z]);
+
+  arcadeTransition.active = true;
+  arcadeTransition.elapsed = 0;
+  arcadeTransition.duration = 0.35;
+  arcadeTransition.targetUrl = targetUrl;
+  arcadeTransition.poses = [startPose, midPose, endPose];
+  arcadeTransition.portal = ap;
+  fx.portalFlash(ap.x, py, ap.z, ap.color);
+  showToast(`Entering ${ap.label}…`, 1.4);
+  return true;
+}
+
 const isOverlayBlocking = () =>
+  arcadeTransition.active ||
   Boolean(state.activeModal) ||
   tactics.isOpen() ||
   $('victoryOverlay')?.classList.contains('open') ||
@@ -363,6 +491,7 @@ function finishPrologue(skipped = false) {
   state.camPos.set(0, 5.8, 36.2);
   state.camLook.set(0, 1.4, 23.0);
   if (!skipped) {
+    emitPortalEvent('prologue_complete', { type: 'complete', score: 200, label: 'Prologue: Celestial Citadel' });
     fx.barrierShatter(0, 1.2, 24.5);
     audio.sfxBarrierShatter();
     story.triggerPrologueShatter(() => {
@@ -441,11 +570,30 @@ combat.setCallbacks({
   message: (msg) => showToast(msg, 2.8),
   bossEnter: () => { quests.setMainStage(3); renderObjectiveUI(quests.getTrackedObjective(story.getObjective())); showToast('Vespera · Sovereign of the Sanctuary', 3.0); },
   bossPhase2: () => story.triggerBanter('bossPhase2'),
+  bossDefeated: (info) => {
+    const isVespera = info?.id === 'vespera';
+    emitPortalEvent(`boss_${info?.id || 'unknown'}`, {
+      type: 'boss_defeated',
+      bossDefeated: true,
+      won: isVespera,
+      score: (isVespera ? 1000 : 850) + (info?.maxCombo || 0) * 20 + (info?.lv || 1) * 30,
+      label: isVespera ? 'Vespera · Sovereign of the Sanctuary' : 'Obsidian Archon · Catacombs III',
+    });
+  },
   orbDestroyed: () => story.triggerBanter('orbBreak'),
   chestOpened: () => story.triggerBanter('chestLoot'),
   onGameOver: () => openGameOverModal(),
   onPrologueComplete: () => finishPrologue(false),
-  victory: (rankInfo) => { quests.setMainStage(5); openVictoryModal(rankInfo); },
+  victory: (rankInfo) => {
+    quests.setMainStage(5);
+    emitPortalEvent('chapter1_win', {
+      type: 'win',
+      won: true,
+      score: 1200 + combat.getCombo().maxCombo * 25 + combat.hero.lv * 50,
+      label: `Chapter I Victory · Rank ${rankInfo?.rank || 'A'}`,
+    });
+    openVictoryModal(rankInfo);
+  },
 });
 
 function getRingAffordability() {
@@ -819,7 +967,10 @@ function renderInnModal() {
     b.addEventListener('click', () => {
       const res = combat.claimBounty(bn.id);
       showToast(res.msg, 2.5);
-      if (res.ok) combat.saveToStorage();
+      if (res.ok) {
+        emitPortalEvent(`bounty_${bn.id}`, { type: 'complete', score: bn.rewardGold || 150, label: `Bounty: ${bn.label}` });
+        combat.saveToStorage();
+      }
       renderInnModal();
     });
     card.appendChild(b);
@@ -971,6 +1122,7 @@ function renderQuestsModal() {
             combat.grantWeaponXp('both', reward.rewardWxp, camera);
             if (reward.unlockSummon) combat.unlockSummon(reward.unlockSummon);
             audio.sfxQuestComplete?.();
+            emitPortalEvent(`quest_${sq.id}`, { type: 'complete', score: reward.rewardGold || 200, label: `Quest: ${reward.title}` });
             combat.saveToStorage();
             showToast(`Quest completed: ${reward.title}!`, 2.8);
             renderObjectiveUI(quests.getTrackedObjective(story.getObjective()));
@@ -1213,6 +1365,23 @@ function getActivePromptInfo(isTouch = false) {
     return null;
   }
 
+  // Gold Saucer Arcade Promenade (pick closest portal within radius so adjacent prompts never conflict)
+  let bestArcade = null;
+  let bestArcadeDist = Infinity;
+  for (const ap of ARCADE_PORTALS) {
+    const d = Math.hypot(ld.x - ap.x, ld.z - ap.z);
+    if (d < ap.radius && d < bestArcadeDist) {
+      bestArcade = ap;
+      bestArcadeDist = d;
+    }
+  }
+  if (bestArcade) {
+    return {
+      label: isTouch ? `Enter: ${bestArcade.label}` : `[E] Enter: ${bestArcade.label}`,
+      shortTag: bestArcade.shortTag,
+      action: () => enterArcadePortal(bestArcade),
+    };
+  }
   // Overworld portals (3 enterable buildings + Catacombs entrance)
   for (const p of OVERWORLD_PORTALS) {
     if (Math.hypot(ld.x - p.x, ld.z - p.z) < p.radius) {
@@ -1395,6 +1564,22 @@ if (sceneParam === 'opening') {
   story.state.introPlayed = true;
   enterInterior('dungeon3');
   openTactics();
+} else {
+  const retPos = consumeReturnPosition();
+  if (retPos) {
+    story.state.introPlayed = true;
+    state.started = true;
+    if (retPos.interiorId) {
+      enterInterior(retPos.interiorId);
+      combat.setRoomMode(retPos.interiorId, [retPos.x, retPos.z]);
+    } else {
+      combat.setRoomMode(null, [retPos.x, retPos.z]);
+      state.lastZone = getZoneName(retPos.z, retPos.x);
+      snapOverworldCamera();
+    }
+    const matchedPortal = ARCADE_PORTALS.find((p) => p.id === retPos.portalId);
+    showToast(matchedPortal ? `Returned from ${matchedPortal.label}` : 'Welcome back to Levier Hamlet', 2.4);
+  }
 }
 
 function applyUIState() {
@@ -2141,7 +2326,14 @@ window.__levier = {
     se3BatchPerFrame: getBatchCount(),
     totalSe3: state.totalSe3,
     weapon: WEAPONS[combat.hero.weaponIdx].id,
+    arcadePortals: ARCADE_PORTALS.map((p) => ({ id: p.id, x: p.x, z: p.z, radius: p.radius, href: p.href, portal: p.portal })),
+    returnPosKey: RETURN_POS_KEY,
+    portalTransitionActive: arcadeTransition.active,
   }),
+  enterArcadePortal: (id) => {
+    const ap = ARCADE_PORTALS.find((p) => p.id === id);
+    return ap ? enterArcadePortal(ap) : false;
+  },
   start: (skipOpening = false) => startGame(skipOpening),
   playOpening: () => {
     exitInterior();
@@ -2303,6 +2495,29 @@ function loop(now) {
 
   if (fx.consumeHitStop(rawDt)) {
     composer.render();
+    return;
+  }
+
+  if (arcadeTransition.active) {
+    arcadeTransition.elapsed += rawDt;
+    const t = Math.min(1, arcadeTransition.elapsed / arcadeTransition.duration);
+    const u = t * (arcadeTransition.poses.length - 1);
+    const pose = evalSE3CameraSpline(arcadeTransition.poses, u);
+    const ex = pose[4], ey = pose[5], ez = pose[6];
+    const fwX = 2 * (pose[1] * pose[3] + pose[0] * pose[2]);
+    const fwY = 2 * (pose[2] * pose[3] - pose[0] * pose[1]);
+    const fwZ = 1 - 2 * (pose[1] * pose[1] + pose[2] * pose[2]);
+    camera.position.set(ex, ey, ez);
+    camera.lookAt(ex - fwX, ey - fwY, ez - fwZ);
+    if (t > 0.55) {
+      hd2dPass.uniforms.uFade.value = Math.max(0, 1 - (t - 0.55) / 0.45);
+    }
+    composer.render();
+    if (t >= 1) {
+      const dest = arcadeTransition.targetUrl;
+      arcadeTransition.active = false;
+      window.location.href = dest;
+    }
     return;
   }
 

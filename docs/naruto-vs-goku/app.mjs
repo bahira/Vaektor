@@ -9,9 +9,17 @@ import { Input } from './input.mjs';
 import { AudioSys } from './audio.mjs';
 import { View } from './view.mjs';
 import { emptyButtons } from './types.mjs';
+import { mountPortalReturnButton } from '../engine/portal-bridge.mjs';
 
 const DT = 1 / 60;
 const params = new URLSearchParams(window.location.search);
+const portal = mountPortalReturnButton({
+  gameId: 'naruto-vs-goku',
+  defaultReturn: 'arcade.html',
+  label: '← Arcade',
+  position: 'bottom-left',
+});
+let matchReported = false;
 const PORTRAIT = { naruto: './assets/nvg-naruto.webp', goku: './assets/nvg-goku.webp' };
 const FORM_NAMES = { naruto: ['', 'KURAMA MODE'], goku: ['', 'SUPER SAIYAN', 'SUPER SAIYAN BLUE'] };
 
@@ -65,10 +73,12 @@ function setScreen(name) {
   $('hud').classList.toggle('hidden', !inFight || state.mode === 'demo' || params.get('hud') === '0');
   const showTouch = inFight && name === 'fight' && state.mode !== 'demo' && ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 820) && params.get('hud') !== '0';
   $('touchPad').classList.toggle('hidden', !showTouch);
+  document.body.classList.toggle('in-touch-fight', showTouch);
   $('fabBar').classList.toggle('hidden', params.get('hud') === '0');
 }
 
 function startMatch(cfg) {
+  matchReported = false;
   state.mode = cfg.mode;
   state.picks = [...cfg.chars];
   sim = new Match(cfg);
@@ -426,6 +436,32 @@ function frame(now) {
       const w = sim.matchWinner;
       $('resTitle').textContent = w < 0 ? 'DRAW' : state.mode === 'cpu' ? (w === 0 ? 'VICTORY' : 'DEFEAT') : `PLAYER ${w + 1} WINS`;
       $('resSub').textContent = w >= 0 ? `${sim.f[w].def.name} wins the battle` : 'Draw match';
+      if (!matchReported) {
+        matchReported = true;
+        if (state.mode === 'cpu' && w === 0) {
+          portal.emit({
+            type: 'boss_defeated',
+            won: true,
+            bossDefeated: true,
+            score: Math.round(sim.f[0].hp * 10 + sim.wins[0] * 250 + state.level * 150),
+            label: `Defeated ${sim.f[1].def.name} (Lv ${state.level + 1})`,
+          });
+        } else if (state.mode === 'versus' && w >= 0) {
+          portal.emit({
+            type: 'win',
+            won: true,
+            score: Math.round(sim.f[w].hp * 10 + 200),
+            label: `Versus win: ${sim.f[w].def.name}`,
+          });
+        } else {
+          portal.emit({
+            type: 'complete',
+            won: false,
+            score: Math.round(sim.f[0].hp * 5),
+            label: `${state.mode} match ended`,
+          });
+        }
+      }
       setScreen('result');
     }
   }

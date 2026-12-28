@@ -1,15 +1,60 @@
-// Vaektor XL v1.8.0 batch SE(3) coefficients kernel (CSE mono-pass, FP64).
-// Computes small-angle (B, C, D) over |theta| <= 0.5 rad with zero heap allocation:
+// Vaektor XL v2.0.0 batch SE(3) coefficients kernel (CSE mono-pass, FP64).
+// Computes small-angle (B, C, D) over |theta| <= 0.5 rad with zero heap allocation
+// and zero I/O, enforced by XL v2.0.0 @no_alloc / @no_io capabilities and @prop
+// shrinking property tests.
 //   B(th) = (1 - cos(th)) / th^2      ~= 1/2  - th^2/24  + th^4/720
 //   C(th) = (th - sin(th)) / th^3     ~= 1/6  - th^2/120 + th^4/5040
 //   D(th) = (1 - th*cot(th/2)/2)/th^2 ~= 1/12 + th^2/720 + th^4/30240
 //
-// Compile to C99:
-//   python3 ../xeno-lang/xlc.py xl/vaektor_se3_batch.xl --target c -o /tmp/vaektor_xl.c
+// Compile to C99 + signed facts receipt (with xeno-lang v2.0.0):
+//   python <xeno-lang-v2>/xlc.py xl/vaektor_se3_batch.xl --target c \
+//     -o <scratch>/vaektor_xl.c --facts xl/vaektor_se3_batch.facts.json
+//
+// Run deterministic @prop property checks + shrinking:
+//   python <xeno-lang-v2>/xlc.py xl/vaektor_se3_batch.xl \
+//     --check-props --prop-runs 500 --prop-seed 20261228 \
+//     --prop-json <scratch>/vaektor_xl.propcheck.json
 
 const N: usize = 256
 
+@no_alloc
+@no_io
+fn se3_b_poly_f64(t2: f64, t4: f64) -> f64 {
+  return 0.5 - t2 * 0.041666666666666664 + t4 * 0.001388888888888889
+}
+
+@no_alloc
+@no_io
+fn se3_c_poly_f64(t2: f64, t4: f64) -> f64 {
+  return 0.16666666666666666 - t2 * 0.008333333333333333 + t4 * 0.0001984126984126984
+}
+
+@no_alloc
+@no_io
+fn se3_d_poly_f64(t2: f64, t4: f64) -> f64 {
+  return 0.08333333333333333 + t2 * 0.001388888888888889 + t4 * 0.00003306878306878307
+}
+
+@no_alloc
+@no_io
+fn is_finite_f64(x: f64) -> bool {
+  return x == x && (x - x) == 0.0
+}
+
+@no_alloc
+@no_io
+fn map_small_theta_f64(x: f64) -> f64 {
+  // Identity on [-0.5, 0.5]; folds larger finite draws into [-0.5, 0.5] so
+  // every @prop trial exercises valid small-angle inputs.
+  if x >= -0.5 && x <= 0.5 {
+    return x
+  }
+  return 0.5 * sin(x)
+}
+
 @export
+@no_alloc
+@no_io
 fn vaektor_xl_se3_coeffs_f64(
   theta: f64[N],
   out_b: f64[N],
@@ -20,8 +65,108 @@ fn vaektor_xl_se3_coeffs_f64(
     let t: f64 = theta[i]
     let t2: f64 = t * t
     let t4: f64 = t2 * t2
-    out_b[i] = 0.5 - t2 * 0.041666666666666664 + t4 * 0.001388888888888889
-    out_c[i] = 0.16666666666666666 - t2 * 0.008333333333333333 + t4 * 0.0001984126984126984
-    out_d[i] = 0.08333333333333333 + t2 * 0.001388888888888889 + t4 * 0.00003306878306878307
+    out_b[i] = se3_b_poly_f64(t2, t4)
+    out_c[i] = se3_c_poly_f64(t2, t4)
+    out_d[i] = se3_d_poly_f64(t2, t4)
   }
+}
+
+@prop
+@no_alloc
+@no_io
+fn prop_se3_finite_and_bounds(x: f64) -> bool {
+  let t: f64 = map_small_theta_f64(x)
+  let t2: f64 = t * t
+  let t4: f64 = t2 * t2
+  let b: f64 = se3_b_poly_f64(t2, t4)
+  let c: f64 = se3_c_poly_f64(t2, t4)
+  let d: f64 = se3_d_poly_f64(t2, t4)
+  if !(is_finite_f64(b) && is_finite_f64(c) && is_finite_f64(d)) {
+    return false
+  }
+  let b_ok: bool = b >= 0.4896 && b <= 0.5
+  let c_ok: bool = c >= 0.1645 && c <= 0.1666666666666667
+  let d_ok: bool = d >= 0.0833333333333333 && d <= 0.0837
+  return b_ok && c_ok && d_ok
+}
+
+@prop
+@no_alloc
+@no_io
+fn prop_se3_even_symmetry(x: f64) -> bool {
+  let t: f64 = map_small_theta_f64(x)
+  let nt: f64 = -t
+  let t2: f64 = t * t
+  let t4: f64 = t2 * t2
+  let nt2: f64 = nt * nt
+  let nt4: f64 = nt2 * nt2
+  return se3_b_poly_f64(t2, t4) == se3_b_poly_f64(nt2, nt4)
+    && se3_c_poly_f64(t2, t4) == se3_c_poly_f64(nt2, nt4)
+    && se3_d_poly_f64(t2, t4) == se3_d_poly_f64(nt2, nt4)
+}
+
+@prop
+@no_alloc
+@no_io
+fn prop_se3_b_accuracy(x: f64) -> bool {
+  let t: f64 = map_small_theta_f64(x)
+  let t2: f64 = t * t
+  let t4: f64 = t2 * t2
+  let b: f64 = se3_b_poly_f64(t2, t4)
+  if fabs(t) < 0.000001 {
+    return fabs(b - 0.5) <= 0.000000000001
+  }
+  let half: f64 = 0.5 * t
+  let sinc_half: f64 = sin(half) / half
+  let b_ref: f64 = 0.5 * sinc_half * sinc_half
+  return fabs(b - b_ref) <= 0.0000005
+}
+
+@prop
+@no_alloc
+@no_io
+fn prop_se3_c_accuracy(x: f64) -> bool {
+  let t: f64 = map_small_theta_f64(x)
+  let t2: f64 = t * t
+  let t4: f64 = t2 * t2
+  let c: f64 = se3_c_poly_f64(t2, t4)
+  if fabs(t) < 0.05 {
+    let t6: f64 = t4 * t2
+    let c_ref6: f64 = 0.16666666666666666 - t2 * 0.008333333333333333 + t4 * 0.0001984126984126984 - t6 / 362880.0
+    return fabs(c - c_ref6) <= 0.00000005
+  }
+  let c_ref: f64 = (t - sin(t)) / (t2 * t)
+  return fabs(c - c_ref) <= 0.00000005
+}
+
+@prop
+@no_alloc
+@no_io
+fn prop_se3_d_accuracy(x: f64) -> bool {
+  let t: f64 = map_small_theta_f64(x)
+  let t2: f64 = t * t
+  let t4: f64 = t2 * t2
+  let d: f64 = se3_d_poly_f64(t2, t4)
+  if fabs(t) < 0.05 {
+    let t6: f64 = t4 * t2
+    let d_ref6: f64 = 0.08333333333333333 + t2 * 0.001388888888888889 + t4 * 0.00003306878306878307 + t6 / 1209600.0
+    return fabs(d - d_ref6) <= 0.00000002
+  }
+  let d_ref: f64 = (1.0 - (0.5 * t) / tan(0.5 * t)) / t2
+  return fabs(d - d_ref) <= 0.00000002
+}
+
+@prop
+@no_alloc
+@no_io
+fn prop_se3_lie_identity(x: f64) -> bool {
+  // SE(3) Jacobian identity: 2 * B(t) * (1 - t^2 * D(t)) == sin(t) / t
+  let t: f64 = map_small_theta_f64(x)
+  let t2: f64 = t * t
+  let t4: f64 = t2 * t2
+  let b: f64 = se3_b_poly_f64(t2, t4)
+  let d: f64 = se3_d_poly_f64(t2, t4)
+  let a_ref: f64 = fabs(t) < 0.000001 ? 1.0 : sin(t) / t
+  let lhs: f64 = 2.0 * b * (1.0 - t2 * d)
+  return fabs(lhs - a_ref) <= 0.000001
 }

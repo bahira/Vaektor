@@ -149,6 +149,17 @@ body.hud-hidden .hud { opacity: 0; pointer-events: none; }
   .dock::-webkit-scrollbar { display: none; }
   .dock button { padding: 7px 9px; font-size: 9px; letter-spacing: 0.06em; }
 }
+[data-vaektor-portal-return="biomech-ik-s2"] {
+  bottom: calc(52px + env(safe-area-inset-bottom, 0px)) !important;
+  left: calc(20px + env(safe-area-inset-left, 0px)) !important;
+}
+body.hud-qa-hidden [data-vaektor-portal-return="biomech-ik-s2"] { display: none !important; }
+@media (max-width: 900px), (max-height: 500px) {
+  [data-vaektor-portal-return="biomech-ik-s2"] {
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px)) !important;
+    left: calc(8px + env(safe-area-inset-left, 0px)) !important;
+  }
+}
 </style>
 </head>
 <body>

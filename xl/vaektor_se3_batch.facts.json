@@ -1,0 +1,570 @@
+{
+  "schema": "xlc.facts.v1",
+  "xlc_version": "2.0.0",
+  "target": "c",
+  "source": "vaektor_se3_batch.xl",
+  "summary": {
+    "total_functions": 12,
+    "exported_functions": 1,
+    "prop_functions": 6,
+    "vectorized_loops": 0,
+    "scalar_loops": 1,
+    "zero_alloc_exports": 1,
+    "zero_io_exports": 1,
+    "pure_exports": 1
+  },
+  "functions": [
+    {
+      "name": "se3_b_poly_f64",
+      "c_symbol": "xl_se3_b_poly_f64",
+      "exported": false,
+      "is_prop": false,
+      "line": 22,
+      "module": "vaektor_se3_batch",
+      "attrs": [
+        "no_alloc",
+        "no_io"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [],
+      "transitive_calls": [],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 0,
+        "total_for_loops": 0,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [],
+      "c_lines": 4,
+      "c_bytes": 187
+    },
+    {
+      "name": "se3_c_poly_f64",
+      "c_symbol": "xl_se3_c_poly_f64",
+      "exported": false,
+      "is_prop": false,
+      "line": 28,
+      "module": "vaektor_se3_batch",
+      "attrs": [
+        "no_alloc",
+        "no_io"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [],
+      "transitive_calls": [],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 0,
+        "total_for_loops": 0,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [],
+      "c_lines": 4,
+      "c_bytes": 204
+    },
+    {
+      "name": "se3_d_poly_f64",
+      "c_symbol": "xl_se3_d_poly_f64",
+      "exported": false,
+      "is_prop": false,
+      "line": 34,
+      "module": "vaektor_se3_batch",
+      "attrs": [
+        "no_alloc",
+        "no_io"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [],
+      "transitive_calls": [],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 0,
+        "total_for_loops": 0,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [],
+      "c_lines": 4,
+      "c_bytes": 205
+    },
+    {
+      "name": "is_finite_f64",
+      "c_symbol": "xl_is_finite_f64",
+      "exported": false,
+      "is_prop": false,
+      "line": 40,
+      "module": "vaektor_se3_batch",
+      "attrs": [
+        "no_alloc",
+        "no_io"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [],
+      "transitive_calls": [],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 0,
+        "total_for_loops": 0,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [],
+      "c_lines": 4,
+      "c_bytes": 135
+    },
+    {
+      "name": "map_small_theta_f64",
+      "c_symbol": "xl_map_small_theta_f64",
+      "exported": false,
+      "is_prop": false,
+      "line": 46,
+      "module": "vaektor_se3_batch",
+      "attrs": [
+        "no_alloc",
+        "no_io"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [
+        "sin"
+      ],
+      "transitive_calls": [
+        "sin"
+      ],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 0,
+        "total_for_loops": 0,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [],
+      "c_lines": 7,
+      "c_bytes": 190
+    },
+    {
+      "name": "vaektor_xl_se3_coeffs_f64",
+      "c_symbol": "xl_vaektor_xl_se3_coeffs_f64",
+      "exported": true,
+      "is_prop": false,
+      "line": 58,
+      "module": "vaektor_se3_batch",
+      "attrs": [
+        "export",
+        "no_alloc",
+        "no_io"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [
+        "se3_b_poly_f64",
+        "se3_c_poly_f64",
+        "se3_d_poly_f64"
+      ],
+      "transitive_calls": [
+        "se3_b_poly_f64",
+        "se3_c_poly_f64",
+        "se3_d_poly_f64"
+      ],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 1,
+        "total_for_loops": 1,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [
+        {
+          "line": 64,
+          "var": "i",
+          "vectorized": false,
+          "lowering": "scalar",
+          "reason": "not_vectorizable_body",
+          "isas": {}
+        }
+      ],
+      "c_lines": 14,
+      "c_bytes": 616
+    },
+    {
+      "name": "prop_se3_finite_and_bounds",
+      "c_symbol": "xl_prop_se3_finite_and_bounds",
+      "exported": false,
+      "is_prop": true,
+      "line": 77,
+      "module": "vaektor_se3_batch",
+      "attrs": [
+        "no_alloc",
+        "no_io",
+        "prop"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [
+        "is_finite_f64",
+        "map_small_theta_f64",
+        "se3_b_poly_f64",
+        "se3_c_poly_f64",
+        "se3_d_poly_f64"
+      ],
+      "transitive_calls": [
+        "is_finite_f64",
+        "map_small_theta_f64",
+        "se3_b_poly_f64",
+        "se3_c_poly_f64",
+        "se3_d_poly_f64",
+        "sin"
+      ],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 0,
+        "total_for_loops": 0,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [],
+      "c_lines": 16,
+      "c_bytes": 641
+    },
+    {
+      "name": "prop_se3_even_symmetry",
+      "c_symbol": "xl_prop_se3_even_symmetry",
+      "exported": false,
+      "is_prop": true,
+      "line": 96,
+      "module": "vaektor_se3_batch",
+      "attrs": [
+        "no_alloc",
+        "no_io",
+        "prop"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [
+        "map_small_theta_f64",
+        "se3_b_poly_f64",
+        "se3_c_poly_f64",
+        "se3_d_poly_f64"
+      ],
+      "transitive_calls": [
+        "map_small_theta_f64",
+        "se3_b_poly_f64",
+        "se3_c_poly_f64",
+        "se3_d_poly_f64",
+        "sin"
+      ],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 0,
+        "total_for_loops": 0,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [],
+      "c_lines": 10,
+      "c_bytes": 470
+    },
+    {
+      "name": "prop_se3_b_accuracy",
+      "c_symbol": "xl_prop_se3_b_accuracy",
+      "exported": false,
+      "is_prop": true,
+      "line": 111,
+      "module": "vaektor_se3_batch",
+      "attrs": [
+        "no_alloc",
+        "no_io",
+        "prop"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [
+        "fabs",
+        "map_small_theta_f64",
+        "se3_b_poly_f64",
+        "sin"
+      ],
+      "transitive_calls": [
+        "fabs",
+        "map_small_theta_f64",
+        "se3_b_poly_f64",
+        "sin"
+      ],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 0,
+        "total_for_loops": 0,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [],
+      "c_lines": 14,
+      "c_bytes": 487
+    },
+    {
+      "name": "prop_se3_c_accuracy",
+      "c_symbol": "xl_prop_se3_c_accuracy",
+      "exported": false,
+      "is_prop": true,
+      "line": 128,
+      "module": "vaektor_se3_batch",
+      "attrs": [
+        "no_alloc",
+        "no_io",
+        "prop"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [
+        "fabs",
+        "map_small_theta_f64",
+        "se3_c_poly_f64",
+        "sin"
+      ],
+      "transitive_calls": [
+        "fabs",
+        "map_small_theta_f64",
+        "se3_c_poly_f64",
+        "sin"
+      ],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 0,
+        "total_for_loops": 0,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [],
+      "c_lines": 14,
+      "c_bytes": 566
+    },
+    {
+      "name": "prop_se3_d_accuracy",
+      "c_symbol": "xl_prop_se3_d_accuracy",
+      "exported": false,
+      "is_prop": true,
+      "line": 145,
+      "module": "vaektor_se3_batch",
+      "attrs": [
+        "no_alloc",
+        "no_io",
+        "prop"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [
+        "fabs",
+        "map_small_theta_f64",
+        "se3_d_poly_f64",
+        "tan"
+      ],
+      "transitive_calls": [
+        "fabs",
+        "map_small_theta_f64",
+        "se3_d_poly_f64",
+        "sin",
+        "tan"
+      ],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 0,
+        "total_for_loops": 0,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [],
+      "c_lines": 14,
+      "c_bytes": 586
+    },
+    {
+      "name": "prop_se3_lie_identity",
+      "c_symbol": "xl_prop_se3_lie_identity",
+      "exported": false,
+      "is_prop": true,
+      "line": 162,
+      "module": "vaektor_se3_batch",
+      "attrs": [
+        "no_alloc",
+        "no_io",
+        "prop"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [
+        "fabs",
+        "map_small_theta_f64",
+        "se3_b_poly_f64",
+        "se3_d_poly_f64",
+        "sin"
+      ],
+      "transitive_calls": [
+        "fabs",
+        "map_small_theta_f64",
+        "se3_b_poly_f64",
+        "se3_d_poly_f64",
+        "sin"
+      ],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 0,
+        "total_for_loops": 0,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [],
+      "c_lines": 11,
+      "c_bytes": 433
+    }
+  ],
+  "receipt_sha256": "17c555e566a464b7b64c9896a7a6741bad8d7c5e92e53cdcf825f11796992736"
+}

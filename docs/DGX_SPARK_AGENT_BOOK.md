@@ -4,7 +4,7 @@ Date : `2026-12-26` · Licence : `MIT` · Repo : `bahira/Vaektor` (`main`)
 
 > **Objectif :** Fournir à un agent exécutant directement sur un **NVIDIA DGX Spark (Grace ARM64 + Blackwell GB10 `sm_121`, 128 Go UMA unifiée)** une séquence autonome, déterministe et vérifiable pour :
 > 1. **Phase 0 (Preflight)** : vérifier le matériel, `nvcc`, `MemAvailable`/`Shmem`, et la parité `main` (`v3.12.0`).
-> 2. **Phase 1 (CPU ARM64 + WASM + Certif)** : exécuter la suite C99 `-O3`/`ASan+UBSan`, les tests JS/Python/`XL v1.8.0`, la vérification cryptographique `SHA256SUMS` (`301/301`) et `xeno-audit-cli --ground-claims`.
+> 2. **Phase 1 (CPU ARM64 + WASM + Certif)** : exécuter la suite C99 `-O3`/`ASan+UBSan`, les tests JS/Python/`XL v2.0.0`, la vérification cryptographique `SHA256SUMS` (`301/301`) et `xeno-audit-cli --ground-claims`.
 > 3. **Phase 2 (CUDA `sm_121` standalone)** : compiler et exécuter `cuda/vaektor_se3_cuda.cu` (`1M` `SE(3)` `exp+log` round-trip safe à `θ=π`, `64K` Jacobien gauche 6×6 `|J·J⁻¹ - I|`, `S2` B&B `1024` poses, header `kernel-forge` S1) et capturer un receipt signé SHA-256.
 > 4. **Phase 3 (Audit mémoire UMA & promotion)** : vérifier `shmem_delta_kib == 0`, consigner l'usage actuel de `cudaMallocManaged` (piste `zero_copy = 0` → `cudaMalloc` + `cudaMemcpy` explicite si promotion écosystème `GB10`), archiver le receipt et ouvrir une PR propre.
 
@@ -154,7 +154,7 @@ python3 ../.github/shift_left/shift_left.py --repo . --mode ci
 
 ---
 
-## 5. Optionnel — Cross-check `xeno-lang` (`XL v1.8.0`) CUDA codegen sur GB10
+## 5. Optionnel — Cross-check `xeno-lang` (`XL v2.0.0`) CUDA codegen sur GB10
 
 Si `bahira/xeno-lang` est présent à côté (`../xeno-lang`) :
 

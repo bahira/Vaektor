@@ -23,8 +23,16 @@ import {
   geoDishAntenna,
   geoSphere,
 } from './vaektor-gl2.mjs';
+import { mountPortalReturnButton } from './engine/portal-bridge.mjs';
 
 const params = new URLSearchParams(window.location.search);
+const portal = mountPortalReturnButton({
+  gameId: 'orbital-docking',
+  defaultReturn: 'arcade.html',
+  label: '← Arcade',
+  position: 'bottom-left',
+});
+let dockReported = false;
 const qaTimeRaw = params.get('t');
 const qaLockedTime = qaTimeRaw !== null && Number.isFinite(parseFloat(qaTimeRaw)) ? parseFloat(qaTimeRaw) : null;
 const initialMode = params.get('mode') || 'normal';
@@ -548,7 +556,10 @@ replayBtn?.addEventListener('click', () => {
   replayIdx = 0;
   replayBtn.classList.toggle('active', replayMode);
 });
-document.getElementById('resetBtn')?.addEventListener('click', resetDock);
+document.getElementById('resetBtn')?.addEventListener('click', () => {
+  dockReported = false;
+  resetDock();
+});
 
 let elapsed = 0;
 let lastPerf = performance.now();
@@ -576,6 +587,15 @@ function tick() {
     elapsed += dt;
     target = stepPhysics(elapsed, dt);
     if (lastDistM < 0.08 && lastAngleD < 1.5 && !replayMode) {
+      if (!dockReported) {
+        dockReported = true;
+        const ratio = vkp1Bytes > 0 ? rawBytes / vkp1Bytes : 1;
+        portal.emit({
+          type: 'complete',
+          score: Math.max(100, Math.round(ratio * 40 + spikesHealed * 5)),
+          label: 'Orbital Docking Lock',
+        });
+      }
       if (Math.floor(elapsed * 2) % 6 === 0) resetDock();
     }
   }

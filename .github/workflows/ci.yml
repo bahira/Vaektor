@@ -107,3 +107,49 @@ jobs:
           mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm install --no-save playwright && npx playwright install chromium
           NODE_PATH=/tmp/pw/node_modules node "${GITHUB_WORKSPACE}/release/test_browser_wasm.mjs"
 
+  xl-v2-facts:
+    name: XL v2.0.0 facts receipt & @prop check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Shallow-clone bahira/xeno-lang v2.0.0 (read-only)
+        run: |
+          git clone --branch v2.0.0 --depth 1 https://github.com/bahira/xeno-lang.git /tmp/xeno-lang-v2
+      - name: Verify committed facts receipt & run live xlc v2.0.0 compile + @prop checks
+        run: |
+          python3 /tmp/xeno-lang-v2/xlc.py xl/vaektor_se3_batch.xl \
+            --target c \
+            -o /tmp/vaektor_xl.c \
+            --facts /tmp/vaektor_xl.facts.json
+          gcc -std=c99 -O2 -c -Wall -Wextra -Werror \
+            -I/tmp/xeno-lang-v2/runtime /tmp/vaektor_xl.c -o /tmp/vaektor_xl.o
+          python3 /tmp/xeno-lang-v2/xlc.py xl/vaektor_se3_batch.xl \
+            --check-props --prop-runs 500 --prop-seed 20261228 \
+            --prop-json /tmp/vaektor_xl.propcheck.json
+          python3 - <<'PY'
+          import json
+          import sys
+
+          sys.path.insert(0, "/tmp/xeno-lang-v2")
+          from xlc_core.facts import verify_facts_receipt
+
+          with open("xl/vaektor_se3_batch.facts.json", encoding="utf-8") as fh:
+              committed = json.load(fh)
+          with open("/tmp/vaektor_xl.facts.json", encoding="utf-8") as fh:
+              fresh = json.load(fh)
+          with open("/tmp/vaektor_xl.propcheck.json", encoding="utf-8") as fh:
+              prop = json.load(fh)
+
+          assert verify_facts_receipt(committed)["valid"], "committed facts receipt invalid"
+          assert verify_facts_receipt(fresh)["valid"], "fresh facts receipt invalid"
+          assert verify_facts_receipt(prop)["valid"], "propcheck receipt invalid"
+          assert committed["receipt_sha256"] == fresh["receipt_sha256"], (
+              f"facts receipt drift: {committed['receipt_sha256']} != {fresh['receipt_sha256']}"
+          )
+          assert prop["status"] == "PASS" and prop["passed_props"] == 6, prop
+          print("XL v2.0.0 facts + propcheck PASS:", committed["receipt_sha256"], prop["receipt_sha256"])
+          PY
+

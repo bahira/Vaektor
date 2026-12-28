@@ -633,7 +633,7 @@ footer a:hover { color: var(--accent); }
     <div class="eco-grid">
       <a class="eco-item" href="https://bahira.github.io/"><span>bahira.github.io</span><span>HUB</span></a>
       <a class="eco-item" href="https://bahira.github.io/xeno/"><span>xeno</span><span>CORE</span></a>
-      <a class="eco-item" href="https://bahira.github.io/xeno-lang/"><span>xeno-lang</span><span>XL 1.8</span></a>
+      <a class="eco-item" href="https://bahira.github.io/xeno-lang/"><span>xeno-lang</span><span>XL 2.0</span></a>
       <a class="eco-item" href="https://bahira.github.io/xeno-osfs/"><span>xeno-osfs</span><span>XVM v6</span></a>
       <a class="eco-item" href="https://bahira.github.io/SpearVM/"><span>SpearVM</span><span>SIMD</span></a>
       <a class="eco-item" href="https://bahira.github.io/xeno-browser/"><span>xeno-browser</span><span>WEB</span></a>
@@ -675,6 +675,7 @@ footer a:hover { color: var(--accent); }
           </p>
           <div class="hero-actions">
             <button id="heroBenchBtn" class="act-btn primary" type="button">Run 16K Benchmark</button>
+            <a class="act-btn" href="arcade.html" style="border-color:rgba(245,210,126,0.65);color:#f5d27e">Gold Saucer Arcade ↗</a>
             <a class="act-btn" href="raw-webgl2-arena.html">16K Raw WebGL2 ↗</a>
             <a class="act-btn" href="secret-of-levier-ia.html">Secret of Levier-IA ↗</a>
             <a class="act-btn" href="goku-vs-biomech.html">Goku vs Bio-Mech ↗</a>
@@ -858,7 +859,7 @@ footer a:hover { color: var(--accent); }
       </div>
       <h2 class="sec-title">Nine Real-Time Engines.<br>One 11 KB WASM Core.</h2>
       <p class="sec-lead">
-        Four zero-dependency Raw WebGL2 demos powered by <code>vaektor-gl2.mjs</code> (<strong>Volumetric Fog, half-res SSAO, Bokeh DoF, ACES Color Grading, Subsurface Scattering (SSS), GPU DQS Skeletal Rig, PBR Textures, Instanced Particles, Hitboxes, XPBD Cloth, Cook-Torrance GGX PBR, 4× MSAA HDR Bloom</strong>) alongside four Three.js r170 showcases including <strong>Secret of Levier-IA · Grand World Edition</strong> (<strong>Playable Lv.50 Prologue</strong>, <strong>7 climates</strong>, <strong>Evolving Signature Weapons</strong>, <strong>3 Summons</strong>, <strong>12 quests</strong>, <strong>persistent chests</strong>, <strong>tiled PBR Catacombs</strong>, <strong>5 orchestral OSTs</strong>) and <strong>28 neural JP voices (6 Goku + 4 Naruto + 18 Levier-IA)</strong>.
+        Four zero-dependency Raw WebGL2 demos powered by <code>vaektor-gl2.mjs</code> (<strong>Volumetric Fog, half-res SSAO, Bokeh DoF, ACES Color Grading, Subsurface Scattering (SSS), GPU DQS Skeletal Rig, PBR Textures, Instanced Particles, Hitboxes, XPBD Cloth, Cook-Torrance GGX PBR, 4× MSAA HDR Bloom</strong>) alongside four Three.js r170 showcases including <strong>Secret of Levier-IA · Grand World Edition</strong> (<strong>Playable Lv.50 Prologue</strong>, <strong>7 climates</strong>, <strong>Evolving Signature Weapons</strong>, <strong>3 Summons</strong>, <strong>12 quests</strong>, <strong>persistent chests</strong>, <strong>tiled PBR Catacombs</strong>, <strong>5 orchestral OSTs</strong>) and <strong>28 neural JP voices (6 Goku + 4 Naruto + 18 Levier-IA)</strong>. Explore all <strong>12 attractions</strong> (incl. recovered <strong>Neon Coven</strong>, <strong>Amber Vigil</strong> &amp; <strong>Ashen Veil</strong>), shared GP / <code>D→SSS</code> quests, <code>16/16</code> verbatim <code>docs/engine/*.mjs</code> mirrors, <strong>14 GDDs</strong>, and <code>XL v2.0.0</code> receipt <code>17c555e5…</code> inside the <a href="arcade.html" style="color:var(--accent-hi);text-decoration:underline">Gold Saucer Arcade ↗</a> &amp; <a href="gdd/README.md" style="color:var(--accent-hi);text-decoration:underline">GDD Index ↗</a>.
       </p>
 
       <div class="showcase-grid">
@@ -1026,7 +1027,7 @@ footer a:hover { color: var(--accent); }
         <div class="ledger-row">
           <span class="ledger-idx">05</span>
           <span class="ledger-name">Multi-Target Silicon Stack</span>
-          <span class="ledger-desc">C99, WASM32, JS/TS, <code>XL v1.8.0</code> (<code>xl/vaektor_se3_batch.xl</code>), opt-in FP32 CSE (<code>superspear</code> UC5), and DGX Spark GB10 CUDA.</span>
+          <span class="ledger-desc">C99, WASM32, JS/TS, <code>XL v2.0.0</code> (<code>xl/vaektor_se3_batch.xl</code>), opt-in FP32 CSE (<code>superspear</code> UC5), and DGX Spark GB10 CUDA.</span>
           <span class="ledger-stat">nvcc sm_80/90 GREEN</span>
         </div>
         <div class="ledger-row">
@@ -1056,7 +1057,7 @@ footer a:hover { color: var(--accent); }
             <button class="c-tab" type="button" data-ctab="mcp">MCP / TOP 10</button>
             <button class="c-tab" type="button" data-ctab="c99">C99 / S2</button>
             <button class="c-tab" type="button" data-ctab="cuda">DGX SPARK CUDA</button>
-            <button class="c-tab" type="button" data-ctab="xl">XL v1.8.0</button>
+            <button class="c-tab" type="button" data-ctab="xl">XL v2.0.0</button>
           </div>
           <div class="code-pane active" data-cpane="js">
             <pre><code>import { exp, log, jacobian, jacobianInverse } from './release/index.mjs';
@@ -1090,7 +1091,7 @@ git pull &amp;&amp; bash cuda/dgx_spark_bench.sh
 # Guide: docs/DGX_SPARK_AGENT_BOOK.md</code></pre>
           </div>
           <div class="code-pane" data-cpane="xl">
-            <pre><code># Compile XL v1.8.0 batch FP64 SE(3) coefficients
+            <pre><code># Compile XL v2.0.0 batch FP64 SE(3) coefficients
 python3 ../xeno-lang/xlc.py xl/vaektor_se3_batch.xl \
   --target c -o /tmp/vaektor_xl.c
 cc -std=c99 -O3 -Wall -Wextra -I../xeno-lang/runtime \
