@@ -14,6 +14,8 @@ the checked API from `release/index.mjs`.
 | `ik-elbow.test.mjs` | Kernel vs `acos`, forward kinematics, clamping, pole degeneracy, shoulder aiming | – |
 | `certified-se3-argmax.mjs` | `S2` `VAEKTOR-OMEGA`: exact SE(3) nearest-pose B&B (AABB + S³ cone) + `XPv4-ADAPTIVE` `< 12.5%` probe guard & CLI JSON runner | `omega-inference` / `XPv4-ADAPTIVE` |
 | `certified-se3-argmax.test.mjs` | Clustered pruning (`>= 85%`), uniform 16-query exactness, and adaptive fallback parity | – |
+| `se3-mitm.mjs` | Exact SE(3) Lie-group MITM pose-library retrieval modulo `q ~ −q` ($\theta = \pi$ safe) | Idea adapted from [`xeno-algebraic-jewels`](https://github.com/bahira/xeno-algebraic-jewels) (MIT) |
+| `se3-mitm.test.mjs` | $\mathbb{Z}_2$ invariance at $\theta = \pi$, exact match vs brute force across noise levels | – |
 
 Run:
 
@@ -32,6 +34,7 @@ node --test "examples/*.test.mjs"      # or: npm test at the repository root (21
   RMS error **9.01° → 1.87°** (4.8×), all 8 spikes healed.
 - Two-link IK, 1000 random reachable targets: max forward-kinematics error
   **3.9e-17**; the SPEAR elbow kernel matches `acos` to 1e-12 over z ∈ (−1, 1).
+- SE(3) MITM, `256×256` (65,536 composed poses, pure JS): **17.4×** faster (`0.68 ms` vs `11.81 ms` BF), **1/256** block-pairs opened, exact match including flipped target quaternion (`q → −q`).
 
 ## Honest limits
 
