@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>VAEKTOR — Interactive SE(3) MITM Pose-Library Explorer</title>
+<style>
+  :root {
+    --bg: #0B0F14; --panel: #121821; --panel-hi: #17202C; --border: #2B3A4D;
+    --ivory: #F3EFE6; --muted: #8FA1B3; --teal: #2EC4B6; --brass: #D9A441; --verm: #E85D3F;
+    --mono: 'IBM Plex Mono', Consolas, monospace;
+    --sans: 'DM Sans', 'Segoe UI', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--ivory); font-family: var(--sans);
+    background-image: linear-gradient(rgba(43,58,77,0.32) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(43,58,77,0.32) 1px, transparent 1px);
+    background-size: 36px 36px; padding: 28px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  h1 { font-family: Georgia, serif; font-size: 2rem; margin-bottom: 6px; }
+  .sub { color: var(--muted); font-size: 0.96rem; margin-bottom: 22px; }
+  .grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 18px; }
+  .hdr { font-family: var(--mono); font-size: 11px; color: var(--brass); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 10px; }
+  canvas { width: 100%; display: block; background: #070A0E; border: 1px solid var(--border); border-radius: 6px; }
+  .ctrl { display: flex; align-items: center; gap: 12px; margin: 10px 0; font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+  .ctrl label { min-width: 120px; }
+  .ctrl input[type=range] { flex: 1; accent-color: var(--teal); }
+  .ctrl button {
+    font-family: var(--mono); font-size: 11px; font-weight: 600; padding: 7px 12px; border-radius: 4px;
+    background: var(--panel-hi); color: var(--ivory); border: 1px solid var(--border); cursor: pointer;
+  }
+  .ctrl button:hover { border-color: var(--teal); }
+  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 12px; }
+  .stat { background: #070A0E; border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; }
+  .stat .k { font-family: var(--mono); font-size: 9.8px; color: var(--muted); text-transform: uppercase; }
+  .stat .v { font-family: Georgia, serif; font-size: 1.45rem; color: var(--teal); font-weight: 700; margin-top: 2px; }
+  .stat .v.brass { color: var(--brass); }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>VAEKTOR · Exact SE(3) Lie-Group MITM</h1>
+  <p class="sub">Live browser search over <strong>256 × 256 = 65,536</strong> composed rigid-body poses modulo <code>q ~ −q</code> (smooth at <code>θ = π</code>). Watch the certified block-pair pruning matrix collapse to <strong>1–3 / 256</strong> blocks.</p>
+  <div class="grid">
+    <div class="panel">
+      <div class="hdr">Projected 2D Rigid-Pose Match (XY Translation + Yaw Frame)</div>
+      <canvas id="scene" width="600" height="360"></canvas>
+      <div class="ctrl">
+        <label>Target Angle θ</label>
+        <input type="range" id="ang" min="0" max="31416" value="31416" />
+        <span id="ang-v" style="color:var(--brass);min-width:66px;text-align:right;">π rad</span>
+      </div>
+      <div class="ctrl">
+        <label>Cluster Spread σ</label>
+        <input type="range" id="sig" min="1" max="14" value="2" />
+        <span id="sig-v" style="color:var(--teal);min-width:66px;text-align:right;">0.02</span>
+      </div>
+      <div class="ctrl">
+        <button type="button" id="btn-flip">Flip Target Sign (q → −q)</button>
+        <button type="button" id="btn-rand">Random Target Pose</button>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="hdr">16×16 Block-Pair Pruning Matrix (256 Pairs = 65,536 Poses)</div>
+      <canvas id="grid-cv" width="380" height="260"></canvas>
+      <div class="stats">
+        <div class="stat"><div class="k">Blocks Opened</div><div class="v" id="st-blk">—</div></div>
+        <div class="stat"><div class="k">Speedup vs BF</div><div class="v brass" id="st-sp">—</div></div>
+        <div class="stat"><div class="k">Exact Match</div><div class="v" id="st-ex">—</div></div>
+        <div class="stat"><div class="k">q Sign State</div><div class="v brass" id="st-sg">+q</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script type="module">
+// Self-contained pure-browser SE(3) exp + Z_2-invariant MITM (zero CommonJS dependency;
+// Node CLI/tests use se3-mitm.mjs which imports ../release/index.mjs directly).
+function se3Exp(xi) {
+  const [rx, ry, rz, px, py, pz] = xi;
+  const s = px*px + py*py + pz*pz, th = Math.sqrt(s);
+  const k = th < 1e-4 ? 0.5 - s/48 + s*s/3840 : Math.sin(0.5*th)/th;
+  const B = th < 1e-4 ? 0.5 - s/24 + s*s/720  : (1 - Math.cos(th))/s;
+  const C = th < 1e-4 ? 1/6 - s/120 + s*s/5040 : (th - Math.sin(th))/(s*th);
+  const pr = [py*rz - pz*ry, pz*rx - px*rz, px*ry - py*rx];
+  const ppr = [py*pr[2] - pz*pr[1], pz*pr[0] - px*pr[2], px*pr[1] - py*pr[0]];
+  return [Math.cos(0.5*th), k*px, k*py, k*pz, rx + B*pr[0] + C*ppr[0], ry + B*pr[1] + C*ppr[1], rz + B*pr[2] + C*ppr[2]];
+}
+function mulQuat(a, b) {
+  return [a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3], a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2],
+          a[0]*b[2]-a[1]*b[3]+a[2]*b[0]+a[3]*b[1], a[0]*b[3]+a[1]*b[2]-a[2]*b[1]+a[3]*b[0]];
+}
+function rotV(q, v) {
+  const tx = 2*(q[2]*v[2]-q[3]*v[1]), ty = 2*(q[3]*v[0]-q[1]*v[2]), tz = 2*(q[1]*v[1]-q[2]*v[0]);
+  return [v[0]+q[0]*tx+(q[2]*tz-q[3]*ty), v[1]+q[0]*ty+(q[3]*tx-q[1]*tz), v[2]+q[0]*tz+(q[1]*ty-q[2]*tx)];
+}
+function mulPose(a, b) {
+  const q = mulQuat(a, b), rt = rotV(a, [b[4], b[5], b[6]]);
+  return [q[0], q[1], q[2], q[3], a[4]+rt[0], a[5]+rt[1], a[6]+rt[2]];
+}
+function quatDistZ2(a, b) {
+  let dm2 = 0, dp2 = 0;
+  for (let i = 0; i < 4; i++) { const dm = a[i]-b[i], dp = a[i]+b[i]; dm2 += dm*dm; dp2 += dp*dp; }
+  return Math.sqrt(dm2 < dp2 ? dm2 : dp2);
+}
+function transDist(a, b) { return Math.hypot(a[4]-b[4], a[5]-b[5], a[6]-b[6]); }
+function poseDist(a, b, wt = 0.5) { return quatDistZ2(a, b) + wt * transDist(a, b); }
+function makeRng(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function gauss(rng) { return Math.sqrt(-2 * Math.log(Math.max(1e-12, rng()))) * Math.cos(2 * Math.PI * rng()); }
+function makeClusteredLibrary(n, bs, sig, seed) {
+  const rng = makeRng(seed), poses = [];
+  for (let b = 0; b < n/bs; b++) {
+    const c = se3Exp([gauss(rng)*1.5, gauss(rng)*1.5, gauss(rng)*1.5, gauss(rng), gauss(rng), gauss(rng)]);
+    for (let j = 0; j < bs; j++) poses.push(mulPose(c, se3Exp([gauss(rng)*sig, gauss(rng)*sig, gauss(rng)*sig, gauss(rng)*sig, gauss(rng)*sig, gauss(rng)*sig])));
+  }
+  return poses;
+}
+function buildBlocks(poses, bs) {
+  const out = [];
+  for (let b = 0; b < poses.length / bs; b++) {
+    const st = b * bs, en = Math.min(poses.length, st + bs), mu = poses[st];
+    let Rq = 0, Rt = 0;
+    for (let i = st; i < en; i++) { Rq = Math.max(Rq, quatDistZ2(poses[i], mu)); Rt = Math.max(Rt, transDist(poses[i], mu)); }
+    out.push({start: st, end: en, mu, Rq: Rq*(1+1e-10)+1e-12, Rt: Rt*(1+1e-10)+1e-12, muTNorm: Math.hypot(mu[4], mu[5], mu[6])});
+  }
+  return out;
+}
+function bruteForceSearch(A, B, tgt, wt = 0.5) {
+  let bestDist = Infinity, bestA = 0, bestB = 0;
+  for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) {
+    const d = poseDist(mulPose(A[i], B[j]), tgt, wt);
+    if (d < bestDist) { bestDist = d; bestA = i; bestB = j; }
+  }
+  return {bestA, bestB, bestDist};
+}
+function mitmSearch(A, B, tgt, {blockSize = 16, wt = 0.5} = {}) {
+  const bA = buildBlocks(A, blockSize), bB = buildBlocks(B, blockSize), pairs = [];
+  for (const x of bA) for (const y of bB) {
+    const m = mulPose(x.mu, y.mu);
+    const dr = Math.max(0, quatDistZ2(m, tgt) - x.Rq - y.Rq);
+    const dt = Math.max(0, transDist(m, tgt) - x.Rt - y.Rt - 2 * x.Rq * (y.muTNorm + y.Rt));
+    pairs.push({A: x, B: y, lb: dr + wt * dt});
+  }
+  pairs.sort((p, q) => p.lb - q.lb);
+  let bestDist = Infinity, bestA = 0, bestB = 0, blocksOpened = 0;
+  const openedList = [];
+  for (const p of pairs) {
+    if (p.lb > bestDist + 1e-12) break;
+    blocksOpened++; openedList.push([p.A.start / blockSize, p.B.start / blockSize]);
+    for (let i = p.A.start; i < p.A.end; i++) for (let j = p.B.start; j < p.B.end; j++) {
+      const d = poseDist(mulPose(A[i], B[j]), tgt, wt);
+      if (d < bestDist) { bestDist = d; bestA = i; bestB = j; }
+    }
+  }
+  return {bestA, bestB, bestDist, blocksOpened, blocksTotal: pairs.length, openedList};
+}
+const exp = a => se3Exp(Array.from(a));
+
+let sigma = 0.02, flipped = false;
+let A = makeClusteredLibrary(256, 16, sigma, 101);
+let B = makeClusteredLibrary(256, 16, sigma, 202);
+let baseA = 87, baseB = 193;
+
+const sc = document.getElementById('scene'), sctx = sc.getContext('2d');
+const gc = document.getElementById('grid-cv'), gctx = gc.getContext('2d');
+
+function drawFrame(ctx, x, y, yaw, color, label, ox = 10, oy = 18) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(yaw);
+  ctx.strokeStyle = color; ctx.lineWidth = 2.6;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(36, 0); ctx.stroke();
+  ctx.strokeStyle = 'rgba(243,239,230,0.45)'; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -24); ctx.stroke();
+  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(0, 0, 5.5, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = color; ctx.font = "11px monospace"; ctx.fillText(label, x + ox, y + oy);
+}
+
+function update() {
+  const th = Number(document.getElementById('ang').value) / 10000;
+  document.getElementById('ang-v').textContent = Math.abs(th - Math.PI) < 0.01 ? 'π rad' : th.toFixed(2) + ' rad';
+  const pert = Array.from(exp(Float64Array.of(0.005, -0.004, 0.002, 0.004, -0.003, th - Math.PI)));
+  let tgt = mulPose(mulPose(A[baseA], B[baseB]), pert);
+  if (flipped) tgt = [-tgt[0], -tgt[1], -tgt[2], -tgt[3], tgt[4], tgt[5], tgt[6]];
+
+  const t0 = performance.now(); const bf = bruteForceSearch(A, B, tgt); const bfMs = performance.now() - t0;
+  const t1 = performance.now(); const mt = mitmSearch(A, B, tgt, {blockSize: 16}); const mtMs = performance.now() - t1;
+  const bestPose = mulPose(A[mt.bestA], B[mt.bestB]);
+
+  document.getElementById('st-blk').textContent = `${mt.blocksOpened} / ${mt.blocksTotal}`;
+  document.getElementById('st-sp').textContent = `${(bfMs / Math.max(mtMs, 0.01)).toFixed(1)}×`;
+  document.getElementById('st-ex').textContent = (bf.bestA === mt.bestA && bf.bestB === mt.bestB) ? 'EXACT' : 'DIFF';
+  document.getElementById('st-sg').textContent = flipped ? '−q (Z₂)' : '+q';
+
+  // Draw pruning grid (16x16 blocks)
+  gctx.fillStyle = '#070A0E'; gctx.fillRect(0, 0, gc.width, gc.height);
+  const bA = Math.floor(mt.bestA / 16), bB = Math.floor(mt.bestB / 16);
+  const cw = (gc.width - 24) / 16, ch = (gc.height - 24) / 16;
+  for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) {
+    const isHit = (i === bA && j === bB);
+    gctx.fillStyle = isHit ? '#2EC4B6' : '#141D28';
+    gctx.fillRect(12 + j * cw + 1, 12 + i * ch + 1, cw - 2, ch - 2);
+  }
+  gctx.fillStyle = '#8FA1B3'; gctx.font = '10px monospace';
+  gctx.fillText(`teal = winning block (${bA},${bB}) · dark = pruned (${mt.blocksTotal - mt.blocksOpened} skipped)`, 12, gc.height - 3);
+
+  // Draw projected 2D scene
+  sctx.fillStyle = '#070A0E'; sctx.fillRect(0, 0, sc.width, sc.height);
+  sctx.strokeStyle = 'rgba(43,58,77,0.45)'; sctx.lineWidth = 1;
+  for (let gx = 40; gx < sc.width; gx += 40) { sctx.beginPath(); sctx.moveTo(gx, 0); sctx.lineTo(gx, sc.height); sctx.stroke(); }
+  for (let gy = 40; gy < sc.height; gy += 40) { sctx.beginPath(); sctx.moveTo(0, gy); sctx.lineTo(sc.width, gy); sctx.stroke(); }
+
+  const mapX = tx => 300 + tx * 28, mapY = ty => 180 - ty * 28;
+  const yaw = q => Math.atan2(2 * (q[0]*q[3] + q[1]*q[2]), 1 - 2 * (q[2]*q[2] + q[3]*q[3]));
+  // Draw sample library cloud
+  sctx.fillStyle = 'rgba(143,161,179,0.28)';
+  for (let i = 0; i < 180; i += 3) {
+    const p = mulPose(A[i], B[(i * 7) % 256]);
+    sctx.beginPath(); sctx.arc(mapX(p[4]), mapY(p[5]), 2.0, 0, Math.PI * 2); sctx.fill();
+  }
+  drawFrame(sctx, mapX(tgt[4]), mapY(tgt[5]), yaw(tgt), '#E85D3F', 'Target T_tgt', -92, -32);
+  drawFrame(sctx, mapX(bestPose[4]), mapY(bestPose[5]), yaw(bestPose), '#2EC4B6', `MITM A[${mt.bestA}]·B[${mt.bestB}]`, 14, 30);
+  sctx.fillStyle = '#D9A441'; sctx.font = '11px monospace';
+  sctx.fillText(`d_Z2(target, best) = ${mt.bestDist.toFixed(6)}  |  BF ${bfMs.toFixed(1)} ms vs MITM ${mtMs.toFixed(2)} ms`, 14, sc.height - 12);
+}
+
+document.getElementById('ang').addEventListener('input', update);
+document.getElementById('sig').addEventListener('input', e => {
+  sigma = Number(e.target.value) / 100;
+  document.getElementById('sig-v').textContent = sigma.toFixed(2);
+  A = makeClusteredLibrary(256, 16, sigma, 101);
+  B = makeClusteredLibrary(256, 16, sigma, 202);
+  update();
+});
+document.getElementById('btn-flip').addEventListener('click', () => { flipped = !flipped; update(); });
+document.getElementById('btn-rand').addEventListener('click', () => {
+  baseA = Math.floor(Math.random() * 256);
+  baseB = Math.floor(Math.random() * 256);
+  update();
+});
+update();
+</script>
+</body>
+</html>

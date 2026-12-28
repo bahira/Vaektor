@@ -153,7 +153,7 @@ export function makeClusteredLibrary(n, blockSize, sigma, seed) {
   return poses;
 }
 
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('se3-mitm.mjs')) {
+if (typeof process !== 'undefined' && (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('se3-mitm.mjs'))) {
   const N = 256, BS = 16;
   const A = makeClusteredLibrary(N, BS, 0.02, 101);
   const B = makeClusteredLibrary(N, BS, 0.02, 202);
