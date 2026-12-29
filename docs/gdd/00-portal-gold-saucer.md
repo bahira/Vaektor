@@ -1,6 +1,6 @@
 # GDD 00 — Portail Gold Saucer (`VÆKTOR Arcade Hub`)
 
-> **Rôle** : Hub central fédérant les 11 attractions du dépôt public `docs/` · **URL** : [`arcade.html`](../arcade.html) · **Pont technique** : [`docs/index.html`](../index.html)
+> **Rôle** : Hub central fédérant les 8 attractions originales du dépôt public `docs/` · **URL** : [`arcade.html`](../arcade.html) · **Pont technique** : [`docs/index.html`](../index.html)
 
 ---
 
@@ -9,14 +9,14 @@
 | Attribut | Valeur vérifiée dans le dépôt |
 | :--- | :--- |
 | **Titre** | `VÆKTOR Arcade / Gold Saucer Hub` |
-| **Statut actuel** | Playable & vérifié (`11/11` hooks live, `11/11` vignettes PNG, `16/16` miroirs `engine/` == `docs/engine/`, `npm test` `88 pass / 0 fail`) |
+| **Statut actuel** | Playable & vérifié (`8/8` hooks live, `8/8` vignettes PNG, `16/16` miroirs `engine/` == `docs/engine/`, `npm test` `88 pass / 0 fail`) |
 | **Stack technique** | HTML5 + CSS3 natif + ESM zéro dépendance (`docs/arcade.html` `10 861 B`, `docs/arcade.css` `36 770 B`, `docs/arcade.mjs` `41 551 B`) + `docs/engine/portal-bridge.mjs` + `docs/engine/audio-mixer.mjs` + `docs/engine/vkp1-codec.mjs` + `docs/engine/rpg-systems.mjs` + `docs/engine/exact-numerics.mjs` |
 | **URL relative (`docs/`)** | [`arcade.html`](../arcade.html) (accessible via le CTA **Gold Saucer Arcade ↗** dans `docs/index.html`) |
 | **Clé de sauvegarde** | `PORTAL_STORAGE_KEY = 'vaektor_arcade_save'` (version `1`) |
 | **Canal `postMessage`** | `PORTAL_MESSAGE_SOURCE = 'vaektor-portal'` (strictement même origine) |
 | **Public cible** | Tous joueurs (desktop & mobile), testeurs QA et évaluateurs techniques de l'écosystème VÆKTOR |
 
-**Pitch** : Inspiré du *Gold Saucer*, le portail **VÆKTOR Arcade** unifie **11 jeux, arènes et laboratoires `SE(3)`** répartis en **3 ailes** autour d'un passeport unique : jetons **GP**, Rang de Style global **`D → SSS`**, **8 quêtes croisées**, tiroir d'export/import JSON et **reçu cryptographique FIPS 180-4 SHA-256** anti-altération — le tout **100% sans CDN**, hors-ligne compatible et sous le budget `< 5 MiB` par fichier.
+**Pitch** : Inspiré du *Gold Saucer*, le portail **VÆKTOR Arcade** unifie **8 jeux originaux, arène et laboratoires `SE(3)`** répartis en **3 ailes** autour d'un passeport unique : jetons **GP**, Rang de Style global **`D → SSS`**, **8 quêtes croisées**, tiroir d'export/import JSON et **reçu cryptographique FIPS 180-4 SHA-256** anti-altération — le tout **100% sans CDN**, hors-ligne compatible et sous le budget `< 5 MiB` par fichier.
 
 ---
 
@@ -24,7 +24,7 @@
 
 ```mermaid
 flowchart TB
-  IDX["docs/index.html\n(Labo technique + CTA Gold Saucer)"] --> HUB["docs/arcade.html + arcade.mjs\n(Starfield, Passeport, 3 Ailes, 11 Cartes)"]
+  IDX["docs/index.html\n(Labo technique + CTA Gold Saucer)"] --> HUB["docs/arcade.html + arcade.mjs\n(Starfield, Passeport, 3 Ailes, 8 Cartes)"]
   HUB --> BR["portal-bridge.mjs\n(Catalogue, Quêtes, GP, Rang D→SSS, SHA-256)"]
   HUB --> AU["audio-mixer.mjs\n(Ducking, Pool SFX, Fallback Web Audio)"]
   BR --> RPG["rpg-systems.mjs\n(evalStyleRank, createQuestState, applyQuestEvent, claimQuestReward)"]
@@ -34,10 +34,10 @@ flowchart TB
   GAME -- "mountPortalReturnButton\n+ postPortalEvent" --> BR
 ```
 
-### Les 3 Ailes & 11 Attractions (`ARCADE_CATALOG`)
+### Les 3 Ailes & 8 Attractions (`ARCADE_CATALOG`)
 | Aile | Titre FR | Attractions (`id`) | Nb |
 | :--- | :--- | :--- | ---: |
-| `arena` | Colisée & Combats | `goku-vs-biomech` (`featured`), `naruto-vs-goku` (`featured`), `goku-ss4`, `ashen-veil` (`featured`) | 4 |
+| `arena` | Colisée & Combats | `ashen-veil` (`featured`) | 1 |
 | `tavern` | Jeux de Plateau & Taverne | `neon-coven` (`featured`), `amber-vigil` (`featured`) | 2 |
 | `lab` | Simulateurs & Labo SE(3) | `vaektor-engine-lab`, `raw-webgl2-arena`, `orbital-docking`, `biomech-ik-s2`, `se3-mitm-demo` | 5 |
 
@@ -112,7 +112,7 @@ flowchart LR
 ## 5. Direction Artistique & Audio Unifié (`audio-mixer.mjs`)
 
 - **Palette Gold Saucer** : obsidienne/indigo profond + laiton/or arcade (`#f5d27e`), grain SVG subtil, typographie système (`serif`/`sans`/`mono`, **zéro police externe**).
-- **Couvertures** : **`11/11` vignettes PNG réelles** (`docs/assets/demo-*.png`, incl. `demo-neon-coven.png` `964 084 B`, `demo-amber-vigil.png` `888 628 B`, `demo-ashen-veil.png` `841 084 B`, + `docs/goku-ss4-preview.png`), les 3 emblèmes SVG étant conservés uniquement en fallback `error`.
+- **Couvertures** : **`8/8` vignettes PNG réelles** (`docs/assets/demo-*.png`, incl. `demo-neon-coven.png` `964 084 B`, `demo-amber-vigil.png` `888 628 B`, `demo-ashen-veil.png` `841 084 B`), les 3 emblèmes SVG étant conservés uniquement en fallback `error`.
 - **Moteur audio `ArcadeAudioMixer` (`engine/audio-mixer.mjs`)** :
   - `SUPPORTED_AUDIO_LANGS = ['en', 'fr', 'ja', 'zh']`, mode voix `auto` / `off` / langue fixe.
   - **Music↔Voice ducking** : `duckRatio = 0.4`, cooldown voix `4 500 ms`.

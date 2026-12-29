@@ -455,7 +455,7 @@ async function runBenchmark(n = count) {
     verdictEl.innerHTML =
       `Raw WebGL2 (incl. PBR+HDR engine) is <strong>${res.bundleRatio}× lighter</strong>, uploads <strong>2.0× less GPU data</strong> (` +
       `${res.rawBwKb} vs ${res.threeBwKb} KB/fr), and packs <strong>${res.packSpeedup}× faster</strong>. ` +
-      `Live Raw mode adds 4× MSAA HDR Bloom; Three.js shines on GLTF rigs like Goku SSJ4.`;
+      `Live Raw mode adds 4× MSAA HDR Bloom; Three.js shines on complex GLTF rigs.`;
   }
 
   lastBench = res;

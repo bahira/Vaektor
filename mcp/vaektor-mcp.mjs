@@ -150,10 +150,7 @@ const EXAMPLES_CATALOG_JSON = JSON.stringify({
     { name: '16K Hyper-Swarm Arena (Raw WebGL2 PBR/HDR)', url: 'https://bahira.github.io/Vaektor/raw-webgl2-arena.html' },
     { name: 'Orbital Docking Control (J^-1 + S^3 + VKP1)', url: 'https://bahira.github.io/Vaektor/orbital-docking.html' },
     { name: 'Bio-Mech 96-Joint IK + S2 Memory', url: 'https://bahira.github.io/Vaektor/biomech-ik-s2.html' },
-    { name: 'Son Goku SS4 Kamehameha (Three.js + Destruction)', url: 'https://bahira.github.io/Vaektor/goku-ss4.html' },
-    { name: 'Son Goku SSJ4 vs Bio-Mech 96J Boss Battle (WASM SE(3))', url: 'https://bahira.github.io/Vaektor/goku-vs-biomech.html' },
     { name: '10-Subsystem Native Engine Lab (Raw WebGL2 PBR/SSAO/DoF/SSS)', url: 'https://bahira.github.io/Vaektor/vaektor-engine-lab.html' },
-    { name: 'Naruto vs Son Goku (2.5D Fighter + SSS Anime Cel)', url: 'https://bahira.github.io/Vaektor/naruto-vs-goku.html' },
     { name: 'SE(3) MITM & Algebraic Jewels Lab', url: 'https://bahira.github.io/Vaektor/se3-mitm-demo.html' },
   ],
 }, null, 2);
@@ -415,14 +412,14 @@ const PROMPTS = [
   },
   {
     name: 'expand_vaektor_world',
-    description: 'Expand an existing VÆKTOR game/demo (e.g. Naruto vs Son Goku or Ashen Veil) with new biomes, dungeons, quests, or bosses.',
+    description: 'Expand an existing VÆKTOR game/demo (e.g. Ashen Veil) with new arenas, modes, quests, or bosses.',
     arguments: [
-      { name: 'targetGame', description: 'Repo path to expand (default docs/naruto-vs-goku)', required: false },
+      { name: 'targetGame', description: 'Repo path to expand (default docs/games/ashen-veil)', required: false },
       { name: 'expansionType', description: 'biome | dungeon | questline | boss', required: false },
       { name: 'areaName', description: 'Name of the new area, dungeon, or boss', required: false },
     ],
     build(args) {
-      const target = args.targetGame || 'docs/naruto-vs-goku';
+      const target = args.targetGame || 'docs/games/ashen-veil';
       const kind = args.expansionType || 'dungeon';
       const area = args.areaName || 'Astral Sanctum';
       return [

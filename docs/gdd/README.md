@@ -1,21 +1,18 @@
 # VÆKTOR Arcade — Index Maître des Game Design Documents (GDD)
 
-> **12 GDD de production** (Portail Maître Gold Saucer + 11 attractions publiées dans `docs/`) intégralement ancrés dans les fichiers sources réels du dépôt, les tests automatisés et les rapports QA vérifiés.  
+> **9 GDD de production** (Portail Maître Gold Saucer + 8 attractions originales publiées dans `docs/`) intégralement ancrés dans les fichiers sources réels du dépôt, les tests automatisés et les rapports QA vérifiés.  
 > **Règles globales** : zéro CDN externe · `< 5 MiB` par fichier dans `docs/` · aucun contenu adulte (*Slutbound* et ses assets exclus du catalogue public) · reçu d'intégrité SHA-256 côté portail (`vaektor_arcade_save`) et côté compilateur **XL v2.0.0** (`xl/vaektor_se3_batch.facts.json`).
 
 ---
 
-## 1. Table Maître des 12 GDD
+## 1. Table Maître des 9 GDD
 
 | # | Document GDD | ID Catalogue | Aile | Statut actuel | Public cible | Stack moteur | Portail GP / Hook |
 | :-: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **00** | [00-portal-gold-saucer.md](00-portal-gold-saucer.md) | `arcade` | Hub central | **Playable & vérifié** | Tous publics / QA | HTML/CSS/ESM natif + `portal-bridge` + `audio-mixer` + `vkp1-codec` | **11/11 vignettes PNG**, GP, `D→SSS`, 8 quêtes, SHA-256 |
+| **00** | [00-portal-gold-saucer.md](00-portal-gold-saucer.md) | `arcade` | Hub central | **Playable & vérifié** | Tous publics / QA | HTML/CSS/ESM natif + `portal-bridge` + `audio-mixer` + `vkp1-codec` | **8/8 vignettes PNG**, GP, `D→SSS`, 8 quêtes, SHA-256 |
 | **02** | [02-neon-coven.md](02-neon-coven.md) | `neon-coven` | `tavern` (`featured`) | **Playable (dé-monolithisé)** | Auto-battler / deckbuilder | HTML/CSS/JS + Canvas + `Soundscape` + PeerJS intégré | `100 GP` (**hook + dedup + blur hush `#24`**) |
 | **03** | [03-ashen-veil.md](03-ashen-veil.md) | `ashen-veil` | `arena` (`featured`) | **Playable (3 builds + VKP1)** | Arène tactique / 4v4 / manette | Canvas 2D pur + `vkp1-codec` + `MediaRecorder` | `100 GP` (**hooks `arena`/`boss` + VKP1 `#24`**) |
 | **04** | [04-amber-vigil.md](04-amber-vigil.md) | `amber-vigil` | `tavern` (`featured`) | **Playable (propre, 4 langues)** | Roguelite narratif / casual | Canvas 2D + 11 modules JS + Audio MP3 ducking | `100 GP` (**hook Room 6 `boss_slayer` `#24`**) |
-| **05** | [05-naruto-vs-goku.md](05-naruto-vs-goku.md) | `naruto-vs-goku` | `arena` (`featured`) | **Playable (60 FPS local)** | Versus fighting / shonen | Three.js + PostFX + `vaektor.wasm` + `audio-mixer` | `90 GP` (**hook + blur hush live `#22`**) |
-| **06** | [06-goku-vs-biomech.md](06-goku-vs-biomech.md) | `goku-vs-biomech` | `arena` (`featured`) | **Cinématique-combat interactive** | Boss / anime 3D / tech | Three.js + `vaektor.wasm` (`655 SE(3)/frame`) + voix JP | `90 GP` (**hook 16s loop live `#22`**) |
-| **07** | [07-goku-ss4.md](07-goku-ss4.md) | `goku-ss4` | `arena` | **Showcase VFX interactif** | VFX / Dragon Ball GT / 3D | Three.js + `vaektor.wasm` + `goku_ss4.glb` | `75 GP` (**hook climax live `#22`**) |
 | **08** | [08-raw-webgl2-arena.md](08-raw-webgl2-arena.md) | `raw-webgl2-arena` | `lab` | **Benchmark interactif** | Ingénieurs WebGL2 / WASM | Raw WebGL2 (`vaektor-gl2.mjs`) + Three.js *lazy* | `60 GP` (**hook bench/toggle live `#22`**) |
 | **09** | [09-orbital-docking.md](09-orbital-docking.md) | `orbital-docking` | `lab` | **Simulateur interactif** | Ingénieurs GNC / `SE(3)` | Raw WebGL2 + `vaektor.wasm` (`J⁻¹`, `S³`, `VKP1`) | `60 GP` (**hook docking lock live `#22`**) |
 | **10** | [10-biomech-ik-s2.md](10-biomech-ik-s2.md) | `biomech-ik-s2` | `lab` | **Démonstrateur interactif** | Robotique / recherche `S²` | Raw WebGL2 + `vaektor.wasm` (`96J` + `XPv4-ADAPTIVE`) | `60 GP` (**hook + fix IDs live `#22`**) |
@@ -32,9 +29,6 @@
 | **02 · Neon Coven** | — | — | `portal-bridge` (`blur`/dedup, `audio-mixer` P2) | — | — | via Portail |
 | **03 · Ashen Veil** | — | — | `portal-bridge`, `vkp1-codec` (`arena_champion`/`boss_slayer`) | **Oui (live `4,87×`)** | — | via Portail |
 | **04 · Amber Vigil** | — | — | `portal-bridge` (`blur`, Room 6 `boss_slayer`, a inspiré `audio-mixer`) | — | — | via Portail |
-| **05 · Naruto vs Goku** | **Oui** | — | `portal-bridge`, `audio-mixer` (`blur` hush), `se3.mjs` local | P1 | — | via Portail |
-| **06 · Goku vs Bio-Mech** | **Oui** (`655/f`) | — | `portal-bridge`, `goku-battle-city`, `goku-ss4-mesh/audio` | P2 | — | via Portail |
-| **07 · Goku SSJ4** | **Oui** | — | `portal-bridge`, `goku-ss4-destruction` (`goku_ss4.glb`) | — | — | via Portail |
 | **08 · 16K Hyper-Swarm** | **Oui** (`16K/f`) | **Oui** | `portal-bridge` | — | — | via Portail |
 | **09 · Orbital Docking** | **Oui** (`J⁻¹`) | **Oui** | `portal-bridge`, `S³` healer intégré | **Oui (live)** | Lien `(B,C,D)` | via Portail |
 | **10 · Bio-Mech IK + S²** | **Oui** (`96J`) | **Oui** | `portal-bridge`, `S²` B&B adaptatif | — | — | via Portail |
@@ -56,7 +50,7 @@
 
 ```mermaid
 flowchart LR
-  AR["Arena (4)\nAshen Veil 100 · GvB 90\nNvG 90 · SS4 75"] --> GP["Passeport GP\n(vaektor_arcade_save)"]
+  AR["Arena (1)\nAshen Veil 100"] --> GP["Passeport GP\n(vaektor_arcade_save)"]
   TV["Tavern (2)\nNeon Coven 100\nAmber Vigil 100"] --> GP
   LB["Lab (5)\n5 labs × 60 GP"] --> GP
   GP --> Q["8 Quêtes Croisées\nTotal : 1 005 GP"]
@@ -64,7 +58,7 @@ flowchart LR
   GP --> SH["Reçu FIPS 180-4\nSHA-256 Anti-altération"]
 ```
 
-- **Somme des `rewardGp` de référence** (11 titres) : **`855 GP`** (`90 + 90 + 75 + 100×3 + 60×5`).
+- **Somme des `rewardGp` de référence** (8 titres) : **`600 GP`** (`100×3 + 60×5`).
 - **Somme des 8 quêtes croisées** (`ARCADE_QUESTS`) : **`1 005 GP`** (`first_token` 25, `wing_explorer` 120, `catalog_tourist` 150, `arena_champion` 140, `tavern_tactician` 100, `lab_scientist` 90, `boss_slayer` 180, `style_ascendant` 200).
 - **Économies locales préservées** : crédits `¥`/intégrité dans *Neon Coven*, pièces/sceaux dans *Amber Vigil*, sceaux/pactes/insignes dans *Ashen Veil*.
 

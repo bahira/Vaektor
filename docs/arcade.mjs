@@ -25,7 +25,7 @@ const WINGS = Object.freeze([
     id: 'arena',
     title: 'Colisée & Combats',
     eyebrow: 'Aile I · Arène du Chaos',
-    desc: 'Tactique 4v4, duels 2.5D, boss colosses destructibles et voix neuronales JP.',
+    desc: 'Arène tactique 4v4 originale, duels, boss et replays VKP1 compressés.',
   }),
   Object.freeze({
     id: 'tavern',
@@ -41,11 +41,8 @@ const WINGS = Object.freeze([
   }),
 ]);
 
-// 11/11 verified local PNG thumbnails (0 external URLs, 0 broken 404 paths).
+// 8/8 verified local PNG thumbnails (0 external URLs, 0 broken 404 paths).
 const MEDIA_MAP = Object.freeze({
-  'goku-vs-biomech': { type: 'img', src: 'assets/demo-goku-vs-biomech.png', alt: 'Goku SSJ4 vs Bio-Mech 96J Colossus à Tokyo sous la pluie' },
-  'naruto-vs-goku': { type: 'img', src: 'assets/demo-naruto-vs-goku.png', alt: 'Naruto vs Son Goku — duel 2.5D SSS Anime Cel' },
-  'goku-ss4': { type: 'img', src: 'goku-ss4-preview.png', alt: 'Son Goku Super Saiyan 4 — Kamehameha ×10 Three.js' },
   'ashen-veil': { type: 'img', src: 'assets/demo-ashen-veil.png', alt: 'Ashen Veil — Arène 4v4 & Colisée tactique', fallback: 'ashen' },
   'neon-coven': { type: 'img', src: 'assets/demo-neon-coven.png', alt: 'Neon Coven — Deckbuilder occulte & gestion de main', fallback: 'neon' },
   'amber-vigil': { type: 'img', src: 'assets/demo-amber-vigil.png', alt: 'Amber Vigil — Taverne narrative & tactique multilingue', fallback: 'amber' },
@@ -60,9 +57,6 @@ const GDD_MAP = Object.freeze({
   'neon-coven': 'gdd/02-neon-coven.md',
   'ashen-veil': 'gdd/03-ashen-veil.md',
   'amber-vigil': 'gdd/04-amber-vigil.md',
-  'naruto-vs-goku': 'gdd/05-naruto-vs-goku.md',
-  'goku-vs-biomech': 'gdd/06-goku-vs-biomech.md',
-  'goku-ss4': 'gdd/07-goku-ss4.md',
   'raw-webgl2-arena': 'gdd/08-raw-webgl2-arena.md',
   'orbital-docking': 'gdd/09-orbital-docking.md',
   'biomech-ik-s2': 'gdd/10-biomech-ik-s2.md',

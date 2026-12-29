@@ -27,7 +27,7 @@ export function generateSceneBlueprint(opts = {}) {
   const rooms = Array.isArray(opts.rooms) && opts.rooms.length > 0
     ? opts.rooms
     : ['hub', 'dungeon1', 'boss_room'];
-  const expansionTarget = opts.expansionTarget || 'docs/naruto-vs-goku';
+  const expansionTarget = opts.expansionTarget || 'docs/games/ashen-veil';
   const includeMobileHud = opts.includeMobileHud !== false;
 
   const invariants = [

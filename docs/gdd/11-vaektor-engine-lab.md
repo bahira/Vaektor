@@ -115,7 +115,7 @@ Il s'agit de la **référence d'intégration la plus large** du dépôt côté `
 | Priorité | Action | Critère d'acceptation |
 | :--- | :--- | :--- |
 | **P0** | ~~Brancher `portal-bridge.mjs` (`mountPortalReturnButton` + event `lab_play`)~~ | **FAIT (`#22`)** — `subsystemReported` + respect `?hud=0` |
-| **P1** | Ajouter un sélecteur de maillage incluant `goku_ss4.glb` via `docs/vaektor-glb.mjs` | Inspection DQS + textures GLB 2.0 dans le même pipeline profondeur |
+| **P1** | Ajouter un sélecteur de maillage GLB 2.0 original via `docs/vaektor-glb.mjs` | Inspection DQS + textures GLB 2.0 dans le même pipeline profondeur |
 | **P2** | Export d'un snapshot JSON signé (`telMs`, passes actives, `grade`) | Validation SHA-256 via `createComputeReceipt` |
 
 **Budget `< 5 MiB`** : HTML `8 289 B`, MJS `23 168 B`, `vaektor-gl2.mjs` `121 722 B`, `vaektor.wasm` `11 054 B` — **conforme**.
