@@ -190,6 +190,7 @@ export {
   bitbucketQueryAuto,
 } from './valuation-filter.mjs';
 export { solveCholesky, svdMaxSpectralNorm } from './linalg.mjs';
+export { loadXlSimd } from './xl-simd.mjs';
 
 export {
   PORTAL_STORAGE_KEY,

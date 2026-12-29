@@ -40,6 +40,29 @@ export interface VaektorWasmRuntime {
 
 export function loadVaektorWasm(source?: string | URL | Uint8Array | ArrayBuffer): Promise<VaektorWasmRuntime>;
 
+export interface XlSimdSwarmBatch {
+  readonly maxN: number;
+  readonly twPtr: number;
+  readonly scPtr: number;
+  readonly outPtr: number;
+  readonly twists: Float32Array;
+  readonly scales: Float32Array;
+  readonly out32: Float32Array;
+  expPack32(n: number): Float32Array;
+  smallAngleSoa(n: number, thPtr: number, bPtr: number, cPtr: number, dPtr: number): void;
+}
+
+export interface XlSimdRuntime {
+  readonly wasmBytes: number;
+  readonly zeroImport: boolean;
+  readonly hasSimd128: boolean;
+  readonly memory: WebAssembly.Memory;
+  readonly exports: WebAssembly.Exports;
+  createSwarmBatch(maxN: number): XlSimdSwarmBatch;
+}
+
+export function loadXlSimd(source?: string | URL | Uint8Array | ArrayBuffer): Promise<XlSimdRuntime>;
+
 export const IDENTITY_POSE: Pose;
 export function normalizeQuat(q: ArrayLike<number>): Float64Array;
 export function canonicalQuat(q: ArrayLike<number>): Float64Array;

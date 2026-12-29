@@ -61,6 +61,7 @@ Most SE(3) libraries pull in Eigen/BLAS/Emscripten glue, lose precision near $\t
 | **C99 Core (ABI-frozen)** | [`release/vaektor.c`](release/vaektor.c), [`release/vaektor.h`](release/vaektor.h) | 6 symbols, `-Wall -Wextra -Werror`, zero heap, `S1` integrated |
 | **Freestanding `wasm32`** | [`release/vaektor.wasm`](release/vaektor.wasm), [`release/standalone_math.c`](release/standalone_math.c) | **`11 054 B`**, **`0` imports**, reproducible via `release/build.sh` |
 | **JS / TypeScript (ESM + CJS)** | [`release/index.mjs`](release/index.mjs), [`release/vaektor_noalloc.cjs`](release/vaektor_noalloc.cjs), [`release/index.d.ts`](release/index.d.ts) | Bounds-checked staged batches (overlap-safe) + zero-alloc `*Into` |
+| **`XL v2.1.0` SIMD128 & WGSL** | [`xl/vaektor_swarm_f32.xl`](xl/vaektor_swarm_f32.xl), [`docs/vaektor-xl-simd.wasm`](docs/vaektor-xl-simd.wasm), [`docs/vaektor-swarm-f32.wgsl`](docs/vaektor-swarm-f32.wgsl) | Pure-FP32 half-angle `SE(3)` `exp` + `32 B` GPU pack → **`2 879 B`** freestanding `0`-import WASM32 SIMD128 (**`0.33 ms` @ `16K`**, **`12.22×–26.73×`** vs FP64+JS pack) + parallel WGSL `@compute @workgroup_size(64)` + C99 `--facts` (`xl/build_xl.sh`) |
 | **`XL v2.0.0` Kernel** | [`xl/vaektor_se3_batch.xl`](xl/vaektor_se3_batch.xl) · [`facts.json`](xl/vaektor_se3_batch.facts.json) | `@no_alloc` + `@no_io` FP64 `(B, C, D)` batch, 6 `@prop` checks, signed `xlc.facts.v1` receipt `17c555e5...` |
 | **CUDA (`DGX Spark GB10`)** | [`cuda/vaektor_se3_cuda.cu`](cuda/vaektor_se3_cuda.cu), [`docs/DGX_SPARK_AGENT_BOOK.md`](docs/DGX_SPARK_AGENT_BOOK.md) | Unit-quaternion `θ=π`-safe `exp`/`log`, `6×6 J`, `S2` B&B, `nvcc` CI green |
 | **Opt-in `FP32` CSE Fast** | [`release/vaektor_fast_f32.h`](release/vaektor_fast_f32.h) | Adapted from `superspear` UC5 (`max_coeff_err=2.38e-5`, isolated from FP64 ABI) |
@@ -74,13 +75,13 @@ Zero external npm dependencies (`Node 22+` built-ins only), backed directly by t
 
 | Surface | Entry Point | What It Provides |
 | :--- | :--- | :--- |
-| **Unified ESM Toolkit** | [`engine/index.mjs`](engine/index.mjs) ([`index.d.ts`](engine/index.d.ts)) | Universal Node/Browser `loadVaektorWasm()` + zero-alloc `createBatch()`, `SE(3)` ops + converters, 2-bone IK + batched FK, `VKP1` codec (`vkp1-codec.mjs`), `S³` filter, `S2` search (+ auto-tuner), **`portal-bridge.mjs` & `audio-mixer.mjs`** (Gold Saucer portal, GP/`D→SSS`/quests, SHA-256 receipts, music↔voice ducking), **`exact-numerics.mjs`, `valuation-filter.mjs`, `se3-mitm.mjs`** (ported from [`xeno-algebraic-jewels`](https://github.com/bahira/xeno-algebraic-jewels)), **`rigid-fracture.mjs`, `crowd-traffic.mjs`, `mesh-ops.mjs`, `procedural-textures.mjs`, `skeletal-rig.mjs`, `hitboxes.mjs`, `cloth.mjs`, `particles.mjs`, `camera-director.mjs`, `world-graph.mjs`, `rpg-systems.mjs`, `scene-blueprint.mjs`** (`16/16` mirrored verbatim to `docs/engine/`), standalone **[`vaektor-glb.mjs`](docs/vaektor-glb.mjs)** (GLB 2.0 + GPU DQS), plus **[Top 10 Must-Haves](docs/TOP10_MUST_HAVES.md)** |
+| **Unified ESM Toolkit** | [`engine/index.mjs`](engine/index.mjs) ([`index.d.ts`](engine/index.d.ts)) | Universal Node/Browser `loadVaektorWasm()` + zero-alloc `createBatch()`, **`loadXlSimd()`** (`vaektor-xl-simd.wasm` zero-copy `32 B/inst`), `SE(3)` ops + converters, 2-bone IK + batched FK, `VKP1` codec (`vkp1-codec.mjs`), `S³` filter, `S2` search (+ auto-tuner), **`portal-bridge.mjs` & `audio-mixer.mjs`** (Gold Saucer portal, GP/`D→SSS`/quests, SHA-256 receipts, music↔voice ducking), **`exact-numerics.mjs`, `valuation-filter.mjs`, `se3-mitm.mjs`** (ported from [`xeno-algebraic-jewels`](https://github.com/bahira/xeno-algebraic-jewels)), **`rigid-fracture.mjs`, `crowd-traffic.mjs`, `mesh-ops.mjs`, `procedural-textures.mjs`, `skeletal-rig.mjs`, `hitboxes.mjs`, `cloth.mjs`, `particles.mjs`, `camera-director.mjs`, `world-graph.mjs`, `rpg-systems.mjs`, `scene-blueprint.mjs`, `xl-simd.mjs`** (`17/17` mirrored verbatim to `docs/engine/`), standalone **[`vaektor-glb.mjs`](docs/vaektor-glb.mjs)** (GLB 2.0 + GPU DQS), plus **[Top 10 Must-Haves](docs/TOP10_MUST_HAVES.md)** |
 | **Stdio MCP Server (`2025-06-18`)** | [`mcp/vaektor-mcp.mjs`](mcp/vaektor-mcp.mjs) ([`README`](mcp/README.md) · [`Report`](docs/MCP_INTEGRATION_REPORT.md)) | Zero-dep JSON-RPC 2.0 (NDJSON, multi-header `Content-Length`, batch arrays, compact JSON `-29.7%` bytes, **`65.07 ms`** cold start, **`104.3k poses/s`** batch): **39 annotated tools** w/ `outputSchema` (incl. `vaektor_se3_mitm_search`, `vaektor_se3_mitm_benchmark`, `vaektor_exact_numerics`, `vaektor_freivalds_verify`, `vaektor_valuation_rbf_filter`, `vaektor_camera_director`, `vaektor_world_layout`, `vaektor_rpg_simulate`, `vaektor_glb_inspect`, `vaektor_mesh_generate`, `vaektor_particle_sim`, `vaektor_scene_scaffold`), **13 resources** (incl. `vaektor://algebraic-jewels`, `vaektor://glb-engine`, `vaektor://game-systems`), **7 prompts**, self-healing error codes |
 | **Auto-Discovery & Setup CLI** | [`.mcp.json`](.mcp.json) · [`mcp/setup.mjs`](mcp/setup.mjs) | Portable repo discovery + `--config` / `--install` (8 clients: Antigravity, Claude Code/Desktop, Cursor, Windsurf, VS Code, Codex, Generic) + live `--doctor` latency & framing probe |
 | **Agent Skill** | [`.agents/skills/vaektor-engine/SKILL.md`](.agents/skills/vaektor-engine/SKILL.md) | Reusable AI agent skill with backend selection, `[rho, phi]` / `[qw, qx, qy, qz, tx, ty, tz]` conventions, `2π`/`θ=π` pitfalls, and verification commands |
 
 ```bash
-# Run engine (incl. Top 10 + fracture/crowd + 16 browser mirrors + portal/audio/VKP1), MCP stdio (39 tools), GLB & example tests
+# Run engine (incl. Top 10 + fracture/crowd + XL SIMD128 + 17 browser mirrors + portal/audio/VKP1), MCP stdio (39 tools), GLB & example tests
 npm test
 
 # Run deterministic SE(3) property fuzzer (509 cases, 0 failures, ~41 ms)
@@ -102,7 +103,7 @@ npm run mcp:doctor
 | **[Neon Coven](https://bahira.github.io/Vaektor/games/neon-coven/index.html)** | **Zero-CDN Recovered Game** (`WebP` + `Soundscape`) | Occult **deckbuilder** streamlined from **`23.33 MiB → 402.90 KiB` (`-98.31%`)** with SHA-256 deduplicated `WebP` assets, procedural soundscape (0 missing MP3 404s), offline-safe PeerJS duo, and portal hooks | — |
 | **[Amber Vigil](https://bahira.github.io/Vaektor/games/amber-vigil/Amber-Vigil.html)** | **Zero-CDN Recovered Game** (`en/fr/ja/zh` Audio Ducking) | Narrative **oracle & tactical tavern encounters** (`67` files, `3.78 MiB`), multilingual voice ducking (inspired `audio-mixer.mjs`), and portal return/boss hooks | — |
 | **[10-Subsystem Native Engine Lab](https://bahira.github.io/Vaektor/vaektor-engine-lab.html)** | **0-Three.js Raw WebGL2** (`vaektor-gl2.mjs`) | **Volumetric Fog + Light Shafts**, **half-res SSAO + bilateral blur**, **jittered Bokeh DoF**, **Subsurface Scattering (SSS)** (translucent orb, rig & crimson silk cape), **Polygon Mesh toolkit**, **10-bone GPU DQS Skeletal Rig**, **5 procedural PBR texture sets**, **SoA instanced Particles**, **SE(3) Hitbox debugger + collision sparks**, **XPBD Cloth cape**, **5 ACES Color Grading presets** · `11 054 B` WASM (`0.70–0.90 ms` sim) · **`7.4%` / `8.0%`** mobile HUD | <a href="https://bahira.github.io/Vaektor/vaektor-engine-lab.html"><img src="docs/assets/demo-engine-lab.png" width="220" alt="10-Subsystem Native Engine Lab"/></a> |
-| **[16K Hyper-Swarm Arena](https://bahira.github.io/Vaektor/raw-webgl2-arena.html)** | **0-Three.js Raw WebGL2** (`vaektor-gl2.mjs`) | Cook-Torrance GGX PBR · **4× MSAA Linear HDR Bloom** · `32 B/inst` · beveled `geoAeroDartPro` · live A/B vs lazy-loaded Three.js r170 · mobile-first **`8%` HUD** + pinch-zoom | <a href="https://bahira.github.io/Vaektor/raw-webgl2-arena.html"><img src="docs/assets/demo-raw-arena.png" width="220" alt="16K Hyper-Swarm Arena"/></a> |
+| **[16K Hyper-Swarm Arena](https://bahira.github.io/Vaektor/raw-webgl2-arena.html)** | **0-Three.js Raw WebGL2 + XL SIMD128** | Cook-Torrance GGX PBR · **4× MSAA Linear HDR Bloom** · **4-slot ring VBO** · **`2 879 B` XL WASM32 SIMD128 zero-copy `32 B/inst`** · beveled `geoAeroDartPro` · live A/B vs lazy-loaded Three.js r170 (`4K–32K`) · mobile-first **`8%` HUD** + pinch-zoom | <a href="https://bahira.github.io/Vaektor/raw-webgl2-arena.html"><img src="docs/assets/demo-raw-arena.png" width="220" alt="16K Hyper-Swarm Arena"/></a> |
 | **[Orbital Docking Control](https://bahira.github.io/Vaektor/orbital-docking.html)** | **0-Three.js Raw WebGL2** | Earth-from-LEO Rayleigh atmosphere + clouds · gold Kapton MLI · sapphire PV cells · `6×6 J⁻¹` (`‖J·J⁻¹−I‖ = 2.0e-16`) · `S³` healer (`31.8° → 3.6°`) · `5.3× VKP1` · mobile-first **`8%` HUD** + pinch-zoom | <a href="https://bahira.github.io/Vaektor/orbital-docking.html"><img src="docs/assets/demo-orbital.png" width="220" alt="Orbital Docking Control"/></a> |
 | **[Bio-Mech 96-Joint IK + S2](https://bahira.github.io/Vaektor/biomech-ik-s2.html)** | **0-Three.js Raw WebGL2** | Reflective robotics studio · `6×16` carbon-fiber & titanium arms (`exp_batch(96)`) · `S2` B&B (`90.6%` pruned, `0` misses) · `XPv4-ADAPTIVE` fallback · mobile-first **`8%` HUD** + pinch-zoom | <a href="https://bahira.github.io/Vaektor/biomech-ik-s2.html"><img src="docs/assets/demo-biomech.png" width="220" alt="Bio-Mech 96-Joint IK"/></a> |
 | **[SE(3) & 6×6 Jacobian Workbench](https://bahira.github.io/Vaektor/)** | Three.js r170 + WASM32 | Orbitable geodesic screw helix `exp(t·ξ)`, live 6×6 Jacobian heatmap, in-browser 16K WASM vs JS benchmark · mobile hero **`17%` HUD** | — |
@@ -113,31 +114,29 @@ npm run mcp:doctor
 - **Mobile-first HUDs (Playwright verified, `0` console/page/HTTP errors, `0` horizontal overflow):** HUD coverage **`7.4%` portrait / `8.0%` landscape** on Engine Lab (`7.2%` desktop), `8%` across the 3 Raw WebGL2 demos, `17%` on `index.html`, plus responsive safe-area layouts on **Gold Saucer Arcade**, **Ashen Veil**, **Neon Coven**, and **Amber Vigil**. Includes `100dvh`/`viewport-fit=cover`, one-tap eye toggle (`👁`), collapsible telemetry popover (`ⓘ`), multi-touch **pinch-to-zoom**, adaptive portrait FOV/pullback, and `1.5×` DPR cap on coarse pointers.
 - **Unified Audio (`audio-mixer.mjs`, zero-dependency Web Audio + ducking):** `en/fr/ja/zh` multilingual voice ducking in **Amber Vigil**, procedural `Soundscape` in **Neon Coven**, and Web Audio cues with `blur`/`pagehide` hush across the portal and games.
 
-### Raw WebGL2 (`vaektor-gl2.mjs`) vs Three.js r170 — Measured A/B
+### Raw WebGL2 + XL WASM32 SIMD128 vs Three.js r170 — Measured A/B
 
-Measured via [`docs/raw-webgl2-arena.html`](docs/raw-webgl2-arena.html) (`window.__arena.runBenchmark`, 1:1 instanced pass without post-FX bloom, median of 24 frames after warmup, `backend = "wasm"`, `11 054 B` 0-import WASM; live Raw mode additionally enables **4× MSAA Linear HDR Bloom**). *Environment note: headless Chromium + SwiftShader (CPU WebGL2 rasterizer); at `16K` overdraw, Cook-Torrance GGX + procedural noise costs more CPU fragment time in SwiftShader than Three.js's built-in shader.*
+Measured via [`docs/raw-webgl2-arena.html`](docs/raw-webgl2-arena.html) (`window.__arena.runBenchmark`, 1:1 PBR instanced pass without post-FX bloom or backdrop on either engine, `fastPbr: true` + 4-slot `STREAM_DRAW` ring VBO, median of 24 frames after warmup, `backend = "xl-simd128"`, `2 879 B` 0-import WASM32 SIMD128 compiled from [`xl/vaektor_swarm_f32.xl`](xl/vaektor_swarm_f32.xl) via `xlc 2.1.0`; Three.js r170 uses `release/vaektor.wasm` FP64 + `compose()` `64 B/inst` + `renderer.compile()`). *Environment note: headless Chromium + SwiftShader (CPU WebGL2 rasterizer); live Raw mode additionally enables **4× MSAA Linear HDR Bloom + procedural backdrop**. In tight synchronous 28-frame loops without rAF yielding, SwiftShader IPC flushes can occasionally spike a single `bufferSubData` upload (~2 ms).*
 
-| Metric | Raw WebGL2 (`32 B/inst`) | Three.js r170 (`64 B/inst`) | Delta |
+| Metric | Raw WebGL2 + XL SIMD128 (`32 B/inst`) | Three.js r170 (`64 B/inst`) | Delta |
 | :--- | ---: | ---: | ---: |
-| Initial JS + WASM payload *(incl. PBR + HDR + Earth + Studio)* | **`115.4 KB`** | `1 307.0 KB` | **`11.3×` smaller** |
-| Cold Init / Shader Compile | **`72.7 ms`** | `3 401.3 ms` | **`46.8×` faster** |
-| `N = 8 192` WASM `exp_batch` | `0.6 ms` | `0.6 ms` | identical kernel |
-| `N = 8 192` CPU pack / compose | **`< 0.1 ms`** | `0.2 ms` | **faster (0 mat4)** |
-| `N = 8 192` CPU submit total | **`0.9 ms`** | `5.2 ms` | **`5.78×` faster** |
-| `N = 8 192` GPU upload / frame | **`256 KB`** | `512 KB` | **`2.0×` less** |
-| `N = 16 384` WASM `exp_batch` | `1.2 ms` | `1.2 ms` | identical kernel |
-| `N = 16 384` CPU pack / compose | **`0.1 ms`** | `0.3 ms` | **`3.0×` faster** |
-| `N = 16 384` CPU submit total *(SwiftShader CPU GGX)* | `4.2 ms` | **`2.1 ms`** | `0.5×` *(CPU frag)* |
+| Initial JS + WASM payload *(incl. PBR + HDR + XL)* | **`150.8 KB`** | `1 307.0 KB` | **`8.7×` smaller** |
+| Fair Init / Shader Compile | **`6.1 ms`** | `68.2 ms` | **`11.2×` faster** |
+| `N = 4 096` SE(3) kernel / pack / submit | **`0.1 / 0.0 / 0.1 ms`** | `0.3 / 0.1 / 0.9 ms` | **`3.0×` / `0-copy` / `9.0×`** |
+| `N = 8 192` SE(3) kernel / pack / submit | **`0.2 / 0.0 / 0.2 ms`** | `0.8 / 0.3 / 1.8 ms` | **`4.0×` / `0-copy` / `9.0×`** |
+| `N = 16 384` SE(3) kernel / pack / submit | **`0.3 / 0.0 / 0.4–0.5 ms`** | `1.2–1.3 / 0.3–0.4 / 2.1–2.2 ms` | **`4.0×` / `0-copy` / `4.4–5.25×`** |
 | `N = 16 384` GPU upload / frame | **`512 KB`** | `1 024 KB` | **`2.0×` less** |
+| `N = 32 768` SE(3) kernel / pack / submit | **`0.7 / 0.0 / 0.9 ms`** | `1.9 / 0.6 / 3.2 ms` | **`2.7×` / `0-copy` / `3.56×`** |
+| `N = 32 768` GPU upload / frame | **`1 024 KB`** | `2 048 KB` | **`2.0×` less** |
 
-**Rule of thumb:** use **Raw WebGL2 (`vaektor-gl2.mjs`)** for photorealistic PBR/HDR micro-engines, volumetric fog/SSAO/DoF/color-grading post-FX, GPU DQS skinned rigs, particles, hitboxes, dense instanced swarms, robotics/GNC telemetry, and instant-boot embeds; keep **Three.js r170** for complex GLTF character scenes.
+**Rule of thumb:** use **Raw WebGL2 (`vaektor-gl2.mjs`) + XL WASM32 SIMD128 (`xl-simd.mjs`)** for photorealistic PBR/HDR micro-engines, volumetric fog/SSAO/DoF/color-grading post-FX, GPU DQS skinned rigs, particles, hitboxes, dense instanced swarms (`4K–32K+`), robotics/GNC telemetry, and instant-boot embeds; use the companion **WGSL compute shader** ([`docs/vaektor-swarm-f32.wgsl`](docs/vaektor-swarm-f32.wgsl)) for WebGPU pipelines; keep **Three.js r170** for complex GLTF character scenes.
 
 ---
 
 ## Quick Start
 
 ```bash
-# Root suite: engine (incl. Top 10 SE(3) + fracture/crowd + 16 browser mirrors + portal/audio/VKP1), GLB, 39-tool MCP stdio server & examples (88/88 PASS)
+# Root suite: engine (incl. Top 10 SE(3) + fracture/crowd + XL SIMD128 + 17 browser mirrors + portal/audio/VKP1), GLB, 39-tool MCP stdio server & examples
 npm test
 
 # Release JS / WASM suite, fair benchmark, cross-kernel validation & examples (21/21 PASS)

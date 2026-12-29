@@ -967,8 +967,8 @@ footer a:hover { color: var(--accent); }
         <div class="ledger-row">
           <span class="ledger-idx">05</span>
           <span class="ledger-name">Multi-Target Silicon Stack</span>
-          <span class="ledger-desc">C99, WASM32, JS/TS, <code>XL v2.0.0</code> (<code>xl/vaektor_se3_batch.xl</code>), opt-in FP32 CSE (<code>superspear</code> UC5), and DGX Spark GB10 CUDA.</span>
-          <span class="ledger-stat">nvcc sm_80/90 GREEN</span>
+          <span class="ledger-desc">C99, WASM32, JS/TS, <strong><code>XL v2.1.0</code> SIMD128 + WGSL</strong> (<code>vaektor-xl-simd.wasm</code> <code>2,879 B</code>, <code>0</code> imports, <code>vaektor-swarm-f32.wgsl</code> <code>@workgroup_size(64)</code>), <code>XL v2.0.0</code> FP64 <code>--facts</code> receipt, opt-in FP32 CSE (<code>superspear</code> UC5), and DGX Spark GB10 CUDA.</span>
+          <span class="ledger-stat">12.2×–26.7× XL SIMD</span>
         </div>
         <div class="ledger-row">
           <span class="ledger-idx">06</span>
@@ -979,14 +979,14 @@ footer a:hover { color: var(--accent); }
         <div class="ledger-row">
           <span class="ledger-idx">07</span>
           <span class="ledger-name">Native Engine Subsystems &amp; MCP <code>2025-06-18</code></span>
-          <span class="ledger-desc">Unified <code>engine/index.mjs</code> (Top 10 + <code>16/16</code> browser-verbatim <code>docs/engine/*.mjs</code> incl. <code>portal-bridge</code>, <code>audio-mixer</code>, <code>vkp1-codec</code>, <code>exact-numerics</code>, <code>valuation-filter</code>, <code>se3-mitm</code>, <code>camera-director</code>, <code>world-graph</code>, <code>rpg-systems</code>, <code>scene-blueprint</code> + standalone <code>vaektor-glb.mjs</code>) &amp; zero-dep stdio MCP server.</span>
+          <span class="ledger-desc">Unified <code>engine/index.mjs</code> (Top 10 + <code>17/17</code> browser-verbatim <code>docs/engine/*.mjs</code> incl. <code>xl-simd</code>, <code>portal-bridge</code>, <code>audio-mixer</code>, <code>vkp1-codec</code>, <code>exact-numerics</code>, <code>valuation-filter</code>, <code>se3-mitm</code>, <code>camera-director</code>, <code>world-graph</code>, <code>rpg-systems</code>, <code>scene-blueprint</code> + standalone <code>vaektor-glb.mjs</code>) &amp; zero-dep stdio MCP server.</span>
           <span class="ledger-stat">39 TOOLS · 13 RES · 509 FUZZ</span>
         </div>
         <div class="ledger-row">
           <span class="ledger-idx">08</span>
           <span class="ledger-name">Depth PostFX, SSS &amp; Original Arcade Games</span>
           <span class="ledger-desc">Volumetric fog, SSAO, bokeh DoF, SSS &amp; ACES color grading in <code>vaektor-gl2.mjs</code>; Gold Saucer portal linking <code>Ashen Veil</code> (VKP1 replays), <code>Neon Coven</code> (<code>402.9 KiB</code>) &amp; <code>Amber Vigil</code> (4-lang audio ducking).</span>
-          <span class="ledger-stat">88/88 PASS · 8/8 GAMES</span>
+          <span class="ledger-stat">91/91 PASS · 8/8 GAMES</span>
         </div>
       </div>
 
@@ -997,7 +997,7 @@ footer a:hover { color: var(--accent); }
             <button class="c-tab" type="button" data-ctab="mcp">MCP / TOP 10</button>
             <button class="c-tab" type="button" data-ctab="c99">C99 / S2</button>
             <button class="c-tab" type="button" data-ctab="cuda">DGX SPARK CUDA</button>
-            <button class="c-tab" type="button" data-ctab="xl">XL v2.0.0</button>
+            <button class="c-tab" type="button" data-ctab="xl">XL v2.1.0</button>
           </div>
           <div class="code-pane active" data-cpane="js">
             <pre><code>import { exp, log, jacobian, jacobianInverse } from './release/index.mjs';
@@ -1031,11 +1031,10 @@ git pull &amp;&amp; bash cuda/dgx_spark_bench.sh
 # Guide: docs/DGX_SPARK_AGENT_BOOK.md</code></pre>
           </div>
           <div class="code-pane" data-cpane="xl">
-            <pre><code># Compile XL v2.0.0 batch FP64 SE(3) coefficients
-python3 ../xeno-lang/xlc.py xl/vaektor_se3_batch.xl \
-  --target c -o /tmp/vaektor_xl.c
-cc -std=c99 -O3 -Wall -Wextra -I../xeno-lang/runtime \
-  -c /tmp/vaektor_xl.c -o /tmp/vaektor_xl.o</code></pre>
+            <pre><code># Rebuild XL v2.1.0 WASM32 SIMD128 (2,879 B, 0 imports) + WGSL compute
+bash xl/build_xl.sh
+# Outputs: docs/vaektor-xl-simd.wasm · docs/vaektor-swarm-f32.wgsl
+# Runtime: import { loadXlSimd } from './engine/xl-simd.mjs';</code></pre>
           </div>
         </div>
 

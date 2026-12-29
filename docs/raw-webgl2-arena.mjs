@@ -4,6 +4,7 @@
 // Three.js r170 is NEVER imported unless the user clicks "USE THREE.JS" or "BENCH vs THREE.JS".
 
 import { createVaektor } from './vaektor-se3.js';
+import { loadXlSimd } from './engine/xl-simd.mjs';
 import {
   createGL2,
   createOrbitCamera,
@@ -27,7 +28,7 @@ const reportedBenchCounts = new Set();
 let togglePlayReported = false;
 const qaTimeRaw = params.get('t');
 const qaLockedTime = qaTimeRaw !== null && Number.isFinite(parseFloat(qaTimeRaw)) ? parseFloat(qaTimeRaw) : null;
-const initCount = Math.min(16384, Math.max(2048, Number(params.get('n')) || 8192));
+const initCount = Math.min(32768, Math.max(2048, Number(params.get('n')) || 8192));
 let formation = ['vortex', 'helix', 'shell', 'torus'].includes(params.get('formation')) ? params.get('formation') : 'vortex';
 let count = initCount;
 let rendererMode = 'raw';
@@ -52,9 +53,13 @@ const glCanvas = document.getElementById('glCanvas');
 const threeCanvas = document.getElementById('threeCanvas');
 
 const tBoot0 = performance.now();
-const vk = await createVaektor('./vaektor.wasm');
-const MAX_N = 16384;
+const MAX_N = 32768;
+const [vk, xlSimd] = await Promise.all([
+  createVaektor('./vaektor.wasm'),
+  loadXlSimd('./vaektor-xl-simd.wasm').catch(() => null),
+]);
 const batch = vk.createBatch(MAX_N);
+const xlBatch = xlSimd ? xlSimd.createSwarmBatch(MAX_N) : null;
 
 const { gl, resize } = createGL2(glCanvas, { preserveDrawingBuffer: qaLockedTime !== null });
 const cam = createOrbitCamera(glCanvas, {
@@ -87,7 +92,7 @@ const backdrop = createBackdrop(gl, {
 
 const dartGeo = geoAeroDartPro();
 
-// Compact 32 B/instance HDR PBR metallic swarm mesh!
+// Compact 32 B/instance HDR PBR metallic swarm mesh (live photorealistic mode)
 const rawMesh = createInstancedMesh(gl, dartGeo, MAX_N, {
   colored: false,
   hdr: true,
@@ -105,17 +110,20 @@ const rawMesh = createInstancedMesh(gl, dartGeo, MAX_N, {
   point1Col: [9.5, 3.6, 0.85],
 });
 
-// Direct non-HDR mesh used strictly for 1:1 apples-to-apples benchmark vs Three.js (no bloom)
+// Isolated 1:1 PBR parity mesh strictly for apples-to-apples benchmark vs Three.js (no bloom, no backdrop)
+const tBenchInit0 = performance.now();
 const rawBenchMesh = createInstancedMesh(gl, dartGeo, MAX_N, {
   colored: false,
-  hdr: false,
-  envMode: 2,
-  detailMode: 0,
-  metalness: 0.88,
-  roughness: 0.22,
-  fogCol: [0.005, 0.005, 0.012],
+  fastPbr: true,
+  metalness: 0.85,
+  roughness: 0.24,
+  fogCol: [0.027, 0.031, 0.051],
   fogDensity: 0.015,
+  keyDir: [5.5, 8.2, 4.5],
+  sunCol: [2.4, 2.4, 2.4],
+  fillCol: [0.23, 0.26, 0.38],
 });
+const rawBenchInitMs = performance.now() - tBenchInit0;
 
 // Glowing central singularity core (HDR emissive sphere triggering warm golden bloom)
 const coreMesh = createInstancedMesh(gl, geoSphere(0.55, 20, 28), 1, {
@@ -159,7 +167,16 @@ for (let i = 0; i < MAX_N; i++) {
   seedC[i] = (i % 7) / 7;
 }
 
-// Exact closed-form rho = J_l(phi)^-1 * p so genuine vaektor_se3_exp_batch(rho, phi)
+let cachedScaleN = -1;
+function ensureXlScales(n) {
+  if (!xlBatch || cachedScaleN === n) return;
+  const sc = n >= 16384 ? 0.16 : (n >= 8192 ? 0.21 : 0.26);
+  const dst = xlBatch.scales;
+  for (let i = 0; i < n; i++) dst[i] = sc * (0.72 + seedC[i] * 0.65);
+  cachedScaleN = n;
+}
+
+// Exact closed-form rho = J_l(phi)^-1 * p so genuine SE(3) exp(rho, phi)
 // lands every dart precisely on the sculptural 3D curve with zero self-folding!
 function writeTwistForPose(tw, o, px, py, pz, rx, ry, rz) {
   const th2 = rx * rx + ry * ry + rz * rz;
@@ -185,8 +202,7 @@ function writeTwistForPose(tw, o, px, py, pz, rx, ry, rz) {
   tw[o + 5] = rz;
 }
 
-function fillTwists(t, n, form) {
-  const tw = batch.twists;
+function fillTwistsInto(tw, t, n, form) {
   if (form === 'vortex') {
     for (let i = 0; i < n; i++) {
       const f = i / n;
@@ -235,6 +251,10 @@ function fillTwists(t, n, form) {
       );
     }
   }
+}
+
+function fillTwists(t, n, form) {
+  fillTwistsInto(batch.twists, t, n, form);
 }
 
 function packRawGL2(n, targetMesh = rawMesh) {
@@ -298,6 +318,9 @@ async function ensureThree() {
   const dummyScale = new THREE.Vector3();
   const dummyMat = new THREE.Matrix4();
 
+  // Compile Three.js PBR shaders fairly inside initMs (matching Raw WebGL2 shader compile timing).
+  renderer.compile(scene, camera);
+
   threeState = {
     THREE, renderer, scene, camera, mesh, dummyPos, dummyQuat, dummyScale, dummyMat,
     initMs: performance.now() - t0,
@@ -341,21 +364,28 @@ function median(arr) {
   return s[Math.floor(s.length / 2)] || 0;
 }
 
-// 1:1 apples-to-apples instanced pass A/B benchmark (no post-FX bloom on either engine)
+// 1:1 apples-to-apples instanced pass A/B benchmark (no post-FX bloom, no backdrop on either engine)
+let paused = false;
 async function runBenchmark(n = count) {
+  const wasPaused = paused;
+  paused = true;
+  try {
   const panel = document.getElementById('benchPanel');
   const statusEl = document.getElementById('benchStatus');
   panel?.classList.add('open');
   if (statusEl) statusEl.textContent = `Loading Three.js r170 & measuring N=${n.toLocaleString()}...`;
 
-  const [wasmKb, se3Kb, gl2Kb, arenaKb, threeKb] = await Promise.all([
+  const [wasmKb, xlWasmKb, xlWrapKb, se3Kb, gl2Kb, arenaKb, threeKb] = await Promise.all([
     fetchSizeKB('./vaektor.wasm'),
+    fetchSizeKB('./vaektor-xl-simd.wasm'),
+    fetchSizeKB('./engine/xl-simd.mjs'),
     fetchSizeKB('./vaektor-se3.js'),
     fetchSizeKB('./vaektor-gl2.mjs'),
     fetchSizeKB('./raw-webgl2-arena.mjs'),
     fetchSizeKB('./vendor/three.module.js'),
   ]);
-  const rawBundleKb = wasmKb + se3Kb + gl2Kb + arenaKb;
+  const xlActive = Boolean(xlBatch);
+  const rawBundleKb = (xlActive ? xlWasmKb + xlWrapKb : wasmKb + se3Kb) + gl2Kb + arenaKb;
   const threeBundleKb = wasmKb + se3Kb + threeKb;
 
   const st = await ensureThree();
@@ -368,28 +398,55 @@ async function runBenchmark(n = count) {
   st.camera.lookAt(cam.target[0], cam.target[1], cam.target[2]);
 
   const SAMPLES = 24;
-  const rawWasm = [], rawPack = [], rawSub = [];
-  const thrWasm = [], thrPack = [], thrSub = [];
+  const rawKernel = [], rawPack = [], rawUpload = [], rawDraw = [], rawSub = [];
+  const thrWasm = [], thrPack = [], thrRender = [], thrSub = [];
+
+  if (xlActive) ensureXlScales(n);
+  gl.clearColor(0.027, 0.031, 0.051, 1.0);
 
   for (let i = -4; i < SAMPLES; i++) {
     const tSample = 2.0 + i * 0.016;
-    fillTwists(tSample, n, formation);
-    const t0 = performance.now();
-    batch.run(n);
-    const t1 = performance.now();
-    packRawGL2(n, rawBenchMesh);
-    const t2 = performance.now();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, glCanvas.width, glCanvas.height);
-    rawBenchMesh.upload(n);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    backdrop.draw(tSample);
-    rawBenchMesh.draw(n, cam, tSample);
-    const t3 = performance.now();
-    if (i >= 0) {
-      rawWasm.push(t1 - t0);
-      rawPack.push(t2 - t1);
-      rawSub.push(t3 - t0);
+    if (xlActive) {
+      fillTwistsInto(xlBatch.twists, tSample, n, formation);
+      const t0 = performance.now();
+      const outView = xlBatch.expPack32(n);
+      const t1 = performance.now();
+      const t2 = t1;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+      rawBenchMesh.upload(n, outView);
+      const tU = performance.now();
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      rawBenchMesh.draw(n, cam, tSample);
+      const t3 = performance.now();
+      if (i >= 0) {
+        rawKernel.push(t1 - t0);
+        rawPack.push(t2 - t1);
+        rawUpload.push(tU - t2);
+        rawDraw.push(t3 - tU);
+        rawSub.push(t3 - t0);
+      }
+    } else {
+      fillTwists(tSample, n, formation);
+      const t0 = performance.now();
+      batch.run(n);
+      const t1 = performance.now();
+      packRawGL2(n, rawBenchMesh);
+      const t2 = performance.now();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+      rawBenchMesh.upload(n);
+      const tU = performance.now();
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      rawBenchMesh.draw(n, cam, tSample);
+      const t3 = performance.now();
+      if (i >= 0) {
+        rawKernel.push(t1 - t0);
+        rawPack.push(t2 - t1);
+        rawUpload.push(tU - t2);
+        rawDraw.push(t3 - tU);
+        rawSub.push(t3 - t0);
+      }
     }
   }
 
@@ -406,29 +463,48 @@ async function runBenchmark(n = count) {
     if (i >= 0) {
       thrWasm.push(t1 - t0);
       thrPack.push(t2 - t1);
+      thrRender.push(t3 - t2);
       thrSub.push(t3 - t0);
     }
   }
 
+  const mRawK = median(rawKernel);
+  const mRawP = median(rawPack);
+  const mRawU = median(rawUpload);
+  const mRawD = median(rawDraw);
+  const mRawS = median(rawSub);
+  const mThrW = median(thrWasm);
+  const mThrP = median(thrPack);
+  const mThrR = median(thrRender);
+  const mThrS = median(thrSub);
+
   const res = {
     count: n,
     samples: SAMPLES,
-    backend: vk.backend,
+    backend: xlActive ? 'xl-simd128' : vk.backend,
+    xlSimdActive: xlActive,
+    xlWasmKb: Number(xlWasmKb.toFixed(1)),
     rawBundleKb: Number(rawBundleKb.toFixed(1)),
     threeBundleKb: Number(threeBundleKb.toFixed(1)),
     bundleRatio: Number((threeBundleKb / Math.max(0.1, rawBundleKb)).toFixed(1)),
-    rawInitMs: Number(rawInitMs.toFixed(2)),
+    rawInitMs: Number(rawBenchInitMs.toFixed(2)),
+    rawFullHdrInitMs: Number(rawInitMs.toFixed(2)),
     threeInitMs: Number(st.initMs.toFixed(2)),
-    rawWasmMs: Number(median(rawWasm).toFixed(3)),
-    threeWasmMs: Number(median(thrWasm).toFixed(3)),
-    rawPackMs: Number(median(rawPack).toFixed(3)),
-    threePackMs: Number(median(thrPack).toFixed(3)),
-    rawSubmitMs: Number(median(rawSub).toFixed(3)),
-    threeSubmitMs: Number(median(thrSub).toFixed(3)),
+    rawKernelMs: Number(mRawK.toFixed(3)),
+    rawWasmMs: Number(mRawK.toFixed(3)),
+    threeWasmMs: Number(mThrW.toFixed(3)),
+    rawPackMs: Number(mRawP.toFixed(3)),
+    threePackMs: Number(mThrP.toFixed(3)),
+    rawUploadMs: Number(mRawU.toFixed(3)),
+    rawDrawMs: Number(mRawD.toFixed(3)),
+    threeRenderMs: Number(mThrR.toFixed(3)),
+    rawSubmitMs: Number(mRawS.toFixed(3)),
+    threeSubmitMs: Number(mThrS.toFixed(3)),
     rawBwKb: Number(((n * 32) / 1024).toFixed(1)),
     threeBwKb: Number(((n * 64) / 1024).toFixed(1)),
-    packSpeedup: Number((median(thrPack) / Math.max(0.001, median(rawPack))).toFixed(2)),
-    submitSpeedup: Number((median(thrSub) / Math.max(0.001, median(rawSub))).toFixed(2)),
+    kernelSpeedup: Number((mThrW / Math.max(0.001, mRawK)).toFixed(2)),
+    packSpeedup: mRawP <= 0.001 ? 999 : Number((mThrP / Math.max(0.001, mRawP)).toFixed(2)),
+    submitSpeedup: Number((mThrS / Math.max(0.001, mRawS)).toFixed(2)),
   };
 
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
@@ -438,24 +514,26 @@ async function runBenchmark(n = count) {
   set('bRawInit', `${res.rawInitMs} ms`);
   set('bThrInit', `${res.threeInitMs} ms`);
   set('bInitRatio', `${(res.threeInitMs / Math.max(0.1, res.rawInitMs)).toFixed(1)}× faster`);
-  set('bRawWasm', `${(res.rawWasmMs * 1000).toFixed(0)} µs`);
+  set('bRawWasm', `${(res.rawKernelMs * 1000).toFixed(0)} µs`);
   set('bThrWasm', `${(res.threeWasmMs * 1000).toFixed(0)} µs`);
-  set('bRawPack', `${res.rawPackMs.toFixed(2)} ms`);
+  set('bKernelRatio', `${res.kernelSpeedup}× faster`);
+  set('bRawPack', xlActive ? '0.00 ms (0-copy)' : `${res.rawPackMs.toFixed(2)} ms`);
   set('bThrPack', `${res.threePackMs.toFixed(2)} ms`);
-  set('bPackRatio', `${res.packSpeedup}× faster`);
+  set('bPackRatio', xlActive ? 'eliminated' : `${res.packSpeedup}× faster`);
   set('bRawSub', `${res.rawSubmitMs.toFixed(2)} ms`);
   set('bThrSub', `${res.threeSubmitMs.toFixed(2)} ms`);
   set('bSubRatio', `${res.submitSpeedup}× faster`);
   set('bRawBw', `${res.rawBwKb} KB`);
   set('bThrBw', `${res.threeBwKb} KB`);
   set('bBwRatio', `2.0× less`);
-  if (statusEl) statusEl.textContent = `DONE · 1:1 instanced pass (no post-FX) · Median of ${SAMPLES} @ N=${n.toLocaleString()}`;
+  if (statusEl) statusEl.textContent = `DONE · 1:1 PBR (${res.backend.toUpperCase()}) · Median of ${SAMPLES} @ N=${n.toLocaleString()}`;
   const verdictEl = document.getElementById('benchVerdict');
   if (verdictEl) {
     verdictEl.innerHTML =
-      `Raw WebGL2 (incl. PBR+HDR engine) is <strong>${res.bundleRatio}× lighter</strong>, uploads <strong>2.0× less GPU data</strong> (` +
-      `${res.rawBwKb} vs ${res.threeBwKb} KB/fr), and packs <strong>${res.packSpeedup}× faster</strong>. ` +
-      `Live Raw mode adds 4× MSAA HDR Bloom; Three.js shines on complex GLTF rigs.`;
+      `Raw WebGL2 + <strong>XL WASM32 SIMD128</strong> (${res.xlWasmKb} KB, 0-import) is <strong>${res.bundleRatio}× lighter</strong>, ` +
+      `runs <strong>${res.kernelSpeedup}× faster</strong> SE(3) exp+pack, uploads <strong>2.0× less GPU data</strong>, ` +
+      `and submits <strong>${res.submitSpeedup}× faster</strong> total. ` +
+      `Live Raw mode adds 4× MSAA HDR Bloom + procedural backdrop.`;
   }
 
   lastBench = res;
@@ -468,6 +546,9 @@ async function runBenchmark(n = count) {
     });
   }
   return res;
+  } finally {
+    paused = wasPaused;
+  }
 }
 
 const statBackend = document.getElementById('statBackend');
@@ -480,7 +561,7 @@ const rendererPill = document.getElementById('rendererPill');
 const switchBtn = document.getElementById('switchRendererBtn');
 let lastBench = null;
 
-if (statBackend) statBackend.textContent = vk.backend.toUpperCase();
+if (statBackend) statBackend.textContent = xlBatch ? 'XL SIMD128' : vk.backend.toUpperCase();
 if (statCount) statCount.textContent = String(count);
 
 async function setRendererMode(mode) {
@@ -549,13 +630,12 @@ function renderFrame(dt) {
   const aspect = resize();
   cam.update(aspect, dt, qaLockedTime === null ? 0.16 : 0);
 
-  fillTwists(elapsed, count, formation);
-  const t0 = performance.now();
-  batch.run(count);
-  const t1 = performance.now();
-  lastWasmMs = t1 - t0;
-
   if (rendererMode === 'three' && threeState) {
+    fillTwists(elapsed, count, formation);
+    const t0 = performance.now();
+    batch.run(count);
+    const t1 = performance.now();
+    lastWasmMs = t1 - t0;
     packThree(count, threeState);
     lastPackMs = performance.now() - t1;
     threeState.camera.position.set(cam.eye[0], cam.eye[1], cam.eye[2]);
@@ -564,9 +644,24 @@ function renderFrame(dt) {
     threeState.camera.updateProjectionMatrix();
     threeState.renderer.render(threeState.scene, threeState.camera);
   } else {
-    packRawGL2(count, rawMesh);
-    lastPackMs = performance.now() - t1;
-    rawMesh.upload(count);
+    let uploadSrc = rawMesh.data;
+    if (xlBatch) {
+      ensureXlScales(count);
+      fillTwistsInto(xlBatch.twists, elapsed, count, formation);
+      const t0 = performance.now();
+      uploadSrc = xlBatch.expPack32(count);
+      lastWasmMs = performance.now() - t0;
+      lastPackMs = 0;
+    } else {
+      fillTwists(elapsed, count, formation);
+      const t0 = performance.now();
+      batch.run(count);
+      const t1 = performance.now();
+      lastWasmMs = t1 - t0;
+      packRawGL2(count, rawMesh);
+      lastPackMs = performance.now() - t1;
+    }
+    rawMesh.upload(count, uploadSrc);
     postFX.begin(glCanvas.width, glCanvas.height);
     backdrop.draw(elapsed);
     gl.enable(gl.DEPTH_TEST);
@@ -582,7 +677,7 @@ function renderFrame(dt) {
 
 function tick() {
   requestAnimationFrame(tick);
-  if (document.hidden && qaLockedTime === null) { lastPerf = performance.now(); return; }
+  if (paused || (document.hidden && qaLockedTime === null)) { lastPerf = performance.now(); return; }
   const now = performance.now();
   const dt = Math.min(0.05, Math.max(0.001, (now - lastPerf) / 1000));
   lastPerf = now;
@@ -597,7 +692,7 @@ function tick() {
     if (statFps) statFps.textContent = String(Math.min(120, Math.round(fpsAcc / Math.max(1, fpsFrames))));
     fpsAcc = 0; fpsFrames = 0;
     if (statWasmUs) statWasmUs.textContent = lastWasmMs > 0 ? (lastWasmMs * 1000).toFixed(0) : '<100';
-    if (statPackUs) statPackUs.textContent = lastPackMs > 0 ? (lastPackMs * 1000).toFixed(0) : '<100';
+    if (statPackUs) statPackUs.textContent = lastPackMs === 0 && xlBatch && rendererMode === 'raw' ? '0' : (lastPackMs > 0 ? (lastPackMs * 1000).toFixed(0) : '<100');
     if (statBw) {
       const bpi = rendererMode === 'three' ? 64 : 32;
       statBw.textContent = ((count * bpi) / 1024).toFixed(0);
@@ -610,9 +705,11 @@ if (autoBench) runBenchmark(count).catch((e) => console.error(e));
 tick();
 
 window.__arena = {
-  get backend() { return vk.backend; },
+  get backend() { return xlBatch ? 'xl-simd128' : vk.backend; },
+  get xlSimdActive() { return Boolean(xlBatch); },
+  get xlWasmBytes() { return xlSimd ? xlSimd.wasmBytes : 0; },
   get wasmBytes() { return vk.wasmBytes; },
-  get zeroImport() { return vk.zeroImport; },
+  get zeroImport() { return vk.zeroImport && (!xlSimd || xlSimd.zeroImport); },
   get count() { return count; },
   get formation() { return formation; },
   get rendererMode() { return rendererMode; },
@@ -621,6 +718,8 @@ window.__arena = {
   get hdr() { return postFX.isHDR; },
   get msaa() { return postFX.samples; },
   runBenchmark,
+  pause: () => { paused = true; },
+  resume: () => { paused = false; },
   setFormation: (f) => { formation = f; },
   setCount: (n) => { count = n; },
   setRendererMode,

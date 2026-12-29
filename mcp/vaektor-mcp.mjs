@@ -281,7 +281,7 @@ const RESOURCES = [
   {
     uri: 'vaektor://game-systems',
     name: 'Reusable Browser Game & Scene Modules',
-    description: 'Catalog mapping all 16 verbatim docs/engine/*.mjs modules plus WebGL2/GLB engines to MCP tools',
+    description: 'Catalog mapping all 17 verbatim docs/engine/*.mjs modules plus WebGL2/GLB engines to MCP tools',
     mimeType: 'application/json',
     inlineText: GAME_SYSTEMS_JSON,
   },
