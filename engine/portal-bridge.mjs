@@ -18,7 +18,7 @@ export const ARCADE_SAVE_VERSION = 1;
 
 const RECEIPT_KIND = 'vaektor-arcade-save';
 const MAX_HISTORY_ENTRIES = 25;
-const ALLOWED_WINGS = Object.freeze(['hub', 'arena', 'tavern', 'lab']);
+const ALLOWED_WINGS = Object.freeze(['arena', 'tavern', 'lab']);
 
 function deepFreeze(obj) {
   if (obj === null || typeof obj !== 'object') return obj;
@@ -30,18 +30,6 @@ function deepFreeze(obj) {
 }
 
 export const ARCADE_CATALOG = deepFreeze([
-  {
-    id: 'secret-of-levier-ia',
-    title: 'Secret of Levier-IA',
-    subtitle: 'Grand World Action-RPG · D→SSS & Breakable Parts',
-    wing: 'hub',
-    href: 'secret-of-levier-ia.html',
-    badge: 'Flagship RPG',
-    description: 'Explore a connected multi-biome world with tactical strikes, breakable boss parts, evolving signature weapons, and sanctuary portals.',
-    rewardGp: 120,
-    tags: ['action-rpg', 'world-graph', 'boss', 'mobile'],
-    featured: true,
-  },
   {
     id: 'goku-vs-biomech',
     title: 'Son Goku SSJ4 vs Bio-Mech Colossus',
@@ -178,7 +166,7 @@ export const ARCADE_CATALOG = deepFreeze([
 
 export const ARCADE_MAIN_STAGES = deepFreeze([
   { id: 'arrival', title: 'Step Through the Arcade Gate', goal: 'Launch any attraction from the Gold Saucer catalog.' },
-  { id: 'explorer', title: 'Tour the Four Wings', goal: 'Discover attractions in 3 distinct Arcade wings.' },
+  { id: 'explorer', title: 'Tour the Three Wings', goal: 'Discover attractions in all 3 Arcade wings.' },
   { id: 'contender', title: 'Earn Style Rank A', goal: 'Push your global D→SSS Style score to 72+.' },
   { id: 'sovereign', title: 'Gold Saucer Sovereign', goal: 'Reach Style Rank S and claim cross-game bounties.' },
 ]);
@@ -197,9 +185,9 @@ export const ARCADE_QUESTS = deepFreeze([
   {
     id: 'wing_explorer',
     title: 'Grand Tour',
-    description: 'Visit attractions across all 4 Arcade wings (Hub, Arena, Tavern, Lab).',
+    description: 'Visit attractions across all 3 Arcade wings (Arena, Tavern, Lab).',
     eventType: 'wing_discovered',
-    need: 4,
+    need: 3,
     rewardGp: 120,
     rewardGold: 120,
     badge: 'Explorer',
@@ -207,7 +195,7 @@ export const ARCADE_QUESTS = deepFreeze([
   {
     id: 'catalog_tourist',
     title: 'Arcade Regular',
-    description: 'Launch 5 distinct attractions from the 12-title catalog.',
+    description: 'Launch 5 distinct attractions from the 11-title catalog.',
     eventType: 'game_discovered',
     need: 5,
     rewardGp: 150,

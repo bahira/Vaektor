@@ -127,16 +127,15 @@ function makeFakeAudioContext() {
   };
 }
 
-test('portal-bridge: catalog has exact 12 frozen attractions with zero adult leaks', async () => {
+test('portal-bridge: catalog has exact 11 frozen attractions with zero adult or removed leaks', async () => {
   assert.equal(PORTAL_STORAGE_KEY, 'vaektor_arcade_save');
   assert.equal(PORTAL_MESSAGE_SOURCE, 'vaektor-portal');
   assert.equal(Object.isFrozen(ARCADE_CATALOG), true);
   assert.equal(Object.isFrozen(ARCADE_QUESTS), true);
   assert.equal(Object.isFrozen(ARCADE_MAIN_STAGES), true);
-  assert.equal(ARCADE_CATALOG.length, 12);
+  assert.equal(ARCADE_CATALOG.length, 11);
 
   const expectedOrder = [
-    ['secret-of-levier-ia', 'hub', 'secret-of-levier-ia.html'],
     ['goku-vs-biomech', 'arena', 'goku-vs-biomech.html'],
     ['naruto-vs-goku', 'arena', 'naruto-vs-goku.html'],
     ['goku-ss4', 'arena', 'goku-ss4.html'],
@@ -170,7 +169,7 @@ test('portal-bridge: catalog has exact 12 frozen attractions with zero adult lea
     ids.add(entry.id);
   }
 
-  const forbidden = ['slut' + 'bound', 'vel' + 'vet', 'reaction0', 'reaction1', 'reaction2'];
+  const forbidden = ['slut' + 'bound', 'vel' + 'vet', 'reaction0', 'reaction1', 'reaction2', 'levier'];
   const serialized = JSON.stringify(ARCADE_CATALOG).toLowerCase();
   const sourceText = (await fs.readFile(path.join(REPO_ROOT, 'engine/portal-bridge.mjs'), 'utf8')).toLowerCase();
   for (const term of forbidden) {
@@ -240,18 +239,18 @@ test('portal-bridge: save/load, GP/style rank/quest progression, claim, and tamp
   assert.equal(recovered.gp, 0);
   assert.equal(verifyArcadeReceipt(recovered).ok, true);
 
-  // Record plays/wins across all 4 wings to progress quests and rank
-  const r1 = recordGameEvent('secret-of-levier-ia', { type: 'boss_defeated', score: 1200, won: true, bossDefeated: true, label: 'Wyrm' }, storage);
+  // Record plays/wins across all 3 wings to progress quests and rank
+  const r1 = recordGameEvent('goku-vs-biomech', { type: 'boss_defeated', score: 1200, won: true, bossDefeated: true, label: 'Colossus' }, storage);
   assert.ok(r1.gpDelta > 0);
   assert.ok(r1.newlyReady.includes('first_token'));
   assert.ok(r1.newlyReady.includes('boss_slayer'));
   assert.equal(verifyArcadeReceipt(r1.save).ok, true);
 
-  const r2 = recordGameEvent('goku-vs-biomech', { type: 'win', score: 600, won: true }, storage);
+  const r2 = recordGameEvent('goku-ss4', { type: 'win', score: 600, won: true }, storage);
   assert.ok(r2.newlyReady.includes('style_ascendant'));
-  recordGameEvent('naruto-vs-goku', { type: 'win', score: 500, won: true }, storage);
-  const r4 = recordGameEvent('ashen-veil', { type: 'win', score: 450, won: true }, storage);
-  assert.ok(r4.newlyReady.includes('arena_champion'));
+  const r3 = recordGameEvent('naruto-vs-goku', { type: 'win', score: 500, won: true }, storage);
+  assert.ok(r3.newlyReady.includes('arena_champion'));
+  recordGameEvent('ashen-veil', { type: 'win', score: 450, won: true }, storage);
 
   const r5 = recordGameEvent('neon-coven', { type: 'complete', score: 300 }, storage);
   assert.ok(r5.newlyReady.includes('tavern_tactician'));
@@ -280,7 +279,7 @@ test('portal-bridge: save/load, GP/style rank/quest progression, claim, and tamp
   const loaded = loadArcadeSave(storage);
   assert.equal(verifyArcadeReceipt(loaded).ok, true);
   assert.equal(loaded.games['ashen-veil'].wins, 1);
-  assert.equal(loaded.games['secret-of-levier-ia'].bossesDefeated, 1);
+  assert.equal(loaded.games['goku-vs-biomech'].bossesDefeated, 1);
 
   const tampered = structuredClone(loaded);
   tampered.gp += 99999;

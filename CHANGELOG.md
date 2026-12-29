@@ -2,6 +2,9 @@
 
 ## v3.12.0 (2026-12-26)
 
+### Removed (2026-12-29)
+- Removed `Secret of Levier-IA` (`docs/secret-of-levier-ia.html`, `docs/secret-of-levier-ia/`, `docs/assets/levier-ia/`, `docs/assets/demo-secret-of-levier-ia.png`, `docs/mana-rpg.html`, `docs/gdd/01-secret-of-levier-ia.md`) and all `levier-IA` / `romain@levier-ia.fr` references across `README.md`, `LICENSE-COMMERCIAL.md`, `docs/index.html`, `docs/arcade.*`, `engine/portal-bridge.mjs` (+ mirror, `12 → 11` attractions across `3` wings), `engine/scene-blueprint.mjs` (+ mirror), `engine/portal.test.mjs`, `mcp/vaektor-mcp.mjs`, `docs/gdd/`, and `.agents/skills/vaektor-engine/SKILL.md`.
+
 ### Added (2026-12-28 — Gold Saucer Arcade, 3 Recovered Games, 14 GDDs, VKP1 Codec & XL v2.0.0 Receipt)
 - **Gold Saucer Arcade Hub (`docs/arcade.html`, `docs/arcade.mjs`, `docs/arcade.css`)**: zero-CDN responsive hub unifying **12 attractions** across 4 wings (`Hub`, `Arena`, `Tavern`, `Lab`), shared **GP tokens**, global **`D → SSS` Style Rank**, **8 cross-game quests**, same-origin overlay `<iframe>` modal, SHA-256 save receipt verification, and export/import/reset vault, linked from `docs/index.html` (`Gold Saucer Arcade ↗`).
 - **Shared browser-and-Node-safe mirrors (`13/13 → 16/16` in `docs/engine/*.mjs`)**:

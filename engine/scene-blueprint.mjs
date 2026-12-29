@@ -27,7 +27,7 @@ export function generateSceneBlueprint(opts = {}) {
   const rooms = Array.isArray(opts.rooms) && opts.rooms.length > 0
     ? opts.rooms
     : ['hub', 'dungeon1', 'boss_room'];
-  const expansionTarget = opts.expansionTarget || 'docs/secret-of-levier-ia';
+  const expansionTarget = opts.expansionTarget || 'docs/naruto-vs-goku';
   const includeMobileHud = opts.includeMobileHud !== false;
 
   const invariants = [
@@ -92,7 +92,7 @@ export function generateSceneBlueprint(opts = {}) {
           role: `Zero-CDN HD-2D Action RPG shell (${includeMobileHud ? 'mobile thumb-arc + ' : ''}modals for Arsenal/Quests/Map).`,
           imports: [`./${slug}/app.mjs`],
           exports: [],
-          snippet: `<!-- Follow docs/secret-of-levier-ia.html responsive safe-area & ?hud=0 layout -->`,
+          snippet: `<!-- Follow docs/arcade.html responsive safe-area & ?hud=0 layout -->`,
         },
         {
           path: `docs/${slug}/world-spec.mjs`,

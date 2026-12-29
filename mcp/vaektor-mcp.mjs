@@ -154,7 +154,6 @@ const EXAMPLES_CATALOG_JSON = JSON.stringify({
     { name: 'Son Goku SSJ4 vs Bio-Mech 96J Boss Battle (WASM SE(3))', url: 'https://bahira.github.io/Vaektor/goku-vs-biomech.html' },
     { name: '10-Subsystem Native Engine Lab (Raw WebGL2 PBR/SSAO/DoF/SSS)', url: 'https://bahira.github.io/Vaektor/vaektor-engine-lab.html' },
     { name: 'Naruto vs Son Goku (2.5D Fighter + SSS Anime Cel)', url: 'https://bahira.github.io/Vaektor/naruto-vs-goku.html' },
-    { name: 'Secret of Levier-IA · Grand World Edition (HD-2D Action RPG)', url: 'https://bahira.github.io/Vaektor/secret-of-levier-ia.html' },
     { name: 'SE(3) MITM & Algebraic Jewels Lab', url: 'https://bahira.github.io/Vaektor/se3-mitm-demo.html' },
   ],
 }, null, 2);
@@ -416,14 +415,14 @@ const PROMPTS = [
   },
   {
     name: 'expand_vaektor_world',
-    description: 'Expand an existing VÆKTOR game/demo (e.g. Secret of Levier-IA) with new biomes, dungeons, quests, or bosses.',
+    description: 'Expand an existing VÆKTOR game/demo (e.g. Naruto vs Son Goku or Ashen Veil) with new biomes, dungeons, quests, or bosses.',
     arguments: [
-      { name: 'targetGame', description: 'Repo path to expand (default docs/secret-of-levier-ia)', required: false },
+      { name: 'targetGame', description: 'Repo path to expand (default docs/naruto-vs-goku)', required: false },
       { name: 'expansionType', description: 'biome | dungeon | questline | boss', required: false },
       { name: 'areaName', description: 'Name of the new area, dungeon, or boss', required: false },
     ],
     build(args) {
-      const target = args.targetGame || 'docs/secret-of-levier-ia';
+      const target = args.targetGame || 'docs/naruto-vs-goku';
       const kind = args.expansionType || 'dungeon';
       const area = args.areaName || 'Astral Sanctum';
       return [

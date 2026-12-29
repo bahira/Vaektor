@@ -22,34 +22,27 @@ const RETURN_HREF = 'arcade.html';
 
 const WINGS = Object.freeze([
   Object.freeze({
-    id: 'hub',
-    title: 'Hub & Action-RPG',
-    eyebrow: 'Aile I · Citadelle Céleste',
-    desc: 'Monde ouvert 220×220, donjons PBR, quêtes, invocations et évolution d’armes SE(3).',
-  }),
-  Object.freeze({
     id: 'arena',
     title: 'Colisée & Combats',
-    eyebrow: 'Aile II · Arène du Chaos',
+    eyebrow: 'Aile I · Arène du Chaos',
     desc: 'Tactique 4v4, duels 2.5D, boss colosses destructibles et voix neuronales JP.',
   }),
   Object.freeze({
     id: 'tavern',
     title: 'Jeux de Plateau & Taverne',
-    eyebrow: 'Aile III · Salon Nocturne',
+    eyebrow: 'Aile II · Salon Nocturne',
     desc: 'Cartes occultes, gestion de main, tactique narrative et ambiance de taverne multilingue.',
   }),
   Object.freeze({
     id: 'lab',
     title: 'Simulateurs & Labo SE(3)',
-    eyebrow: 'Aile IV · Observatoire Silicium',
+    eyebrow: 'Aile III · Observatoire Silicium',
     desc: 'Moteurs Raw WebGL2 zéro-Three.js, cinématique inverse 96 joints, docking LEO et algèbre exacte.',
   }),
 ]);
 
-// 12/12 verified local PNG thumbnails (0 external URLs, 0 broken 404 paths).
+// 11/11 verified local PNG thumbnails (0 external URLs, 0 broken 404 paths).
 const MEDIA_MAP = Object.freeze({
-  'secret-of-levier-ia': { type: 'img', src: 'assets/demo-secret-of-levier-ia.png', alt: 'Secret of Levier-IA Grand World Edition — Citadelle Céleste' },
   'goku-vs-biomech': { type: 'img', src: 'assets/demo-goku-vs-biomech.png', alt: 'Goku SSJ4 vs Bio-Mech 96J Colossus à Tokyo sous la pluie' },
   'naruto-vs-goku': { type: 'img', src: 'assets/demo-naruto-vs-goku.png', alt: 'Naruto vs Son Goku — duel 2.5D SSS Anime Cel' },
   'goku-ss4': { type: 'img', src: 'goku-ss4-preview.png', alt: 'Son Goku Super Saiyan 4 — Kamehameha ×10 Three.js' },
@@ -64,7 +57,6 @@ const MEDIA_MAP = Object.freeze({
 });
 
 const GDD_MAP = Object.freeze({
-  'secret-of-levier-ia': 'gdd/01-secret-of-levier-ia.md',
   'neon-coven': 'gdd/02-neon-coven.md',
   'ashen-veil': 'gdd/03-ashen-veil.md',
   'amber-vigil': 'gdd/04-amber-vigil.md',
