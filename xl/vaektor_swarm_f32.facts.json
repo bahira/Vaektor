@@ -1,0 +1,150 @@
+{
+  "schema": "xlc.facts.v1",
+  "xlc_version": "2.1.0",
+  "target": "c",
+  "source": null,
+  "summary": {
+    "total_functions": 2,
+    "exported_functions": 2,
+    "prop_functions": 0,
+    "vectorized_loops": 1,
+    "scalar_loops": 1,
+    "zero_alloc_exports": 2,
+    "zero_io_exports": 2,
+    "pure_exports": 2
+  },
+  "functions": [
+    {
+      "name": "se3_exp_pack32_f32",
+      "c_symbol": "xl_se3_exp_pack32_f32",
+      "exported": true,
+      "is_prop": false,
+      "line": 11,
+      "module": null,
+      "attrs": [
+        "export",
+        "no_alloc",
+        "no_io"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [
+        "floor",
+        "sqrt"
+      ],
+      "transitive_calls": [
+        "floor",
+        "sqrt"
+      ],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 1,
+        "total_for_loops": 1,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [
+        {
+          "line": 19,
+          "var": "i",
+          "vectorized": false,
+          "lowering": "scalar",
+          "reason": "not_vectorizable_body",
+          "isas": {}
+        }
+      ],
+      "c_lines": 77,
+      "c_bytes": 3272
+    },
+    {
+      "name": "se3_small_angle_soa_f32",
+      "c_symbol": "xl_se3_small_angle_soa_f32",
+      "exported": true,
+      "is_prop": false,
+      "line": 97,
+      "module": null,
+      "attrs": [
+        "export",
+        "no_alloc",
+        "no_io"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [],
+      "transitive_calls": [],
+      "simd": {
+        "vectorized_loops": 1,
+        "scalar_loops": 0,
+        "total_for_loops": 1,
+        "while_loops": 0,
+        "max_lanes": 16,
+        "isas": [
+          "avx2",
+          "avx512",
+          "neon",
+          "wasm128"
+        ],
+        "used_stream_stores": false
+      },
+      "loops": [
+        {
+          "line": 105,
+          "var": "i",
+          "vectorized": true,
+          "lowering": "simd_vec",
+          "isas": {
+            "avx512": {
+              "lanes": 16,
+              "unroll": 4,
+              "step": 64,
+              "reductions": []
+            },
+            "avx2": {
+              "lanes": 8,
+              "unroll": 4,
+              "step": 32,
+              "reductions": []
+            },
+            "neon": {
+              "lanes": 4,
+              "unroll": 4,
+              "step": 16,
+              "reductions": []
+            },
+            "wasm128": {
+              "lanes": 4,
+              "unroll": 4,
+              "step": 16,
+              "reductions": []
+            }
+          }
+        }
+      ],
+      "c_lines": 206,
+      "c_bytes": 18450
+    }
+  ],
+  "receipt_sha256": "1dfefe298198db96b6232122e6e69a325b7752ee886f0e23aac4288310d6070a"
+}

@@ -1116,8 +1116,30 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
   const roughness = opts.roughness ?? (colored ? 0.28 : 0.22);
   const envMode = opts.envMode ?? 0;
   const detailMode = opts.detailMode ?? 0;
+  const fastPbr = Boolean(opts.fastPbr);
 
-  const vs = `#version 300 es
+  const vs = fastPbr ? `#version 300 es
+    layout(location = 0) in vec3 aPos;
+    layout(location = 1) in vec3 aNormal;
+    layout(location = 2) in vec4 aQuat;     // (qx, qy, qz, qw)
+    layout(location = 3) in vec4 aPosScale; // (tx, ty, tz, scale)
+    ${colored ? 'layout(location = 4) in vec4 aColor;' : ''}
+    uniform mat4 uViewProj;
+    out vec3 vPosW;
+    out vec3 vNormalW;
+    ${colored ? 'out vec3 vCol;' : ''}
+    vec3 qrot(vec4 q, vec3 v) {
+      vec3 t = 2.0 * cross(q.xyz, v);
+      return v + q.w * t + cross(q.xyz, t);
+    }
+    void main() {
+      vec3 wp = qrot(aQuat, aPos * aPosScale.w) + aPosScale.xyz;
+      vPosW = wp;
+      vNormalW = normalize(qrot(aQuat, aNormal) + vec3(0.0, 1e-6, 0.0));
+      ${colored ? 'vCol = pow(max(aColor.rgb, vec3(0.0)), vec3(2.2));' : ''}
+      gl_Position = uViewProj * vec4(wp, 1.0);
+    }
+  ` : `#version 300 es
     layout(location = 0) in vec3 aPos;
     layout(location = 1) in vec3 aNormal;
     layout(location = 2) in vec4 aQuat;     // (qx, qy, qz, qw)
@@ -1167,8 +1189,67 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
     }
   `;
 
-  const fs = `#version 300 es
+  const fs = fastPbr ? `#version 300 es
+    precision mediump float;
+    in vec3 vPosW;
+    in vec3 vNormalW;
+    ${colored ? 'in vec3 vCol;' : ''}
+    uniform vec3 uCamPos;
+    uniform vec3 uFogCol;
+    uniform float uFogDensity;
+    uniform vec3 uKeyDir;
+    uniform vec3 uSunCol;
+    uniform vec3 uFillCol;
+    uniform float uMetal;
+    uniform float uRough;
+    out vec4 fragColor;
+
+    const float PI = 3.14159265;
+    const vec3 BASE_COL = vec3(0.048, 0.560, 1.000);
+
+    vec3 aces(vec3 x) {
+      return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    }
+
+    void main() {
+      vec3 N = normalize(vNormalW);
+      vec3 V = normalize(uCamPos - vPosW);
+      vec3 L = normalize(uKeyDir);
+      vec3 albedo = ${colored ? 'vCol' : 'BASE_COL'};
+      float ndl = max(dot(N, L), 0.0);
+      float ndv = max(dot(N, V), 1e-4);
+      vec3 F0 = mix(vec3(0.04), albedo, uMetal);
+      vec3 col = albedo * uFillCol * (0.55 + 0.45 * N.y);
+
+      if (ndl > 0.0) {
+        vec3 H = normalize(L + V);
+        float ndh = max(dot(N, H), 0.0);
+        float a = uRough * uRough;
+        float a2 = a * a;
+        float d = ndh * ndh * (a2 - 1.0) + 1.0;
+        float D = a2 / max(PI * d * d, 1e-5);
+        float k = (uRough + 1.0);
+        k = (k * k) * 0.125;
+        float G = (ndv / (ndv * (1.0 - k) + k)) * (ndl / (ndl * (1.0 - k) + k));
+        float f1 = 1.0 - max(dot(H, V), 0.0);
+        float f2 = f1 * f1;
+        vec3 F = F0 + (1.0 - F0) * (f2 * f2 * f1);
+        vec3 spec = (D * G * F) / max(4.0 * ndv * ndl, 1e-4);
+        vec3 kD = (vec3(1.0) - F) * (1.0 - uMetal);
+        col += (kD * albedo / PI + spec) * uSunCol * ndl;
+      }
+
+      vec3 toC = uCamPos - vPosW;
+      float d2 = dot(toC, toC);
+      float fogF = 1.0 - exp(-d2 * uFogDensity * uFogDensity);
+      col = mix(col, uFogCol, clamp(fogF, 0.0, 1.0));
+      fragColor = vec4(sqrt(aces(col)), 1.0);
+    }
+  ` : `#version 300 es
     precision highp float;
+    #define DETAIL_MODE ${detailMode}
+    #define ENV_MODE ${envMode}
+    #define USE_HDR ${hdr ? 1 : 0}
     in vec3 vPosW;
     in vec3 vNormalW;
     in vec3 vLocalPos;
@@ -1187,9 +1268,6 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
     uniform vec3 uPoint2Col;
     uniform float uMetal;
     uniform float uRough;
-    uniform int uEnvMode;
-    uniform int uDetailMode;
-    uniform float uHdr;
     out vec4 fragColor;
 
     const float PI = 3.14159265;
@@ -1250,10 +1328,10 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
       return F0 + (max(vec3(1.0 - r), F0) - F0) * pow(clamp(1.0 - cosT, 0.0, 1.0), 5.0);
     }
 
-    // Procedural HDRI Image-Based Lighting environments (0=LEO Orbit, 1=Robotics Studio, 2=Cosmic)
-    vec3 sampleEnv(vec3 dir, float rough, int mode) {
+    // Procedural HDRI Image-Based Lighting environments (compile-time specialized via ENV_MODE)
+    vec3 sampleEnv(vec3 dir, float rough) {
       float sharp = mix(48.0, 2.5, clamp(rough, 0.0, 1.0));
-      if (mode == 0) {
+      #if ENV_MODE == 0
         // Low-Earth Orbit: black zenith, glowing blue-white Earth albedo bounce from -Y, solar disc
         float earthMask = smoothstep(0.18, -0.42, dir.y);
         vec3 earthCol = mix(vec3(0.06, 0.18, 0.44), vec3(0.28, 0.54, 0.90), smoothstep(-0.15, -0.85, dir.y));
@@ -1262,7 +1340,7 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
         float sunAmt = pow(max(dot(dir, normalize(uKeyDir)), 0.0), sharp * 1.4);
         col += vec3(3.4, 3.1, 2.7) * sunAmt * (1.0 - rough * 0.65);
         return col;
-      } else if (mode == 1) {
+      #elif ENV_MODE == 1
         // Precision Dark Robotics Studio: crisp overhead softbox strips + cool cyan floor bounce
         float topBox1 = smoothstep(0.55, 0.86, dir.y) * smoothstep(0.45, 0.10, abs(dir.x - 0.35));
         float topBox2 = smoothstep(0.50, 0.82, dir.y) * smoothstep(0.35, 0.08, abs(dir.x + 0.45));
@@ -1275,7 +1353,7 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
         col += vec3(0.45, 1.15, 1.55) * rimStrip * blurMix * 0.65;
         col += vec3(0.04, 0.14, 0.16) * floorBounce;
         return col;
-      } else {
+      #else
         // Deep Cosmic Dual-Temp Specular Sky
         float up = smoothstep(-0.6, 0.85, dir.y);
         vec3 col = mix(vec3(0.035, 0.020, 0.055), vec3(0.015, 0.042, 0.085), up);
@@ -1284,7 +1362,7 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
         col += vec3(1.6, 0.58, 0.18) * warmLobe * (1.0 - rough * 0.5);
         col += vec3(0.24, 0.88, 1.45) * coolLobe * (1.0 - rough * 0.5);
         return col;
-      }
+      #endif
     }
 
     vec3 evalLight(vec3 N, vec3 V, vec3 L, vec3 lCol, vec3 albedo, float rough, float metal, vec3 F0) {
@@ -1314,20 +1392,20 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
       float metal = uMetal;
 
       // Pure emissive plasma/beacon cores skip heavy PBR micro-detail
-      if (uDetailMode == 5) {
+      #if DETAIL_MODE == 5
         float rim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 2.2);
         vec3 col = albedo * (1.2 + vEmis * 2.8) + mix(albedo, vec3(1.0), 0.65) * (0.45 + rim * 1.1) * vEmis;
-        if (uHdr > 0.5) {
+        #if USE_HDR
           fragColor = vec4(clamp(col, vec3(0.0), vec3(14.0)), 1.0);
-        } else {
+        #else
           fragColor = vec4(pow(aces(col), vec3(1.0 / 2.2)), 1.0);
-        }
+        #endif
         return;
-      }
+      #else
 
       // Procedural anti-aliased micro-normal & PBR roughness modulation (zero textures!)
       float aaFade = 1.0 - smoothstep(0.06, 0.38, length(fwidth(vLocalPos)));
-      if (uDetailMode == 1) {
+      #if DETAIL_MODE == 1
         // Aerospace thermal hull paneling + subtle recessed seam lines & wear
         vec3 p = vLocalPos * 4.5;
         float gx = abs(fract(p.x) - 0.5);
@@ -1338,7 +1416,7 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
         albedo *= (0.91 + 0.09 * seam) * (0.96 + 0.06 * grain);
         rough = clamp(rough + (1.0 - seam) * 0.22 * aaFade + (grain - 0.5) * 0.06, 0.14, 0.80);
         N = perturbNormal(N, vPosW, seam * 0.45 + grain * 0.06, 0.08 * aaFade);
-      } else if (uDetailMode == 2) {
+      #elif DETAIL_MODE == 2
         // Photovoltaic sapphire solar cells with silver grid busbars
         vec2 uv = vLocalPos.xy * vec2(10.0, 12.0);
         vec2 f = abs(fract(uv) - 0.5);
@@ -1351,7 +1429,7 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
         rough = mix(0.12, 0.26, grid);
         metal = mix(0.48, 0.90, grid);
         N = perturbNormal(N, vPosW, grid * -0.18, 0.06 * aaFade);
-      } else if (uDetailMode == 3) {
+      #elif DETAIL_MODE == 3
         // Crinkled Gold Kapton MLI Thermal Foil!
         float n1 = vnoise3(vLocalPos * 13.0);
         float n2 = vnoise3(vLocalPos * 26.0 + 7.3);
@@ -1360,7 +1438,7 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
         rough = clamp(0.16 + 0.20 * (1.0 - n1), 0.14, 0.42);
         metal = 0.96;
         N = perturbNormal(N, vPosW, crinkle, 0.18 * aaFade);
-      } else if (uDetailMode == 4) {
+      #elif DETAIL_MODE == 4
         // 2x2 Diagonal Carbon-Fiber Twill Weave
         vec2 uv = vec2(vLocalPos.x + vLocalPos.y, vLocalPos.z) * 20.0;
         float diag = sin((uv.x + uv.y) * PI);
@@ -1370,11 +1448,11 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
         rough = mix(0.36, 0.18, weave);
         metal = 0.44;
         N = perturbNormal(N, vPosW, weave, 0.07 * aaFade);
-      } else {
+      #else
         // Silky brushed aerospace titanium / alloy
         float brush = vnoise3(vec3(vLocalPos.x * 6.0, vLocalPos.y * 22.0, vLocalPos.z * 6.0));
         rough = clamp(rough + (brush - 0.5) * 0.06 * aaFade, 0.10, 0.70);
-      }
+      #endif
 
       vec3 F0 = mix(vec3(0.04), albedo, metal);
       vec3 Lo = vec3(0.0);
@@ -1399,63 +1477,82 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
       vec3 Fenv = fresnelRough(ndv, F0, rough);
       vec3 kD = (vec3(1.0) - Fenv) * (1.0 - metal);
       vec3 R = reflect(-V, N);
-      vec3 irr = sampleEnv(N, 0.96, uEnvMode);
-      vec3 prefilt = sampleEnv(R, rough, uEnvMode);
+      vec3 irr = sampleEnv(N, 0.96);
+      vec3 prefilt = sampleEnv(R, rough);
       vec3 ambient = kD * albedo * irr * 0.48 + Fenv * prefilt * (1.0 - rough * 0.55);
 
-      vec3 col = ambient + Lo + vCol * (vEmis * (uHdr > 0.5 ? 2.15 : 0.95));
+      vec3 col = ambient + Lo + vCol * (vEmis * (USE_HDR > 0 ? 2.15 : 0.95));
 
       float dist = length(uCamPos - vPosW);
       float fogF = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
       col = mix(col, uFogCol, clamp(fogF, 0.0, 0.88));
 
-      if (uHdr > 0.5) {
+      #if USE_HDR
         fragColor = vec4(clamp(col, vec3(0.0), vec3(14.0)), 1.0);
-      } else {
+      #else
         col = pow(aces(col * 0.96), vec3(1.0 / 2.2));
         fragColor = vec4(col, 1.0);
-      }
+      #endif
+      #endif
     }
   `;
 
   const prog = compileProgram(gl, vs, fs);
-  const vao = gl.createVertexArray();
-  gl.bindVertexArray(vao);
 
   const posBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
   gl.bufferData(gl.ARRAY_BUFFER, geo.positions, gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
 
   const normBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
   gl.bufferData(gl.ARRAY_BUFFER, geo.normals, gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(1);
-  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
 
   const idxBuf = gl.createBuffer();
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, geo.indices, gl.STATIC_DRAW);
 
-  const instBuf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, instanceData.byteLength, gl.DYNAMIC_DRAW);
+  // 4-slot ring-buffered instance VBO/VAO eliminates implicit GPU-to-CPU sync stalls
+  // on back-to-back bufferSubData uploads in ANGLE/SwiftShader and real GPUs.
+  const RING = 4;
+  const vaos = [];
+  const instBufs = [];
+  for (let r = 0; r < RING; r++) {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
 
-  gl.enableVertexAttribArray(2);
-  gl.vertexAttribPointer(2, 4, gl.FLOAT, false, strideBytes, 0);
-  gl.vertexAttribDivisor(2, 1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
 
-  gl.enableVertexAttribArray(3);
-  gl.vertexAttribPointer(3, 4, gl.FLOAT, false, strideBytes, 16);
-  gl.vertexAttribDivisor(3, 1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
 
-  if (colored) {
-    gl.enableVertexAttribArray(4);
-    gl.vertexAttribPointer(4, 4, gl.FLOAT, false, strideBytes, 32);
-    gl.vertexAttribDivisor(4, 1);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+
+    const instBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, instanceData.byteLength, gl.STREAM_DRAW);
+
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, strideBytes, 0);
+    gl.vertexAttribDivisor(2, 1);
+
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 4, gl.FLOAT, false, strideBytes, 16);
+    gl.vertexAttribDivisor(3, 1);
+
+    if (colored) {
+      gl.enableVertexAttribArray(4);
+      gl.vertexAttribPointer(4, 4, gl.FLOAT, false, strideBytes, 32);
+      gl.vertexAttribDivisor(4, 1);
+    }
+
+    vaos.push(vao);
+    instBufs.push(instBuf);
   }
   gl.bindVertexArray(null);
+  let ringIdx = 0;
 
   const loc = (n) => gl.getUniformLocation(prog, n);
   const uViewProj = loc('uViewProj');
@@ -1473,9 +1570,6 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
   const uPoint2Col = loc('uPoint2Col');
   const uMetal = loc('uMetal');
   const uRough = loc('uRough');
-  const uEnvMode = loc('uEnvMode');
-  const uDetailMode = loc('uDetailMode');
-  const uHdr = loc('uHdr');
 
   const fogCol = opts.fogCol ?? [0.008, 0.010, 0.018];
   const fogDensity = opts.fogDensity ?? 0.014;
@@ -1500,32 +1594,32 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
       point2Pos[0] = pos[0]; point2Pos[1] = pos[1]; point2Pos[2] = pos[2];
       point2Col[0] = col[0]; point2Col[1] = col[1]; point2Col[2] = col[2];
     },
-    upload(count) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, instanceData.subarray(0, count * floatsPerInst));
+    upload(count, srcData = instanceData) {
+      ringIdx = (ringIdx + 1) & 3;
+      gl.bindBuffer(gl.ARRAY_BUFFER, instBufs[ringIdx]);
+      const len = count * floatsPerInst;
+      const view = srcData.length === len ? srcData : srcData.subarray(0, len);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, view);
     },
     draw(count, cam, t = 0) {
       if (count <= 0) return;
       gl.useProgram(prog);
-      gl.bindVertexArray(vao);
+      gl.bindVertexArray(vaos[ringIdx]);
       gl.uniformMatrix4fv(uViewProj, false, cam.viewProj);
-      gl.uniform1f(uTime, t);
+      if (uTime) gl.uniform1f(uTime, t);
       gl.uniform3fv(uCamPos, cam.eye);
       gl.uniform3fv(uFogCol, fogCol);
       gl.uniform1f(uFogDensity, fogDensity);
       gl.uniform3fv(uKeyDir, keyDir);
       gl.uniform3fv(uSunCol, sunCol);
-      gl.uniform3fv(uFillDir, fillDir);
+      if (uFillDir) gl.uniform3fv(uFillDir, fillDir);
       gl.uniform3fv(uFillCol, fillCol);
-      gl.uniform3fv(uPoint1Pos, point1Pos);
-      gl.uniform3fv(uPoint1Col, point1Col);
-      gl.uniform3fv(uPoint2Pos, point2Pos);
-      gl.uniform3fv(uPoint2Col, point2Col);
+      if (uPoint1Pos) gl.uniform3fv(uPoint1Pos, point1Pos);
+      if (uPoint1Col) gl.uniform3fv(uPoint1Col, point1Col);
+      if (uPoint2Pos) gl.uniform3fv(uPoint2Pos, point2Pos);
+      if (uPoint2Col) gl.uniform3fv(uPoint2Col, point2Col);
       gl.uniform1f(uMetal, metalness);
       gl.uniform1f(uRough, roughness);
-      gl.uniform1i(uEnvMode, envMode);
-      gl.uniform1i(uDetailMode, detailMode);
-      gl.uniform1f(uHdr, hdr ? 1.0 : 0.0);
       gl.drawElementsInstanced(gl.TRIANGLES, geo.indices.length, gl.UNSIGNED_SHORT, 0, count);
     },
   };

@@ -1,0 +1,113 @@
+// VÆKTOR XL v2.1.0 multi-target FP32 SE(3) swarm kernels.
+// Single source compiles to:
+//   - Freestanding 0-import WASM32 SIMD128 (docs/vaektor-xl-simd.wasm)
+//   - Parallel WebGPU WGSL compute @workgroup_size(64) (xl/vaektor_swarm_f32.wgsl, docs/vaektor-swarm-f32.wgsl)
+//   - Native C99 (AVX2 / NEON / OpenMP SIMD)
+//
+// Zero heap allocation, zero libm imports, exact 32 B/instance WebGL2/WebGPU layout:
+//   [qx, qy, qz, qw, tx, ty, tz, scale]
+
+@export @no_alloc @no_io
+fn se3_exp_pack32_f32(
+  twists: f32[n6],
+  scales: f32[n],
+  out32: f32[n8],
+  n: usize,
+  n6: usize,
+  n8: usize
+) -> void {
+  for i in 0..n {
+    let tw_off: usize = i * 6
+    let vx: f32 = twists[tw_off]
+    let vy: f32 = twists[tw_off + 1]
+    let vz: f32 = twists[tw_off + 2]
+    let wx: f32 = twists[tw_off + 3]
+    let wy: f32 = twists[tw_off + 4]
+    let wz: f32 = twists[tw_off + 5]
+
+    let th2: f32 = wx * wx + wy * wy + wz * wz
+    let half_s: f32 = 0.0
+    let qw: f32 = 1.0
+    let coef_b: f32 = 0.0
+    let coef_c: f32 = 0.0
+
+    if th2 < 0.01 {
+      let th4: f32 = th2 * th2
+      half_s = 0.5 - th2 * 0.0208333333 + th4 * 0.00026041667
+      qw = 1.0 - th2 * 0.125 + th4 * 0.0026041667
+      coef_b = 0.5 - th2 * 0.0416666667 + th4 * 0.0013888889
+      coef_c = 0.1666666667 - th2 * 0.0083333333 + th4 * 0.0001984127
+    } else {
+      let th: f32 = sqrt(th2)
+      let half: f32 = 0.5 * th
+      let qf: f32 = floor(half * 0.6366197723675814 + 0.5)
+      let r: f32 = (half - qf * 1.5707963705062866) + qf * 0.00000004371139
+      let r2: f32 = r * r
+      let sr: f32 = r * (1.0 + r2 * (-0.16666667 + r2 * (0.0083333315 + r2 * (-0.0001984090 + r2 * 0.0000027526))))
+      let cr: f32 = 1.0 + r2 * (-0.5 + r2 * (0.041666664 + r2 * (-0.0013888397 + r2 * 0.0000247609)))
+      let q: i32 = i32(qf - 4.0 * floor(qf * 0.25))
+      let sh: f32 = sr
+      let ch: f32 = cr
+      if q == 1 {
+        sh = cr
+        ch = -sr
+      } else if q == 2 {
+        sh = -sr
+        ch = -cr
+      } else if q == 3 {
+        sh = -cr
+        ch = sr
+      }
+      let inv_th: f32 = 1.0 / th
+      let inv_th2: f32 = 1.0 / th2
+      half_s = sh * inv_th
+      qw = ch
+      coef_b = (2.0 * sh * sh) * inv_th2
+      let s_full: f32 = 2.0 * sh * ch
+      coef_c = (th - s_full) * (inv_th2 * inv_th)
+    }
+
+    let qx: f32 = wx * half_s
+    let qy: f32 = wy * half_s
+    let qz: f32 = wz * half_s
+
+    // w x v
+    let cx1: f32 = wy * vz - wz * vy
+    let cy1: f32 = wz * vx - wx * vz
+    let cz1: f32 = wx * vy - wy * vx
+
+    // w x (w x v)
+    let cx2: f32 = wy * cz1 - wz * cy1
+    let cy2: f32 = wz * cx1 - wx * cz1
+    let cz2: f32 = wx * cy1 - wy * cx1
+
+    let out_off: usize = i * 8
+    out32[out_off] = qx
+    out32[out_off + 1] = qy
+    out32[out_off + 2] = qz
+    out32[out_off + 3] = qw
+    out32[out_off + 4] = vx + coef_b * cx1 + coef_c * cx2
+    out32[out_off + 5] = vy + coef_b * cy1 + coef_c * cy2
+    out32[out_off + 6] = vz + coef_b * cz1 + coef_c * cz2
+    out32[out_off + 7] = scales[i]
+  }
+}
+
+@export @no_alloc @no_io
+fn se3_small_angle_soa_f32(
+  th: f32[n],
+  out_b: f32[n],
+  out_c: f32[n],
+  out_d: f32[n],
+  n: usize
+) -> void {
+  // Pure branchless unit-stride SoA kernel -> direct WASM32 f32x4 / AVX2 / NEON SIMD vectorization
+  for i in 0..n {
+    let t: f32 = th[i]
+    let t2: f32 = t * t
+    let t4: f32 = t2 * t2
+    out_b[i] = 0.5 - t2 * 0.0416666667 + t4 * 0.0013888889
+    out_c[i] = 0.1666666667 - t2 * 0.0083333333 + t4 * 0.0001984127
+    out_d[i] = 0.0833333333 + t2 * 0.0013888889 + t4 * 0.000033068783
+  }
+}
