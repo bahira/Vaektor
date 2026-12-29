@@ -2074,9 +2074,9 @@ function createGLBCharacter(gl, parsed, imageObj, opts) {
       1
     );
     const beam =
-      typeof p.kamehameha === 'number'
-        ? clamp(p.kamehameha, 0, 1)
-        : (p.kamehameha || p.beamActive || phase === 'kamehameha') ? 1 : 0;
+      typeof p.beamThrust === 'number'
+        ? clamp(p.beamThrust, 0, 1)
+        : (p.beamThrust || p.beamActive || phase === 'beam') ? 1 : 0;
     const attack = clamp(
       p.attack !== undefined ? p.attack : (phase === 'attack' ? 0.8 : 0),
       0,
@@ -2159,7 +2159,7 @@ function createGLBCharacter(gl, parsed, imageObj, opts) {
       localRot[3] = eulerXYZToQuatWXYZ(-leanFwd * 0.30, 0, 0);
       localRot[4] = eulerXYZToQuatWXYZ(-leanFwd * 0.38 - breath * 0.02, Math.sin(t * 0.85) * 0.04, -rollStrafe * 0.4);
 
-      // Arms: combat guard / charge pull-back / Kamehameha forward thrust
+      // Arms: combat guard / charge pull-back / beam forward thrust
       const armThrust = beam * 0.95 + attack * 0.55;
       const armCharge = charge * 0.55 * (1 - beam);
       localRot[5] = eulerXYZToQuatWXYZ(0.08 + armThrust * 0.35, 0, -0.05);

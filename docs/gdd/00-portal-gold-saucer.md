@@ -150,7 +150,7 @@ La sauvegarde signée passe par `createComputeReceipt('vaektor-arcade-save', sum
 
 | Priorité | Action | Critère d'acceptation |
 | :--- | :--- | :--- |
-| **P0** | ~~Brancher `mountPortalReturnButton` + `postPortalEvent` sur les 9 attractions historiques~~ | **FAIT (`#22`, `#26`)** — **`12/12` jeux live** remontent vers `arcade.html` |
+| **P0** | ~~Brancher `mountPortalReturnButton` + `postPortalEvent` sur les 5 laboratoires `SE(3)` et les 3 jeux originaux~~ | **FAIT** — **`8/8` attractions live** remontent vers `arcade.html` |
 | **P0** | Gate complet `@verifier` (`16/16` miroirs, `npm test` `88 pass`, `xl-v2-facts` YAML, `< 5 MiB`, 0 CDN, 0 leak adulte) | Validation finale |
 | **P1** | Boutique cosmétique GP côté portail (thèmes d'arcade, bordures de carte, titres de profil) | Dépenses GP signées par `receiptSha256` |
 | **P1** | Tableau d'historique visuel des 25 dernières sessions (`save.history`) + import/export QR/lien court | Restaure une sauvegarde valide et rejette tout payload falsifié |

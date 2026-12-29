@@ -4,6 +4,7 @@
 
 ### Removed (2026-12-29)
 - Removed 3 third-party anime IP demos (`goku-vs-biomech`, `naruto-vs-goku`, `goku-ss4`, incl. `docs/goku_*`, `docs/naruto-vs-goku/`, associated MP3/WebP/PNG/GLB assets, `media/goku_ss4.pipe`, and `docs/gdd/05..07-*.md`) and cleaned all references across `portal-bridge.mjs` (`11 → 8` attractions), `docs/arcade.*`, `docs/index.html`, `docs/raw-webgl2-arena.mjs`, `engine/scene-blueprint.mjs`, `engine/portal.test.mjs`, `mcp/vaektor-mcp.mjs`, `README.md`, `docs/gdd/`, and `.agents/skills/vaektor-engine/SKILL.md`.
+- Renamed generic pose keyword `kamehameha` → `beamThrust`/`beam` in `docs/vaektor-glb.mjs` and synced remaining `12 → 8` / `4 → 3` wing / `14 → 9` GDD counts across `SKILL.md`, `docs/arcade.html`, and `docs/gdd/00-portal-gold-saucer.md`.
 - Removed `Secret of Levier-IA` (`docs/secret-of-levier-ia.html`, `docs/secret-of-levier-ia/`, `docs/assets/levier-ia/`, `docs/assets/demo-secret-of-levier-ia.png`, `docs/mana-rpg.html`, `docs/gdd/01-secret-of-levier-ia.md`) and all `levier-IA` / `romain@levier-ia.fr` references across `README.md`, `LICENSE-COMMERCIAL.md`, `docs/index.html`, `docs/arcade.*`, `engine/portal-bridge.mjs` (+ mirror, `12 → 11` attractions across `3` wings), `engine/scene-blueprint.mjs` (+ mirror), `engine/portal.test.mjs`, `mcp/vaektor-mcp.mjs`, `docs/gdd/`, and `.agents/skills/vaektor-engine/SKILL.md`.
 
 ### Added (2026-12-28 — Gold Saucer Arcade, 3 Recovered Games, 14 GDDs, VKP1 Codec & XL v2.0.0 Receipt)
