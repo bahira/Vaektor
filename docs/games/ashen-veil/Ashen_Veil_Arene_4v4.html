@@ -26,164 +26,184 @@ SOFTWARE.
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#1a131c">
+  <meta name="theme-color" content="#07070c">
   <meta property="og:title" content="Ashen Veil · Arène 4v4">
-  <meta property="og:description" content="Combat tactique gothique 4v4, 1v1, Crypte du Veilleur, Épreuve du pacte, Défi hebdomadaire, Fantôme et replay VKP1 4v4.">
+  <meta property="og:description" content="Combat tactique gothique 4v4, 1v1, Crypte du Veilleur, Épreuve du pacte et PvP autoritatif.">
   <meta property="og:type" content="website">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss: http://127.0.0.1:* http://localhost:*; worker-src 'self'; object-src 'none'; base-uri 'self'">
-  <title>Ashen Veil · Arène 4v4</title>
+  <title>Ashen Veil</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./ashen.css">
 </head>
 <body data-view="lobby">
-  <div id="reconnectBanner" class="reconnect-banner" role="alert" hidden>
-    <span id="reconnectText">Reconnexion en cours…</span>
-    <button id="reconnectCancel" type="button" class="hud-btn">Annuler</button>
+  <!-- PERSISTENT FULL-BLEED GAME STAGE (live animated coliseum behind title, frameless arena in match) -->
+  <div id="tournamentCanvas" class="game-stage">
+    <div class="arena-frame">
+      <canvas id="gameCanvas" width="768" height="512" aria-label="Arène de combat"></canvas>
+    </div>
+    <div class="stage-vignette" aria-hidden="true"></div>
   </div>
 
-  <div class="app-shell">
-    <!-- VIEW 1: LOBBY -->
-    <main id="viewLobby" class="view-lobby">
-      <header class="lobby-header">
-        <div class="header-left">
-          <span id="portalSlot" class="portal-slot"></span>
-          <div class="brand-mark">
-            <img src="./favicon.svg" alt="" width="32" height="32">
-            <h1>ASHEN VEIL</h1>
+  <!-- RECONNECT BANNER -->
+  <div id="reconnectBanner" class="reconnect-banner" role="alert" hidden>
+    <span id="reconnectText">Reconnexion en cours…</span>
+    <button id="reconnectCancel" type="button" class="icon-chip">Annuler</button>
+  </div>
+
+  <!-- VIEW 1: FULLSCREEN TITLE SCREEN (zero scroll, zero cards, live coliseum behind) -->
+  <main id="viewLobby" class="title-screen">
+    <header class="title-topbar">
+      <div class="topbar-left">
+        <span id="portalSlot" class="portal-slot"></span>
+        <span id="serverPill" class="net-dot pill pill-offline">Vérification…</span>
+      </div>
+      <div class="topbar-right">
+        <button id="audioMenuBtn" type="button" class="iron-icon-btn" aria-expanded="false" aria-controls="audioPopover" aria-label="Audio" title="Audio">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+            <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+            <path d="M19 5a10 10 0 0 1 0 14"/>
+          </svg>
+        </button>
+        <select id="langSelect" class="iron-lang" aria-label="Langue">
+          <option value="fr">FR</option>
+          <option value="en">EN</option>
+          <option value="es">ES</option>
+          <option value="ja">JA</option>
+          <option value="zh">ZH</option>
+        </select>
+        <button id="openLabBtn" type="button" class="iron-icon-btn" aria-label="Options" title="Options">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Floating Quick Audio Popover -->
+    <section id="audioPopover" class="audio-popover" aria-label="Audio" hidden>
+      <div class="audio-row">
+        <label for="sfxVolume" id="lblSfxVol">SFX</label>
+        <input id="sfxVolume" type="range" min="0" max="100" value="75">
+        <span id="sfxVolumeVal">75%</span>
+      </div>
+      <div class="audio-row">
+        <label for="musicVolume" id="lblMusicVol">Musique</label>
+        <input id="musicVolume" type="range" min="0" max="100" value="45">
+        <span id="musicVolumeVal">45%</span>
+      </div>
+      <div class="audio-checks">
+        <label class="check-iron"><input id="soundOn" type="checkbox" checked> <span id="lblSoundOn">Sons</span></label>
+        <label class="check-iron"><input id="musicOn" type="checkbox" checked> <span id="lblMusicOn">Musique</span></label>
+        <label class="check-iron"><input id="hapticsOn" type="checkbox" checked> <span id="lblHapticsOn">Vibrations</span></label>
+      </div>
+    </section>
+
+    <!-- Monumental Title & Diegetic Left-Anchored Game Menu -->
+    <div class="title-anchor">
+      <div class="title-crest">
+        <img src="./favicon.svg" alt="" width="44" height="44" class="crest-sigil">
+        <div class="crest-copy">
+          <h1>ASHEN VEIL</h1>
+          <h2 id="heroTitle" class="crest-sub">Colisée des Cendres</h2>
+        </div>
+      </div>
+
+      <div class="brass-divider" aria-hidden="true">
+        <span class="diamond"></span>
+      </div>
+
+      <!-- Subtle Heraldry Row (no SaaS pills) -->
+      <div class="heraldry-row" aria-label="Profil joueur">
+        <span id="gpStat" class="herald-val">GP · 0</span>
+        <span class="herald-sep">·</span>
+        <span id="rankStat" class="herald-val">Rang · D</span>
+        <span class="herald-sep">·</span>
+        <span class="crest-badges">
+          <span id="badgeGold" class="crest-gem gem-gold pill-locked" title="Sceau doré">◆</span>
+          <span id="badgeSilver" class="crest-gem gem-silver pill-locked" title="Éclat argenté">◆</span>
+          <span id="badgeJade" class="crest-gem gem-jade pill-locked" title="Rocaille de jade">◆</span>
+        </span>
+      </div>
+      <p id="bonusStatus" class="herald-note" role="status"></p>
+
+      <nav class="game-menu" aria-label="Menu principal">
+        <div class="play-group">
+          <button id="play4v4" type="button" class="menu-item menu-primary">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14.5 17.5L3 6V3h3l11.5 11.5"/>
+              <path d="M13 19l6-6"/>
+              <path d="M16 16l4 4"/>
+              <path d="M19 21l2-2"/>
+            </svg>
+            <span data-btn-label>Jouer · 4v4</span>
+          </button>
+          <div class="format-strip">
+            <button id="play2v2" type="button" class="format-btn">2v2</button>
+            <button id="play1v1" type="button" class="format-btn">1v1</button>
           </div>
         </div>
-        <div class="header-actions">
-          <select id="langSelect" class="lang-select" aria-label="Langue">
-            <option value="fr">FR</option>
-            <option value="en">EN</option>
-            <option value="es">ES</option>
-            <option value="ja">JA</option>
-            <option value="zh">ZH</option>
-          </select>
-          <button id="audioMenuBtn" type="button" class="icon-btn" aria-expanded="false" aria-controls="audioPopover">🔊 Audio</button>
-          <button id="ftueBtn" type="button" class="icon-btn">Tutoriel 30s</button>
-          <button id="openLabBtn" type="button" class="icon-btn">Labo</button>
-        </div>
-      </header>
 
-      <section id="audioPopover" class="audio-popover" aria-label="Audio" hidden>
-        <div class="audio-row">
-          <label for="sfxVolume" id="lblSfxVol">SFX</label>
-          <input id="sfxVolume" type="range" min="0" max="100" value="75">
-          <span id="sfxVolumeVal">75%</span>
-        </div>
-        <div class="audio-row">
-          <label for="musicVolume" id="lblMusicVol">Musique</label>
-          <input id="musicVolume" type="range" min="0" max="100" value="45">
-          <span id="musicVolumeVal">45%</span>
-        </div>
-        <div class="drawer-row">
-          <label class="check-pill"><input id="soundOn" type="checkbox" checked> <span id="lblSoundOn">Sons</span></label>
-          <label class="check-pill"><input id="musicOn" type="checkbox" checked> <span id="lblMusicOn">Musique</span></label>
-          <label class="check-pill"><input id="hapticsOn" type="checkbox" checked> <span id="lblHapticsOn">Vibrations</span></label>
-        </div>
-      </section>
+        <button id="openOnlineModal" type="button" class="menu-item">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+            <circle cx="9" cy="7" r="4"/>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+          </svg>
+          <span data-btn-label>En ligne</span>
+        </button>
 
-      <section class="player-strip" aria-label="Profil joueur">
-        <div class="stat-pills">
-          <span id="gpStat" class="pill pill-gold">GP · 0</span>
-          <span id="rankStat" class="pill">Rang · D</span>
-          <span id="badgeGold" class="pill pill-gold pill-locked">◆ Or</span>
-          <span id="badgeSilver" class="pill pill-silver pill-locked">◆ Argent</span>
-          <span id="badgeJade" class="pill pill-jade pill-locked">◆ Jade</span>
-          <span id="vaultStat" class="pill pill-vault-ok">Coffre vérifié</span>
-        </div>
-        <span id="serverPill" class="pill pill-offline">Vérification PvP…</span>
-      </section>
+        <button id="openModesModal" type="button" class="menu-item">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/>
+            <path d="M12 8v8"/>
+            <path d="M9 11h6"/>
+          </svg>
+          <span data-btn-label>Campagne & Modes</span>
+        </button>
 
-      <section class="hero-card">
-        <div class="hero-top">
-          <div>
-            <h2 id="heroTitle" class="hero-title">Colisée des Cendres</h2>
-            <p id="heroSub" class="hero-sub">Affrontements tactiques 4v4, duels 1v1, Crypte du Veilleur, Épreuve du pacte et replays VKP1 4v4.</p>
-          </div>
-          <span id="bonusStatus" class="pill" role="status"></span>
-        </div>
-        <div class="primary-ctas">
-          <button id="play4v4" type="button" class="cta-main">Jouer · 4v4</button>
-          <button id="play1v1" type="button" class="cta-secondary">Duel · 1v1</button>
-          <button id="play2v2" type="button" class="cta-secondary">Duo · 2v2</button>
-          <button id="playOnline" type="button" class="cta-secondary" disabled>En ligne · PvP</button>
-        </div>
-        <div class="mode-grid">
-          <button id="playHub" type="button">Colisée · Exploration</button>
-          <button id="playCrypt" type="button">Crypte du Veilleur</button>
-          <button id="playPact" type="button">Épreuve du pacte</button>
-          <button id="weeklyStart" type="button">Défi hebdo</button>
-          <button id="ghostStart" type="button" disabled>Fantôme</button>
-        </div>
-      </section>
+        <button id="openArmoryModal" type="button" class="menu-item">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.38 3.46L16 2 12 5 8 2 3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/>
+          </svg>
+          <span data-btn-label>Armurerie</span>
+        </button>
 
-      <section class="loadout-card" aria-label="Équipement">
-        <div class="loadout-grid">
-          <label class="field"><span id="lblWeapon">Arme</span>
-            <select id="weapon">
-              <option value="sword">Épée</option>
-              <option value="bow">Arc</option>
-            </select>
-          </label>
-          <label class="field"><span id="lblSpell">Sort</span>
-            <select id="spell">
-              <option value="ember">Orbe de braise</option>
-              <option value="arcane">Éclat arcanique</option>
-            </select>
-          </label>
-          <label class="field"><span id="lblGuard">Garde</span>
-            <select id="guard">
-              <option value="weapon">Arme</option>
-              <option value="shield">Bouclier</option>
-            </select>
-          </label>
-          <label class="field"><span id="lblArmor">Armure</span>
-            <select id="armor">
-              <option value="tunic">Tunique</option>
-              <option value="plate">Cuirasse</option>
-            </select>
-          </label>
-          <label class="field"><span id="lblForm">Morphologie</span>
-            <select id="form">
-              <option value="light">Élancée</option>
-              <option value="broad">Robuste</option>
-            </select>
-          </label>
-          <label class="field"><span id="lblSkin">Apparence</span>
-            <select id="skin">
-              <option value="standard">Standard</option>
-              <option value="obsidian">Veilleur d’Obsidienne</option>
-            </select>
-          </label>
-          <label class="field"><span id="lblVariant">Terrain</span>
-            <select id="arenaVariant">
-              <option value="standard">Colisée</option>
-              <option value="bridge">Pont étroit</option>
-              <option value="pillars">Crypte à piliers</option>
-              <option value="embers">Colisée des braises</option>
-            </select>
-          </label>
-          <label class="field"><span id="lblTrophy">Insigne</span>
-            <select id="trophySkin">
-              <option value="none">Aucun</option>
-              <option value="gold">Sceau doré</option>
-              <option value="silver">Éclat argenté</option>
-              <option value="jade">Rocaille de jade</option>
-            </select>
-          </label>
-        </div>
-        <p id="inventoryStats" class="status-note"></p>
-      </section>
+        <button id="openOptionsMenu" type="button" class="menu-item">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="21" x2="4" y2="14"/>
+            <line x1="4" y1="10" x2="4" y2="3"/>
+            <line x1="12" y1="21" x2="12" y2="12"/>
+            <line x1="12" y1="8" x2="12" y2="3"/>
+            <line x1="20" y1="21" x2="20" y2="16"/>
+            <line x1="20" y1="12" x2="20" y2="3"/>
+            <line x1="1" y1="14" x2="7" y2="14"/>
+            <line x1="9" y1="8" x2="15" y2="8"/>
+            <line x1="17" y1="16" x2="23" y2="16"/>
+          </svg>
+          <span data-btn-label>Options</span>
+        </button>
+      </nav>
+      <p id="heroSub" class="sr-only">Choisis ton mode et entre dans le Colisée.</p>
+    </div>
+  </main>
 
-      <section id="onlineCard" class="online-card" aria-label="Multijoueur en ligne">
-        <div class="online-head">
-          <h2 id="onlineHeading">Arène en ligne (WebSocket)</h2>
-          <span id="lobbyPing" class="pill">— ms</span>
+  <!-- MODAL 1: PVP / EN LIGNE -->
+  <div id="modalOnline" class="game-modal" role="dialog" aria-modal="true" aria-labelledby="onlineHeading" hidden>
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-frame">
+      <div class="modal-head">
+        <h2 id="onlineHeading">Arène PvP</h2>
+        <div class="modal-head-right">
+          <span id="lobbyPing" class="ping-chip">— ms</span>
+          <button type="button" class="modal-close" data-close-modal aria-label="Fermer">×</button>
         </div>
-        <div class="online-controls">
+      </div>
+      <div id="onlineCard" class="modal-body">
+        <div class="modal-grid-2">
           <label class="field"><span id="lblOnlineFmt">Format</span>
             <select id="onlineFormat">
               <option value="4v4">4v4</option>
@@ -197,362 +217,547 @@ SOFTWARE.
               <option value="B">Équipe B</option>
             </select>
           </label>
-          <button id="networkQueue" type="button" disabled>File classée</button>
-          <button id="hostRoom" type="button" disabled>Créer un salon</button>
-          <label class="field"><span id="lblRoomCode">Code</span>
+        </div>
+
+        <div class="modal-actions-row">
+          <button id="playOnline" type="button" class="iron-btn iron-btn-primary" disabled>En ligne · PvP</button>
+          <button id="networkQueue" type="button" class="iron-btn" disabled>File classée</button>
+          <button id="hostRoom" type="button" class="iron-btn" disabled>Créer un salon</button>
+        </div>
+
+        <div class="brass-divider divider-tight" aria-hidden="true"><span class="diamond"></span></div>
+
+        <div class="modal-join-row">
+          <label class="field join-field"><span id="lblRoomCode">Code</span>
             <input id="roomCode" type="text" maxlength="6" autocomplete="off" class="room-code-input" placeholder="ABC234">
           </label>
-          <button id="joinRoom" type="button" disabled>Rejoindre</button>
-          <button id="roomInvite" type="button" hidden>Copier invitation</button>
-          <button id="startRoom" type="button" hidden>Lancer le salon</button>
-          <button id="leaveRoom" type="button" hidden>Quitter le salon</button>
+          <button id="joinRoom" type="button" class="iron-btn" disabled>Rejoindre</button>
         </div>
-        <p id="networkStatus" class="status-note" role="status">Vérification du serveur PvP…</p>
-      </section>
 
-      <!-- Collapsed Advanced / Lab Drawer -->
-      <details id="advancedDrawer" class="advanced-drawer">
-        <summary id="advancedSummary">Avancé / Labo</summary>
+        <div class="modal-actions-row">
+          <button id="startRoom" type="button" class="iron-btn iron-btn-primary" hidden>Lancer</button>
+          <button id="roomInvite" type="button" class="iron-btn" hidden>Copier invitation</button>
+          <button id="leaveRoom" type="button" class="iron-btn iron-btn-danger" hidden>Quitter</button>
+        </div>
 
-        <details class="drawer-section">
-          <summary id="secPilot">Pilote IA & File locale</summary>
-          <div class="drawer-row">
-            <label class="field">Zone
-              <select id="arenaMode">
-                <option value="hub">Colisée · Exploration</option>
-                <option value="crypt">Crypte du Veilleur</option>
-                <option value="duel" selected>Colisée · Duel IA</option>
-              </select>
-            </label>
-            <label class="field">Pilote
-              <select id="controlMode">
-                <option value="human">Humain</option>
-                <option value="agent">Agent d’entraînement</option>
-              </select>
-            </label>
-            <label class="field">Décisions IA
-              <select id="agentRate">
-                <option value="30">30 Hz</option>
-                <option value="15" selected>15 Hz</option>
-                <option value="10">10 Hz</option>
-                <option value="60">60 Hz</option>
-              </select>
-            </label>
-            <label class="field">Assistance
-              <select id="assistMode">
-                <option value="off">Manuel</option>
-                <option value="move">Déplacement IA</option>
-                <option value="guard">Défense IA</option>
-              </select>
-            </label>
-            <label class="field">Style PvE
-              <select id="pveStyle">
-                <option value="balanced">Équilibré</option>
-                <option value="warden" disabled>Veilleur · 1 sceau</option>
-                <option value="vanguard" disabled>Avant-garde · 1 pacte</option>
-              </select>
-            </label>
-            <label class="field">Format local
-              <select id="queueFormat">
-                <option value="solo">1 contre 1</option>
-                <option value="duo">2 contre 2</option>
-                <option value="squad" selected>4 contre 4</option>
-              </select>
-            </label>
-            <label class="field">Inscription
-              <select id="queuePilot">
-                <option value="human">Je joue</option>
-                <option value="agent">Mon agent joue</option>
-              </select>
-            </label>
+        <p id="networkStatus" class="modal-status" role="status">Vérification du serveur PvP…</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: CAMPAGNE & MODES -->
+  <div id="modalModes" class="game-modal" role="dialog" aria-modal="true" aria-labelledby="modesHeading" hidden>
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-frame modal-wide">
+      <div class="modal-head">
+        <h2 id="modesHeading">Campagne & Modes</h2>
+        <button type="button" class="modal-close" data-close-modal aria-label="Fermer">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="realm-grid">
+          <button id="playCrypt" type="button" class="realm-tile">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M12 2L5 6v5c0 5.5 3.1 9.5 7 11 3.9-1.5 7-5.5 7-11V6l-7-4z"/>
+              <path d="M9 12l2 2 4-4"/>
+            </svg>
+            <strong data-btn-label>Crypte du Veilleur</strong>
+            <small>PvE · Boss & Sceau secret</small>
+          </button>
+          <button id="playPact" type="button" class="realm-tile">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <circle cx="9" cy="10" r="4"/>
+              <circle cx="16" cy="12" r="3"/>
+              <path d="M3 20c0-3 2.7-5 6-5s6 2 6 5"/>
+            </svg>
+            <strong data-btn-label>Épreuve du pacte</strong>
+            <small>Duo IA · Double arène</small>
+          </button>
+          <button id="playHub" type="button" class="realm-tile">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M3 21h18M5 21V9l7-6 7 6v12"/>
+              <path d="M9 21v-6a3 3 0 0 1 6 0v6"/>
+            </svg>
+            <strong data-btn-label>Colisée · Exploration</strong>
+            <small>Portes & Rune cachée</small>
+          </button>
+          <button id="weeklyStart" type="button" class="realm-tile">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <polygon points="12 2 15 9 22 9.5 16.5 14.2 18.2 21 12 17.3 5.8 21 7.5 14.2 2 9.5 9 9 12 2"/>
+            </svg>
+            <strong data-btn-label>Défi hebdo</strong>
+            <small>Éclat argenté</small>
+          </button>
+          <button id="ghostStart" type="button" class="realm-tile" disabled>
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M12 2a7 7 0 0 0-7 7v11l3-2 4 2 4-2 3 2V9a7 7 0 0 0-7-7z"/>
+              <circle cx="9.5" cy="9.5" r="1"/>
+              <circle cx="14.5" cy="9.5" r="1"/>
+            </svg>
+            <strong data-btn-label>Fantôme</strong>
+            <small>Ton double en J3</small>
+          </button>
+          <button id="ftueBtn" type="button" class="realm-tile">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+            </svg>
+            <strong data-btn-label>Tutoriel 30s</strong>
+            <small>Bouger · Parer · Frapper</small>
+          </button>
+          <button id="parryDrill" type="button" class="realm-tile">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/>
+              <circle cx="12" cy="12" r="4"/>
+            </svg>
+            <strong data-btn-label>Exercice de parade</strong>
+            <small>Réflexes & Déviations</small>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: ARMURERIE VISUELLE (icon cards synced with hidden <select> bindings) -->
+  <div id="modalArmory" class="game-modal" role="dialog" aria-modal="true" aria-labelledby="armoryHeading" hidden>
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-frame modal-wide">
+      <div class="modal-head">
+        <h2 id="armoryHeading">Armurerie</h2>
+        <button type="button" class="modal-close" data-close-modal aria-label="Fermer">×</button>
+      </div>
+      <div class="modal-body armory-body">
+        <div class="armory-group">
+          <span id="lblWeapon" class="armory-label">Arme</span>
+          <div class="armory-cards">
+            <button type="button" class="armory-card" data-armory-target="weapon" data-armory-value="sword">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4"/></svg>
+              <span>Épée</span>
+            </button>
+            <button type="button" class="armory-card" data-armory-target="weapon" data-armory-value="bow">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 19L19 5M19 5c-2.5 5-5 10-14 14M13 5h6v6"/></svg>
+              <span>Arc</span>
+            </button>
           </div>
-          <div class="drawer-row">
-            <label class="check-pill" id="squadOptions"><input type="checkbox" id="squadPractice" checked> Entraînement (IA remplace les manettes)</label>
-            <button id="queueJoin" type="button">Rejoindre la file locale</button>
-            <button id="queueLeave" type="button" disabled>Quitter</button>
-            <button id="parryDrill" type="button">Exercice de parade</button>
-          </div>
-          <p id="queueStatus" class="status-note" role="status">Adversaires locaux contrôlés par l’IA.</p>
-          <p id="agentStatus" class="status-note" role="status"></p>
-          <p id="matchRecap" class="status-note" aria-live="polite"></p>
-        </details>
+        </div>
 
-        <details class="drawer-section">
-          <summary id="secTournament">Tournoi du Colisée</summary>
-          <form id="tournamentForm" class="drawer-row">
-            <label class="field">Nom du participant
-              <input id="entrantName" type="text" maxlength="28" required placeholder="Nom ou pseudo">
-            </label>
-            <label class="field">Pilote inscrit
-              <select id="entrantPilot">
-                <option value="human">Humain</option>
-                <option value="agent">Agent</option>
-              </select>
-            </label>
-            <button id="tournamentRegister" type="submit">S’inscrire</button>
-          </form>
-          <p id="tournamentStatus" class="status-note" role="status">Tournoi local à quatre places.</p>
-          <ol id="tournamentMatches"></ol>
-          <div class="drawer-row">
-            <button id="tournamentFight" type="button" disabled>Jouer la demi-finale</button>
-            <button id="tournamentCancel" type="button" disabled>Retirer l’inscription</button>
+        <div class="armory-group">
+          <span id="lblSpell" class="armory-label">Sort</span>
+          <div class="armory-cards">
+            <button type="button" class="armory-card" data-armory-target="spell" data-armory-value="ember">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 2c2.5 4 6 6.2 6 11a6 6 0 1 1-12 0c0-3 2-5.5 3.5-7 0 2 1.2 3 2.5 3 0-2.5-.5-5 0-7z"/></svg>
+              <span>Braise</span>
+            </button>
+            <button type="button" class="armory-card" data-armory-target="spell" data-armory-value="arcane">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><polygon points="12 2 19 12 12 22 5 12 12 2"/></svg>
+              <span>Arcane</span>
+            </button>
           </div>
-        </details>
+        </div>
 
-        <details class="drawer-section">
-          <summary id="secSkins">Skins personnalisés IndexedDB · 4v4</summary>
-          <p class="status-note">PNG transparent : 192×192 (1 pose), 768×768 (16 poses) ou 1536×768 (32 poses), max 700 Kio. Stockés localement dans IndexedDB.</p>
-          <div class="drawer-row">
-            <label class="field">Joueur
+        <div class="armory-group">
+          <span id="lblGuard" class="armory-label">Garde</span>
+          <div class="armory-cards">
+            <button type="button" class="armory-card" data-armory-target="guard" data-armory-value="weapon">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 20L20 4M15 4h5v5M4 4l16 16"/></svg>
+              <span>Parade</span>
+            </button>
+            <button type="button" class="armory-card" data-armory-target="guard" data-armory-value="shield">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.4 8.8-8 10-4.6-1.2-8-5-8-10V6l8-4z"/></svg>
+              <span>Bouclier</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="armory-group">
+          <span id="lblArmor" class="armory-label">Armure</span>
+          <div class="armory-cards">
+            <button type="button" class="armory-card" data-armory-target="armor" data-armory-value="tunic">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 3l4 3 4-3 5 4-2 5h-2v9H7v-9H5L3 7l5-4z"/></svg>
+              <span>Tunique</span>
+            </button>
+            <button type="button" class="armory-card" data-armory-target="armor" data-armory-value="plate">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 3h12l3 6-3 2v10H6V11L3 9l3-6z"/><path d="M12 3v18"/></svg>
+              <span>Cuirasse</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="armory-group">
+          <span id="lblForm" class="armory-label">Morphologie</span>
+          <div class="armory-cards">
+            <button type="button" class="armory-card" data-armory-target="form" data-armory-value="light">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><path d="M12 8v8M9 11l3-1 3 1M10 21l2-5 2 5"/></svg>
+              <span>Élancée</span>
+            </button>
+            <button type="button" class="armory-card" data-armory-target="form" data-armory-value="broad">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><path d="M7 10h10l-1 7H8l-1-7zM9 21v-4M15 21v-4"/></svg>
+              <span>Robuste</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="armory-group">
+          <span id="lblSkin" class="armory-label">Apparence</span>
+          <div class="armory-cards">
+            <button type="button" class="armory-card" data-armory-target="skin" data-armory-value="standard">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="7"/></svg>
+              <span>Standard</span>
+            </button>
+            <button type="button" class="armory-card" data-armory-target="skin" data-armory-value="obsidian">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 2l7 10-7 10-7-10 7-10z"/></svg>
+              <span>Obsidienne</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="armory-group armory-wide">
+          <span id="lblVariant" class="armory-label">Arène</span>
+          <div class="armory-cards armory-cards-4">
+            <button type="button" class="armory-card" data-armory-target="arenaVariant" data-armory-value="standard"><span>Colisée</span></button>
+            <button type="button" class="armory-card" data-armory-target="arenaVariant" data-armory-value="bridge"><span>Pont</span></button>
+            <button type="button" class="armory-card" data-armory-target="arenaVariant" data-armory-value="pillars"><span>Piliers</span></button>
+            <button type="button" class="armory-card" data-armory-target="arenaVariant" data-armory-value="embers"><span>Braises</span></button>
+          </div>
+        </div>
+
+        <div class="armory-group armory-wide">
+          <span id="lblTrophy" class="armory-label">Insigne</span>
+          <div class="armory-cards armory-cards-4">
+            <button type="button" class="armory-card" data-armory-target="trophySkin" data-armory-value="none"><span>Aucun</span></button>
+            <button type="button" class="armory-card" data-armory-target="trophySkin" data-armory-value="gold"><span class="gem-gold">◆ Or</span></button>
+            <button type="button" class="armory-card" data-armory-target="trophySkin" data-armory-value="silver"><span class="gem-silver">◆ Argent</span></button>
+            <button type="button" class="armory-card" data-armory-target="trophySkin" data-armory-value="jade"><span class="gem-jade">◆ Jade</span></button>
+          </div>
+        </div>
+
+        <p id="inventoryStats" class="modal-status armory-wide"></p>
+
+        <details class="inner-section armory-wide">
+          <summary id="secSkins">Apparences PNG personnalisées (4v4)</summary>
+          <p class="modal-status">PNG transparent : 192×192, 768×768 ou 1536×768 · max 700 Kio · stocké localement (IndexedDB).</p>
+          <div class="modal-actions-row">
+            <label class="field">Slot
               <select id="skinPlayer">
-                <option>J1</option>
-                <option>J2</option>
-                <option>J3</option>
-                <option>J4</option>
+                <option>J1</option><option>J2</option><option>J3</option><option>J4</option>
               </select>
             </label>
-            <label class="field">Importer un PNG
+            <label class="field">PNG
               <input id="skinFile" type="file" accept="image/png,.png">
             </label>
-            <button id="skinTemplate" type="button">Modèle 16 cases</button>
-            <button id="skinTemplate32" type="button">Modèle 32 cases</button>
-            <button id="skinClear" type="button">Rétablir</button>
+            <button id="skinTemplate" type="button" class="iron-btn">Modèle 16</button>
+            <button id="skinTemplate32" type="button" class="iron-btn">Modèle 32</button>
+            <button id="skinClear" type="button" class="iron-btn">Rétablir</button>
           </div>
-          <p id="skinStatus" class="status-note" role="status"></p>
+          <p id="skinStatus" class="modal-status" role="status"></p>
         </details>
 
-        <details class="drawer-section" id="vkp1Section">
-          <summary id="secReplay">Journal & Replay VKP1 4v4</summary>
-          <p id="duelLog" class="status-note" style="white-space:pre-line">Aucun événement.</p>
-          <div class="drawer-row">
-            <button id="openReplay" type="button">Voir le replay</button>
-            <button id="pactHighlight" type="button">Moment fort</button>
-            <button id="squadReplay" type="button">Revoir 8 s</button>
-            <button id="squadExport" type="button">Export vertical</button>
-            <button id="exportActions" type="button">Exporter actions</button>
-          </div>
-          <div class="drawer-row">
-            <button id="exportVkp1" type="button">Compresser VKP1 4v4</button>
-            <button id="importVkp1" type="button">Décoder VKP1</button>
-            <button id="copyReplayUrl" type="button">Copier lien ?replay=</button>
-          </div>
-          <textarea id="vkp1Data" rows="3" placeholder="Code replay VKP1 4v4 (base64url) ou 1v1 legacy" aria-label="Replay VKP1"></textarea>
-          <p id="vkp1Status" class="status-note" aria-live="polite">VKP1 4v4 prêt (compression SE(3) locale).</p>
-        </details>
+        <!-- Visually hidden <select> bindings synced 2-way with visual cards above -->
+        <div class="sr-only" aria-hidden="true">
+          <select id="weapon" tabindex="-1"><option value="sword">Épée</option><option value="bow">Arc</option></select>
+          <select id="spell" tabindex="-1"><option value="ember">Orbe de braise</option><option value="arcane">Éclat arcanique</option></select>
+          <select id="guard" tabindex="-1"><option value="weapon">Arme</option><option value="shield">Bouclier</option></select>
+          <select id="armor" tabindex="-1"><option value="tunic">Tunique</option><option value="plate">Cuirasse</option></select>
+          <select id="form" tabindex="-1"><option value="light">Élancée</option><option value="broad">Robuste</option></select>
+          <select id="skin" tabindex="-1"><option value="standard">Standard</option><option value="obsidian">Veilleur d’Obsidienne</option></select>
+          <select id="arenaVariant" tabindex="-1"><option value="standard">Colisée</option><option value="bridge">Pont étroit</option><option value="pillars">Crypte à piliers</option><option value="embers">Colisée des braises</option></select>
+          <select id="trophySkin" tabindex="-1"><option value="none">Aucun</option><option value="gold">Sceau doré</option><option value="silver">Éclat argenté</option><option value="jade">Rocaille de jade</option></select>
+        </div>
+      </div>
+    </div>
+  </div>
 
-        <details class="drawer-section">
-          <summary id="secDisplay">Entraînement, affichage & accessibilité</summary>
-          <div class="drawer-row">
+  <!-- MODAL 4: OPTIONS, REPLAYS, TOURNOI & ATELIER -->
+  <div id="modalOptions" class="game-modal" role="dialog" aria-modal="true" aria-labelledby="advancedSummary" hidden>
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-frame modal-wide">
+      <div class="modal-head">
+        <h2 id="advancedSummary">Options & Atelier</h2>
+        <div class="modal-head-right">
+          <span id="vaultStat" class="pill pill-vault-ok">Coffre vérifié</span>
+          <button type="button" class="modal-close" data-close-modal aria-label="Fermer">×</button>
+        </div>
+      </div>
+      <div class="opt-tabs" role="tablist">
+        <button type="button" class="opt-tab is-active" data-opt-tab="display" role="tab" aria-selected="true">Affichage</button>
+        <button type="button" class="opt-tab" data-opt-tab="replay" role="tab" aria-selected="false">Replays</button>
+        <button type="button" class="opt-tab" data-opt-tab="tournament" role="tab" aria-selected="false">Tournoi</button>
+        <button type="button" class="opt-tab" data-opt-tab="lab" role="tab" aria-selected="false">Labo & IA</button>
+      </div>
+      <div class="modal-body">
+        <!-- Tab: Display & Accessibility -->
+        <div class="opt-panel is-active" data-opt-panel="display">
+          <div class="modal-grid-3">
             <label class="field">Exercice
-              <select id="drill">
-                <option value="">Duel complet</option>
-                <option value="cone">Répéter la taille</option>
-                <option value="burst">Répéter l’onde</option>
-                <option value="charge">Répéter la charge</option>
-              </select>
+              <select id="drill"><option value="">Duel complet</option><option value="cone">Taille</option><option value="burst">Onde</option><option value="charge">Charge</option></select>
             </label>
             <label class="field">Champion
-              <select id="difficulty">
-                <option value="normal">Standard</option>
-                <option value="training">Entraînement</option>
-                <option value="expert">Expert</option>
-              </select>
+              <select id="difficulty"><option value="normal">Standard</option><option value="training">Entraînement</option><option value="expert">Expert</option></select>
             </label>
             <label class="field">Vitesse
-              <select id="practiceSpeed">
-                <option value="1">Normale</option>
-                <option value=".5">50 %</option>
-                <option value=".75">75 %</option>
-              </select>
+              <select id="practiceSpeed"><option value="1">100 %</option><option value=".5">50 %</option><option value=".75">75 %</option></select>
             </label>
             <label class="field">Décor
-              <select id="scenery">
-                <option value="photo">Basalte photo</option>
-                <option value="classic">Colisée classique</option>
-              </select>
+              <select id="scenery"><option value="photo">Basalte photo</option><option value="classic">Colisée classique</option></select>
             </label>
-            <label class="field">Relief basalte
-              <select id="relief">
-                <option value="on">Activé</option>
-                <option value="off">Désactivé</option>
-              </select>
+            <label class="field">Relief
+              <select id="relief"><option value="on">Activé</option><option value="off">Désactivé</option></select>
             </label>
             <label class="field">Profondeur 4v4
-              <select id="squadDepth">
-                <option value="on">Activée</option>
-                <option value="off">Désactivée</option>
-              </select>
+              <select id="squadDepth"><option value="on">Activée</option><option value="off">Désactivée</option></select>
             </label>
             <label class="field">Effets optiques
-              <select id="optics">
-                <option value="on">Activés</option>
-                <option value="off">Désactivés</option>
-              </select>
+              <select id="optics"><option value="on">Activés</option><option value="off">Désactivés</option></select>
             </label>
             <label class="field">Caméra 2,5D
-              <select id="cameraMode">
-                <option value="classic">Classique</option>
-                <option value="low">Basse</option>
-                <option value="high">Haute</option>
-              </select>
+              <select id="cameraMode"><option value="classic">Classique</option><option value="low">Basse</option><option value="high">Haute</option></select>
             </label>
-            <label class="field">Position du stick
-              <select id="stickMode">
-                <option value="fixed">Fixe</option>
-                <option value="floating">Flottant</option>
-              </select>
+            <label class="field">Stick tactile
+              <select id="stickMode"><option value="fixed">Fixe</option><option value="floating">Flottant</option></select>
             </label>
             <label class="field">Sensibilité
-              <select id="stickSensitivity">
-                <option value=".35">Standard</option>
-                <option value=".29">Réactif</option>
-                <option value=".43">Précis</option>
-              </select>
+              <select id="stickSensitivity"><option value=".35">Standard</option><option value=".29">Réactif</option><option value=".43">Précis</option></select>
             </label>
           </div>
-          <div class="drawer-row">
-            <label class="check-pill"><input id="frameStats" type="checkbox"> FPS</label>
-            <label class="check-pill"><input id="ghostOn" type="checkbox"> Trajectoire</label>
-            <label class="check-pill"><input id="contrastOn" type="checkbox"> Contraste élevé</label>
-            <label class="check-pill"><input id="minimalOn" type="checkbox"> HUD minimal</label>
-            <label class="check-pill"><input id="bowRangeOn" type="checkbox"> Portée arc</label>
-            <label class="check-pill"><input id="calmEffects" type="checkbox"> Effets calmes</label>
+          <div class="checks-grid">
+            <label class="check-iron"><input id="frameStats" type="checkbox"> FPS</label>
+            <label class="check-iron"><input id="ghostOn" type="checkbox"> Trajectoire</label>
+            <label class="check-iron"><input id="contrastOn" type="checkbox"> Contraste élevé</label>
+            <label class="check-iron"><input id="minimalOn" type="checkbox"> HUD minimal</label>
+            <label class="check-iron"><input id="bowRangeOn" type="checkbox"> Portée arc</label>
+            <label class="check-iron"><input id="calmEffects" type="checkbox"> Effets calmes</label>
           </div>
-          <p id="performanceLabel" class="status-note" hidden></p>
-        </details>
+          <p id="performanceLabel" class="modal-status" hidden></p>
+          <p class="modal-status">Clavier : ZQSD / Flèches bouger · Espace frapper · E parer · F sort · Maj esquive · T cible · C couvrir · G entrer · Échap fermer.</p>
+        </div>
 
-        <details class="drawer-section" id="torchLab">
-          <summary id="secTorch">Atelier · torche 3D</summary>
-          <div class="torch-grid">
-            <div>
-              <p class="status-note">Torche 2D du Colisée</p>
-              <canvas id="torchSprite" width="260" height="210" aria-label="Torche 2D"></canvas>
+        <!-- Tab: Replays VKP1 -->
+        <div class="opt-panel" data-opt-panel="replay" hidden>
+          <div id="vkp1Section">
+            <p id="duelLog" class="modal-status" style="white-space:pre-line">Aucun événement.</p>
+            <div class="modal-actions-row">
+              <button id="openReplay" type="button" class="iron-btn">Voir le replay</button>
+              <button id="pactHighlight" type="button" class="iron-btn">Moment fort</button>
+              <button id="squadReplay" type="button" class="iron-btn">Revoir 8 s</button>
+              <button id="squadExport" type="button" class="iron-btn">Export vertical</button>
+              <button id="exportActions" type="button" class="iron-btn">Actions JSON</button>
             </div>
-            <div>
-              <p class="status-note">Maillage low-poly</p>
+            <div class="modal-actions-row">
+              <button id="exportVkp1" type="button" class="iron-btn iron-btn-primary">Compresser VKP1 4v4</button>
+              <button id="importVkp1" type="button" class="iron-btn">Décoder VKP1</button>
+              <button id="copyReplayUrl" type="button" class="iron-btn">Copier lien ?replay=</button>
+            </div>
+            <textarea id="vkp1Data" rows="3" placeholder="Code replay VKP1 4v4 (base64url) ou 1v1" aria-label="Replay VKP1"></textarea>
+            <p id="vkp1Status" class="modal-status" aria-live="polite">VKP1 4v4 prêt.</p>
+          </div>
+        </div>
+
+        <!-- Tab: Tournament -->
+        <div class="opt-panel" data-opt-panel="tournament" hidden>
+          <form id="tournamentForm" class="modal-actions-row">
+            <label class="field" style="flex:1">Participant
+              <input id="entrantName" type="text" maxlength="28" required placeholder="Nom ou pseudo">
+            </label>
+            <label class="field">Pilote
+              <select id="entrantPilot"><option value="human">Humain</option><option value="agent">Agent</option></select>
+            </label>
+            <button id="tournamentRegister" type="submit" class="iron-btn iron-btn-primary">S’inscrire</button>
+          </form>
+          <p id="tournamentStatus" class="modal-status" role="status">Tournoi local à quatre places.</p>
+          <ol id="tournamentMatches" class="tourney-list"></ol>
+          <div class="modal-actions-row">
+            <button id="tournamentFight" type="button" class="iron-btn iron-btn-primary" disabled>Jouer la demi-finale</button>
+            <button id="tournamentCancel" type="button" class="iron-btn" disabled>Retirer</button>
+          </div>
+        </div>
+
+        <!-- Tab: Lab / AI / Torch 3D -->
+        <div class="opt-panel" data-opt-panel="lab" hidden>
+          <details id="advancedDrawer" open class="inner-section">
+            <summary id="secPilot">Pilote IA & File locale</summary>
+            <div class="modal-grid-3">
+              <label class="field">Zone
+                <select id="arenaMode"><option value="hub">Colisée</option><option value="crypt">Crypte</option><option value="duel" selected>Duel IA</option></select>
+              </label>
+              <label class="field">Pilote
+                <select id="controlMode"><option value="human">Humain</option><option value="agent">Agent</option></select>
+              </label>
+              <label class="field">Décisions IA
+                <select id="agentRate"><option value="30">30 Hz</option><option value="15" selected>15 Hz</option><option value="10">10 Hz</option><option value="60">60 Hz</option></select>
+              </label>
+              <label class="field">Assistance
+                <select id="assistMode"><option value="off">Manuel</option><option value="move">Déplacement IA</option><option value="guard">Défense IA</option></select>
+              </label>
+              <label class="field">Style PvE
+                <select id="pveStyle"><option value="balanced">Équilibré</option><option value="warden" disabled>Veilleur · 1 sceau</option><option value="vanguard" disabled>Avant-garde · 1 pacte</option></select>
+              </label>
+              <label class="field">Format local
+                <select id="queueFormat"><option value="solo">1v1</option><option value="duo">2v2</option><option value="squad" selected>4v4</option></select>
+              </label>
+              <label class="field">Inscription
+                <select id="queuePilot"><option value="human">Je joue</option><option value="agent">Mon agent</option></select>
+              </label>
+            </div>
+            <div class="modal-actions-row">
+              <label class="check-iron" id="squadOptions"><input type="checkbox" id="squadPractice" checked> IA remplace les manettes</label>
+              <button id="queueJoin" type="button" class="iron-btn">File locale</button>
+              <button id="queueLeave" type="button" class="iron-btn" disabled>Quitter</button>
+            </div>
+            <p id="queueStatus" class="modal-status" role="status">Adversaires locaux contrôlés par l’IA.</p>
+            <p id="agentStatus" class="modal-status" role="status"></p>
+            <p id="matchRecap" class="modal-status" aria-live="polite"></p>
+          </details>
+
+          <details id="torchLab" open class="inner-section">
+            <summary id="secTorch">Atelier · Torche 3D</summary>
+            <div class="torch-grid">
+              <canvas id="torchSprite" width="260" height="210" aria-label="Torche 2D"></canvas>
               <canvas id="torchPreview" width="260" height="210" aria-label="Torche 3D"></canvas>
             </div>
-          </div>
-          <div class="drawer-row">
-            <label class="field" style="flex:1">Rotation <input id="torchAngle" type="range" min="0" max="360" value="35"></label>
-            <label class="field" style="flex:1">Température <input id="torchHeat" type="range" min="0" max="100" value="25"></label>
-          </div>
-        </details>
-      </details>
-
-      <p class="status-note">ZQSD / Flèches : bouger · Espace : attaquer · F : sort · E : parer · Maj : esquiver · T : cible · C : couverture · G : entrer</p>
-    </main>
-
-    <!-- VIEW 2: ACTIVE MATCH (100dvh, zero scroll!) -->
-    <section id="viewMatch" class="view-match" aria-label="Arène en cours">
-      <div class="match-hud-top">
-        <div class="hud-group">
-          <button id="btnPauseLobby" type="button" class="hud-btn">← Lobby</button>
-          <button id="hudResetBtn" type="button" class="hud-btn">↺</button>
-        </div>
-        <div class="hud-score" aria-live="polite">
-          <span id="hudScoreA" class="score-a">A 4</span>
-          <span id="hudClock" class="score-clock">2:00</span>
-          <span id="hudScoreB" class="score-b">4 B</span>
-        </div>
-        <div class="hud-group">
-          <span id="hudPing" class="hud-ping" hidden>— ms</span>
-          <button id="hudMuteBtn" type="button" class="hud-btn" aria-label="Couper ou activer l’audio">🔊</button>
+            <div class="modal-grid-2">
+              <label class="field">Rotation <input id="torchAngle" type="range" min="0" max="360" value="35"></label>
+              <label class="field">Température <input id="torchHeat" type="range" min="0" max="100" value="25"></label>
+            </div>
+          </details>
         </div>
       </div>
-
-      <div id="tournamentCanvas" class="match-stage">
-        <div class="arena-frame">
-          <canvas id="gameCanvas" width="768" height="512" aria-label="Arène de combat"></canvas>
-        </div>
-
-        <div id="ftueBanner" class="ftue-banner" hidden>
-          <div class="ftue-steps">
-            <span id="ftueStep0" class="ftue-step active">1. Bouger</span>
-            <span id="ftueStep1" class="ftue-step">2. Parer</span>
-            <span id="ftueStep2" class="ftue-step">3. Esquiver</span>
-            <span id="ftueStep3" class="ftue-step">4. Frapper</span>
-          </div>
-          <button id="ftueSkip" type="button" class="ftue-skip">Passer</button>
-        </div>
-
-        <div id="contextBar" class="context-bar">
-          <button id="worldEnter" type="button" hidden>Entrer · G</button>
-          <button id="worldReturn" type="button" hidden>Colisée</button>
-          <button id="cryptNext" type="button" hidden></button>
-          <button id="cryptSecret" type="button" hidden>Passage dissimulé</button>
-          <button id="pactNext" type="button" hidden>Seconde épreuve</button>
-        </div>
-
-        <div id="matchSubbar" class="match-subbar" role="status"></div>
-
-        <div id="replayControls" class="replay-bar" hidden>
-          <input id="replayTime" type="range" min="0" max="0" step=".01" value="0" aria-label="Chronologie replay">
-          <span id="replayLabel" class="status-note"></span>
-          <div class="replay-bar-actions">
-            <button id="playReplay" type="button">Lire</button>
-            <button id="nextReplayEvent" type="button">Suivant</button>
-            <button id="closeReplay" type="button">Fermer</button>
-            <button id="squadReplayClose" type="button" hidden>Quitter 8s</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="thumb-deck">
-        <div class="thumb-main">
-          <div class="pad" id="pad" aria-label="Joystick tactile">
-            <div class="knob" id="knob"></div>
-          </div>
-          <div class="action-cluster">
-            <button id="attack" type="button" class="act-btn act-attack">Attaquer</button>
-            <button id="parry" type="button" class="act-btn act-parry">Parer</button>
-            <button id="cast" type="button" class="act-btn act-cast">Sort</button>
-            <button id="dash" type="button" class="act-btn act-dash">Esquiver</button>
-            <button id="lockTarget" type="button" class="act-btn" hidden>Cible</button>
-            <button id="squadCover" type="button" class="act-btn" hidden>Couvrir</button>
-          </div>
-        </div>
-        <div class="squad-chips" id="companionControls" hidden>
-          <select id="coverTarget" aria-label="Allié à protéger" style="min-height:44px">
-            <option value="self">Moi</option>
-          </select>
-          <button id="coverAlly" type="button">Couvrir</button>
-          <button id="focusAlly" type="button">Concentrer</button>
-          <button id="retreatAlly" type="button">Repli</button>
-          <span id="partnerOrderLabel" hidden>
-            <select id="partnerOrder" aria-label="Ordre allié" style="min-height:44px">
-              <option value="auto">Auto</option>
-              <option value="attack">Presser</option>
-              <option value="guard">Défendre</option>
-            </select>
-          </span>
-        </div>
-      </div>
-    </section>
-
-    <!-- VIEW 3: POST-MATCH RESULTS OVERLAY -->
-    <section id="viewResults" class="view-results" role="dialog" aria-modal="true" aria-labelledby="resultsTitle">
-      <div class="results-card">
-        <h2 id="resultsTitle">Victoire</h2>
-        <p id="resultsSubtitle" class="results-sub"></p>
-        <div class="results-stats">
-          <div class="stat-tile"><strong id="resTime">0:00</strong><span id="lblResTime">Durée</span></div>
-          <div class="stat-tile"><strong id="resDeflections">0</strong><span id="lblResDeflect">Déviations</span></div>
-          <div class="stat-tile"><strong id="resIntercepts">0</strong><span id="lblResIntercept">Interceptions</span></div>
-          <div class="stat-tile"><strong id="resGp">+0</strong><span id="lblResGp">GP gagnés</span></div>
-          <div class="stat-tile"><strong id="resMvp">J1</strong><span id="lblResMvp">MVP</span></div>
-        </div>
-        <div id="resultsBadges" class="results-badges"></div>
-        <div class="results-actions">
-          <button id="resPlayAgain" type="button" class="cta-main">Rejouer</button>
-          <button id="resOpenVkp1" type="button">Replay VKP1 4v4</button>
-          <button id="resCopyReplayLink" type="button">Copier lien ?replay=</button>
-          <button id="resExportActions" type="button">Exporter actions</button>
-          <button id="resLobby" type="button">← Lobby</button>
-        </div>
-      </div>
-    </section>
+    </div>
   </div>
+
+  <!-- VIEW 2: ACTIVE MATCH HUD (floating transparent overlays directly on the frameless arena) -->
+  <section id="viewMatch" class="view-match" aria-label="Arène en cours">
+    <div class="match-hud-top">
+      <div class="hud-group">
+        <button id="btnPauseLobby" type="button" class="hud-orb" aria-label="Pause / Retour au titre" title="Retour au titre">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+        </button>
+        <button id="hudResetBtn" type="button" class="hud-orb" aria-label="Recommencer" title="Recommencer">↺</button>
+        <button id="worldReturn" type="button" class="hud-orb" hidden aria-label="Retour au Colisée" title="Colisée">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>
+        </button>
+      </div>
+
+      <div class="hud-score-crest" aria-live="polite">
+        <span id="hudScoreA" class="score-a">A 4</span>
+        <span id="hudClock" class="score-clock">2:00</span>
+        <span id="hudScoreB" class="score-b">4 B</span>
+      </div>
+
+      <div class="hud-group">
+        <span id="hudPing" class="hud-ping" hidden>— ms</span>
+        <button id="hudMuteBtn" type="button" class="hud-orb" aria-label="Couper ou activer l’audio">🔊</button>
+      </div>
+    </div>
+
+    <div id="ftueBanner" class="ftue-banner" hidden>
+      <div class="ftue-steps">
+        <span id="ftueStep0" class="ftue-step active">1. Bouger</span>
+        <span id="ftueStep1" class="ftue-step">2. Parer</span>
+        <span id="ftueStep2" class="ftue-step">3. Esquiver</span>
+        <span id="ftueStep3" class="ftue-step">4. Frapper</span>
+      </div>
+      <button id="ftueSkip" type="button" class="ftue-skip">Passer</button>
+    </div>
+
+    <div id="contextBar" class="context-bar">
+      <button id="worldEnter" type="button" hidden>Entrer · G</button>
+      <button id="cryptNext" type="button" hidden></button>
+      <button id="cryptSecret" type="button" hidden>Passage dissimulé</button>
+      <button id="pactNext" type="button" hidden>Seconde épreuve</button>
+    </div>
+
+    <div id="matchSubbar" class="match-subbar" role="status"></div>
+
+    <div id="replayControls" class="replay-bar" hidden>
+      <input id="replayTime" type="range" min="0" max="0" step=".01" value="0" aria-label="Chronologie replay">
+      <span id="replayLabel" class="modal-status"></span>
+      <div class="replay-bar-actions">
+        <button id="playReplay" type="button" class="iron-btn">Lire</button>
+        <button id="nextReplayEvent" type="button" class="iron-btn">Suivant</button>
+        <button id="closeReplay" type="button" class="iron-btn">Fermer</button>
+        <button id="squadReplayClose" type="button" class="iron-btn" hidden>Quitter 8s</button>
+      </div>
+    </div>
+
+    <div class="thumb-deck">
+      <div class="thumb-main">
+        <div class="pad" id="pad" aria-label="Joystick tactile">
+          <div class="knob" id="knob"></div>
+        </div>
+        <div class="action-cluster">
+          <button id="attack" type="button" class="act-btn act-attack">
+            <svg class="act-ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4"/></svg>
+            <span class="act-label" data-btn-label>Attaquer</span>
+            <kbd class="act-key">ESP</kbd>
+          </button>
+          <button id="parry" type="button" class="act-btn act-parry">
+            <svg class="act-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.4 8.8-8 10-4.6-1.2-8-5-8-10V6l8-4z"/></svg>
+            <span class="act-label" data-btn-label>Parer</span>
+            <kbd class="act-key">E</kbd>
+          </button>
+          <button id="cast" type="button" class="act-btn act-cast">
+            <svg class="act-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2c2.5 4 6 6.2 6 11a6 6 0 1 1-12 0c0-3 2-5.5 3.5-7 0 2 1.2 3 2.5 3 0-2.5-.5-5 0-7z"/></svg>
+            <span class="act-label" data-btn-label>Sort</span>
+            <kbd class="act-key">F</kbd>
+          </button>
+          <button id="dash" type="button" class="act-btn act-dash">
+            <svg class="act-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12h13M13 6l6 6-6 6M4 7h6M4 17h6"/></svg>
+            <span class="act-label" data-btn-label>Esquiver</span>
+            <kbd class="act-key">MAJ</kbd>
+          </button>
+          <button id="lockTarget" type="button" class="act-btn" hidden>
+            <svg class="act-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+            <span class="act-label" data-btn-label>Cible</span>
+            <kbd class="act-key">T</kbd>
+          </button>
+          <button id="squadCover" type="button" class="act-btn" hidden>
+            <svg class="act-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16l-7-4-7 4V4z"/></svg>
+            <span class="act-label" data-btn-label>Couvrir</span>
+            <kbd class="act-key">C</kbd>
+          </button>
+        </div>
+      </div>
+
+      <div class="squad-chips" id="companionControls" hidden>
+        <select id="coverTarget" aria-label="Allié à protéger">
+          <option value="self">Moi</option>
+        </select>
+        <button id="coverAlly" type="button">Couvrir</button>
+        <button id="focusAlly" type="button">Concentrer</button>
+        <button id="retreatAlly" type="button">Repli</button>
+        <span id="partnerOrderLabel" hidden>
+          <select id="partnerOrder" aria-label="Ordre allié">
+            <option value="auto">Auto</option>
+            <option value="attack">Presser</option>
+            <option value="guard">Défendre</option>
+          </select>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 3: DRAMATIC POST-MATCH RESULTS BANNER -->
+  <section id="viewResults" class="view-results" role="dialog" aria-modal="true" aria-labelledby="resultsTitle">
+    <div class="results-card">
+      <div class="brass-divider divider-tight" aria-hidden="true"><span class="diamond"></span></div>
+      <h2 id="resultsTitle">Victoire</h2>
+      <p id="resultsSubtitle" class="results-sub"></p>
+      <div class="results-stats">
+        <div class="stat-tile"><strong id="resTime">0:00</strong><span id="lblResTime">Durée</span></div>
+        <div class="stat-tile"><strong id="resDeflections">0</strong><span id="lblResDeflect">Déviations</span></div>
+        <div class="stat-tile"><strong id="resIntercepts">0</strong><span id="lblResIntercept">Interceptions</span></div>
+        <div class="stat-tile"><strong id="resGp">+0</strong><span id="lblResGp">GP gagnés</span></div>
+        <div class="stat-tile"><strong id="resMvp">J1</strong><span id="lblResMvp">MVP</span></div>
+      </div>
+      <div id="resultsBadges" class="results-badges"></div>
+      <div class="results-actions">
+        <button id="resPlayAgain" type="button" class="iron-btn iron-btn-primary">Rejouer</button>
+        <button id="resLobby" type="button" class="iron-btn">← Titre</button>
+        <button id="resOpenVkp1" type="button" class="iron-btn">Replay VKP1</button>
+        <button id="resCopyReplayLink" type="button" class="iron-btn">Lien ?replay=</button>
+        <button id="resExportActions" type="button" class="iron-btn">JSON</button>
+      </div>
+    </div>
+  </section>
 
   <!-- Hidden legacy compatibility hooks so DOM queries remain clean -->
   <div hidden>

@@ -89,16 +89,83 @@ import { SUPPORTED_LANGS, t, detectLang } from './src/i18n/strings.mjs';
 
 const $ = (id) => document.getElementById(id);
 
-// --- Text diffing helper (zero innerHTML anywhere!) ---
+// --- Text diffing helper (icon-safe, zero innerHTML anywhere!) ---
 function updateText(id, value) {
   const el = $(id);
-  if (el && el.textContent !== value) el.textContent = value;
+  if (!el) return;
+  const target = el.querySelector?.('[data-btn-label]') || el;
+  if (target.textContent !== value) target.textContent = value;
+}
+
+// --- Modal & Options Tab Helpers ---
+function closeAllModals() {
+  for (const m of document.querySelectorAll('.game-modal')) {
+    m.hidden = true;
+  }
+}
+
+function isAnyModalOpen() {
+  for (const m of document.querySelectorAll('.game-modal')) {
+    if (!m.hidden) return true;
+  }
+  return false;
+}
+
+function openModal(id) {
+  const target = $(id);
+  if (!target) return;
+  closeAllModals();
+  const audioPop = $('audioPopover');
+  if (audioPop) {
+    audioPop.hidden = true;
+    $('audioMenuBtn')?.setAttribute('aria-expanded', 'false');
+  }
+  target.hidden = false;
+  if (id === 'modalArmory') syncArmoryCards();
+  if (id === 'modalOptions') drawTorchComparison();
+}
+
+function setOptionsTab(name) {
+  for (const btn of document.querySelectorAll('[data-opt-tab]')) {
+    const active = btn.dataset.optTab === name;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  }
+  for (const panelEl of document.querySelectorAll('[data-opt-panel]')) {
+    const active = panelEl.dataset.optPanel === name;
+    panelEl.classList.toggle('is-active', active);
+    panelEl.hidden = !active;
+  }
+  if (name === 'lab') drawTorchComparison();
+}
+
+function syncArmoryCards() {
+  for (const card of document.querySelectorAll('[data-armory-target][data-armory-value]')) {
+    const selId = card.dataset.armoryTarget;
+    const val = card.dataset.armoryValue;
+    const sel = $(selId);
+    if (!sel) continue;
+    const opt = Array.from(sel.options ?? []).find((o) => o.value === val);
+    const locked = Boolean(opt?.disabled);
+    card.disabled = locked;
+    card.classList.toggle('is-locked', locked);
+    card.classList.toggle('is-selected', sel.value === val);
+    card.setAttribute('aria-pressed', String(sel.value === val));
+  }
 }
 
 // --- View State Machine: lobby | match | results ---
 function setView(view) {
   if (document.body.dataset.view !== view) {
     document.body.dataset.view = view;
+  }
+  if (view === 'match' || view === 'results') {
+    closeAllModals();
+    const audioPop = $('audioPopover');
+    if (audioPop) {
+      audioPop.hidden = true;
+      $('audioMenuBtn')?.setAttribute('aria-expanded', 'false');
+    }
   }
 }
 
@@ -245,17 +312,21 @@ function applyLanguage(lang) {
   if (sel && sel.value !== currentLang) sel.value = currentLang;
 
   updateText('play4v4', tr('lobby.play4v4'));
-  updateText('play1v1', tr('lobby.play1v1'));
-  updateText('play2v2', tr('lobby.play2v2'));
+  updateText('play1v1', '1v1');
+  updateText('play2v2', '2v2');
   updateText('playCrypt', tr('lobby.playCrypt'));
   updateText('playPact', tr('lobby.playPact'));
   updateText('weeklyStart', tr('lobby.playWeekly'));
   updateText('ghostStart', tr('lobby.playGhost'));
   updateText('playOnline', tr('lobby.playOnline'));
   updateText('playHub', tr('lobby.exploreHub'));
-  updateText('openLabBtn', tr('lobby.lab'));
+  const labBtn = $('openLabBtn');
+  if (labBtn) {
+    labBtn.setAttribute('aria-label', tr('lobby.lab'));
+    labBtn.title = tr('lobby.lab');
+  }
   updateText('ftueBtn', tr('lobby.tutorial'));
-  updateText('heroTitle', tr('app.title'));
+  updateText('heroTitle', tr('app.title').replace(/^Ashen Veil\s*·\s*/i, ''));
   updateText('heroSub', tr('lobby.subtitleHint'));
 
   updateText('lblWeapon', tr('loadout.weapon'));
@@ -314,7 +385,9 @@ function renderProfileStrip() {
   const setBadge = (id, unlocked, text) => {
     const el = $(id);
     if (!el) return;
-    el.textContent = `◆ ${text}`;
+    el.textContent = '◆';
+    el.title = text;
+    el.setAttribute('aria-label', text);
     el.classList.toggle('pill-locked', !unlocked);
   };
   setBadge('badgeGold', profile.badges.gold, tr('badge.gold'));
@@ -1377,6 +1450,7 @@ function syncTrophyOptions() {
   }
   if (profile.trophy !== 'none' && !profile.badges[profile.trophy]) profile.trophy = 'none';
   sel.value = profile.trophy;
+  syncArmoryCards();
 }
 
 function feedback(event) {
@@ -2101,20 +2175,23 @@ function updateBonusControls(state, squad) {
 }
 
 // --- Main Render Loop ---
-function render(gameState = game, replaySquad = null) {
+function render(gameState = game, replaySquad = null, opts = {}) {
+  const attract = Boolean(opts?.attract);
   const g = gameState;
   ctx.setTransform(dprCap, 0, 0, dprCap, 0, 0);
-  ctx.fillStyle = '#1c1720';
+  ctx.fillStyle = '#0b090f';
   ctx.fillRect(0, 0, 768, 512);
   ctx.save();
-  setDuelProjection(ctx, cameraMode);
+  setDuelProjection(ctx, attract ? 'classic' : cameraMode);
 
   const duel = g.mode === 'duel';
   const quiet = motionQuery?.matches || $('calmEffects').checked;
   const ambientTime = quiet ? 0 : g.clock;
   const squad = replaySquad ?? (arenaMatch?.main === g ? arenaMatch.squad : null);
-  $('lockTarget').hidden = $('squadCover').hidden = !squad;
-  $('parryDrill').hidden = Boolean(squad || g.hub || playback);
+  if (!attract) {
+    $('lockTarget').hidden = $('squadCover').hidden = !squad;
+    $('parryDrill').hidden = Boolean(squad || g.hub || playback);
+  }
 
   const depth = Boolean(squad && $('squadDepth').value !== 'off');
   const photo = duel && $('scenery').value === 'photo' && photoArena.naturalWidth;
@@ -2130,15 +2207,17 @@ function render(gameState = game, replaySquad = null) {
   if (optics || depth) paintOptics(ctx, parallax, ambientTime);
   if (duel) paintArenaGrade(ctx);
   if (squad) paintBonusTerrain(squad);
-  if (g.cryptStage === 1 && g.cryptWon) paintSecretSigil();
-  if (!replaySquad) updateBonusControls(g, squad);
+  if (!attract) {
+    if (g.cryptStage === 1 && g.cryptWon) paintSecretSigil();
+    if (!replaySquad) updateBonusControls(g, squad);
 
-  $('cryptNext').hidden = !g.cryptWon || Boolean(playback);
-  $('pactNext').hidden = !(g.pactStage === 0 && g.boss.hp === 0 && !playback);
-  if (g.cryptWon) {
-    updateText('cryptNext', !g.secretCrypt && g.cryptStage < cryptEncounters.length - 1 ? 'Suivant · +30 PV' : 'Colisée');
+    $('cryptNext').hidden = !g.cryptWon || Boolean(playback);
+    $('pactNext').hidden = !(g.pactStage === 0 && g.boss.hp === 0 && !playback);
+    if (g.cryptWon) {
+      updateText('cryptNext', !g.secretCrypt && g.cryptStage < cryptEncounters.length - 1 ? 'Suivant · +30 PV' : 'Colisée');
+    }
+    $('worldReturn').hidden = Boolean(g.hub);
   }
-  $('worldReturn').hidden = Boolean(g.hub);
 
   if (g.hub) {
     drawWorldHub(g, ambientTime);
@@ -2301,6 +2380,7 @@ function render(gameState = game, replaySquad = null) {
   ctx.restore();
 
   if (squad) {
+    if (attract) return;
     const viewSquad = { ...squad, fighters: renderFighters };
     drawSquadMarkers(viewSquad);
     const alive = [0, 1].map((tm) => renderFighters.filter((u) => u.team === tm && u.hp > 0).length);
@@ -2941,8 +3021,14 @@ function recordTournamentResult(g) {
 // --- Input: Keyboard, Pointer, Touch Pad ---
 const pressed = (...codes) => Number(codes.some((c) => keys.has(c)));
 function handleKey(event, down) {
-  if (down && (playback || squadReplayState || event.target.matches?.('select,input,textarea'))) return;
   const code = event.code;
+  if (code === 'Escape' && down && !event.repeat && isAnyModalOpen()) {
+    event.preventDefault();
+    closeAllModals();
+    return;
+  }
+  if (document.body.dataset.view !== 'match' || isAnyModalOpen()) return;
+  if (down && (playback || squadReplayState || event.target.matches?.('select,input,textarea'))) return;
   if ((code === 'KeyT' || code === 'Escape') && arenaMatch?.squad && down && !event.repeat) {
     event.preventDefault();
     targetCommand = code === 'KeyT' ? { lock: true } : { unlock: true };
@@ -3012,6 +3098,7 @@ pad.onpointerdown = (ev) => {
   startStick(ev, pad, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
 };
 canvas.onpointerdown = (ev) => {
+  if (document.body.dataset.view !== 'match' || isAnyModalOpen()) return;
   if (playback || squadReplayState || $('controlMode').value === 'agent') return;
   audio.unlock();
   const rect = canvas.getBoundingClientRect();
@@ -3068,12 +3155,31 @@ $('audioMenuBtn').onclick = () => {
   pop.hidden = !next;
   $('audioMenuBtn').setAttribute('aria-expanded', String(next));
 };
-$('openLabBtn').onclick = () => {
-  const drawer = $('advancedDrawer');
-  drawer.open = true;
-  drawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  drawTorchComparison();
-};
+$('openLabBtn').onclick = () => openModal('modalOptions');
+$('openOptionsMenu')?.addEventListener('click', () => openModal('modalOptions'));
+$('openOnlineModal')?.addEventListener('click', () => {
+  openModal('modalOnline');
+  net.probeHealth(false).catch(() => {});
+});
+$('openModesModal')?.addEventListener('click', () => openModal('modalModes'));
+$('openArmoryModal')?.addEventListener('click', () => openModal('modalArmory'));
+
+for (const el of document.querySelectorAll('[data-close-modal]')) {
+  el.addEventListener('click', closeAllModals);
+}
+for (const btn of document.querySelectorAll('[data-opt-tab]')) {
+  btn.addEventListener('click', () => setOptionsTab(btn.dataset.optTab));
+}
+for (const card of document.querySelectorAll('[data-armory-target][data-armory-value]')) {
+  card.addEventListener('click', () => {
+    const sel = $(card.dataset.armoryTarget);
+    if (!sel || card.disabled) return;
+    sel.value = card.dataset.armoryValue;
+    sel.dispatchEvent(new Event('change'));
+    syncArmoryCards();
+  });
+}
+
 $('ftueBtn').onclick = startFtueTutorial;
 $('ftueSkip').onclick = skipFtue;
 
@@ -3333,6 +3439,20 @@ window.addEventListener('blur', () => {
 });
 window.addEventListener('pagehide', () => audio.suspend());
 
+// --- Live Silent Attract Mode for Title Screen ---
+const ATTRACT_VARIANTS = ['standard', 'embers', 'pillars'];
+let attractSeed = 77;
+let attractGame = makeGame('duel');
+let attractSquad = createSquadMatch({
+  mode: '4v4',
+  variant: 'standard',
+  seed: attractSeed,
+  practice: true,
+  randomizePositions: true,
+});
+let attractElapsed = 0;
+let attractResetTimer = 0;
+
 // --- Main 60 Hz Fixed-Step Simulation & Render Loop ---
 let last = performance.now();
 let elapsed = 0;
@@ -3347,6 +3467,33 @@ function frame(now) {
   last = now;
 
   if (document.body.dataset.view === 'lobby') {
+    const quiet = Boolean(motionQuery?.matches || $('calmEffects').checked);
+    if (!quiet) {
+      attractElapsed += delta;
+      attractGame.clock += delta;
+      while (attractElapsed >= TICK_DT) {
+        if (attractSquad.result === null) {
+          stepSquad(attractSquad, {}, [], 'arcane', TICK_DT, {});
+        } else {
+          attractResetTimer += TICK_DT;
+          if (attractResetTimer >= 1.8) {
+            attractResetTimer = 0;
+            attractSeed += 1;
+            const nextVar = ATTRACT_VARIANTS[attractSeed % ATTRACT_VARIANTS.length];
+            attractSquad = createSquadMatch({
+              mode: '4v4',
+              variant: nextVar,
+              seed: attractSeed,
+              practice: true,
+              randomizePositions: true,
+            });
+          }
+        }
+        attractElapsed -= TICK_DT;
+      }
+    }
+    attractGame.hero = attractSquad.fighters[0] ?? attractGame.hero;
+    render(attractGame, attractSquad, { attract: true });
     requestAnimationFrame(frame);
     return;
   }
@@ -3578,6 +3725,7 @@ window.__ASHEN_REPLAY_API__ = {
 // --- Bootstrap ---
 syncPveStyles();
 syncTrophyOptions();
+syncArmoryCards();
 applyLanguage(currentLang);
 hydrateSkinsFromStore();
 drawTorchComparison();
