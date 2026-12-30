@@ -810,13 +810,16 @@ void main() {
   // Guard against any out-of-frustum edge fade by blending gracefully into analytical env
   vec3 R = reflect(-V, N);
   vec3 envFallback = evalHangarEnv(R, roughness, uSkyZenith, uSkyHorizon, uGroundCol, uKeyCol, uLightDir);
-  float uvValid = smoothstep(0.0, 0.05, min(min(reflUv.x, 1.0 - reflUv.x), min(reflUv.y, 1.0 - reflUv.y)));
+  float uvValid = smoothstep(0.0, 0.14, min(min(reflUv.x, 1.0 - reflUv.x), min(reflUv.y, 1.0 - reflUv.y)));
   reflCol = mix(envFallback, reflCol, uvValid);
+
+  // Smooth perimeter attenuation eliminates bright cloud-reflection patches at floor corners
+  float floorRadFade = 1.0 - smoothstep(10.5, 17.5, length(vPosW.xz));
 
   // Schlick Fresnel energy conservation (wet mirror puddles pop darkly against matte concrete)
   vec3 F0 = mix(mix(vec3(0.026), vec3(0.064), puddle), albedo, metal);
   vec3 fres = F_SchlickRough(NdotV, F0, roughness * 0.78);
-  float reflBoost = mix(0.32, 1.38, puddle);
+  float reflBoost = mix(0.32, 1.38 * mix(0.35, 1.0, floorRadFade), puddle);
   vec3 kD = (1.0 - fres) * (1.0 - metal);
 
   vec3 irr = evalHangarEnv(N, 0.92, uSkyZenith, uSkyHorizon, uGroundCol, uKeyCol * 0.42, uLightDir);
@@ -826,7 +829,7 @@ void main() {
   vec3 toCore = safeNorm(uCorePos - vPosW);
   float coreStreak = pow(max(dot(R, toCore), 0.0), mix(16.0, 96.0, puddle));
   vec3 coreGlint = uCoreCol * coreStreak * (0.28 + 0.52 * uCoreSurge) * mix(0.22, 1.0, puddle);
-  float bayRefl = pow(max(dot(R, safeNorm(vec3(0.0, 0.16, -0.98))), 0.0), 12.0) * puddle;
+  float bayRefl = pow(max(dot(R, safeNorm(vec3(0.0, 0.16, -0.98))), 0.0), 12.0) * puddle * floorRadFade;
   vec3 bayStreak = vec3(0.14, 0.48, 0.86) * bayRefl * 0.36;
 
   vec3 color = ambient + Lo + fres * reflCol * reflBoost * mix(0.75, 1.0, cShadow) + coreGlint + bayStreak;
@@ -1102,8 +1105,8 @@ void main() {
     vec3 rainUp = normalize(vec3(0.06, 1.0, 0.03));
     offset = right * c.x * (sz * 0.14) + rainUp * c.y * (sz * 3.8);
   } else if (uMode == 0) {
-    // Welding spark slightly elongated vertically for energetic motion feel
-    offset = right * c.x * sz + up * c.y * (sz * 1.45);
+    // Elongated incandescent welding / surge spark streak
+    offset = right * c.x * (sz * 0.42) + up * c.y * (sz * 2.55);
   } else {
     offset = right * c.x * sz + up * c.y * sz;
   }
@@ -1125,10 +1128,11 @@ void main() {
   vec2 p = vQuadUv * 2.0 - 1.0;
   float r = length(p);
   if (uMode == 0) {
-    // Incandescent spark core + tight bloom halo
-    if (r > 1.0) discard;
-    float core = exp(-r * r * 9.5);
-    float halo = exp(-r * r * 2.8) * 0.55;
+    // Incandescent elliptical spark streak + tight bloom halo
+    float d2 = p.x * p.x * 1.8 + p.y * p.y * 0.9;
+    if (d2 > 1.0) discard;
+    float core = exp(-d2 * 10.5);
+    float halo = exp(-d2 * 3.0) * 0.48;
     fragColor = vec4(vColor.rgb * (core * 3.6 + halo), (core + halo) * vColor.a);
   } else if (uMode == 1) {
     // Soft cryo-steam puff

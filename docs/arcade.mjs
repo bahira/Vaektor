@@ -41,11 +41,12 @@ const WINGS = Object.freeze([
   }),
 ]);
 
-// 8/8 verified local PNG thumbnails (0 external URLs, 0 broken 404 paths).
+// 9/9 verified local PNG thumbnails (0 external URLs, 0 broken 404 paths).
 const MEDIA_MAP = Object.freeze({
   'ashen-veil': { type: 'img', src: 'assets/demo-ashen-veil.png', alt: 'Ashen Veil — Arène 4v4 & Colisée tactique', fallback: 'ashen' },
   'neon-coven': { type: 'img', src: 'assets/demo-neon-coven.png', alt: 'Neon Coven — Deckbuilder occulte & gestion de main', fallback: 'neon' },
   'amber-vigil': { type: 'img', src: 'assets/demo-amber-vigil.png', alt: 'Amber Vigil — Taverne narrative & tactique multilingue', fallback: 'amber' },
+  'helios-showcase': { type: 'img', src: 'assets/demo-helios-showcase.png', alt: 'HELIOS-IX — Fonderie orbitale photoréaliste Raw WebGL2 et essaim XL SIMD128' },
   'vaektor-engine-lab': { type: 'img', src: 'assets/demo-engine-lab.png', alt: 'Laboratoire moteur natif 10 sous-systèmes WebGL2' },
   'raw-webgl2-arena': { type: 'img', src: 'assets/demo-raw-arena.png', alt: 'Arène Raw WebGL2 16K Hyper-Swarm PBR HDR' },
   'orbital-docking': { type: 'img', src: 'assets/demo-orbital.png', alt: 'Docking orbital LEO et inverse jacobienne 6×6' },
@@ -57,6 +58,7 @@ const GDD_MAP = Object.freeze({
   'neon-coven': 'gdd/02-neon-coven.md',
   'ashen-veil': 'gdd/03-ashen-veil.md',
   'amber-vigil': 'gdd/04-amber-vigil.md',
+  'helios-showcase': 'gdd/13-helios-showcase.md',
   'raw-webgl2-arena': 'gdd/08-raw-webgl2-arena.md',
   'orbital-docking': 'gdd/09-orbital-docking.md',
   'biomech-ik-s2': 'gdd/10-biomech-ik-s2.md',

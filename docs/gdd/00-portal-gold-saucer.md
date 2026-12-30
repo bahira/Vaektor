@@ -1,6 +1,6 @@
 # GDD 00 — Portail Gold Saucer (`VÆKTOR Arcade Hub`)
 
-> **Rôle** : Hub central fédérant les 8 attractions originales du dépôt public `docs/` · **URL** : [`arcade.html`](../arcade.html) · **Pont technique** : [`docs/index.html`](../index.html)
+> **Rôle** : Hub central fédérant les 9 attractions originales du dépôt public `docs/` · **URL** : [`arcade.html`](../arcade.html) · **Pont technique** : [`docs/index.html`](../index.html)
 
 ---
 
@@ -9,14 +9,14 @@
 | Attribut | Valeur vérifiée dans le dépôt |
 | :--- | :--- |
 | **Titre** | `VÆKTOR Arcade / Gold Saucer Hub` |
-| **Statut actuel** | Playable & vérifié (`8/8` hooks live, `8/8` vignettes PNG, `16/16` miroirs `engine/` == `docs/engine/`, `npm test` `88 pass / 0 fail`) |
+| **Statut actuel** | Playable & vérifié (`9/9` hooks live, `9/9` vignettes PNG, `17/17` miroirs `engine/` == `docs/engine/`, `npm test` `103 pass / 0 fail`) |
 | **Stack technique** | HTML5 + CSS3 natif + ESM zéro dépendance (`docs/arcade.html` `10 861 B`, `docs/arcade.css` `36 770 B`, `docs/arcade.mjs` `41 551 B`) + `docs/engine/portal-bridge.mjs` + `docs/engine/audio-mixer.mjs` + `docs/engine/vkp1-codec.mjs` + `docs/engine/rpg-systems.mjs` + `docs/engine/exact-numerics.mjs` |
 | **URL relative (`docs/`)** | [`arcade.html`](../arcade.html) (accessible via le CTA **Gold Saucer Arcade ↗** dans `docs/index.html`) |
 | **Clé de sauvegarde** | `PORTAL_STORAGE_KEY = 'vaektor_arcade_save'` (version `1`) |
 | **Canal `postMessage`** | `PORTAL_MESSAGE_SOURCE = 'vaektor-portal'` (strictement même origine) |
 | **Public cible** | Tous joueurs (desktop & mobile), testeurs QA et évaluateurs techniques de l'écosystème VÆKTOR |
 
-**Pitch** : Inspiré du *Gold Saucer*, le portail **VÆKTOR Arcade** unifie **8 jeux originaux, arène et laboratoires `SE(3)`** répartis en **3 ailes** autour d'un passeport unique : jetons **GP**, Rang de Style global **`D → SSS`**, **8 quêtes croisées**, tiroir d'export/import JSON et **reçu cryptographique FIPS 180-4 SHA-256** anti-altération — le tout **100% sans CDN**, hors-ligne compatible et sous le budget `< 5 MiB` par fichier.
+**Pitch** : Inspiré du *Gold Saucer*, le portail **VÆKTOR Arcade** unifie **9 jeux originaux, arène et laboratoires `SE(3)`** répartis en **3 ailes** autour d'un passeport unique : jetons **GP**, Rang de Style global **`D → SSS`**, **8 quêtes croisées**, tiroir d'export/import JSON et **reçu cryptographique FIPS 180-4 SHA-256** anti-altération — le tout **100% sans CDN**, hors-ligne compatible et sous le budget `< 5 MiB` par fichier.
 
 ---
 
@@ -24,22 +24,22 @@
 
 ```mermaid
 flowchart TB
-  IDX["docs/index.html\n(Labo technique + CTA Gold Saucer)"] --> HUB["docs/arcade.html + arcade.mjs\n(Starfield, Passeport, 3 Ailes, 8 Cartes)"]
+  IDX["docs/index.html\n(Labo technique + CTA Gold Saucer)"] --> HUB["docs/arcade.html + arcade.mjs\n(Starfield, Passeport, 3 Ailes, 9 Cartes)"]
   HUB --> BR["portal-bridge.mjs\n(Catalogue, Quêtes, GP, Rang D→SSS, SHA-256)"]
   HUB --> AU["audio-mixer.mjs\n(Ducking, Pool SFX, Fallback Web Audio)"]
   BR --> RPG["rpg-systems.mjs\n(evalStyleRank, createQuestState, applyQuestEvent, claimQuestReward)"]
   BR --> NUM["exact-numerics.mjs\n(createComputeReceipt SHA-256)"]
-  HUB -- "Play Full Page\n(?portal=id&return=arcade.html)" --> GAME["Attraction HTML (02..12)"]
+  HUB -- "Play Full Page\n(?portal=id&return=arcade.html)" --> GAME["Attraction HTML (02..13)"]
   HUB -- "Overlay iframe\n(même origine + postMessage)" --> GAME
   GAME -- "mountPortalReturnButton\n+ postPortalEvent" --> BR
 ```
 
-### Les 3 Ailes & 8 Attractions (`ARCADE_CATALOG`)
+### Les 3 Ailes & 9 Attractions (`ARCADE_CATALOG`)
 | Aile | Titre FR | Attractions (`id`) | Nb |
 | :--- | :--- | :--- | ---: |
 | `arena` | Colisée & Combats | `ashen-veil` (`featured`) | 1 |
 | `tavern` | Jeux de Plateau & Taverne | `neon-coven` (`featured`), `amber-vigil` (`featured`) | 2 |
-| `lab` | Simulateurs & Labo SE(3) | `vaektor-engine-lab`, `raw-webgl2-arena`, `orbital-docking`, `biomech-ik-s2`, `se3-mitm-demo` | 5 |
+| `lab` | Simulateurs & Labo SE(3) | `helios-showcase` (`featured`), `vaektor-engine-lab`, `raw-webgl2-arena`, `orbital-docking`, `biomech-ik-s2`, `se3-mitm-demo` | 6 |
 
 > [!IMPORTANT]
 > **Règle d'hygiène du catalogue public** : toute référence ou ressource adulte issue du pack de récupération (*Slutbound*, `velvet*.webp`, `stage0..1.webp`, `reaction0..2.mp3`) est **formellement exclue** de `ARCADE_CATALOG`, `docs/arcade.*` et `docs/games/**`.
@@ -112,7 +112,7 @@ flowchart LR
 ## 5. Direction Artistique & Audio Unifié (`audio-mixer.mjs`)
 
 - **Palette Gold Saucer** : obsidienne/indigo profond + laiton/or arcade (`#f5d27e`), grain SVG subtil, typographie système (`serif`/`sans`/`mono`, **zéro police externe**).
-- **Couvertures** : **`8/8` vignettes PNG réelles** (`docs/assets/demo-*.png`, incl. `demo-neon-coven.png` `964 084 B`, `demo-amber-vigil.png` `888 628 B`, `demo-ashen-veil.png` `841 084 B`), les 3 emblèmes SVG étant conservés uniquement en fallback `error`.
+- **Couvertures** : **`9/9` vignettes PNG réelles** (`docs/assets/demo-*.png`, incl. `demo-helios-showcase.png`, `demo-neon-coven.png` `964 084 B`, `demo-amber-vigil.png` `888 628 B`, `demo-ashen-veil.png` `841 084 B`), les 3 emblèmes SVG étant conservés uniquement en fallback `error`.
 - **Moteur audio `ArcadeAudioMixer` (`engine/audio-mixer.mjs`)** :
   - `SUPPORTED_AUDIO_LANGS = ['en', 'fr', 'ja', 'zh']`, mode voix `auto` / `off` / langue fixe.
   - **Music↔Voice ducking** : `duckRatio = 0.4`, cooldown voix `4 500 ms`.
@@ -129,13 +129,13 @@ La sauvegarde signée passe par `createComputeReceipt('vaektor-arcade-save', sum
 ### Parité des miroirs & Empreintes SHA-256 vérifiées (`#7`, `#21`)
 | Module | SHA-256 (`engine/` === `docs/engine/`) |
 | :--- | :--- |
-| `portal-bridge.mjs` | `4E50F51E289C919059C7D92E2662F1E3E989C3B555E60B1279D7C51C0BA77143` |
+| `portal-bridge.mjs` | `B4D738DC42DCF4B803D08E136FBA55A82A35D310E158CBE080FCC00FCBE9B532` |
 | `audio-mixer.mjs` | `2DD2BB828B58726372E8D34C8A74EE0A3F9BF15F721EC6906ECE4563E1DC3FEB` |
 | `vkp1-codec.mjs` | `96EDE73E9A73023FBC80CEAB7B862912FB8EB1FB0A73A85413232004D140616D` |
 | `exact-numerics.mjs` | `E142F0FF...0414` |
 | `rpg-systems.mjs` | `52767430...3230` |
 
-*Total* : **`16/16` fichiers `engine/*.mjs` miroirs byte-identiques** vers `docs/engine/*.mjs` (vérifié par `engine/game-systems.test.mjs`, `engine/algebraic-jewels.test.mjs`, `engine/portal.test.mjs`). `PACK_JEUX_RECUPERATION_2026-12-27/` est exclu via `.gitignore`.
+*Total* : **`17/17` fichiers `engine/*.mjs` miroirs byte-identiques** vers `docs/engine/*.mjs` (vérifié par `engine/game-systems.test.mjs`, `engine/algebraic-jewels.test.mjs`, `engine/portal.test.mjs`). `PACK_JEUX_RECUPERATION_2026-12-27/` est exclu via `.gitignore`.
 
 ### Sécurité URL & DOM
 - `buildPortalUrl()` rejette strictement `javascript:`, `data:`, `vbscript:`, `file:`, `//...`, caractères de contrôle, `\` et origines externes (`TypeError`).
@@ -150,8 +150,8 @@ La sauvegarde signée passe par `createComputeReceipt('vaektor-arcade-save', sum
 
 | Priorité | Action | Critère d'acceptation |
 | :--- | :--- | :--- |
-| **P0** | ~~Brancher `mountPortalReturnButton` + `postPortalEvent` sur les 5 laboratoires `SE(3)` et les 3 jeux originaux~~ | **FAIT** — **`8/8` attractions live** remontent vers `arcade.html` |
-| **P0** | Gate complet `@verifier` (`16/16` miroirs, `npm test` `88 pass`, `xl-v2-facts` YAML, `< 5 MiB`, 0 CDN, 0 leak adulte) | Validation finale |
+| **P0** | ~~Brancher `portal-bridge` sur les 6 laboratoires `SE(3)` (dont `HELIOS-IX`) et les 3 jeux originaux~~ | **FAIT** — **`9/9` attractions live** remontent vers `arcade.html` |
+| **P0** | Gate complet `@verifier` (`17/17` miroirs, `npm test` `103 pass`, `xl-v2-facts` YAML, `< 5 MiB`, 0 CDN, 0 leak adulte) | Validation finale |
 | **P1** | Boutique cosmétique GP côté portail (thèmes d'arcade, bordures de carte, titres de profil) | Dépenses GP signées par `receiptSha256` |
 | **P1** | Tableau d'historique visuel des 25 dernières sessions (`save.history`) + import/export QR/lien court | Restaure une sauvegarde valide et rejette tout payload falsifié |
 | **P2** | Synchronisation optionnelle multi-onglet via `BroadcastChannel` pour mise à jour live du badge GP | Passeport synchronisé entre onglets sans rechargement |

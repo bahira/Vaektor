@@ -420,9 +420,10 @@ export async function createHeliosSim() {
       droneTilt[i] = (i % 2 === 0 ? 0.38 : -0.32) + (sRng() - 0.5) * 0.14;
       droneScale[i] = 0.72 + sRng() * 0.68;
     } else if (band === 1) {
-      // Mid-level braided magnetic flux halo just outside gimbal rings
-      droneR[i] = 3.15 + Math.pow(sRng(), 1.2) * 1.65;
-      droneH[i] = (sRng() - 0.5) * 0.85;
+      // Mid-level braided magnetic flux halo just outside gimbal rings, framing the core equator cleanly
+      droneR[i] = 3.45 + Math.pow(sRng(), 1.2) * 1.65;
+      const sgn = (i % 2 === 0 ? 1 : -1);
+      droneH[i] = sgn * (0.48 + sRng() * 0.65);
       dronePhase[i] = sRng() * TAU;
       droneSpeed[i] = 0.42 + sRng() * 0.48;
       droneTilt[i] = (sRng() - 0.5) * 0.42;
@@ -1018,7 +1019,7 @@ export async function createHeliosSim() {
         pk[o8] = corePos[0] + sr * Math.cos(az) * rad;
         pk[o8 + 1] = Math.max(0.08, corePos[1] + el * rad * 0.72);
         pk[o8 + 2] = corePos[2] + sr * Math.sin(az) * rad;
-        pk[o8 + 3] = (0.048 + (1.0 - pulse) * 0.095) * (0.75 + surgeLevel * 0.45);
+        pk[o8 + 3] = (0.034 + (1.0 - pulse) * 0.064) * (0.75 + surgeLevel * 0.45);
         pk[o8 + 4] = 1.0;
         pk[o8 + 5] = 0.88 - pulse * 0.48;
         pk[o8 + 6] = 0.38 - pulse * 0.30;

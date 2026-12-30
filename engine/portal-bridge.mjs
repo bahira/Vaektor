@@ -67,6 +67,18 @@ export const ARCADE_CATALOG = deepFreeze([
     featured: true,
   },
   {
+    id: 'helios-showcase',
+    title: 'HELIOS-IX · Orbital Foundry',
+    subtitle: 'Photoreal Raw WebGL2 · 8,192 XL SIMD128 Swarm',
+    wing: 'lab',
+    href: 'helios-showcase.html',
+    badge: 'Photoreal XL',
+    description: 'Cathedral fusion foundry over orbital Earth featuring 2048px PCF shadows, planar wet-floor reflections, blackbody core, volumetric god-rays, and 8,192 zero-copy XL SIMD128 drones.',
+    rewardGp: 80,
+    tags: ['webgl2', 'photoreal', 'xl-simd128', 'lab'],
+    featured: true,
+  },
+  {
     id: 'vaektor-engine-lab',
     title: 'VÆKTOR Engine Lab',
     subtitle: 'Native 10-Subsystem · 0-Three.js WebGL2',

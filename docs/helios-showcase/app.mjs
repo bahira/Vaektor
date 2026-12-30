@@ -1,6 +1,7 @@
 import { createHeliosRenderer, MOOD_DEFS } from './renderer.mjs';
 import { createHeliosSim } from './sim.mjs';
 import { createHeliosAudio } from './audio.mjs';
+import { getReturnUrl, recordGameEvent, postPortalEvent } from '../engine/portal-bridge.mjs';
 
 const SWARM_CAPACITY = 8192;
 const SHOT_NAMES = ['ORBIT', 'HERO', 'FLOOR', 'CRANE', 'FREE'];
@@ -154,6 +155,37 @@ async function boot() {
   if (params.hudOff) {
     document.body.classList.add('hud-qa-hidden');
   }
+
+  // Portal integration without adding any extra HUD pill that could collide on mobile
+  const rawSearch = new URLSearchParams(window.location.search || '');
+  if (rawSearch.has('portal') || rawSearch.has('return')) {
+    const backLink = document.querySelector('.hud-back');
+    const backTxt = document.querySelector('.hud-back-txt');
+    if (backLink) {
+      backLink.href = getReturnUrl('./index.html');
+      backLink.setAttribute('aria-label', 'Return to VÆKTOR Arcade');
+    }
+    if (backTxt) backTxt.textContent = 'ARCADE';
+  }
+  let portalCompleteSent = false;
+  if (!params.hudOff) {
+    try {
+      recordGameEvent('helios-showcase', { type: 'play', score: 120 });
+      postPortalEvent('helios-showcase', { type: 'play', score: 120 });
+    } catch {
+      // Keep showcase loop isolated from storage/portal errors
+    }
+  }
+  const emitPortalCompleteOnce = () => {
+    if (portalCompleteSent || params.hudOff) return;
+    portalCompleteSent = true;
+    try {
+      recordGameEvent('helios-showcase', { type: 'complete', score: 260 });
+      postPortalEvent('helios-showcase', { type: 'complete', score: 260 });
+    } catch {
+      // Keep showcase loop isolated from storage/portal errors
+    }
+  };
 
   const state = {
     ready: false,
@@ -419,12 +451,14 @@ async function boot() {
 
   function setXray(enabled) {
     state.xray = Boolean(enabled);
+    if (state.xray) emitPortalCompleteOnce();
     syncUiButtons();
     renderOneFrame(0);
     updateTelemetryDom(false);
   }
 
   function fireSurge(holdPeak = false) {
+    emitPortalCompleteOnce();
     state.surgeFlashUntil = performance.now() + 900;
     if (holdPeak) {
       state.surgeHold = 1.0;

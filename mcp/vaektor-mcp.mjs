@@ -147,6 +147,7 @@ const EXAMPLES_CATALOG_JSON = JSON.stringify({
   ],
   liveDemos: [
     { name: 'SE(3) & 6x6 Jacobian Workbench', url: 'https://bahira.github.io/Vaektor/' },
+    { name: 'HELIOS-IX Autonomous Orbital Foundry (Raw WebGL2 + XL SIMD128 8,192 Swarm)', url: 'https://bahira.github.io/Vaektor/helios-showcase.html' },
     { name: '16K Hyper-Swarm Arena (Raw WebGL2 PBR/HDR)', url: 'https://bahira.github.io/Vaektor/raw-webgl2-arena.html' },
     { name: 'Orbital Docking Control (J^-1 + S^3 + VKP1)', url: 'https://bahira.github.io/Vaektor/orbital-docking.html' },
     { name: 'Bio-Mech 96-Joint IK + S2 Memory', url: 'https://bahira.github.io/Vaektor/biomech-ik-s2.html' },
