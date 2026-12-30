@@ -11,7 +11,7 @@
 | :-: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **00** | [00-portal-gold-saucer.md](00-portal-gold-saucer.md) | `arcade` | Hub central | **Playable & vérifié** | Tous publics / QA | HTML/CSS/ESM natif + `portal-bridge` + `audio-mixer` + `vkp1-codec` | **8/8 vignettes PNG**, GP, `D→SSS`, 8 quêtes, SHA-256 |
 | **02** | [02-neon-coven.md](02-neon-coven.md) | `neon-coven` | `tavern` (`featured`) | **Playable (dé-monolithisé)** | Auto-battler / deckbuilder | HTML/CSS/JS + Canvas + `Soundscape` + PeerJS intégré | `100 GP` (**hook + dedup + blur hush `#24`**) |
-| **03** | [03-ashen-veil.md](03-ashen-veil.md) | `ashen-veil` | `arena` (`featured`) | **Playable (3 builds + VKP1)** | Arène tactique / 4v4 / manette | Canvas 2D pur + `vkp1-codec` + `MediaRecorder` | `100 GP` (**hooks `arena`/`boss` + VKP1 `#24`**) |
+| **03** | [03-ashen-veil.md](03-ashen-veil.md) | `ashen-veil` | `arena` (`featured`) | **Production-Ready (UI 3 écrans + PvP RFC 6455 + VKP1 4v4 + PWA)** | Arène tactique / 1v1 / 2v2 / 4v4 / manette | ESM pur (`sim.mjs`, 9 WebP) + `vkp1-4v4` + `audio-mixer` + Node `/ws` | `100 GP` (**hooks corrigés + badges unifiés + `8/8` tests `#33–#35`**) |
 | **04** | [04-amber-vigil.md](04-amber-vigil.md) | `amber-vigil` | `tavern` (`featured`) | **Playable (propre, 4 langues)** | Roguelite narratif / casual | Canvas 2D + 11 modules JS + Audio MP3 ducking | `100 GP` (**hook Room 6 `boss_slayer` `#24`**) |
 | **08** | [08-raw-webgl2-arena.md](08-raw-webgl2-arena.md) | `raw-webgl2-arena` | `lab` | **Benchmark interactif** | Ingénieurs WebGL2 / WASM | Raw WebGL2 (`vaektor-gl2.mjs`) + Three.js *lazy* | `60 GP` (**hook bench/toggle live `#22`**) |
 | **09** | [09-orbital-docking.md](09-orbital-docking.md) | `orbital-docking` | `lab` | **Simulateur interactif** | Ingénieurs GNC / `SE(3)` | Raw WebGL2 + `vaektor.wasm` (`J⁻¹`, `S³`, `VKP1`) | `60 GP` (**hook docking lock live `#22`**) |
@@ -25,9 +25,9 @@
 
 | Jeu / Module | `vaektor.wasm` (`11 054 B`, 0 imp) | `vaektor-gl2.mjs` (Raw WebGL2) | `engine/*` dédiés | `VKP1` | `XL v2.0.0` | Reçus SHA-256 |
 | :--- | :---: | :---: | :--- | :---: | :---: | :---: |
-| **00 · Portail Gold Saucer** | — | — | `portal-bridge`, `audio-mixer`, `vkp1-codec`, `rpg-systems`, `exact-numerics` (`16/16` miroirs) | **Codec** | — | **Oui** (`vaektor-arcade-save`) |
+| **00 · Portail Gold Saucer** | — | — | `portal-bridge`, `audio-mixer`, `vkp1-codec`, `rpg-systems`, `exact-numerics`, `xl-simd` (`17/17` miroirs) | **Codec** | **SIMD128** | **Oui** (`vaektor-arcade-save`) |
 | **02 · Neon Coven** | — | — | `portal-bridge` (`blur`/dedup, `audio-mixer` P2) | — | — | via Portail |
-| **03 · Ashen Veil** | — | — | `portal-bridge`, `vkp1-codec` (`arena_champion`/`boss_slayer`) | **Oui (live `4,87×`)** | — | via Portail |
+| **03 · Ashen Veil** | — (fresnel WASM opt.) | — | `sim.mjs` pur, `portal-bridge`, `audio-mixer`, `protocol`, `vault` (IndexedDB), `i18n` (5×173), serveur RFC 6455 (`server/ashen-veil/`) | **Oui (`AV2.` 4v4 `3,03×` env / `6,07×` bin)** | — | **Oui (Coffre + Reçu Match)** |
 | **04 · Amber Vigil** | — | — | `portal-bridge` (`blur`, Room 6 `boss_slayer`, a inspiré `audio-mixer`) | — | — | via Portail |
 | **08 · 16K Hyper-Swarm** | **Oui** (`16K/f`) | **Oui** | `portal-bridge` | — | — | via Portail |
 | **09 · Orbital Docking** | **Oui** (`J⁻¹`) | **Oui** | `portal-bridge`, `S³` healer intégré | **Oui (live)** | Lien `(B,C,D)` | via Portail |
@@ -40,7 +40,7 @@
 - **Fichiers** : `xl/vaektor_se3_batch.xl` (`5 037 B`) + `xl/vaektor_se3_batch.facts.json` (`13 216 B`) + `xl/xeno-lang-v2-propcheck-windows.patch` (`1 814 B`) + `xl/README.md`.
 - **Export** : `vaektor_xl_se3_coeffs_f64` (`f64[256]`) vérifié `@no_alloc` + `@no_io` (`pure_exports: 1`).
 - **Receipt `xlc.facts.v1`** : `receipt_sha256: 17c555e566a464b7b64c9896a7a6741bad8d7c5e92e53cdcf825f11796992736` (`valid: True`).
-- **CI & Suite de tests** : job Linux `xl-v2-facts` ajouté à `.github/workflows/ci.yml` (`yaml.safe_load` OK : `js`, `native`, `wasm`, `native-sanitizers`, `non-node-and-cert`, `browser-wasm`, `xl-v2-facts`) ; `npm test` **`88 pass / 0 fail`** (`16/16` miroirs `engine/` == `docs/engine/`).
+- **CI & Suite de tests** : jobs Linux `xl-v2-facts` et `ashen-veil-server` (`node server/ashen-veil/ashen-verifier.mjs` + `node --test engine/ashen-veil.test.mjs`) dans `.github/workflows/ci.yml` (`17/17` miroirs `engine/` == `docs/engine/`, `8` attractions Gold Saucer, `3` ailes, `9` GDD) ; `ashen-verifier.mjs` **`3/3 PASS`** (`2,60–2,73 KiB/s/player` @ 20 Hz, `npm test` `99/99 PASS`).
 - **Correctif Windows (`xl/xeno-lang-v2-propcheck-windows.patch`)** : libère `ctypes.CDLL` via `_ctypes.FreeLibrary` avant `TemporaryDirectory.__exit__` ; validé live sur Windows (**`xlc: propcheck PASS (6/6 passed, runs=500, seed=20261228)`, `rc=0`**, SHA-256 `c912ef0a30e61536b19dff4de54f2776bed5f95093482060340ad3fe7c60dc4f`).
 - **Hygiène dépôt** : `PACK_JEUX_RECUPERATION_2026-12-27/` ajouté à `.gitignore` (empêche tout commit accidentel d'assets bruts ou exclus).
 

@@ -153,3 +153,16 @@ jobs:
           print("XL v2.0.0 facts + propcheck PASS:", committed["receipt_sha256"], prop["receipt_sha256"])
           PY
 
+  ashen-veil-server:
+    name: Ashen Veil PvP server & core tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run Ashen Veil unit tests
+        run: node --test engine/ashen-veil.test.mjs
+      - name: Run Ashen Veil authoritative server E2E verifier
+        run: node server/ashen-veil/ashen-verifier.mjs
+

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Ashen Veil">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="65%">
+      <stop offset="0%" stop-color="#2a1f2d"/>
+      <stop offset="65%" stop-color="#111018"/>
+      <stop offset="100%" stop-color="#07080d"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffe7b3"/>
+      <stop offset="50%" stop-color="#d8a85e"/>
+      <stop offset="100%" stop-color="#8a602c"/>
+    </linearGradient>
+    <radialGradient id="ember" cx="50%" cy="52%" r="48%">
+      <stop offset="0%" stop-color="#fff4d1"/>
+      <stop offset="40%" stop-color="#ff9947"/>
+      <stop offset="100%" stop-color="#b83b1e" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="url(#gold)" stroke-width="2.5"/>
+  <path d="M32 9 L49 18 L46 39 C44 48 37 54 32 56 C27 54 20 48 18 39 L15 18 Z" fill="#17131e" stroke="url(#gold)" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M32 14 L43 21 L41 37 C39.5 44 35.5 48.5 32 50.5 C28.5 48.5 24.5 44 23 37 L21 21 Z" fill="none" stroke="#c8964e" stroke-opacity="0.45" stroke-width="1.2"/>
+  <circle cx="32" cy="34" r="14" fill="url(#ember)" opacity="0.72"/>
+  <path d="M32 15 L34.6 32 L32 49 L29.4 32 Z" fill="url(#gold)"/>
+  <path d="M23 30 L41 30 L39 33 L25 33 Z" fill="url(#gold)"/>
+  <circle cx="32" cy="24" r="2.2" fill="#fff5d4"/>
+</svg>

@@ -99,7 +99,7 @@ npm run mcp:doctor
 | Demo | Engine | Highlights | Preview |
 | :--- | :--- | :--- | :---: |
 | **[Gold Saucer Arcade Hub](https://bahira.github.io/Vaektor/arcade.html)** | **Zero-CDN ESM Portal** (`portal-bridge.mjs` + `audio-mixer.mjs`) | Unified **8-attraction** arcade hub linking **3 wings** (`Arena`, `Tavern`, `Lab`), shared **GP tokens**, global **`D → SSS` Style Rank**, **8 cross-game quests**, FIPS 180-4 **SHA-256 save receipts**, same-origin overlay modal, export/import/reset vault, and **9 production-ready French GDDs** ([`docs/gdd/README.md`](docs/gdd/README.md)) | — |
-| **[Ashen Veil — Arène 4v4](https://bahira.github.io/Vaektor/games/ashen-veil/Ashen_Veil_Arene_4v4.html)** | **Zero-CDN Recovered Game** (`vkp1-codec.mjs`) | Tactical **4v4 coliseum** (+ *Colisée Lite* & *V18* companion builds), input buffering, portal return pill, and self-contained **`VKP1`** replay compression | — |
+| **[Ashen Veil — Arène 4v4](https://bahira.github.io/Vaektor/games/ashen-veil/Ashen_Veil_Arene_4v4.html)** | **Production-Ready ESM + RFC 6455 PvP** (`sim.mjs` + `vkp1-4v4` + `audio-mixer` + PWA) | 3-screen mobile-first (`100dvh`) **1v1/2v2/4v4 coliseum** (`27.9 KB` HTML, **-95.9%**, 9 extracted `WebP`, 5 langs `FR/EN/ES/JA/ZH`, FTUE 30s, IndexedDB skins, SHA-256 vault, offline-safe `sw.js`), **`VKP1` 4v4** replays (`AV2.`, `6.07×` bin), and zero-dep authoritative Node `/ws` server ([`server/ashen-veil/`](server/ashen-veil/README.md), `2.60–2.73 KiB/s/player`, `ashen-verifier.mjs` 3/3 PASS) | — |
 | **[Neon Coven](https://bahira.github.io/Vaektor/games/neon-coven/index.html)** | **Zero-CDN Recovered Game** (`WebP` + `Soundscape`) | Occult **deckbuilder** streamlined from **`23.33 MiB → 402.90 KiB` (`-98.31%`)** with SHA-256 deduplicated `WebP` assets, procedural soundscape (0 missing MP3 404s), offline-safe PeerJS duo, and portal hooks | — |
 | **[Amber Vigil](https://bahira.github.io/Vaektor/games/amber-vigil/Amber-Vigil.html)** | **Zero-CDN Recovered Game** (`en/fr/ja/zh` Audio Ducking) | Narrative **oracle & tactical tavern encounters** (`67` files, `3.78 MiB`), multilingual voice ducking (inspired `audio-mixer.mjs`), and portal return/boss hooks | — |
 | **[10-Subsystem Native Engine Lab](https://bahira.github.io/Vaektor/vaektor-engine-lab.html)** | **0-Three.js Raw WebGL2** (`vaektor-gl2.mjs`) | **Volumetric Fog + Light Shafts**, **half-res SSAO + bilateral blur**, **jittered Bokeh DoF**, **Subsurface Scattering (SSS)** (translucent orb, rig & crimson silk cape), **Polygon Mesh toolkit**, **10-bone GPU DQS Skeletal Rig**, **5 procedural PBR texture sets**, **SoA instanced Particles**, **SE(3) Hitbox debugger + collision sparks**, **XPBD Cloth cape**, **5 ACES Color Grading presets** · `11 054 B` WASM (`0.70–0.90 ms` sim) · **`7.4%` / `8.0%`** mobile HUD | <a href="https://bahira.github.io/Vaektor/vaektor-engine-lab.html"><img src="docs/assets/demo-engine-lab.png" width="220" alt="10-Subsystem Native Engine Lab"/></a> |
@@ -156,7 +156,7 @@ cd release && bash build.sh
 bash cuda/dgx_spark_bench.sh
 ```
 
-### Examples (`21/21 PASS` · Root `npm test` `88/88 PASS`)
+### Examples (`21/21 PASS` · Root `npm test` `99/99 PASS`)
 
 | Example | Measured Result |
 | :--- | :--- |

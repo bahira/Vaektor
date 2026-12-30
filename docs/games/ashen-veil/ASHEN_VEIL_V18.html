@@ -4,14 +4,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Ashen Veil · La Crypte</title>
 <style>
-*{box-sizing:border-box}body{margin:0;color:#f2e8d5;background:#0a0d14;font:15px system-ui,sans-serif}main{max-width:1110px;margin:auto;padding:15px}header,.readout,.loadout,.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:10px}h1{font:700 clamp(23px,4vw,32px) Georgia;margin:0;letter-spacing:.10em;color:#f5d5a4}small{color:#b8b0a6}canvas{display:block;width:100%;aspect-ratio:3/2;background:#161016;touch-action:none} .arena{position:relative;overflow:hidden;border:1px solid #755a39;border-radius:12px} .readout,.loadout,.actions{margin-top:9px} .readout{justify-content:space-between;font-variant-numeric:tabular-nums}.loadout label{display:flex;flex:1;min-width:115px;flex-direction:column;gap:4px;color:#e0c9a8}button,select{font:inherit;min-height:44px;color:#fff3dd;background:#242431;border:1px solid #846743;border-radius:7px;padding:7px 12px;touch-action:none}button:active{background:#59432d}.actions button{flex:1}.pad{position:absolute;bottom:7px;left:7px;width:92px;height:92px;border:1px solid #d5c29a8a;border-radius:50%;background:#1a1824a6;touch-action:none;display:none}.knob{position:absolute;width:31px;height:31px;border-radius:50%;background:#e8c693;left:30px;top:30px;pointer-events:none}@media(pointer:coarse),(max-width:650px){.pad{display:block}main{padding:7px}.keys{display:none}}@media(max-width:440px){.pad{transform:scale(.78);transform-origin:bottom left}.readout{font-size:13px}}
+*{box-sizing:border-box}body{margin:0;color:#f2e8d5;background:#0a0d14;font:15px system-ui,sans-serif;min-height:100vh;min-height:100dvh;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}main{max-width:1110px;margin:auto;padding:15px}header,.readout,.loadout,.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:10px}.av-head-left{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 auto}.av-portal-slot{display:inline-flex;align-items:center;flex-shrink:0}.av-portal-slot [data-vaektor-portal-return="ashen-veil"]{position:static!important;top:auto!important;left:auto!important;right:auto!important;bottom:auto!important;z-index:auto!important;min-height:44px!important;flex-shrink:0!important;white-space:nowrap!important}h1{font:700 clamp(20px,4vw,32px) Georgia;margin:0;letter-spacing:.10em;color:#f5d5a4;white-space:nowrap}small{color:#b8b0a6}canvas{display:block;width:100%;max-height:100%;aspect-ratio:3/2;object-fit:contain;background:#161016;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none} .arena{position:relative;overflow:hidden;border:1px solid #755a39;border-radius:12px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none} .readout,.loadout,.actions{margin-top:9px} .readout{justify-content:space-between;font-variant-numeric:tabular-nums}.loadout label{display:flex;flex:1;min-width:115px;flex-direction:column;gap:4px;color:#e0c9a8}button,select{font:inherit;min-height:44px;color:#fff3dd;background:#242431;border:1px solid #846743;border-radius:7px;padding:7px 12px;touch-action:manipulation}button:active{background:#59432d}.actions button{flex:1;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;white-space:nowrap}.pad{position:absolute;bottom:7px;left:7px;width:92px;height:92px;border:1px solid #d5c29a8a;border-radius:50%;background:#1a1824a6;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;display:none}.knob{position:absolute;width:31px;height:31px;border-radius:50%;background:#e8c693;left:30px;top:30px;pointer-events:none}@media(pointer:coarse),(max-width:650px){.pad{display:block}main{padding:7px}.keys{display:none}}@media(max-width:440px){.pad{transform:scale(.78);transform-origin:bottom left}.readout{font-size:13px}}@media(max-height:520px) and (orientation:landscape){main{padding:4px 8px}header{margin-bottom:4px;padding-bottom:4px}.arena{display:flex;justify-content:center;align-items:center;height:calc(100dvh - 118px);max-height:320px}.arena canvas{width:auto;height:100%;max-width:100%}.readout,.actions{margin-top:4px}.actions button{min-height:44px;padding:4px 10px}}
 .inventory{margin-top:12px;padding:10px 12px;border:1px solid #705839;border-radius:8px;background:#191823}.inventory summary{cursor:pointer;color:#f5d5a4;font-weight:700}.inventory p{margin:8px 0 0;color:#c7c3c4;font-size:13px}
 body{background:radial-gradient(ellipse at 50% 0,#221c29,#0a0d14 72%)}header{border-bottom:1px solid #5e4839;padding-bottom:10px}.arena{box-shadow:0 16px 34px #0009,inset 0 0 0 1px #c59c5655}.actions button{background:linear-gradient(180deg,#392d35,#211e29);box-shadow:inset 0 1px #a2816b55}.actions button:focus-visible,select:focus-visible{outline:2px solid #ffe0a3;outline-offset:2px}.actions #attack{background:linear-gradient(180deg,#634736,#382c31)}.readout{color:#e3c7a4;font-size:13px}
 .sensory{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;color:#ddc7af}.sensory label{display:flex;align-items:center;gap:5px;min-height:34px}.sensory input{accent-color:#c29971}
 #duelLog{white-space:pre-line}
 </style>
 <main>
-<header><h1>ASHEN VEIL</h1><label>Arène <select id="arenaMode"><option value="crypt">Crypte du Veilleur</option><option value="duel">Colisée · Duel IA</option></select></label></header>
+<header><div class="av-head-left"><span id="portalSlot" class="av-portal-slot"></span><h1>ASHEN VEIL</h1></div><label>Arène <select id="arenaMode"><option value="crypt">Crypte du Veilleur</option><option value="duel">Colisée · Duel IA</option></select></label></header>
 <div class="arena"><canvas width="768" height="512" aria-label="Arène de combat"></canvas><div class="pad" id="pad" aria-label="Joystick tactile"><div class="knob" id="knob"></div></div></div>
 <div class="readout"><span id="hp"></span><span id="mastery"></span></div>
 <div class="actions"><button id="attack">Attaquer</button><button id="dash">Esquiver</button><button id="reset">Rejouer</button></div>
@@ -498,8 +498,10 @@ function createDuelAudio(){
    nextBeat+=.74;
   }
  }
+ function stopTimer(){if(timer){clearInterval(timer);timer=null;}}
+ function startTimer(){if(!timer&&musicOn&&!document.hidden&&audio&&audio.state==='running')timer=setInterval(schedule,120);}
  function unlock(){
-  if(muted&&!musicOn)return;
+  if(document.hidden||(muted&&!musicOn))return;
   const Audio=globalThis.AudioContext??globalThis.webkitAudioContext;
   if(!Audio)return;
   if(!audio){
@@ -513,9 +515,9 @@ function createDuelAudio(){
    noise=audio.createBuffer(1,Math.ceil(audio.sampleRate*.24),audio.sampleRate);
    const samples=noise.getChannelData(0);
    for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
-   timer=setInterval(schedule,120);
   }
-  if(audio.state==='suspended')audio.resume().then(schedule).catch(()=>{});
+  if(audio.state==='suspended')audio.resume().then(()=>{startTimer();schedule();}).catch(()=>{});
+  else startTimer();
  }
  const sounds={
   step:[72,45,.052,.095,'sine',650,.11],
@@ -549,10 +551,10 @@ function createDuelAudio(){
    }
    if(event==='win')note(effects,246.94,246.94,.065,audio.currentTime+.13,.6,'triangle');
   },
-  setMuted(mute){muted=mute;if(effects)effects.gain.value=mute?0:.55;},
-  setMusic(enabled){musicOn=enabled;if(music){music.gain.cancelScheduledValues(audio.currentTime);music.gain.value=enabled?.28:0;}},
-  suspend(){ if(audio)audio.suspend().catch(()=>{}); },
-  close(){clearInterval(timer);if(audio)audio.close().catch(()=>{});}
+  setMuted(mute){muted=mute;if(effects)effects.gain.value=mute?0:.55;if(mute&&!musicOn)stopTimer();},
+  setMusic(enabled){musicOn=enabled;if(music){music.gain.cancelScheduledValues(audio.currentTime);music.gain.value=enabled?.28:0;}if(enabled)startTimer();else stopTimer();},
+  suspend(){stopTimer();if(audio)audio.suspend().catch(()=>{});},
+  close(){stopTimer();if(audio)audio.close().catch(()=>{});}
  };
 }
 
@@ -1185,5 +1187,11 @@ requestAnimationFrame(frame);
 <script type="module">
 import { mountPortalReturnButton } from '../../engine/portal-bridge.mjs';
 window.__ASHEN_PORTAL__ = mountPortalReturnButton({ gameId: 'ashen-veil', defaultReturn: '../../arcade.html', label: '← Arcade' });
+const _avSlot = document.getElementById('portalSlot');
+const _avPill = document.querySelector('[data-vaektor-portal-return="ashen-veil"]');
+if (_avSlot && _avPill) {
+  _avSlot.appendChild(_avPill);
+  Object.assign(_avPill.style, { position: 'static', top: 'auto', left: 'auto', right: 'auto', bottom: 'auto', zIndex: 'auto', minHeight: '44px', flexShrink: '0' });
+}
 </script>
 </html>
