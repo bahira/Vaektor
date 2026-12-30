@@ -50,6 +50,9 @@ import {
 
 import { sha256Hex } from '../docs/engine/exact-numerics.mjs';
 import { createAshenServer } from '../server/ashen-veil/ashen-server.mjs';
+import { createSoundEngine, duelVibration } from '../docs/games/ashen-veil/src/audio/sound.mjs';
+import { parsePngHeader, validSkinDimensions, createSkinManager } from '../docs/games/ashen-veil/src/skins/skin-manager.mjs';
+import { createReplayController, createFrameMetrics } from '../docs/games/ashen-veil/src/replay/replay-controller.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ASHEN_DIR = path.join(REPO_ROOT, 'docs', 'games', 'ashen-veil');
@@ -423,5 +426,112 @@ test('ashen-veil sim.mjs symmetry, pillar smooth slide & i18n net.roomStatus {ma
     assert.ok(text.includes('1/8'), `${lang}: missing 1/8 in "${text}"`);
     assert.equal(text.includes('{max}'), false, `${lang}: leftover {max} in "${text}"`);
     assert.equal(text.includes('/4'), false, `${lang}: hardcoded /4 in "${text}"`);
+  }
+});
+
+test('ashen-veil SOLID modules, sw.js APP_SHELL 31/31 & Pareto ceilings', async () => {
+  // 1) sound.mjs runs cleanly in pure Node (no window/document crash, mute/suspend/volumes/vibrate).
+  const vibrated = [];
+  const snd = createSoundEngine({
+    isHidden: () => false,
+    audioCtxFactory: () => null,
+    vibrateFn: (p) => vibrated.push(p),
+  });
+  snd.unlock();
+  snd.play('hit');
+  snd.setMuted(true);
+  snd.setMusic(false);
+  assert.equal(snd.isMuted(), true);
+  snd.setVolumes({ fx: 0.4, music: 0.2 });
+  assert.equal(snd.getState().fxGain, 0.4);
+  assert.equal(snd.getState().timerActive, false);
+  snd.vibrate('dash', null, 'duel');
+  assert.equal(vibrated[0], duelVibration('dash', null, 'duel'));
+  snd.suspend();
+  snd.close();
+
+  // 2) skin-manager.mjs PNG header parser + dimension validator + Node hydrate/clear.
+  const mkPngHdr = (w, h) => {
+    const b = new Uint8Array(24);
+    const v = new DataView(b.buffer);
+    v.setUint32(0, 0x89504e47);
+    v.setUint32(4, 0x0d0a1a0a);
+    v.setUint32(12, 0x49484452);
+    v.setUint32(16, w);
+    v.setUint32(20, h);
+    return b;
+  };
+  assert.equal(validSkinDimensions(192, 192), true);
+  assert.equal(validSkinDimensions(768, 768), true);
+  assert.equal(validSkinDimensions(1536, 768), true);
+  assert.equal(validSkinDimensions(300, 300), false);
+  assert.equal(parsePngHeader(mkPngHdr(768, 768)).valid, true);
+  assert.equal(parsePngHeader(mkPngHdr(512, 512)).valid, false);
+  assert.equal(parsePngHeader(new Uint8Array(12)).valid, false);
+  const store = createSkinStore();
+  const mgr = createSkinManager({
+    skinStore: store,
+    legacyStorage: makeMemoryStorage(),
+    loadImage: async () => ({ naturalWidth: 192, naturalHeight: 192 }),
+  });
+  await store.set('J1', 'data:image/png;base64,AA==');
+  assert.equal(await mgr.hydrate('J1'), 1);
+  assert.equal(mgr.has('J1'), true);
+  await mgr.clearSlot('J1');
+  assert.equal(mgr.has('J1'), false);
+
+  // 3) replay-controller.mjs pure Node VKP1 4v4 round-trip & frame metrics.
+  const fm = createFrameMetrics();
+  for (let i = 0; i < 20; i++) fm.note(i * 16.67);
+  assert.match(fm.label(), /FPS/);
+  const match = createSquadMatch({ mode: '4v4', variant: 'standard', seed: 11, practice: true });
+  let lastStatus = '';
+  const rc = createReplayController({
+    getGame: () => ({ mode: 'duel', hero: match.fighters[0], boss: match.fighters[4], effects: [], arrows: [] }),
+    getSquadMeta: () => ({ mode: '4v4', variant: 'standard', result: match.result }),
+    onStatus: (m) => { lastStatus = m; },
+  });
+  for (let f = 0; f < 10; f++) {
+    stepSquad(match, {}, [], 'arcane', TICK_DT, {});
+    stepSquad(match, {}, [], 'arcane', TICK_DT, {});
+    stepSquad(match, {}, [], 'arcane', TICK_DT, {});
+    rc.recordSquad(match);
+  }
+  const enc = rc.exportVkp1();
+  assert.ok(enc && enc.envelope.startsWith('AV2.'));
+  const dec = rc.decodeVkp1(enc.envelope);
+  assert.ok(dec && dec.fighterCount === 8 && dec.frameCount >= 2, `bad decode: ${lastStatus}`);
+
+  // 4) sw.js APP_SHELL entries ALL exist on disk (31/31).
+  const swSrc = await fs.readFile(path.join(ASHEN_DIR, 'sw.js'), 'utf8');
+  const shellMatches = [...swSrc.matchAll(/'(\.\.?\/[^']+)'/g)].map((m) => m[1]);
+  assert.ok(shellMatches.length >= 31, `expected >= 31 sw.js APP_SHELL entries, got ${shellMatches.length}`);
+  for (const rel of shellMatches) {
+    const abs = path.resolve(ASHEN_DIR, rel);
+    const stat = await fs.stat(abs);
+    assert.ok(stat.isFile() && stat.size > 0, `missing sw.js APP_SHELL file: ${rel}`);
+  }
+
+  // 5) Pareto ceilings & zero innerHTML/eval/CDN across all modular client files.
+  const appSrc = await fs.readFile(path.join(ASHEN_DIR, 'ashen-app.mjs'), 'utf8');
+  const appLines = appSrc.split(/\r?\n/).length;
+  const cssBytes = (await fs.stat(path.join(ASHEN_DIR, 'ashen.css'))).size;
+  assert.ok(appLines < 700, `ashen-app.mjs must stay < 700 lines, got ${appLines}`);
+  assert.ok(cssBytes < 26 * 1024, `ashen.css must stay < 26 KiB, got ${cssBytes}`);
+
+  const modulePaths = [
+    path.join(ASHEN_DIR, 'ashen-app.mjs'),
+    path.join(ASHEN_DIR, 'src', 'audio', 'sound.mjs'),
+    path.join(ASHEN_DIR, 'src', 'skins', 'skin-manager.mjs'),
+    path.join(ASHEN_DIR, 'src', 'replay', 'replay-controller.mjs'),
+    path.join(ASHEN_DIR, 'src', 'render', 'arena-renderer.mjs'),
+    path.join(ASHEN_DIR, 'src', 'input', 'input-controller.mjs'),
+    path.join(ASHEN_DIR, 'src', 'ui', 'shell-presenter.mjs'),
+  ];
+  for (const mp of modulePaths) {
+    const src = await fs.readFile(mp, 'utf8');
+    assert.equal(/\binnerHTML\b/.test(src.replace(/\/\/.*$/gm, '')), false, `${mp}: innerHTML forbidden`);
+    assert.equal(/\b(?:eval|new Function)\b/.test(src), false, `${mp}: eval/Function forbidden`);
+    assert.equal(/https?:\/\/(?!127\.0\.0\.1|localhost)/i.test(src), false, `${mp}: external URL forbidden`);
   }
 });
