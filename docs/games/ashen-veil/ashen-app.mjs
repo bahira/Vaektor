@@ -1512,8 +1512,14 @@ const net = createAshenNetClient({
   },
   onRoom(room, seat) {
     const inRoom = Boolean(room?.code);
+    const isHost = Boolean(
+      room?.isHost ||
+      (seat?.label && room?.hostLabel === seat.label) ||
+      room?.seats?.some?.((s) => s.label === seat?.label && s.host),
+    );
+    const count = room?.seats?.length ?? room?.players?.length ?? 1;
     $('roomInvite').hidden = !inRoom;
-    $('startRoom').hidden = !inRoom || !room?.isHost;
+    $('startRoom').hidden = !inRoom || !isHost || room?.status === 'playing';
     $('leaveRoom').hidden = !inRoom;
     if (room?.code) $('roomCode').value = room.code;
     updateText(
@@ -1521,7 +1527,7 @@ const net = createAshenNetClient({
       tr('net.roomStatus', {
         code: room?.code || '------',
         label: seat?.label || 'J1',
-        count: room?.players?.length ?? 1,
+        count,
       }),
     );
   },

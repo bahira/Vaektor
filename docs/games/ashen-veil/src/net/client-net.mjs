@@ -290,6 +290,13 @@ export function createAshenNetClient(opts = {}) {
           seat.expiresAt = Date.now() + RECONNECT_GRACE_MS;
           writeSeatToStorage(seat);
         }
+        if (room && typeof room === 'object') {
+          room.isHost = Boolean(
+            room.isHost ||
+            (seat?.label && room.hostLabel === seat.label) ||
+            room.seats?.some?.((s) => s.label === seat?.label && s.host),
+          );
+        }
         onRoom(room, seat);
         emitStatus('in_room', `Salon ${room.code || ''}`);
         break;
@@ -479,18 +486,36 @@ export function createAshenNetClient(opts = {}) {
     return sendRaw({ type: OPCODE.START_MATCH });
   }
 
+  let lastInputSentAt = 0;
+  let lastInputSig = '';
+
   // NEVER sends loadout after match start; skips sending when document.hidden.
+  // Throttles steady movement inputs to <= 50 Hz (edge actions fire immediately) so high-refresh tabs never trip the 90 msg/s limiter.
   function sendInput(rawInput) {
     if (!matchActive) return null;
     if (globalThis.document?.hidden) return null;
     if (!ws || ws.readyState !== 1) return null;
 
+    const nowMs = Math.round(globalThis.performance?.now?.() ?? Date.now());
     const clean = sanitizeInputPacket(
-      { ...rawInput, seq: ++inputSeq, clientTimeMs: Math.round(globalThis.performance?.now?.() ?? Date.now()) },
-      inputSeq,
+      { ...rawInput, seq: inputSeq + 1, clientTimeMs: nowMs },
+      inputSeq + 1,
     );
     // Double safety: ensure loadout never rides along mid-match.
     delete clean.loadout;
+    const isEdgeAction = Boolean(
+      clean.attack || clean.parry || clean.dash || clean.cast ||
+      clean.lock !== undefined || clean.command !== undefined,
+    );
+    const sig = `${Math.round((clean.x || 0) * 10)},${Math.round((clean.y || 0) * 10)},${Math.round((clean.aim || 0) * 20)},${isEdgeAction ? 1 : 0}`;
+    const elapsedMs = nowMs - lastInputSentAt;
+    if (!isEdgeAction && elapsedMs < 20) return null;
+    if (sig === lastInputSig && elapsedMs < 50) return null;
+
+    inputSeq += 1;
+    clean.seq = inputSeq;
+    lastInputSentAt = nowMs;
+    lastInputSig = sig;
     pendingInputs.push(clean);
     if (pendingInputs.length > MAX_PENDING_INPUTS) pendingInputs.shift();
     sendRaw({ type: OPCODE.INPUT, ...clean });
