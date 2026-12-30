@@ -43,6 +43,18 @@ export const ARCADE_CATALOG = deepFreeze([
     featured: true,
   },
   {
+    id: 'aether-drift',
+    title: 'AETHER DRIFT',
+    subtitle: '3D Zero-Three.js SE(3) Orbital Interceptor',
+    wing: 'arena',
+    href: 'aether-drift.html',
+    badge: '3D SE(3) Action',
+    description: 'Pilot a 6-DOF interceptor through an orbital trench powered by raw WebGL2 HDR, 2,048 zero-copy XL SIMD128 shards, destructible AEGIS-ZERO pylons, VKP1 instant replay, and SHA-256 receipts.',
+    rewardGp: 100,
+    tags: ['3d', 'arcade', 'webgl2', 'xl-simd128', 'vkp1', 'arena'],
+    featured: true,
+  },
+  {
     id: 'neon-coven',
     title: 'Neon Coven',
     subtitle: 'Occult Deckbuilder · Hand Management & Synergies',

@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="description" content="AETHER DRIFT — Playable 3D Zero-Three.js Raw WebGL2 Orbital Interceptor powered by VÆKTOR FP64 SE(3), XL SIMD128 2,048 swarm/shards, VKP1 instant replay, and SHA-256 receipts.">
+  <meta name="theme-color" content="#050811">
+  <title>AETHER DRIFT · SE(3) Orbital Interceptor — VÆKTOR</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23050811'/%3E%3Cpolygon points='16,4 27,24 16,19 5,24' fill='%2322d3ee'/%3E%3C/svg%3E">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100dvh; overflow: hidden;
+      background: #050811; color: #f1f5f9;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      user-select: none; touch-action: none;
+    }
+    #glCanvas {
+      position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    }
+    .hud-layer {
+      position: fixed; inset: 0; pointer-events: none; z-index: 10;
+    }
+    body.hud-qa-hidden .hud-layer,
+    body.hud-qa-hidden .overlay-card { opacity: 0 !important; pointer-events: none !important; }
+    body.hud-hidden .hud-hideable { opacity: 0 !important; pointer-events: none !important; }
+
+    /* Top bar — ultra-low coverage (< 7%) */
+    .hud-top-left {
+      position: fixed;
+      top: calc(10px + env(safe-area-inset-top, 0px));
+      left: calc(10px + env(safe-area-inset-left, 0px));
+      display: flex; align-items: center; gap: 6px;
+      pointer-events: auto;
+    }
+    .hud-back {
+      display: inline-flex; align-items: center; gap: 5px;
+      height: 32px; padding: 0 11px; border-radius: 999px;
+      background: rgba(8, 14, 28, 0.72); border: 1px solid rgba(56, 189, 248, 0.42);
+      color: #e0f2fe; text-decoration: none; font-size: 11px; font-weight: 700;
+      letter-spacing: 0.08em; backdrop-filter: blur(8px);
+    }
+    .hud-back:hover { border-color: #22d3ee; background: rgba(14, 116, 144, 0.35); }
+    .hud-back svg { width: 13px; height: 13px; }
+
+    .hud-top-right {
+      position: fixed;
+      top: calc(10px + env(safe-area-inset-top, 0px));
+      right: calc(10px + env(safe-area-inset-right, 0px));
+      display: flex; align-items: center; gap: 6px;
+      pointer-events: auto;
+    }
+    .score-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      height: 32px; padding: 0 11px; border-radius: 999px;
+      background: rgba(8, 14, 28, 0.72); border: 1px solid rgba(255, 255, 255, 0.16);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700;
+      backdrop-filter: blur(8px);
+    }
+    .score-val { color: #f8fafc; font-size: 12px; }
+    .combo-val { color: #38bdf8; }
+    .rank-badge {
+      padding: 1px 6px; border-radius: 4px;
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      color: #111827; font-weight: 900; font-size: 11px;
+    }
+    .hud-icon-btn {
+      width: 32px; height: 32px; border-radius: 999px;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: rgba(8, 14, 28, 0.72); border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #e2e8f0; cursor: pointer; backdrop-filter: blur(8px);
+    }
+    .hud-icon-btn.active { border-color: #22d3ee; color: #22d3ee; }
+    .hud-icon-btn svg { width: 14px; height: 14px; }
+
+    /* Boss HP bar (visible only in boss phase) */
+    .boss-bar {
+      position: fixed;
+      top: calc(10px + env(safe-area-inset-top, 0px));
+      left: 50%; transform: translateX(-50%);
+      width: min(320px, 44vw);
+      padding: 5px 10px; border-radius: 8px;
+      background: rgba(24, 8, 12, 0.78); border: 1px solid rgba(248, 113, 113, 0.55);
+      backdrop-filter: blur(8px);
+      display: none;
+    }
+    .boss-bar.show { display: block; }
+    .boss-head {
+      display: flex; align-items: center; justify-content: space-between;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px; font-weight: 800; letter-spacing: 0.1em; color: #fca5a5; margin-bottom: 3px;
+    }
+    .pylon-pips { display: inline-flex; gap: 4px; }
+    .pylon-pip { width: 8px; height: 6px; border-radius: 2px; background: #fb923c; }
+    .pylon-pip.broken { background: rgba(255, 255, 255, 0.14); }
+    .bar-track { height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+    .boss-fill { height: 100%; background: linear-gradient(90deg, #ef4444, #f59e0b); width: 100%; transition: width 80ms linear; }
+
+    /* Bottom-left Hull / Boost bars */
+    .hud-bottom-left {
+      position: fixed;
+      bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+      left: calc(10px + env(safe-area-inset-left, 0px));
+      width: 156px;
+      padding: 6px 9px; border-radius: 8px;
+      background: rgba(8, 14, 28, 0.68); border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(8px);
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .mini-row { display: flex; align-items: center; gap: 6px; font-family: ui-monospace, monospace; font-size: 9px; font-weight: 700; letter-spacing: 0.08em; }
+    .mini-row .lbl { width: 32px; color: #94a3b8; }
+    .mini-row .bar-track { flex: 1; height: 4px; }
+    .hull-fill { height: 100%; background: linear-gradient(90deg, #22c55e, #34d399); width: 100%; transition: width 80ms linear; }
+    .boost-fill { height: 100%; background: linear-gradient(90deg, #0ea5e9, #22d3ee); width: 100%; transition: width 80ms linear; }
+
+    /* Bottom-right touch action buttons & desktop hint */
+    .hud-bottom-right {
+      position: fixed;
+      bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+      right: calc(10px + env(safe-area-inset-right, 0px));
+      display: flex; align-items: center; gap: 8px;
+      pointer-events: auto;
+    }
+    .touch-btn {
+      width: 52px; height: 52px; border-radius: 999px;
+      display: none; align-items: center; justify-content: center;
+      font-family: ui-monospace, monospace; font-size: 10px; font-weight: 900; letter-spacing: 0.06em;
+      background: rgba(8, 14, 28, 0.72); border: 1.5px solid rgba(56, 189, 248, 0.65);
+      color: #e0f2fe; backdrop-filter: blur(8px);
+    }
+    .touch-btn.fire { border-color: rgba(251, 146, 60, 0.8); color: #fed7aa; }
+    .touch-btn:active { transform: scale(0.92); background: rgba(56, 189, 248, 0.28); }
+    .key-hint {
+      font-family: ui-monospace, monospace; font-size: 10px; color: rgba(226, 232, 240, 0.68);
+      background: rgba(8, 14, 28, 0.56); padding: 5px 9px; border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12); backdrop-filter: blur(6px);
+    }
+    @media (pointer: coarse), (max-width: 768px), (max-height: 440px) {
+      .touch-btn { display: inline-flex; }
+      .key-hint { display: none; }
+      .hud-bottom-left { width: 128px; }
+      .boss-bar { top: calc(48px + env(safe-area-inset-top, 0px)); width: min(260px, 84vw); }
+    }
+    @media (max-height: 440px) {
+      .boss-bar { top: calc(8px + env(safe-area-inset-top, 0px)); width: 220px; }
+      .touch-btn { width: 46px; height: 46px; }
+    }
+
+    /* Telemetry drawer */
+    .telemetry-drawer {
+      position: fixed;
+      top: calc(48px + env(safe-area-inset-top, 0px));
+      right: calc(10px + env(safe-area-inset-right, 0px));
+      width: 230px; padding: 10px 12px; border-radius: 10px;
+      background: rgba(6, 12, 24, 0.88); border: 1px solid rgba(56, 189, 248, 0.32);
+      backdrop-filter: blur(12px); pointer-events: auto;
+      display: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px;
+    }
+    .telemetry-drawer.open { display: block; }
+    .td-title { font-weight: 800; color: #38bdf8; letter-spacing: 0.1em; margin-bottom: 6px; font-size: 10px; }
+    .td-grid { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; }
+    .td-k { color: #94a3b8; }
+    .td-v { color: #f8fafc; font-weight: 700; text-align: right; }
+
+    /* Title & Debrief floating glass overlays */
+    .overlay-card {
+      position: fixed; inset: 0; z-index: 20;
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px; pointer-events: none;
+    }
+    .overlay-card.hidden { display: none; }
+    .card-box {
+      pointer-events: auto;
+      width: min(400px, 92vw);
+      padding: 22px 24px; border-radius: 14px;
+      background: rgba(6, 12, 26, 0.82); border: 1px solid rgba(56, 189, 248, 0.42);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(14px);
+      text-align: center;
+    }
+    .eyebrow {
+      font-family: ui-monospace, monospace; font-size: 10px; font-weight: 800;
+      letter-spacing: 0.18em; color: #22d3ee; text-transform: uppercase; margin-bottom: 6px;
+    }
+    .card-title { font-size: 28px; font-weight: 900; letter-spacing: -0.02em; color: #f8fafc; }
+    .card-sub { font-size: 12px; color: #cbd5e1; margin: 8px 0 16px; line-height: 1.45; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+    .btn-primary {
+      height: 40px; padding: 0 22px; border-radius: 999px; border: none; cursor: pointer;
+      background: linear-gradient(135deg, #22d3ee, #0284c7); color: #04101f;
+      font-size: 12px; font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase;
+    }
+    .btn-ghost {
+      height: 40px; padding: 0 16px; border-radius: 999px; cursor: pointer;
+      background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.24);
+      color: #f1f5f9; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    }
+    .stat-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0;
+    }
+    .stat-cell {
+      padding: 8px 6px; border-radius: 8px;
+      background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .stat-k { font-family: ui-monospace, monospace; font-size: 9px; color: #94a3b8; letter-spacing: 0.08em; }
+    .stat-v { font-family: ui-monospace, monospace; font-size: 14px; font-weight: 800; color: #f8fafc; margin-top: 2px; }
+    .receipt-box {
+      font-family: ui-monospace, monospace; font-size: 10px; color: #67e8f9;
+      background: rgba(8, 47, 73, 0.45); border: 1px solid rgba(34, 211, 238, 0.28);
+      border-radius: 6px; padding: 6px 8px; margin-bottom: 14px; word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="glCanvas" aria-label="AETHER DRIFT 3D WebGL2 orbital interceptor game"></canvas>
+
+  <div class="hud-layer">
+    <div class="hud-top-left">
+      <a class="hud-back" id="hudBack" href="./index.html" aria-label="Back to VÆKTOR">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 3L5 8l5 5"/></svg>
+        <span class="hud-back-txt" id="hudBackTxt">VÆKTOR</span>
+      </a>
+    </div>
+
+    <div class="boss-bar hud-hideable" id="bossBar">
+      <div class="boss-head">
+        <span>AEGIS-ZERO</span>
+        <span class="pylon-pips" id="pylonPips">
+          <span class="pylon-pip"></span><span class="pylon-pip"></span><span class="pylon-pip"></span><span class="pylon-pip"></span>
+        </span>
+      </div>
+      <div class="bar-track"><div class="boss-fill" id="bossFill"></div></div>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="score-pill hud-hideable" id="scorePill">
+        <span class="score-val" id="hudScore">0</span>
+        <span class="combo-val" id="hudCombo">×1</span>
+        <span class="rank-badge" id="hudRank">D</span>
+      </div>
+      <button type="button" class="hud-icon-btn" id="btnHud" title="Toggle HUD (H)" aria-label="Toggle HUD">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
+      </button>
+      <button type="button" class="hud-icon-btn" id="btnInfo" title="Telemetry (I)" aria-label="Toggle telemetry">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6"/><circle cx="8" cy="4.9" r="0.6" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button type="button" class="hud-icon-btn" id="btnAudio" title="Mute / Unmute (M)" aria-label="Toggle audio">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 6h3l4-3v10l-4-3H3z"/><path d="M12.5 5.5a3.5 3.5 0 010 5"/></svg>
+      </button>
+    </div>
+
+    <aside class="telemetry-drawer" id="telemetryDrawer">
+      <div class="td-title">VÆKTOR · TELEMETRY</div>
+      <div class="td-grid">
+        <span class="td-k">FPS</span><span class="td-v" id="tmFps">--</span>
+        <span class="td-k">Draws / Tris</span><span class="td-v" id="tmDraw">--</span>
+        <span class="td-k">XL SIMD128</span><span class="td-v" id="tmXl">--</span>
+        <span class="td-k">Swarm / Shards</span><span class="td-v" id="tmSwarm">2048</span>
+        <span class="td-k">SE(3) WASM</span><span class="td-v" id="tmWasm">--</span>
+        <span class="td-k">VKP1 Frames</span><span class="td-v" id="tmVkp1">0</span>
+        <span class="td-k">HDR Bloom</span><span class="td-v" id="tmHdr">--</span>
+      </div>
+    </aside>
+
+    <div class="hud-bottom-left hud-hideable" id="barsBox">
+      <div class="mini-row"><span class="lbl">HULL</span><div class="bar-track"><div class="hull-fill" id="hullFill"></div></div></div>
+      <div class="mini-row"><span class="lbl">BOOST</span><div class="bar-track"><div class="boost-fill" id="boostFill"></div></div></div>
+    </div>
+
+    <div class="hud-bottom-right hud-hideable">
+      <span class="key-hint">WASD / Arrows · Space Fire · Shift Boost</span>
+      <button type="button" class="touch-btn fire" id="btnFire" aria-label="Fire">FIRE</button>
+      <button type="button" class="touch-btn" id="btnBoost" aria-label="Boost">BOOST</button>
+    </div>
+  </div>
+
+  <!-- Title Card -->
+  <div class="overlay-card" id="titleOverlay">
+    <div class="card-box">
+      <div class="eyebrow">0-Three.js Raw WebGL2 · XL SIMD128 · VKP1</div>
+      <h1 class="card-title">AETHER DRIFT</h1>
+      <p class="card-sub">6-DOF SE(3) orbital trench run. Thread energy gates, shatter sentinel swarms into rigid-body shards, break <strong>AEGIS-ZERO</strong>'s 4 shield pylons, and verify your <strong>VKP1</strong> replay + <strong>SHA-256</strong> receipt.</p>
+      <div class="btn-row">
+        <button type="button" class="btn-primary" id="btnPlay">Play Mission</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Victory / Game Over Debrief Card -->
+  <div class="overlay-card hidden" id="debriefOverlay">
+    <div class="card-box">
+      <div class="eyebrow" id="debriefEyebrow">Mission Complete</div>
+      <h2 class="card-title" id="debriefTitle">VICTORY</h2>
+      <div class="stat-grid">
+        <div class="stat-cell"><div class="stat-k">SCORE</div><div class="stat-v" id="dbScore">0</div></div>
+        <div class="stat-cell"><div class="stat-k">RANK</div><div class="stat-v" id="dbRank">D</div></div>
+        <div class="stat-cell"><div class="stat-k">KILLS</div><div class="stat-v" id="dbKills">0</div></div>
+        <div class="stat-cell"><div class="stat-k">GATES</div><div class="stat-v" id="dbGates">0</div></div>
+        <div class="stat-cell"><div class="stat-k">MAX COMBO</div><div class="stat-v" id="dbCombo">×1</div></div>
+        <div class="stat-cell"><div class="stat-k">VKP1 RATIO</div><div class="stat-v" id="dbVkp1">--</div></div>
+      </div>
+      <div class="receipt-box" id="dbReceipt">SHA-256: --</div>
+      <div class="btn-row">
+        <button type="button" class="btn-primary" id="btnReplay">Watch VKP1 Replay</button>
+        <button type="button" class="btn-ghost" id="btnRestart">Play Again</button>
+        <button type="button" class="btn-ghost" id="btnCopyReceipt">Copy Receipt</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./aether-drift/app.mjs"></script>
+</body>
+</html>

@@ -41,9 +41,10 @@ const WINGS = Object.freeze([
   }),
 ]);
 
-// 9/9 verified local PNG thumbnails (0 external URLs, 0 broken 404 paths).
+// 10/10 verified local PNG thumbnails (0 external URLs, 0 broken 404 paths).
 const MEDIA_MAP = Object.freeze({
   'ashen-veil': { type: 'img', src: 'assets/demo-ashen-veil.png', alt: 'Ashen Veil — Arène 4v4 & Colisée tactique', fallback: 'ashen' },
+  'aether-drift': { type: 'img', src: 'assets/demo-aether-drift.png', alt: 'AETHER DRIFT — Intercepteur orbital 3D SE(3) Raw WebGL2 + XL SIMD128' },
   'neon-coven': { type: 'img', src: 'assets/demo-neon-coven.png', alt: 'Neon Coven — Deckbuilder occulte & gestion de main', fallback: 'neon' },
   'amber-vigil': { type: 'img', src: 'assets/demo-amber-vigil.png', alt: 'Amber Vigil — Taverne narrative & tactique multilingue', fallback: 'amber' },
   'helios-showcase': { type: 'img', src: 'assets/demo-helios-showcase.png', alt: 'HELIOS-IX — Fonderie orbitale photoréaliste Raw WebGL2 et essaim XL SIMD128' },
@@ -55,6 +56,7 @@ const MEDIA_MAP = Object.freeze({
 });
 
 const GDD_MAP = Object.freeze({
+  'aether-drift': 'gdd/14-aether-drift.md',
   'neon-coven': 'gdd/02-neon-coven.md',
   'ashen-veil': 'gdd/03-ashen-veil.md',
   'amber-vigil': 'gdd/04-amber-vigil.md',

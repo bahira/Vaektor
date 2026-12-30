@@ -146,6 +146,7 @@ const EXAMPLES_CATALOG_JSON = JSON.stringify({
     { name: 'ik-elbow', path: 'examples/ik-elbow.mjs', summary: 'Analytic two-link IK composing VAEKTOR exp + SPEAR elbow kernel' },
   ],
   liveDemos: [
+    { name: 'AETHER DRIFT (Playable 3D Zero-Three.js SE(3) Action Game + XL SIMD128 + VKP1 Replay)', url: 'https://bahira.github.io/Vaektor/aether-drift.html' },
     { name: 'SE(3) & 6x6 Jacobian Workbench', url: 'https://bahira.github.io/Vaektor/' },
     { name: 'HELIOS-IX Autonomous Orbital Foundry (Raw WebGL2 + XL SIMD128 8,192 Swarm)', url: 'https://bahira.github.io/Vaektor/helios-showcase.html' },
     { name: '16K Hyper-Swarm Arena (Raw WebGL2 PBR/HDR)', url: 'https://bahira.github.io/Vaektor/raw-webgl2-arena.html' },

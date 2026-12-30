@@ -127,16 +127,17 @@ function makeFakeAudioContext() {
   };
 }
 
-test('portal-bridge: catalog has exact 9 frozen attractions with zero adult or removed leaks', async () => {
+test('portal-bridge: catalog has exact 10 frozen attractions with zero adult or removed leaks', async () => {
   assert.equal(PORTAL_STORAGE_KEY, 'vaektor_arcade_save');
   assert.equal(PORTAL_MESSAGE_SOURCE, 'vaektor-portal');
   assert.equal(Object.isFrozen(ARCADE_CATALOG), true);
   assert.equal(Object.isFrozen(ARCADE_QUESTS), true);
   assert.equal(Object.isFrozen(ARCADE_MAIN_STAGES), true);
-  assert.equal(ARCADE_CATALOG.length, 9);
+  assert.equal(ARCADE_CATALOG.length, 10);
 
   const expectedOrder = [
     ['ashen-veil', 'arena', 'games/ashen-veil/Ashen_Veil_Arene_4v4.html'],
+    ['aether-drift', 'arena', 'aether-drift.html'],
     ['neon-coven', 'tavern', 'games/neon-coven/index.html'],
     ['amber-vigil', 'tavern', 'games/amber-vigil/Amber-Vigil.html'],
     ['helios-showcase', 'lab', 'helios-showcase.html'],
