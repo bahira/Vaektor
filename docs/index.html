@@ -676,6 +676,7 @@ footer a:hover { color: var(--accent); }
           <div class="hero-actions">
             <button id="heroBenchBtn" class="act-btn primary" type="button">Run 16K Benchmark</button>
             <a class="act-btn" href="arcade.html" style="border-color:rgba(245,210,126,0.65);color:#f5d27e">Gold Saucer Arcade ↗</a>
+            <a class="act-btn" href="helios-showcase.html" style="border-color:rgba(0,229,153,0.65);color:#00e599">HELIOS-IX ↗</a>
             <a class="act-btn" href="raw-webgl2-arena.html">16K Raw WebGL2 ↗</a>
             <a class="act-btn" href="vaektor-engine-lab.html">Engine Lab ↗</a>
             <a class="act-btn" href="se3-mitm-demo.html">SE(3) MITM &amp; Jewels ↗</a>
@@ -847,18 +848,32 @@ footer a:hover { color: var(--accent); }
       </div>
     </section>
 
-    <!-- ACT V: FLAGSHIP 3D SHOWCASE (9 LIVE DEMOS) -->
+    <!-- ACT V: FLAGSHIP 3D SHOWCASE (10 LIVE DEMOS) -->
     <section id="showcase" class="section">
       <div class="sec-meta">
-        <span>04 · Flagship Engine Labs (5 Live)</span>
-        <span class="right">4× Zero-Three.js Photoreal PBR/HDR/SSS + Exact Algebra Lab</span>
+        <span>04 · Flagship Engine Labs (6 Live)</span>
+        <span class="right">5× Zero-Three.js Photoreal PBR/HDR/SSS + Exact Algebra Lab</span>
       </div>
-      <h2 class="sec-title">Five Real-Time Engines.<br>One 11 KB WASM Core.</h2>
+      <h2 class="sec-title">Six Real-Time Engines.<br>One 11 KB WASM Core.</h2>
       <p class="sec-lead">
-        Four zero-dependency Raw WebGL2 demos powered by <code>vaektor-gl2.mjs</code> (<strong>Volumetric Fog, half-res SSAO, Bokeh DoF, ACES Color Grading, Subsurface Scattering (SSS), GPU DQS Skeletal Rig, PBR Textures, Instanced Particles, Hitboxes, XPBD Cloth, Cook-Torrance GGX PBR, 4× MSAA HDR Bloom</strong>) plus the exact algebra lab. Explore all <strong>8 original attractions</strong> (incl. <strong>Neon Coven</strong>, <strong>Amber Vigil</strong> &amp; <strong>Ashen Veil</strong>), shared GP / <code>D→SSS</code> quests, <code>16/16</code> verbatim <code>docs/engine/*.mjs</code> mirrors, <strong>9 GDDs</strong>, and <code>XL v2.0.0</code> receipt <code>17c555e5…</code> inside the <a href="arcade.html" style="color:var(--accent-hi);text-decoration:underline">Gold Saucer Arcade ↗</a> &amp; <a href="gdd/README.md" style="color:var(--accent-hi);text-decoration:underline">GDD Index ↗</a>.
+        Five zero-dependency Raw WebGL2 demos powered by <code>vaektor-gl2.mjs</code> and the bespoke <strong>HELIOS-IX</strong> pipeline (<strong>2048px PCF Shadows, Planar Wet-Floor Reflections, Cook-Torrance GGX + Clearcoat + Toksvig AA, Volumetric Fog, half-res SSAO, Bokeh DoF, ACES Color Grading, Subsurface Scattering (SSS), GPU DQS Skeletal Rig, PBR Textures, Instanced Particles, Hitboxes, XPBD Cloth, Dual-Kawase HDR Bloom, XL SIMD128 0-copy Swarm</strong>) plus the exact algebra lab. Explore all <strong>8 original attractions</strong> (incl. <strong>Neon Coven</strong>, <strong>Amber Vigil</strong> &amp; <strong>Ashen Veil</strong>), shared GP / <code>D→SSS</code> quests, <code>17/17</code> verbatim <code>docs/engine/*.mjs</code> mirrors, <strong>9 GDDs</strong>, and <code>XL v2.0.0</code> receipt <code>17c555e5…</code> inside the <a href="arcade.html" style="color:var(--accent-hi);text-decoration:underline">Gold Saucer Arcade ↗</a> &amp; <a href="gdd/README.md" style="color:var(--accent-hi);text-decoration:underline">GDD Index ↗</a>.
       </p>
 
       <div class="showcase-grid">
+        <a class="showcase-frame featured" href="helios-showcase.html">
+          <div class="showcase-media">
+            <img src="assets/demo-helios-showcase.png" alt="HELIOS-IX Autonomous Orbital Foundry running zero-Three.js Raw WebGL2 with 2048px PCF shadows, planar wet-floor reflections, blackbody fusion core, volumetric god-rays, and 8,192 XL SIMD128 zero-copy drones over orbital Earth">
+            <span class="showcase-tag raw">0-THREE.JS · HELIOS-IX · 8,192 XL SIMD128 · 3-PASS VERIFIED</span>
+          </div>
+          <div class="showcase-bar">
+            <div>
+              <div class="showcase-title">HELIOS-IX · Autonomous Orbital Foundry</div>
+              <div class="showcase-meta">PCF 2048 · Planar Wet Reflections · GGX + Clearcoat · Blackbody Core · Half-Res SSAO · 32-Step God-Rays · Bokeh DoF · 4×6-DOF IK · XPBD Banners · SE(3) X-Ray · 3.44% HUD</div>
+            </div>
+            <span class="act-btn primary">Launch ↗</span>
+          </div>
+        </a>
+
         <a class="showcase-frame" href="vaektor-engine-lab.html">
           <div class="showcase-media">
             <img src="assets/demo-engine-lab.png" alt="VÆKTOR 10-Subsystem Native Engine Lab featuring volumetric fog, SSAO, bokeh DoF, GPU DQS skeletal rig, PBR textures, instanced particles, SE(3) hitboxes, XPBD cloth cape, and ACES color grading">
