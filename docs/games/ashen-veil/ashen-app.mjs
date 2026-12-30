@@ -1518,6 +1518,7 @@ const net = createAshenNetClient({
       room?.seats?.some?.((s) => s.label === seat?.label && s.host),
     );
     const count = room?.seats?.length ?? room?.players?.length ?? 1;
+    const max = room?.maxHumans ?? (room?.mode === '1v1' ? 2 : room?.mode === '2v2' ? 4 : 8);
     $('roomInvite').hidden = !inRoom;
     $('startRoom').hidden = !inRoom || !isHost || room?.status === 'playing';
     $('leaveRoom').hidden = !inRoom;
@@ -1528,6 +1529,7 @@ const net = createAshenNetClient({
         code: room?.code || '------',
         label: seat?.label || 'J1',
         count,
+        max,
       }),
     );
   },

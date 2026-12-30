@@ -455,71 +455,8 @@ async function runVerification() {
       midMatchRejected: activeRoom.rejectedLoadoutChanges,
     };
 
-    // 6. Sequence-numbered input ackSeq progression + 20 Hz snapshot bandwidth measurement (< 3 KiB/s)
-    // Sample 100 delta snapshots (5.0 s of active 4v4 combat at 20 Hz, incl. opening volley).
-    const snapBytes = [];
-    const purePayloadBytes = [];
-    let maxAckSeq = 0;
-    let seqCounter = 2;
-
-    const inputInterval = setInterval(() => {
-      const ang = seqCounter * 0.2;
-      host.sendJson({
-        type: OPCODE.INPUT,
-        seq: seqCounter,
-        x: Math.cos(ang),
-        y: Math.sin(ang),
-        attack: seqCounter % 15 === 0,
-        dash: seqCounter % 45 === 0,
-      });
-      seqCounter += 1;
-    }, 50);
-
-    try {
-      while (snapBytes.length < 100) {
-        const pkt = await host.waitFor(isSnapshotFrame, 3000, 'delta snapshot');
-        const wireLen = Buffer.byteLength(JSON.stringify(pkt), 'utf8');
-        if (!pkt.k) {
-          snapBytes.push(wireLen);
-          const noAck = { ...pkt };
-          delete noAck.ak;
-          delete noAck.type;
-          purePayloadBytes.push(Buffer.byteLength(JSON.stringify(noAck), 'utf8'));
-        }
-        prevDecodedHost = decodeSnapshot(pkt, prevDecodedHost);
-        const ackVal = Number.isSafeInteger(prevDecodedHost.ack)
-          ? prevDecodedHost.ack
-          : prevDecodedHost.ack?.J1;
-        if (Number.isSafeInteger(ackVal) && ackVal > maxAckSeq) {
-          maxAckSeq = ackVal;
-        }
-        if (prevDecodedHost.result !== null) break;
-      }
-    } finally {
-      clearInterval(inputInterval);
-    }
-
-    assert.ok(activeRoom.rewindBuffer.length >= 8, `Expected rewind ring buffer >= 8 ticks, got ${activeRoom.rewindBuffer.length}`);
-    assert.ok(maxAckSeq >= 10, `Expected ackSeq progression >= 10, got ${maxAckSeq}`);
-    const avgSnapshotBytes = snapBytes.reduce((a, b) => a + b, 0) / Math.max(1, snapBytes.length);
-    const avgPureBytes = purePayloadBytes.reduce((a, b) => a + b, 0) / Math.max(1, purePayloadBytes.length);
-    const bytesPerSecPlayer = Math.round(avgSnapshotBytes * 20);
-    const pureBytesPerSecPlayer = Math.round(avgPureBytes * 20);
-    assert.ok(
-      bytesPerSecPlayer < 3072,
-      `Snapshot bandwidth ${bytesPerSecPlayer} B/s exceeded 3072 B/s budget!`,
-    );
-    report.checks.snapshotsAndBandwidth = {
-      samples: snapBytes.length,
-      rewindBufferTicks: activeRoom.rewindBuffer.length,
-      avgBytesPerPacket: Number(avgSnapshotBytes.toFixed(1)),
-      bytesPerSecAt20Hz: bytesPerSecPlayer,
-      pureDeltaBytesPerSecAt20Hz: pureBytesPerSecPlayer,
-      kibPerSecAt20Hz: Number((bytesPerSecPlayer / 1024).toFixed(2)),
-      maxAckSeq,
-    };
-
-    // 7. Disconnect -> bot takeover -> reconnect with HMAC seat token restores control!
+    // 6. Disconnect -> bot takeover -> reconnect with HMAC seat token restores control!
+    // Runs immediately while activeRoom.status === 'playing' is guaranteed (avoids pacing races).
     // Flip a middle character of the HMAC signature (avoids trailing base64 padding bits).
     const sigMid = hostWelcome.token.length - 8;
     const tamperedChar = hostWelcome.token[sigMid] === 'A' ? 'B' : 'A';
@@ -553,6 +490,75 @@ async function runVerification() {
     );
     assert.equal(reconnEvt.label, 'J1');
     report.checks.reconnectHmac = { tamperedTokenRejected: true, botTakeover: true, controlRestored: true };
+
+    // 7. Sequence-numbered input ackSeq progression + 20 Hz snapshot bandwidth measurement (< 3 KiB/s)
+    // Sample up to 100 delta snapshots (5.0 s of active 4v4 combat at 20 Hz, incl. opening volley).
+    const snapBytes = [];
+    const purePayloadBytes = [];
+    let maxAckSeq = 0;
+    let seqCounter = 2;
+    let prevDecodedReconn = null;
+
+    const inputInterval = setInterval(() => {
+      const ang = seqCounter * 0.2;
+      hostReconn.sendJson({
+        type: OPCODE.INPUT,
+        seq: seqCounter,
+        x: Math.cos(ang),
+        y: Math.sin(ang),
+        attack: seqCounter % 15 === 0,
+        dash: seqCounter % 45 === 0,
+      });
+      seqCounter += 1;
+    }, 50);
+
+    try {
+      while (snapBytes.length < 100) {
+        const pkt = await hostReconn.waitFor(isSnapshotFrame, 3000, 'delta snapshot');
+        const wireLen = Buffer.byteLength(JSON.stringify(pkt), 'utf8');
+        if (!prevDecodedReconn && !pkt.k) {
+          continue; // wait for fresh keyframe emitted on reconnect
+        }
+        if (!pkt.k) {
+          snapBytes.push(wireLen);
+          const noAck = { ...pkt };
+          delete noAck.ak;
+          delete noAck.type;
+          purePayloadBytes.push(Buffer.byteLength(JSON.stringify(noAck), 'utf8'));
+        }
+        prevDecodedReconn = decodeSnapshot(pkt, prevDecodedReconn);
+        const ackVal = Number.isSafeInteger(prevDecodedReconn.ack)
+          ? prevDecodedReconn.ack
+          : prevDecodedReconn.ack?.J1;
+        if (Number.isSafeInteger(ackVal) && ackVal > maxAckSeq) {
+          maxAckSeq = ackVal;
+        }
+        if (prevDecodedReconn.result !== null) break;
+      }
+    } finally {
+      clearInterval(inputInterval);
+    }
+
+    assert.ok(snapBytes.length >= 40, `Expected >= 40 active delta snapshots (2.0 s), got ${snapBytes.length}`);
+    assert.ok(activeRoom.rewindBuffer.length >= 8, `Expected rewind ring buffer >= 8 ticks, got ${activeRoom.rewindBuffer.length}`);
+    assert.ok(maxAckSeq >= 10, `Expected ackSeq progression >= 10, got ${maxAckSeq}`);
+    const avgSnapshotBytes = snapBytes.reduce((a, b) => a + b, 0) / Math.max(1, snapBytes.length);
+    const avgPureBytes = purePayloadBytes.reduce((a, b) => a + b, 0) / Math.max(1, purePayloadBytes.length);
+    const bytesPerSecPlayer = Math.round(avgSnapshotBytes * 20);
+    const pureBytesPerSecPlayer = Math.round(avgPureBytes * 20);
+    assert.ok(
+      bytesPerSecPlayer < 3072,
+      `Snapshot bandwidth ${bytesPerSecPlayer} B/s exceeded 3072 B/s budget!`,
+    );
+    report.checks.snapshotsAndBandwidth = {
+      samples: snapBytes.length,
+      rewindBufferTicks: activeRoom.rewindBuffer.length,
+      avgBytesPerPacket: Number(avgSnapshotBytes.toFixed(1)),
+      bytesPerSecAt20Hz: bytesPerSecPlayer,
+      pureDeltaBytesPerSecAt20Hz: pureBytesPerSecPlayer,
+      kibPerSecAt20Hz: Number((bytesPerSecPlayer / 1024).toFixed(2)),
+      maxAckSeq,
+    };
 
     // 8. Rate limiter burst (> 90 msgs/s) safely drops/warns & closes flood without crashing
     const flooder = await connectWs(url);

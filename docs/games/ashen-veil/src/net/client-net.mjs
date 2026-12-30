@@ -297,8 +297,8 @@ export function createAshenNetClient(opts = {}) {
             room.seats?.some?.((s) => s.label === seat?.label && s.host),
           );
         }
-        onRoom(room, seat);
         emitStatus('in_room', `Salon ${room.code || ''}`);
+        onRoom(room, seat);
         break;
       }
       case OPCODE.START_MATCH: {

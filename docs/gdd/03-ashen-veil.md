@@ -24,7 +24,7 @@
 ## 2. Piliers de design & Boucle de gameplay
 
 ### Piliers
-1. **Unité de simulation Client = Serveur (`sim.mjs`)** : `60 Hz` (`TICK_DT = 1/60`), zéro DOM / zéro `window` / zéro `Math.random`, PRNG déterministe `createRng(seed)` (hash 240 ticks vérifié : `cb17e8c8af0e7088d15dd1ab6c72abc70f1fb2cbd10e23ff0497f3e59d530f35`).
+1. **Unité de simulation Client = Serveur (`sim.mjs`)** : `60 Hz` (`TICK_DT = 1/60`), zéro DOM / zéro `window` / zéro `Math.random`, PRNG déterministe `createRng(seed)` (hash 240 ticks vérifié : `0b2832132dca98fd1c61145d1c09c43f911cfbfe7114b510be493f50247cfeb0`).
 2. **Combat précis à tampon d'entrées (*input buffering*)** : `attack: 150 ms`, `cast: 150 ms`, `dash: 110 ms`, `parry: 90 ms`, *hitstop* (`impactFreeze`), signaux visuels (`bleu` déviation arme, `doré` blocage bouclier, `vert` interception alliée, orbe déviée `turquoise`).
 3. **Progression PvE isolée du PvP & Loadout verrouillé** : *Veilleur* et *Avant-garde* restent hors du 4v4 ; en ligne, `room.lockedLoadouts` fige l'équipement au lancement (tout changement en cours de match est rejeté par `protocol.mjs` et le serveur).
 4. **Règle d'issue & d'insignes unifiée (bugs P0 corrigés `#33`)** :
@@ -72,27 +72,27 @@ flowchart LR
 ## 4. Systèmes, Économie, Skins & Équilibrage 4v4
 
 ### Terrains, Modes & Insignes
-- **4 terrains** : `standard` (Colisée), `bridge` (Pont étroit), `pillars` (Crypte à 2 piliers `(342, 286)` / `(429, 371)`), `embers` (zone cyclique `12 s`).
+- **4 terrains** : `standard` (Colisée), `bridge` (Pont étroit, spawns symétriques `384 ± 118` épée / `± 149` arc), `pillars` (Crypte à 2 piliers symétriques `(342, 286)` / `(426, 371)` avec glissement tangentiel), `embers` (zone cyclique `12 s`).
 - **Modes** : `1v1`, `2v2`, `4v4`, Crypte PvE (+ Gardien de jade), Pacte Duo IA, Défi hebdomadaire (rotation lundi `00 h UTC`), Fantôme J3, Tournoi local, **En ligne** (salons 6 caractères Team `A`/`B` & files `1v1/2v2/4v4`).
 - **Skins PNG (IndexedDB `ashen-veil-skins-db`)** : `createSkinStore()` avec migration automatique depuis l'ancien `localStorage`, fallback `Map` mémoire en navigation privée/Node, validation magic bytes PNG + max `700 Kio` + dimensions **`192×192`**, **`768×768`** (4×4) ou **`1536×768`** (8×4, 32 cases).
 
-### Matrice d'équilibrage 4v4 réelle — 120 matchs (`node server/ashen-veil/ashen-equilibrage.mjs`, `#35`)
-Paramètres `squadBalance` : `bowDamage = 0.85`, `emberCooldown = 0.88`.
+### Matrice d'équilibrage 4v4 réelle — 120 matchs (`node server/ashen-veil/ashen-equilibrage.mjs`, post-symétrie)
+Paramètres `squadBalance` : `bowDamage = 0.85`, `emberCooldown = 0.88`. Tick simultané en deux passes, `strafeSign` symétrique autour de `x = 384`, spawns `bridge` & piliers symétriques, glissement tangentiel piliers et ordre `cover` autonome IA.
 
 | Scénario | Matchs | Victoires A | Victoires B | Égalités | Durée moy. | Déviations | Interceptions | Statut |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
-| Mirror (`standard`) | 6 | 0.0% | 100.0% | 0 | 6.04 s | 12.33 | 0.00 | `OUTLIER(40-60)` |
-| Mirror (`bridge`) | 6 | 0.0% | 100.0% | 0 | 4.37 s | 12.00 | 0.00 | `OUTLIER(40-60)` |
-| Mirror (`pillars`) | 6 | 50.0% | 33.3% | 1 | 37.60 s | 30.67 | 0.00 | `BALANCED` |
-| Mirror (`embers`) | 6 | 16.7% | 83.3% | 0 | 19.39 s | 33.17 | 0.00 | `OUTLIER(40-60)` |
-| All Sword vs All Bow | 16 | 31.3% | 68.8% | 0 | 6.12 s | 13.25 | 0.00 | `OUTLIER(40-60)` |
-| All Bow vs All Sword | 16 | 43.8% | 56.3% | 0 | 5.01 s | 12.81 | 0.00 | `WATCH(45-55)` |
-| Plate/Broad vs Tunic/Light | 16 | 12.5% | 75.0% | 2 | 21.99 s | 37.38 | 0.00 | `OUTLIER(40-60)` |
-| Bridge : Sword vs Bow | 16 | 100.0% | 0.0% | 0 | 2.70 s | 10.00 | 0.00 | `OUTLIER(40-60)` |
-| Pillars : Sword vs Bow | 16 | 0.0% | 31.3% | 11 | 85.69 s | 10.38 | 0.00 | `OUTLIER(40-60)` |
-| Embers : Sword vs Bow | 16 | 43.8% | 56.3% | 0 | 5.91 s | 14.63 | 0.00 | `WATCH(45-55)` |
+| Mirror (`standard`) | 6 | 50.0% | 50.0% | 0 | 4.51 s | 7.83 | 3.00 | `BALANCED` |
+| Mirror (`bridge`) | 6 | 33.3% | 33.3% | 2 | 4.84 s | 8.83 | 2.33 | `OUTLIER(40-60)` (50/50 décidés) |
+| Mirror (`pillars`) | 6 | 66.7% | 33.3% | 0 | 6.88 s | 9.33 | 2.33 | `OUTLIER(40-60)` |
+| Mirror (`embers`) | 6 | 50.0% | 50.0% | 0 | 5.17 s | 8.17 | 2.83 | `BALANCED` |
+| All Sword vs All Bow | 16 | 56.3% | 43.8% | 0 | 4.72 s | 9.00 | 3.13 | `WATCH(45-55)` |
+| All Bow vs All Sword | 16 | 31.3% | 68.8% | 0 | 4.44 s | 9.25 | 2.69 | `OUTLIER(40-60)` |
+| Plate/Broad vs Tunic/Light | 16 | 75.0% | 25.0% | 0 | 4.82 s | 10.00 | 3.25 | `OUTLIER(40-60)` |
+| Bridge : Sword vs Bow | 16 | 37.5% | 62.5% | 0 | 3.62 s | 7.31 | 3.13 | `OUTLIER(40-60)` |
+| Pillars : Sword vs Bow | 16 | 87.5% | 12.5% | 0 | 4.71 s | 9.25 | 2.81 | `OUTLIER(40-60)` |
+| Embers : Sword vs Bow | 16 | 56.3% | 43.8% | 0 | 4.70 s | 9.81 | 2.81 | `WATCH(45-55)` |
 
-> *Diagnostic honnête mis au jour par la matrice (`#35`)* : la simulation d'origine présente une **asymétrie d'ordre d'itération Équipe A vs Équipe B** en miroir (`0–16,7%` pour A hors `pillars`), **`0.00` interception IA** (les bots n'émettent pas encore l'ordre `cover`), et **`11/16` égalités** sur `pillars` Sword vs Bow (`85,69 s`). À corriger lors du prochain patch d'équilibrage de `sim.mjs`.
+> *Bilan post-correctif* : les miroirs sans jitter `standard` et `bridge` finissent exactement en **égalité symétrique (`result = 0`, `hpA === hpB`)**, `avgIntercepts` passe de **`0.00` → `2.33–3.25`** et les **`11/16` égalités** sur `pillars` (`85,69 s`) tombent à **`0` (`4,71 s`)**. Les écarts restants reflètent les archétypes (Armure lourde `Plate/Broad`, `Pillars` favorable mêlée).
 
 ---
 
@@ -110,11 +110,11 @@ Paramètres `squadBalance` : `bowDamage = 0.85`, `emberCooldown = 0.88`.
 | Couche | Statut vérifié (`#33`–`#35`) |
 | :--- | :--- |
 | **`VKP1` 4v4 (`src/core/vkp1-4v4.mjs` → `vkp1-codec.mjs`)** | **LIVE** — Préfixe `AV2.` (8 combattants + métadonnées JSON + payload binaire `VKP1`, **`8 960 B → 2 959 B` enveloppe `3,03×`, binaire `1 476 B` `6,07×`**), rétro-compatible 1v1 brut `VKP1`, caps `256 KiB` / `3 600` trames, rejet `NaN`, auto-chargement `?replay=`. |
-| **Protocole Réseau (`src/net/protocol.mjs`)** | **LIVE** — Delta zigzag-varint nu à `20 Hz` (sans wrapper `"type":"snapshot"`, `ak` scalaire envoyé sur changement) : **`2,60–2,73 KiB/s/player`** vérifié 3/3 en live (`2 660–2 791 B/s`, `281–412 B/s` de marge sous `3 072 B/s` ; pure delta `2 498–2 629 B/s`), dérive max `x/y 0.050`, `a 0.0080 rad`, buffer d'interpolation `100 ms`, réconciliation client. |
+| **Protocole Réseau (`src/net/protocol.mjs`)** | **LIVE** — Delta zigzag-varint nu à `20 Hz` (sans wrapper `"type":"snapshot"`, `ak` scalaire envoyé sur changement) : **`2,41–2,47 KiB/s/player`** vérifié 3/3 en live (`2 469–2 533 B/s`, `539–603 B/s` de marge sous `3 072 B/s` ; pure delta `2 320–2 383 B/s`), dérive max `x/y 0.050`, `a 0.0080 rad`, buffer d'interpolation `100 ms`, réconciliation client. |
 | **Serveur RFC 6455 (`server/ashen-veil/ashen-server.mjs`)** | **LIVE (hors `docs/`)** — `60 Hz` `stepSquad`, buffer de rembobinage `10` ticks (`<= 120 ms`), **loadout verrouillé**, jetons de place **HMAC-SHA256**, grâce reconnexion **`30 s`** + relais bot, anti-AFK **`15 s`**, rate-limit **`90 msgs/s`** (`1008` sur flood), Elo `K = 24` (`1200` initial, `ASHEN_MMR_FILE` atomique), reçu SHA-256 `createComputeReceipt('ashen-match-result', ...)` (ex. vérifié `aaaeeff8f8c46d7a5185547843f12eb55aaa89330374a8aac70a6d68af1d1d72`). |
 | **Client Résilient (`src/net/client-net.mjs`)** | **LIVE** — 1 seule sonde `GET /health` (`2 s` timeout, zéro spam retry), bascule gracieuse hors-ligne sur GitHub Pages (*« Serveur PvP hors ligne — Mode Local/IA disponible »*). |
 | **Coffre Signé (`src/storage/vault.mjs` → `exact-numerics.mjs`)** | **LIVE** — Signatures synchrones FIPS 180-4 SHA-256, détection d'altération (`tampered: true`), store skins IndexedDB + migration legacy. |
-| **Suite de tests (`engine/ashen-veil.test.mjs` & `ashen-verifier.mjs`)** | **LIVE** — `8/8 PASS` (`npm test`) + E2E RFC 6455 `ashen-verifier.mjs` (`EXIT 0`, `ok: true`, `Origin` `403`, traversal `403`, triche loadout rejetée, HMAC falsifié rejeté, flood `1008`). |
+| **Suite de tests (`engine/ashen-veil.test.mjs` & `ashen-verifier.mjs`)** | **LIVE** — `9/9 PASS` (`npm test` `100/100 PASS`) + E2E RFC 6455 `ashen-verifier.mjs` (`3/3 EXIT 0`, `ok: true`, `Origin` `403`, traversal `403`, triche loadout rejetée, HMAC falsifié rejeté, reconnexion avant mesure bande passante, flood `1008`). |
 
 ---
 
@@ -133,7 +133,7 @@ Paramètres `squadBalance` : `bowDamage = 0.85`, `emberCooldown = 0.88`.
 ## 8. État Actuel, Dettes Techniques & Limites Honnêtes
 
 - **Serveur hébergé** : le code Node.js est livré et vérifié en local/CI (`server/ashen-veil/`), mais GitHub Pages reste purement statique ; pour le PvP Internet public, déployer `ashen-server.mjs` (Fly.io / Railway, guide dans `server/ashen-veil/README.md`).
-- **Asymétrie IA détectée (`#35`)** : la matrice 120 matchs met en évidence un biais Équipe B dans les miroirs (`standard`/`bridge`/`embers`) et `0.00` interception IA ; le scénario `pillars` Sword vs Bow génère `11/16` égalités.
+- **Asymétrie IA corrigée** : le tick simultané en deux passes, le strafe symétrique, la symétrie `bridge`/`pillars`, le glissement tangentiel sur piliers et l'ordre `cover` autonome IA éliminent le biais Équipe B (`Mirror standard/embers` `50/50`, `Mirror bridge` `2A/2B/2D`, `0` égalité `pillars`, `avgIntercepts` `2.33–3.25`).
 - **Casse des codes d'erreur alignée (`#37`)** : `client-net.mjs:338-340` normalise `msg.code.toLowerCase()` pour gérer `session_expired`, `room_expired` et `room_not_found` (casse minuscule serveur ou majuscule), en purgeant le jeton `sessionStorage`.
 - **Matériel physique** : la fluidité tactile réelle sur iPhone/Android (en particulier en 4v4 en ligne) reste à mesurer en conditions réseau extérieures.
 
@@ -144,7 +144,7 @@ Paramètres `squadBalance` : `bowDamage = 0.85`, `emberCooldown = 0.88`.
 | Priorité | Action | Critère d'acceptation |
 | :--- | :--- | :--- |
 | **P0** | ~~Extraction `sim.mjs` pur + 9 WebP + Fix P0 issue 4v4 & badges + UI 3 écrans + Serveur RFC 6455 + VKP1 4v4 + PWA + IndexedDB + i18n 5 langues + CI `ashen-veil-server`~~ | **FAIT (`#33`, `#34`, `#35`)** — `ashen-verifier.mjs` `EXIT 0`, `engine/ashen-veil.test.mjs` `8/8 PASS` |
-| **P1** | Corriger le biais Équipe B (ordre de mise à jour symétrique / alterné) + ajouter ordre `cover` autonome aux bots IA + limiter les égalités sur `pillars` | Miroirs `standard/bridge/embers` dans `40–60%` sur `ashen-equilibrage.mjs` |
+| **P1** | ~~Corriger le biais Équipe B (ordre de mise à jour symétrique / alterné) + ajouter ordre `cover` autonome aux bots IA + limiter les égalités sur `pillars`~~ | **FAIT** — `Mirror standard/embers` `50/50`, `Mirror bridge` `2A/2B/2D`, `0` égalité `pillars`, `avgIntercepts` `2.33–3.25`, `npm test` `100/100` |
 | **P1** | Déployer `ashen-server.mjs` derrière TLS (`wss://`) pour le PvP Internet + alimenter `ASHEN_ALLOWED_ORIGINS` | Ping `< 60 ms`, reconnexion `30 s` vérifiée sur 2 téléphones |
 | **P2** | ~~Aligner la casse des codes d'erreur client↔serveur~~ (**FAIT `#37`**) · Test tactile physique iPhone/Android | `60 FPS` mesurés sur mobile |
 

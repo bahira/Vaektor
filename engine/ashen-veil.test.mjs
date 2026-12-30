@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import {
   TICK_DT,
   BADGE_RULES,
+  terrainPillars,
   createSquadMatch,
   stepSquad,
   computeSquadOutcome,
@@ -375,5 +376,52 @@ test('ashen-server.mjs: fast RFC 6455 loopback smoke test', async () => {
   } finally {
     socket?.destroy();
     await server.close();
+  }
+});
+
+test('ashen-veil sim.mjs symmetry, pillar smooth slide & i18n net.roomStatus {max}', () => {
+  // 1) Mirror matches with exact unjittered spawns stay strictly symmetric (equal HP, draw) on standard & bridge.
+  for (const variant of ['standard', 'bridge']) {
+    const mirror = createSquadMatch({
+      mode: '4v4',
+      variant,
+      seed: 42,
+      practice: true,
+      randomizePositions: false,
+    });
+    for (let i = 0; i < 60 * 120 && mirror.result === null; i++) {
+      stepSquad(mirror, {}, [], 'arcane', TICK_DT, {});
+    }
+    const hpA = mirror.fighters.filter((u) => u.team === 0).reduce((s, u) => s + u.hp, 0);
+    const hpB = mirror.fighters.filter((u) => u.team === 1).reduce((s, u) => s + u.hp, 0);
+    assert.equal(mirror.result, 0, `${variant} mirror match must draw, got result=${mirror.result} (hpA=${hpA}, hpB=${hpB})`);
+    assert.equal(hpA, hpB, `${variant} mirror team HPs must match (hpA=${hpA}, hpB=${hpB})`);
+  }
+
+  // 2) Walking into a pillar slides smoothly around radius 36 instead of freezing at origin.
+  const pillarMatch = createSquadMatch({
+    mode: '1v1',
+    variant: 'pillars',
+    seed: 7,
+    practice: true,
+  });
+  const hero = pillarMatch.fighters[0];
+  const pillar = terrainPillars[0];
+  hero.x = pillar.x - 40;
+  hero.y = pillar.y + 12;
+  const startY = hero.y;
+  for (let i = 0; i < 20; i++) {
+    stepSquad(pillarMatch, { x: 1, y: 0, aim: { x: pillar.x + 100, y: pillar.y + 12 } }, [], 'arcane', TICK_DT, null);
+  }
+  assert.ok(hero.y > startY + 2, `hero should slide tangentially around pillar (startY=${startY}, endY=${hero.y})`);
+  assert.ok(Math.hypot(hero.x - pillar.x, hero.y - pillar.y) >= 36, 'hero must remain outside pillar collision radius');
+
+  // 3) net.roomStatus uses {max} dynamically in all 5 languages (no leftover {max} or hardcoded /4).
+  for (const lang of SUPPORTED_LANGS) {
+    const text = t(lang, 'net.roomStatus', { code: 'ABCDEF', label: 'J1', count: 1, max: 8 });
+    assert.ok(text.includes('ABCDEF'), `${lang}: missing code in "${text}"`);
+    assert.ok(text.includes('1/8'), `${lang}: missing 1/8 in "${text}"`);
+    assert.equal(text.includes('{max}'), false, `${lang}: leftover {max} in "${text}"`);
+    assert.equal(text.includes('/4'), false, `${lang}: hardcoded /4 in "${text}"`);
   }
 });

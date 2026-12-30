@@ -96,7 +96,7 @@ export const skinLimit = 700 * 1024;
 
 export const terrainPillars = Object.freeze([
   Object.freeze({ x: 342, y: 286 }),
-  Object.freeze({ x: 429, y: 371 }),
+  Object.freeze({ x: 426, y: 371 }),
 ]);
 
 export const gateReach = 52;
@@ -674,7 +674,8 @@ export function applySquadTerrain(match, variant = 'standard') {
   match.variant = validVariant;
   if (validVariant === 'bridge') {
     for (const unit of match.fighters) {
-      unit.x = (unit.team ? 530 : 235) + (unit.slot % 2) * 31;
+      const offset = (unit.slot % 2) ? 149 : 118; // sword frontline, bow backline
+      unit.x = unit.team ? 384 + offset : 384 - offset;
       unit.y = 293 + Math.floor(unit.slot / 2) * 56;
     }
   }
@@ -785,14 +786,6 @@ export function createSquadMatch(opts = {}) {
 
   const fighters = roster.map((spec) => createFighterFromSpec(spec, loadouts[spec.label] ?? null));
 
-  // Optional deterministic spawn jitter when explicitly requested by balance/test harnesses.
-  if (opts.randomizePositions) {
-    for (const unit of fighters) {
-      unit.x = clamp(unit.x + (rng() - 0.5) * 28, ARENA_BOUNDS.minX, ARENA_BOUNDS.maxX);
-      unit.y = clamp(unit.y + (rng() - 0.5) * 28, ARENA_BOUNDS.minY, ARENA_BOUNDS.maxY);
-    }
-  }
-
   const match = {
     mode,
     seed,
@@ -836,6 +829,28 @@ export function createSquadMatch(opts = {}) {
     }
   } else {
     applySquadTerrain(match, opts.variant ?? 'standard');
+  }
+
+  // Optional deterministic spawn jitter applied AFTER terrain placement so bridge/pillars seeds diverge cleanly.
+  if (opts.randomizePositions) {
+    for (const unit of match.fighters) {
+      unit.x = clamp(unit.x + (rng() - 0.5) * 28, ARENA_BOUNDS.minX, ARENA_BOUNDS.maxX);
+      const minY = match.variant === 'bridge' ? 278 : ARENA_BOUNDS.minY;
+      const maxY = match.variant === 'bridge' ? 374 : ARENA_BOUNDS.maxY;
+      unit.y = clamp(unit.y + (rng() - 0.5) * 28, minY, maxY);
+      if (match.variant === 'pillars') {
+        for (const pillar of terrainPillars) {
+          const dxp = unit.x - pillar.x;
+          const dyp = unit.y - pillar.y;
+          const distP = Math.hypot(dxp, dyp);
+          if (distP < 36.2) {
+            const pushAngle = distP > 1e-6 ? Math.atan2(dyp, dxp) : (unit.team === 0 ? Math.PI : 0);
+            unit.x = clamp(pillar.x + Math.cos(pushAngle) * 36.2, ARENA_BOUNDS.minX, ARENA_BOUNDS.maxX);
+            unit.y = clamp(pillar.y + Math.sin(pushAngle) * 36.2, ARENA_BOUNDS.minY, ARENA_BOUNDS.maxY);
+          }
+        }
+      }
+    }
   }
 
   if (opts.ghost && Array.isArray(opts.ghostProfile) && opts.ghostProfile.length > 0) {
@@ -923,14 +938,59 @@ export function squadAI(unit, target, match) {
   if (unit.orderLeft > 0 && unit.order === 'retreat') return { x: -dx, y: -dy, aim: target };
   const preferred = unit.weapon === 'bow' ? 214 : 78;
   const move = gap > preferred + 14 ? 1 : gap < preferred - 24 ? -1 : 0;
+  // Mirror-symmetric strafe around x = 384 so Team A and Team B don't drift toward opposite walls.
+  const strafeSign = (unit.team === 0 ? -1 : 1) * (unit.slot % 2 === 0 ? 1 : -1);
+  let steerX = dx * move - dy * 0.22 * strafeSign;
+  let steerY = dy * move + dx * 0.22 * strafeSign;
+  // Smooth tangential pillar avoidance so melee units flank instead of stalling against pillars.
+  if (match.variant === 'pillars') {
+    for (const pillar of terrainPillars) {
+      const toPillarX = pillar.x - unit.x;
+      const toPillarY = pillar.y - unit.y;
+      const pDist = Math.hypot(toPillarX, toPillarY);
+      if (pDist < 70 && toPillarX * dx + toPillarY * dy > 10) {
+        const px = toPillarX / Math.max(1, pDist);
+        const py = toPillarY / Math.max(1, pDist);
+        // Perpendicular options: (-py, px) and (py, -px); pick the clearer side toward the target / arena center.
+        const t1x = -py;
+        const t1y = px;
+        const t2x = py;
+        const t2y = -px;
+        const s1 = t1x * dx + t1y * dy + (1 - Math.abs((unit.y + t1y * 40 - 312) / 160)) * 0.15;
+        const s2 = t2x * dx + t2y * dy + (1 - Math.abs((unit.y + t2y * 40 - 312) / 160)) * 0.15;
+        const chosenX = s1 >= s2 ? t1x : t2x;
+        const chosenY = s1 >= s2 ? t1y : t2y;
+        const weight = clamp((70 - pDist) / 40, 0.35, 1.0);
+        steerX += chosenX * weight;
+        steerY += chosenY * weight;
+      }
+    }
+  }
+  const steerLen = Math.hypot(steerX, steerY);
+  if (steerLen > 1) {
+    steerX /= steerLen;
+    steerY /= steerLen;
+  }
   const incoming = match.shots.some((shot) => shot.team !== unit.team && shot.kind && distance(shot, unit) < 39);
+  const needsCover =
+    unit.human &&
+    (unit.coverCooldown ?? 0) <= 0 &&
+    match.shots.some((shot) => {
+      if (!shot.kind || shot.team === unit.team) return false;
+      const rx = unit.x - shot.x;
+      const ry = unit.y - shot.y;
+      const forward = rx * shot.dx + ry * shot.dy;
+      const perp = Math.abs(rx * shot.dy - ry * shot.dx);
+      return forward > 0 && forward < 210 && perp < 36;
+    });
   return {
-    x: dx * move - dy * 0.22,
-    y: dy * move + dx * 0.22,
+    x: steerX,
+    y: steerY,
     aim: target,
     attack: gap <= weapons[unit.weapon].reach,
     cast: gap < 300 ? 'arcane' : undefined,
     parry: incoming ? 'weapon' : undefined,
+    cover: needsCover || undefined,
   };
 }
 
@@ -988,8 +1048,10 @@ export function stepSquad(match, human = {}, pads = [], spell = 'arcane', dt = T
     if (!target.dashLeft) hits.push({ source, target, amount, kind });
   }
 
+  const pendingShots = [];
+
   function launch(unit, angle, kind, speed, remaining, amount) {
-    match.shots.push({
+    pendingShots.push({
       source: unit,
       team: unit.team,
       x: unit.x,
@@ -1005,8 +1067,9 @@ export function stepSquad(match, human = {}, pads = [], spell = 'arcane', dt = T
 
   const safeHuman = human && typeof human === 'object' ? human : {};
 
+  // Pass 1: Decide actions on frozen start-of-tick state so neither team sees same-tick mutations.
+  const plans = [];
   for (const unit of active) {
-    const origin = { x: unit.x, y: unit.y };
     const enemies = active.filter((target) => target.team !== unit.team);
     const target = enemies.reduce((closest, enemy) => (!closest || distance(unit, enemy) < distance(unit, closest) ? enemy : closest), null);
     if (!target) continue;
@@ -1024,10 +1087,17 @@ export function stepSquad(match, human = {}, pads = [], spell = 'arcane', dt = T
     const action = rawAction && typeof rawAction === 'object' ? rawAction : {};
     const locked = unit.human ? lockSquadTarget(unit, enemies, action) : null;
     if ((action.cover || action.order) && unit.human) commandCompanion(match, unit, active, action);
+    plans.push({ unit, enemies, target, action, locked });
+  }
+
+  // Pass 2a: Timers, buffers, angle, and movement (with smooth pillar circle push-out).
+  for (const plan of plans) {
+    const { unit, target, action, locked } = plan;
     for (const timer of ['attack', 'spellCooldown', 'parryCooldown', 'parryLeft', 'dash', 'dashLeft', 'flinch', 'riposte', 'poseStrike', 'coverCooldown', 'coverLeft', 'castPose', 'orderLeft']) {
       unit[timer] = Math.max(0, (unit[timer] ?? 0) - dt);
     }
     const buffer = bufferSquadActions(unit, action, dt);
+    plan.buffer = buffer;
     const x = Number.isFinite(action.x) ? action.x : 0;
     const y = Number.isFinite(action.y) ? action.y : 0;
     unit.angle = angleBetween(unit, locked ?? action.aim ?? target);
@@ -1057,6 +1127,23 @@ export function stepSquad(match, human = {}, pads = [], spell = 'arcane', dt = T
       unit.parryLeft = unit.guard === 'shield' ? 0.24 : 0.13;
       unit.parryCooldown = unit.guard === 'shield' ? 1.6 : 1.1;
     }
+    if (match.variant === 'bridge') unit.y = clamp(unit.y, 278, 374);
+    if (match.variant === 'pillars') {
+      for (const pillar of terrainPillars) {
+        const dxp = unit.x - pillar.x;
+        const dyp = unit.y - pillar.y;
+        const distP = Math.hypot(dxp, dyp);
+        if (distP < 36.2) {
+          const pushAngle = distP > 1e-6 ? Math.atan2(dyp, dxp) : (unit.team === 0 ? Math.PI : 0);
+          unit.x = clamp(pillar.x + Math.cos(pushAngle) * 36.2, ARENA_BOUNDS.minX, ARENA_BOUNDS.maxX);
+          unit.y = clamp(pillar.y + Math.sin(pushAngle) * 36.2, ARENA_BOUNDS.minY, ARENA_BOUNDS.maxY);
+        }
+      }
+    }
+  }
+
+  // Pass 2b: Resolve pending attacks, start windups, and cast spells using synchronized post-move positions.
+  for (const { unit, enemies, action, locked, buffer } of plans) {
     if (unit.pending && (unit.pending.wait -= dt) <= 0) {
       const { weapon, angle, lockedLabel } = unit.pending;
       unit.pending = null;
@@ -1081,11 +1168,6 @@ export function stepSquad(match, human = {}, pads = [], spell = 'arcane', dt = T
       unit.pending = { weapon: unit.weapon, angle: unit.angle, lockedLabel: locked?.label, wait: spec.windup };
       match.cues.push({ kind: unit.weapon === 'bow' ? 'drawBow' : 'windSword', unit: unit.label });
     }
-    if (match.variant === 'bridge') unit.y = clamp(unit.y, 278, 374);
-    if (match.variant === 'pillars' && terrainPillars.some((pillar) => distance(unit, pillar) < 36)) {
-      unit.x = origin.x;
-      unit.y = origin.y;
-    }
     const rawSpell = action.cast || (buffer.cast.left ? buffer.cast.value : undefined);
     const spellKind = rawSpell && Object.hasOwn(spells, rawSpell) ? rawSpell : undefined;
     if (spellKind && !unit.spellCooldown && !unit.parryLeft && !unit.dashLeft) {
@@ -1098,6 +1180,8 @@ export function stepSquad(match, human = {}, pads = [], spell = 'arcane', dt = T
       launch(unit, unit.angle, spellKind, spec.speed, spec.range, spec.damage);
     }
   }
+
+  if (pendingShots.length) match.shots.push(...pendingShots);
 
   for (let i = 0; i < active.length; i++) {
     for (let j = i + 1; j < active.length; j++) {
