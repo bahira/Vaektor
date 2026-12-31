@@ -80,7 +80,7 @@ export function createCantinaTextures(gl) {
     ctx.shadowBlur = 0;
     ctx.font = '600 24px ui-monospace,"SF Mono",monospace';
     ctx.fillStyle = 'rgba(255,222,162,0.88)';
-    ctx.fillText('COCKTAILS  ·  SABACC  ·  LIVE DUELS', w * 0.5, 266);
+    ctx.fillText('COCKTAILS  ·  HIGH STAKES  ·  LIVE DUELS', w * 0.5, 266);
   }, { wrap: 'clamp', flipY: true });
 
   // Hazard-striped blast lintel texture with chipped grime
@@ -401,7 +401,7 @@ export function createCantinaTextures(gl) {
 }
 
 // Wet Basalt Flagstone Floor with puddle-modulated planar SSR reflections,
-// warm 2700K pendant pools, doorway mist spill, 4 dynamic HDR lights, contact AO shadows & 4 molten scorches.
+// warm 2700K pendant pools, doorway mist spill, 4 dynamic HDR lights, contact AO shadows & 6 molten scorches.
 export function createCantinaFloor(gl) {
   const S = 11.5;
   const verts = new Float32Array([
@@ -425,8 +425,8 @@ export function createCantinaFloor(gl) {
     uniform float uGtaoOn;
     uniform vec3 uLightsPos[4];
     uniform vec3 uLightsCol[4];
-    uniform vec4 uScorchesPos[4]; // xyz, len
-    uniform vec4 uScorchesCol[4]; // rgb, heat
+    uniform vec4 uScorchesPos[6]; // xyz, len
+    uniform vec4 uScorchesCol[6]; // rgb, heat
     uniform vec4 uContactShadows[6]; // x, z, radius, strength
     out vec4 fragColor;
 
@@ -448,6 +448,26 @@ export function createCantinaFloor(gl) {
     float fbm(vec2 p) {
       return noise2(p) * 0.52 + noise2(p * 2.13 + 7.1) * 0.30 + noise2(p * 4.71 - 3.3) * 0.18;
     }
+    vec2 rippleGrid(vec2 uv, float t, float scale, float speed, float seed) {
+      vec2 g = uv * scale;
+      vec2 id = floor(g);
+      vec2 f = fract(g) - 0.5;
+      float r1 = h21(id + seed);
+      float r2 = h21(id + seed + 19.31);
+      float r3 = h21(id + seed + 47.17);
+      float cyc = t * speed + r1;
+      float phase = fract(cyc);
+      float activeMask = step(0.34, h21(id + floor(cyc) * 7.13 + seed));
+      vec2 center = (vec2(r2, r3) - 0.5) * 0.54;
+      vec2 d = f - center;
+      float dist = length(d);
+      vec2 dir = dist > 1e-4 ? d / dist : vec2(0.0);
+      float ringDist = dist - phase * 0.46;
+      float env = exp(-ringDist * ringDist * 95.0) * (1.0 - phase) * (1.0 - phase) * smoothstep(0.0, 0.08, phase);
+      float slope = sin(ringDist * 42.0) * env;
+      float cellEdge = smoothstep(0.50, 0.33, max(abs(f.x), abs(f.y)));
+      return dir * slope * cellEdge * activeMask;
+    }
     float distGGX(float ndh, float r) {
       float a = r * r;
       float a2 = a * a;
@@ -462,7 +482,7 @@ export function createCantinaFloor(gl) {
       float ndl = max(dot(N, L), 0.0);
       vec3 H = normalize(L + V);
       float D = distGGX(max(dot(N, H), 0.0), rough);
-      vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+      vec3 F = F0 + (1.0 - F0) * pow(max(0.0, 1.0 - max(dot(H, V), 0.0)), 5.0);
       vec3 spec = D * F * 0.32;
       vec3 diff = (1.0 - F) * alb / PI;
       float atten = 1.0 / (0.55 + d2 * 0.32 + d2 * d2 * 0.008);
@@ -478,10 +498,14 @@ export function createCantinaFloor(gl) {
         if (tx > 0.05 && tx < 18.0) {
           vec3 hp = ro + rd * tx;
           if (hp.z > -4.8 && hp.z < 1.4 && hp.y > 0.2 && hp.y < 3.6) {
-            float barA = exp(-pow((hp.y - 1.54) * 9.0, 2.0));
-            float barB = exp(-pow((hp.y - 2.16) * 9.0, 2.0));
-            float barC = exp(-pow((hp.y - 2.78) * 9.0, 2.0));
-            float under = exp(-pow((hp.y - 0.88) * 6.5, 2.0));
+            float dyA = (hp.y - 1.54) * 9.0;
+            float dyB = (hp.y - 2.16) * 9.0;
+            float dyC = (hp.y - 2.78) * 9.0;
+            float dyU = (hp.y - 0.88) * 6.5;
+            float barA = exp(-dyA * dyA);
+            float barB = exp(-dyB * dyB);
+            float barC = exp(-dyC * dyC);
+            float under = exp(-dyU * dyU);
             refl += (vec3(0.14, 0.72, 0.95) * barA + vec3(0.95, 0.24, 0.56) * barB + vec3(1.0, 0.58, 0.18) * barC) * 0.92;
             refl += vec3(0.95, 0.22, 0.12) * under * 0.65;
           }
@@ -505,7 +529,8 @@ export function createCantinaFloor(gl) {
         float tz = (-5.45 - ro.z) / rd.z;
         if (tz > 0.05 && tz < 18.0) {
           vec3 hp = ro + rd * tz;
-          float seam = exp(-pow((hp.x - 2.85) * 16.0, 2.0)) * step(0.0, hp.y) * step(hp.y, 4.2);
+          float dxS = (hp.x - 2.85) * 16.0;
+          float seam = exp(-dxS * dxS) * step(0.0, hp.y) * step(hp.y, 4.2);
           refl += vec3(1.0, 0.52, 0.14) * seam * 1.25;
         }
       }
@@ -553,10 +578,19 @@ export function createCantinaFloor(gl) {
         noise2(xz * 3.8) - 0.5 + (tileUv.x > 0.0 ? 0.0 : 0.0),
         noise2(xz * 3.8 + 11.7) - 0.5
       );
+      vec2 ripple = vec2(0.0);
+      if (puddle > 0.32) {
+        float ripMask = smoothstep(0.32, 0.58, puddle);
+        float doorDist2 = dot(xz - vec2(3.8, -2.05), xz - vec2(3.8, -2.05));
+        float doorBoost = 0.65 + 0.85 * exp(-doorDist2 * 0.075);
+        vec2 ripA = rippleGrid(xz, uTime, 1.35, 0.82, 3.7);
+        vec2 ripB = rippleGrid(xz + vec2(0.37, 0.61), uTime + 0.43, 2.05, 1.08, 17.9);
+        ripple = (ripA * 0.68 + ripB * 0.52) * ripMask * doorBoost * 0.14;
+      }
       vec3 N = normalize(vec3(
-        gGrad.x * (0.085 - puddle * 0.068) + (fine - 0.5) * 0.04,
+        gGrad.x * (0.085 - puddle * 0.068) + (fine - 0.5) * 0.04 + ripple.x,
         1.0,
-        gGrad.y * (0.085 - puddle * 0.068) + (speck - 0.5) * 0.03
+        gGrad.y * (0.085 - puddle * 0.068) + (speck - 0.5) * 0.03 + ripple.y
       ));
       vec3 V = normalize(uCamPos - vW);
       float ndv = max(dot(N, V), 1e-4);
@@ -617,13 +651,13 @@ export function createCantinaFloor(gl) {
       // Wet planar SSR reflections modulated by puddle mask & Schlick Fresnel
       if (uSsrOn > 0.5) {
         vec3 R = reflect(-V, N);
-        float fres = 0.06 + 0.94 * pow(1.0 - ndv, 4.0);
+        float fres = 0.06 + 0.94 * pow(max(0.0, 1.0 - ndv), 4.0);
         float mask = mix(0.20, 0.95, puddle) * (1.0 - grout * 0.88) * fres;
         col += traceCantinaReflection(vW + vec3(0.0, 0.02, 0.0), R, puddle) * mask * 0.88 * ao;
       }
 
       // Cooling molten blade scorch decals
-      for (int i = 0; i < 4; i++) {
+      for (int i = 0; i < 6; i++) {
         float len = uScorchesPos[i].w;
         float heat = uScorchesCol[i].w;
         if (len > 0.01 && heat > 0.001) {
@@ -663,8 +697,8 @@ export function createCantinaFloor(gl) {
 
   const lPosArr = new Float32Array(12);
   const lColArr = new Float32Array(12);
-  const sPosArr = new Float32Array(16);
-  const sColArr = new Float32Array(16);
+  const sPosArr = new Float32Array(24);
+  const sColArr = new Float32Array(24);
   const cShArr = new Float32Array(24);
 
   return {
@@ -677,7 +711,7 @@ export function createCantinaFloor(gl) {
       }
       sPosArr.fill(0); sColArr.fill(0);
       const scorches = opts.scorches || [];
-      for (let i = 0; i < Math.min(4, scorches.length); i++) {
+      for (let i = 0; i < Math.min(6, scorches.length); i++) {
         const sc = scorches[i];
         sPosArr[i * 4] = sc.pos[0];
         sPosArr[i * 4 + 1] = sc.yaw;
@@ -760,6 +794,15 @@ export function createTexturedQuad(gl, mode = 'textured') {
       float streak = smoothstep(0.055, 0.0, abs(f.x - xOff)) * smoothstep(0.0, 0.18, f.y) * smoothstep(0.92, 0.22, f.y);
       return streak * step(0.62, cellSeed);
     }
+    float trafficStreak(vec2 uv, float laneY, float ySharp, float xHead, float dir, float trailFade) {
+      float dx = (uv.x - xHead) * dir;
+      float head = exp(-dx * dx * 950.0);
+      float tail = exp(min(dx, 0.0) * trailFade) * smoothstep(0.012, -0.004, dx);
+      float glow = exp(-dx * dx * 42.0) * 0.24;
+      float dy = (uv.y - laneY) * ySharp;
+      float band = exp(-dy * dy);
+      return (head * 0.95 + tail * 0.55 + glow) * band;
+    }
     void main() {
       vec2 p = vUv - 0.5;
       // 3D receding exterior alley perspective coordinates
@@ -788,11 +831,25 @@ export function createTexturedQuad(gl, mode = 'textured') {
       col += vec3(1.0, 0.18, 0.16) * (exp(-dB * 98.0) * 1.12 + exp(-dB * 18.0) * 0.22);
       col += vec3(0.95, 0.62, 0.26) * (exp(-dC * 105.0) * 0.90 + exp(-dC * 20.0) * 0.18);
 
+      // Passing distant hover-traffic light streaks across the mid-alley horizon
+      float alleyOpen = 1.0 - isWall * 0.88;
+      float t1x = 1.25 - fract(uTime * 0.17 + 0.13) * 1.50;
+      float t2x = -0.25 + fract(uTime * 0.11 + 0.57) * 1.50;
+      float t3x = -0.30 + fract(uTime * 0.068 + 0.81) * 1.60;
+      float lane1 = trafficStreak(vUv, 0.435, 125.0, t1x, -1.0, 10.5);
+      float lane2 = trafficStreak(vUv, 0.478, 140.0, t2x,  1.0, 12.0);
+      float lane3 = trafficStreak(vUv, 0.525, 150.0, t3x,  1.0, 13.5);
+      col += (vec3(1.0, 0.20, 0.18) * lane1
+            + vec3(0.28, 0.86, 1.0) * lane2
+            + vec3(1.0, 0.68, 0.28) * lane3) * alleyOpen * 0.72;
+
       // Wet street neon reflection streaks below horizon
       if (vUv.y < 0.42) {
         float wRipple = n2(vec2(vUv.x * 18.0, vUv.y * 46.0 - uTime * 2.4)) * 0.55 + 0.45;
-        float rBlue = exp(-pow((vUv.x - 0.34) * 6.8, 2.0)) * smoothstep(0.0, 0.34, vUv.y) * smoothstep(0.42, 0.28, vUv.y);
-        float rRed  = exp(-pow((vUv.x - 0.68) * 6.4, 2.0)) * smoothstep(0.0, 0.34, vUv.y) * smoothstep(0.42, 0.28, vUv.y);
+        float bx = (vUv.x - 0.34) * 6.8;
+        float rx = (vUv.x - 0.68) * 6.4;
+        float rBlue = exp(-bx * bx) * smoothstep(0.0, 0.34, vUv.y) * smoothstep(0.42, 0.28, vUv.y);
+        float rRed  = exp(-rx * rx) * smoothstep(0.0, 0.34, vUv.y) * smoothstep(0.42, 0.28, vUv.y);
         col += (vec3(0.14, 0.64, 0.96) * rBlue + vec3(0.98, 0.16, 0.14) * rRed) * wRipple * 0.56;
       }
 
@@ -803,11 +860,21 @@ export function createTexturedQuad(gl, mode = 'textured') {
       vec3 mistTint = mix(vec3(0.72, 0.15, 0.15), vec3(0.15, 0.58, 0.92), smoothstep(0.18, 0.72, vUv.y));
       col += mistTint * (mist1 * 0.58 + mist2 * 0.42) * mistMask * 0.22;
 
-      // Organic randomized diagonal rain streaks catching exterior neon
+      // Periodic distant sheet-lightning flash (~9.8s cycle, subtle double-pulse)
+      float lPhase = mod(uTime + 3.2, 9.8);
+      float lp1 = lPhase - 0.14;
+      float lp2 = lPhase - 0.36;
+      float lightning = clamp(exp(-lp1 * lp1 * 180.0) + exp(-lp2 * lp2 * 95.0) * 0.62, 0.0, 1.0);
+      float skyOpen = smoothstep(0.42, 0.86, vUv.y) * (1.0 - structMask * 0.68);
+      float wallGlint = structMask * ribBand * smoothstep(0.12, 0.85, vUv.y) * 0.16;
+      col += vec3(0.24, 0.42, 0.72) * lightning * (skyOpen * 0.42 + wallGlint);
+      col += vec3(0.12, 0.24, 0.44) * lightning * smoothstep(0.44, 0.14, vUv.y) * 0.12;
+
+      // Organic randomized diagonal rain streaks catching exterior neon & distant lightning
       float r1 = rainLayer(vUv, 34.0, 3.8, 3.4, -0.22);
       float r2 = rainLayer(vUv + vec2(0.43, 0.17), 56.0, 5.2, 5.1, -0.19);
       vec3 rainCol = mix(vec3(1.0, 0.42, 0.36), vec3(0.48, 0.84, 1.0), smoothstep(0.18, 0.82, vUv.y));
-      col += rainCol * (r1 * 0.26 + r2 * 0.18);
+      col += mix(rainCol, vec3(0.68, 0.84, 1.0), lightning * 0.55) * (r1 * 0.26 + r2 * 0.18) * (1.0 + lightning * 0.45);
 
       // 4-edge metallic doorway AO frame vignette
       float aoX = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
@@ -1143,11 +1210,12 @@ export function createSaberSystem(gl) {
     uniform vec3 uCoreColor;
     uniform float uIntensity;
     uniform float uIsTrail;
+    uniform float uTime;
     out vec4 fragColor;
     void main() {
       if (uIsTrail > 0.5) {
         float along = smoothstep(0.0, 0.2, vUv.x) * (1.0 - smoothstep(0.75, 1.0, vUv.x));
-        float wake = pow(1.0 - vUv.y, 1.9);
+        float wake = pow(max(0.0, 1.0 - vUv.y), 1.9);
         vec3 col = mix(uColor, uCoreColor, wake * 0.28) * wake * along * uIntensity * 0.72;
         fragColor = vec4(col, 1.0);
       } else {
@@ -1156,7 +1224,14 @@ export function createSaberSystem(gl) {
         float core = exp(-across * across * 18.0);
         float inner = exp(-across * across * 4.5);
         float outer = pow(max(0.0, 1.0 - across), 2.3);
-        vec3 col = (uCoreColor * core * 3.0 + uColor * (inner * 1.40 + outer * 0.92)) * tipFade * uIntensity;
+        float hum = sin(uTime * 47.0 + vUv.y * 22.0) * 0.50
+                  + sin(uTime * 73.0 - vUv.y * 41.0) * 0.35
+                  + sin(uTime * 119.0 + vUv.y * 67.0) * 0.15;
+        float glowMod = 1.0 + hum * 0.075;
+        float crackleBand = smoothstep(0.08, 0.28, across) * (1.0 - smoothstep(0.55, 0.98, across));
+        float crackleWave = sin(vUv.y * 88.0 - uTime * 38.0) * sin(vUv.y * 143.0 + uTime * 61.0);
+        float crackle = max(0.0, crackleWave) * crackleBand * 0.09;
+        vec3 col = (uCoreColor * core * 3.0 + uColor * (inner * 1.40 * glowMod + outer * 0.92 * glowMod + crackle)) * tipFade * uIntensity;
         fragColor = vec4(col, 1.0);
       }
     }
@@ -1174,7 +1249,7 @@ export function createSaberSystem(gl) {
   gl.bindVertexArray(null);
 
   const U = (n) => gl.getUniformLocation(prog, n);
-  const uVP = U('uViewProj'), uCol = U('uColor'), uCore = U('uCoreColor'), uInt = U('uIntensity'), uTrail = U('uIsTrail');
+  const uVP = U('uViewProj'), uCol = U('uColor'), uCore = U('uCoreColor'), uInt = U('uIntensity'), uTrail = U('uIsTrail'), uTime = U('uTime');
   const buf = new Float32Array(30);
 
   function sub3(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
@@ -1188,7 +1263,7 @@ export function createSaberSystem(gl) {
   }
 
   return {
-    drawBlade(cam, start, end, color, width = 0.125, intensity = 0.94, coreColor = [0.96, 0.99, 1.0]) {
+    drawBlade(cam, start, end, color, width = 0.125, intensity = 0.94, coreColor = [0.96, 0.99, 1.0], time = 0) {
       const axis = sub3(end, start);
       const mid = [(start[0] + end[0]) * 0.5, (start[1] + end[1]) * 0.5, (start[2] + end[2]) * 0.5];
       const toCam = sub3(cam.eye, mid);
@@ -1208,6 +1283,7 @@ export function createSaberSystem(gl) {
       gl.uniform3fv(uCore, coreColor);
       gl.uniform1f(uInt, intensity);
       gl.uniform1f(uTrail, 0.0);
+      gl.uniform1f(uTime, time);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
       gl.depthMask(false);
@@ -1228,6 +1304,7 @@ export function createSaberSystem(gl) {
       gl.uniform3fv(uCore, [1.0, 0.96, 0.92]);
       gl.uniform1f(uInt, intensity);
       gl.uniform1f(uTrail, 1.0);
+      gl.uniform1f(uTime, 0.0);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
       gl.depthMask(false);

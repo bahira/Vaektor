@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="description" content="THE HOUSE ALWAYS WINS — 52s Zero-Three.js Raw WebGL2 HDR cinematic duel powered by VÆKTOR SE(3) WASM, XL SIMD128, and RigMesh-3D 20-bone GPU-DQS.">
+  <meta name="description" content="THE HOUSE ALWAYS WINS — 78s Director's Cut · 13 Beats · 12 Stylized Voices · Zero-Three.js Raw WebGL2 HDR duel powered by VÆKTOR SE(3) WASM, XL SIMD128, and RigMesh-3D 20-bone GPU-DQS.">
   <title>VÆKTOR · The House Always Wins — Duel of the Obsidian Krayt</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23030306'/%3E%3Cpath d='M5 27L27 5' stroke='%232ec8ff' stroke-width='4'/%3E%3Cpath d='M5 5L27 27' stroke='%23ff1e18' stroke-width='4'/%3E%3C/svg%3E">
   <style>
@@ -267,7 +267,63 @@
       margin-top: 16px; font-family: var(--mono); font-size: 11px; color: #9ce6ff; letter-spacing: 0.08em;
     }
 
+    /* 2.39:1 Cinemascope letterbox bars (desktop landscape only) */
+    .scope-bar {
+      position: fixed; left: 0; right: 0;
+      height: clamp(28px, 7.2vh, 66px);
+      background: #000;
+      z-index: 6;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.35s ease, transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .scope-bar.top { top: 0; transform: translateY(-100%); }
+    .scope-bar.bot { bottom: 0; transform: translateY(100%); }
+    body.scope-on .scope-bar { opacity: 1; transform: translateY(0); }
+    body.scope-on .hud {
+      padding-top: max(10px, env(safe-area-inset-top));
+      padding-bottom: max(10px, env(safe-area-inset-bottom));
+    }
+    body.scope-on .title-card { top: calc(clamp(28px, 7.2vh, 66px) + 18px); }
+    body.scope-on .subtitle-wrap { bottom: max(106px, calc(clamp(28px, 7.2vh, 66px) + 52px)); }
+
+    /* Ending fade curtain & centered finale card */
+    #fadeCurtain {
+      position: fixed; inset: 0; background: #000;
+      opacity: 0; pointer-events: none; z-index: 14;
+      transition: opacity 0.08s linear;
+    }
+    .finale-card {
+      position: fixed; inset: 0; z-index: 16;
+      opacity: 0; pointer-events: none;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 24px;
+      background: radial-gradient(circle at 50% 50%, rgba(0,0,0,0.62) 0%, rgba(0,0,0,0.22) 55%, rgba(0,0,0,0) 80%);
+      transition: opacity 0.14s linear;
+    }
+    .finale-eyebrow {
+      font-family: var(--mono); font-size: clamp(10px, 1.3vw, 12px);
+      letter-spacing: 0.38em; text-transform: uppercase;
+      color: var(--gold); margin-bottom: 12px;
+      text-shadow: 0 2px 18px rgba(0,0,0,0.95);
+    }
+    .finale-title {
+      font-size: clamp(26px, 4.6vw, 52px); font-weight: 800;
+      letter-spacing: 0.18em; text-transform: uppercase;
+      color: #fffdf9; line-height: 1.1;
+      text-shadow: 0 6px 34px rgba(0,0,0,0.98), 0 0 28px rgba(46,200,255,0.32), 0 0 30px rgba(255,30,24,0.28);
+    }
+    .finale-fin {
+      margin-top: 18px; font-family: var(--mono);
+      font-size: clamp(12px, 1.6vw, 15px); letter-spacing: 0.52em;
+      text-transform: uppercase; color: rgba(255, 250, 240, 0.90);
+      text-shadow: 0 2px 16px rgba(0,0,0,0.98);
+    }
+
     @media (max-width: 680px) {
+      .scope-bar { display: none !important; }
+      body.scope-on .title-card { top: 13%; }
+      body.scope-on .subtitle-wrap { bottom: calc(138px + env(safe-area-inset-bottom)); }
       .topbar { flex-direction: column; align-items: stretch; gap: 6px; }
       .top-left { justify-content: space-between; }
       .stats-badge { align-self: flex-start; font-size: 9.5px; height: 26px; padding: 0 10px; }
@@ -285,11 +341,21 @@
       .title-card { top: 13%; }
     }
     /* Subtle 35mm organic film grain overlay (zero GPU shader cost) */
+    @keyframes grainShift {
+      0%   { background-position: 0px 0px; }
+      17%  { background-position: -37px 23px; }
+      33%  { background-position: 54px -41px; }
+      50%  { background-position: -62px -18px; }
+      67%  { background-position: 29px 61px; }
+      83%  { background-position: -19px -53px; }
+      100% { background-position: 43px -27px; }
+    }
     .film-grain {
       position: fixed; inset: 0; pointer-events: none; z-index: 3;
       opacity: 0.038; mix-blend-mode: overlay;
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
       background-size: 180px 180px;
+      animation: grainShift 0.25s steps(6) infinite;
     }
   </style>
 </head>
@@ -298,6 +364,8 @@
   <div class="film-grain" aria-hidden="true"></div>
   <div class="scrim-top"></div>
   <div class="scrim-bot"></div>
+  <div class="scope-bar top" aria-hidden="true"></div>
+  <div class="scope-bar bot" aria-hidden="true"></div>
 
   <div class="hud">
     <header class="topbar">
@@ -321,10 +389,10 @@
         <div class="dock-row">
           <button class="icon-btn" id="btnPlay" type="button" title="Play / Pause (Space)" aria-label="Play or pause">❚❚</button>
           <button class="icon-btn" id="btnMute" type="button" title="Mute / Unmute (M)" aria-label="Toggle audio">🔇</button>
-          <span class="timecode" id="timecode">00:00.0 / 00:52.0</span>
+          <span class="timecode" id="timecode">00:00.0 / 01:18.0</span>
           <div class="scrub-wrap">
             <div class="ticks" id="scrubTicks"></div>
-            <input class="scrub" id="scrubber" type="range" min="0" max="52" step="0.02" value="0" aria-label="Duel timeline">
+            <input class="scrub" id="scrubber" type="range" min="0" max="78" step="0.02" value="0" aria-label="Duel timeline">
           </div>
           <button class="cam-btn" id="btnCam" type="button" title="Toggle Director Cam / Free Orbit (F)">🎥 DIRECTOR CAM</button>
         </div>
@@ -338,8 +406,9 @@
             <button class="fx-pill on" data-fx="volSmoke" type="button">Vol. Smoke</button>
             <button class="fx-pill on" data-fx="anamorphic" type="button">Anamorphic</button>
             <button class="fx-pill on" data-fx="dof" type="button">Rack DoF</button>
+            <button class="fx-pill on" id="btnScope" data-fx="scope" type="button">Scope</button>
           </div>
-          <span class="keys-hint">Space · ←/→ · F Orbit · M Mute</span>
+          <span class="keys-hint">Space · ←/→ · F Orbit · C Scope · M Mute</span>
         </div>
       </div>
     </div>
@@ -356,6 +425,13 @@
     <div class="subtitle-text" id="subText">Cut the lights… lock the vault doors!</div>
   </div>
 
+  <div id="fadeCurtain" aria-hidden="true"></div>
+  <div class="finale-card" id="finaleCard" aria-hidden="true">
+    <div class="finale-eyebrow">VÆKTOR CHRONICLES · DIRECTOR'S CUT</div>
+    <h2 class="finale-title">THE HOUSE ALWAYS WINS</h2>
+    <div class="finale-fin">FIN</div>
+  </div>
+
   <div class="start-overlay" id="startOverlay">
     <div class="start-eyebrow">VÆKTOR CHRONICLES · ZERO-THREE.JS WEBGL2 HDR</div>
     <h1 class="start-title">THE HOUSE ALWAYS WINS</h1>
@@ -366,11 +442,13 @@
       <button class="btn-start ghost" id="btnStartOrbit" type="button">◎ Free Orbit</button>
     </div>
     <div class="start-badges">
+      <span>78s Director's Cut</span>
+      <span>12 Stylized Voices</span>
+      <span>3D Rain Alley · 35mm Grain</span>
       <span>0-Three.js Raw WebGL2</span>
       <span>11 KB SE(3) WASM</span>
       <span>6.3 KB XL SIMD128</span>
       <span>RigMesh-3D 20b GPU-DQS</span>
-      <span>3 Stylized Voices</span>
       <span>Wet SSR + ACES HDR</span>
     </div>
   </div>

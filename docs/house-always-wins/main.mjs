@@ -1,10 +1,10 @@
 // VÆKTOR CHRONICLES — THE HOUSE ALWAYS WINS (Duel of the Obsidian Krayt)
-// Photorealism v2 · 100% Zero-Three.js Raw WebGL2 HDR 52s cinematic duel using:
+// Director's Cut v4 · 100% Zero-Three.js Raw WebGL2 HDR 78s cinematic duel using:
 //   - RigMesh-3D dual-view 20-bone GPU-DQS characters w/ calibrated PBR + SSS (zero chrome blowout!)
 //   - 6.3 KB 0-import XL WASM32 SIMD128 acceleration (vaektor-xl-holostack.wasm)
 //   - Full linear HDR instanced architecture (envMode: 2, detailMode 1/3/4/5, ZERO double-gamma!)
 //   - Textured PBR bulkheads, vault blast door, fluted walnut bar, oxblood tufted velvet & ceiling I-beams
-//   - Wet basalt flagstone SSR floor w/ warm 2700K pendant pools, contact AO shadows & 4 molten scorches
+//   - Wet basalt flagstone SSR floor w/ warm 2700K pendant pools, contact AO shadows & 6 molten scorches
 //   - Additive Fresnel-softened volumetric pendant & doorway light cones + fine cinema dust & welding sparks
 
 import {
@@ -41,6 +41,7 @@ import {
   evalBottles,
   evalCards,
   evalScorches,
+  evalTumblers,
 } from './choreography.mjs';
 import {
   createCantinaTextures,
@@ -197,6 +198,12 @@ const bottleCap = mk(geoCylinderY(0.014, 0.030, 0.095, 12, true, 0.12), 36, { de
 const cardMesh = mk(geoBox(0.088, 0.004, 0.128), 36, { detailMode: 3, metalness: 0.78, roughness: 0.18, fogDensity: 0.022 });
 const hiltMesh = mk(geoCylinder(0.017, 0.021, 0.24, 18, true, 0.02), 4, { detailMode: 0, metalness: 0.95, roughness: 0.14, fogDensity: 0.018 });
 
+// Living cantina instanced props (4 lean draw calls: ceiling fan hub+blades, 6 tumblers, brass tap tower)
+const fanHub = mk(geoCylinderY(0.055, 0.18, 0.58, 16, true, 0.18), 1, { detailMode: 1, metalness: 0.86, roughness: 0.30, fogDensity: 0.026 });
+const fanBlade = mk(geoChamferBox(1.18, 0.022, 0.19, 0.008), 4, { detailMode: 1, metalness: 0.80, roughness: 0.34, fogDensity: 0.026 });
+const tumblerMesh = mk(geoCylinderY(0.039, 0.033, 0.095, 16, true, 0), 6, { detailMode: 0, metalness: 0.16, roughness: 0.06, fogDensity: 0.018 });
+const tapTowerMesh = mk(geoCylinderY(0.042, 0.056, 0.44, 16, true, 0.22), 6, { detailMode: 0, metalness: 0.90, roughness: 0.18, fogDensity: 0.020 });
+
 // Pure linear HDR emissive strips, Edison bulbs & slim repulsor rings (detailMode: 5)
 const neonBar = mk(geoBox(0.032, 0.030, 5.7), 4, { detailMode: 5, metalness: 0.0, roughness: 0.1, fogDensity: 0.010 });
 const sconceStrip = mk(geoBox(0.034, 3.6, 0.034), 6, { detailMode: 5, metalness: 0.0, roughness: 0.1, fogDensity: 0.010 });
@@ -297,6 +304,21 @@ for (let i = 0; i < CRATES.length; i++) {
 }
 crateMesh.upload(CRATES.length);
 
+// Spinning overhead industrial ceiling fan anchor & brushed brass draft tap tower
+const FAN_POS = [0.35, 5.18, -1.65];
+packInst(fanHub, 0, IDQ, FAN_POS, 1.0, [0.34, 0.36, 0.40]);
+fanHub.upload(1);
+
+const TAP_POS = [LAYOUT.barX + 0.36, 1.11, -1.15];
+packInst(tapTowerMesh, 0, IDQ, TAP_POS, 1.0, [0.86, 0.68, 0.30]);
+// Horizontal brass T-bridge manifold + 3 angled pour spigots toward patrons
+packInst(tapTowerMesh, 1, qXYZWFromEuler(Math.PI * 0.5, 0, 0), [TAP_POS[0], TAP_POS[1] + 0.42, TAP_POS[2] - 0.17], 0.78, [0.88, 0.70, 0.32]);
+const qSpigot = qXYZWFromEuler(0, 0, -Math.PI * 0.38);
+for (let i = 0; i < 3; i++) {
+  packInst(tapTowerMesh, 2 + i, qSpigot, [TAP_POS[0] + 0.03, TAP_POS[1] + 0.41, TAP_POS[2] + (i - 1) * 0.11], 0.30, [0.90, 0.74, 0.36]);
+}
+tapTowerMesh.upload(5);
+
 // ---------------------------------------------------------------------------
 // State & FX Controls
 // ---------------------------------------------------------------------------
@@ -313,6 +335,7 @@ const state = {
     volSmoke: true,
     anamorphic: true,
     dof: true,
+    scope: window.innerWidth > 680,
   },
   overlayDismissed: false,
   xlActive: false,
@@ -392,6 +415,7 @@ const LIGHT_RECEIVERS = [
   barCounter, barTop, shelfPlank, doorFrame, doorHeader, daisMesh,
   seatPad, throneBack, throneArm, crateMesh, lampShade, lampRod,
   stoolSeat, stoolLeg, bottleUnit, bottleCap, cardMesh, hiltMesh,
+  fanHub, fanBlade, tumblerMesh, tapTowerMesh,
 ];
 function updateLightsOnMeshes(lights) {
   const l0 = lights[0], l1 = lights[1];
@@ -506,6 +530,20 @@ function renderFrame(t, dt = 0.016) {
     const fl = 0.85 + Math.sin(t * 17.0) * 0.15;
     lights[2] = { pos: LAYOUT.stoolFirePos, col: [2.8 * ev.barStoolFire * fl, 1.15 * ev.barStoolFire * fl, 0.22 * ev.barStoolFire * fl] };
   }
+  const strobe = Math.max(0, Math.min(1, ev.strobe || 0));
+  if (strobe > 0.01) {
+    // Deep crimson emergency ceiling pulse (kept restrained so character faces never wash out)
+    lights[1].col = [
+      lights[1].col[0] + strobe * 0.72,
+      lights[1].col[1] * (1.0 - strobe * 0.25) + strobe * 0.05,
+      lights[1].col[2] * (1.0 - strobe * 0.25) + strobe * 0.04,
+    ];
+    lights[3].col = [
+      lights[3].col[0] + strobe * 0.42,
+      lights[3].col[1] * (1.0 - strobe * 0.28),
+      lights[3].col[2] * (1.0 - strobe * 0.32),
+    ];
+  }
 
   updateLightsOnMeshes(lights);
 
@@ -519,6 +557,30 @@ function renderFrame(t, dt = 0.016) {
     [STOOL_POS[3][0], STOOL_POS[3][1], 0.38, 0.62],
   ];
 
+  // Spinning overhead industrial ceiling fan (4 angled steel blades rotating at t * 2.1 rad/s)
+  const fanPitch = 0.22;
+  const sp = Math.sin(fanPitch * 0.5), cp = Math.cos(fanPitch * 0.5);
+  for (let i = 0; i < 4; i++) {
+    const ang = t * 2.1 + i * (Math.PI * 0.5);
+    const sy = Math.sin(ang * 0.5), cy = Math.cos(ang * 0.5);
+    const qBlade = [cy * sp, sy * cp, -sy * sp, cy * cp];
+    const bPos = [FAN_POS[0] + Math.cos(ang) * 0.68, FAN_POS[1] - 0.09, FAN_POS[2] - Math.sin(ang) * 0.68];
+    packInst(fanBlade, i, qBlade, bPos, 1.0, [0.30, 0.32, 0.36], 0.0);
+  }
+  fanBlade.upload(4);
+
+  // 6 crystal whiskey tumblers on the veined obsidian-slate bar top driven by evalTumblers(t)
+  const tumblers = evalTumblers(t);
+  const nTumblers = Math.min(6, tumblers.length);
+  for (let i = 0; i < nTumblers; i++) {
+    const tu = tumblers[i];
+    const ts = typeof tu.scale === 'number'
+      ? tu.scale
+      : (Array.isArray(tu.scale) ? Math.max(0.5, tu.scale[1] / 0.095) : 1.0);
+    packInst(tumblerMesh, i, tu.quat || IDQ, tu.pos, ts, tu.color || [0.74, 0.84, 0.92], 0.02);
+  }
+  tumblerMesh.upload(nTumblers);
+
   // Realistic dark smoked glass liquor bottles (emissive: 0.03!) + brushed brass caps (0.0)
   const bottles = evalBottles(t);
   for (let i = 0; i < bottles.length; i++) {
@@ -530,7 +592,7 @@ function renderFrame(t, dt = 0.016) {
   bottleUnit.upload(bottles.length);
   bottleCap.upload(bottles.length);
 
-  // Metallic gold-foil / obsidian / burgundy Sabacc cards (emissive: 0.04!)
+  // Metallic gold-foil / obsidian / burgundy vault cards (emissive: 0.04!)
   const cards = evalCards(t);
   for (let i = 0; i < cards.length; i++) {
     packInst(cardMesh, i, cards[i].quat, cards[i].pos, 1.45, cards[i].color, 0.04);
@@ -584,6 +646,10 @@ function renderFrame(t, dt = 0.016) {
   throneBack.draw(1, cam, t); countDraw(128);
   throneArm.draw(2, cam, t); countDraw(256);
   crateMesh.draw(CRATES.length, cam, t); countDraw(CRATES.length * 128);
+  fanHub.draw(1, cam, t); countDraw(64);
+  fanBlade.draw(4, cam, t); countDraw(512);
+  tapTowerMesh.draw(5, cam, t); countDraw(320);
+  if (nTumblers > 0) { tumblerMesh.draw(nTumblers, cam, t); countDraw(nTumblers * 64); }
   bottleUnit.draw(bottles.length, cam, t); countDraw(bottles.length * 64);
   bottleCap.draw(bottles.length, cam, t); countDraw(bottles.length * 48);
   if (cards.length > 0) { cardMesh.draw(cards.length, cam, t); countDraw(cards.length * 12); }
@@ -692,7 +758,7 @@ function renderFrame(t, dt = 0.016) {
       sabers.drawTrail(cam, kBladeStart, kBladeEnd, prevKaelenTip.start, prevKaelenTip.end, [0.16, 0.78, 1.0], ev.cam.motionBlurAmt * 0.85);
       countDraw(2);
     }
-    sabers.drawBlade(cam, kBladeStart, kBladeEnd, [0.16, 0.78, 1.0], 0.118, 0.92, [0.94, 0.99, 1.0]);
+    sabers.drawBlade(cam, kBladeStart, kBladeEnd, [0.16, 0.78, 1.0], 0.118, 0.92, [0.94, 0.99, 1.0], t);
     countDraw(2);
     prevKaelenTip.start = kBladeStart.slice();
     prevKaelenTip.end = kBladeEnd.slice();
@@ -705,7 +771,7 @@ function renderFrame(t, dt = 0.016) {
       sabers.drawTrail(cam, vBladeAStart, vBladeAEnd, prevVexisA.start, prevVexisA.end, [1.0, 0.14, 0.10], ev.cam.motionBlurAmt * 0.82);
       countDraw(2);
     }
-    sabers.drawBlade(cam, vBladeAStart, vBladeAEnd, [1.0, 0.12, 0.09], 0.118, 0.92, [1.0, 0.94, 0.90]);
+    sabers.drawBlade(cam, vBladeAStart, vBladeAEnd, [1.0, 0.12, 0.09], 0.118, 0.92, [1.0, 0.94, 0.90], t);
     countDraw(2);
     prevVexisA.start = vBladeAStart.slice();
     prevVexisA.end = vBladeAEnd.slice();
@@ -717,7 +783,7 @@ function renderFrame(t, dt = 0.016) {
       sabers.drawTrail(cam, vBladeBStart, vBladeBEnd, prevVexisB.start, prevVexisB.end, [1.0, 0.14, 0.10], ev.cam.motionBlurAmt * 0.78);
       countDraw(2);
     }
-    sabers.drawBlade(cam, vBladeBStart, vBladeBEnd, [1.0, 0.12, 0.09], 0.114, 0.88, [1.0, 0.94, 0.90]);
+    sabers.drawBlade(cam, vBladeBStart, vBladeBEnd, [1.0, 0.12, 0.09], 0.114, 0.88, [1.0, 0.94, 0.90], t);
     countDraw(2);
     prevVexisB.start = vBladeBStart.slice();
     prevVexisB.end = vBladeBEnd.slice();
@@ -869,6 +935,28 @@ function renderFrame(t, dt = 0.016) {
       particleBuf[o + 7] = Math.sin(cyc * Math.PI) * 0.72 * ev.barStoolFire;
     }
   }
+  const nScorch = Math.min(6, scorches.length);
+  for (let si = 0; si < nScorch; si++) {
+    const sc = scorches[si];
+    if (!sc || sc.heat <= 0.04 || pCount >= 1012) continue;
+    const scLen = sc.len || 1.0;
+    const sy = Math.sin(sc.yaw || 0), cy = Math.cos(sc.yaw || 0);
+    const scCol = sc.col || [1.0, 0.42, 0.10];
+    for (let j = 0; j < 12 && pCount < 1024; j++) {
+      const cyc = (t * (0.42 + hash01(si * 37 + j * 13) * 0.48) + hash01(si * 53 + j * 19)) % 1.0;
+      const along = (hash01(si * 17 + j * 29) - 0.5) * scLen * 0.85;
+      const drift = Math.sin(t * 1.9 + si * 2.1 + j * 1.7) * 0.08 * cyc;
+      const o = pCount++ * 8;
+      particleBuf[o]     = sc.pos[0] + cy * along + drift;
+      particleBuf[o + 1] = 0.03 + cyc * (0.55 + sc.heat * 0.55);
+      particleBuf[o + 2] = sc.pos[2] - sy * along + Math.cos(t * 1.6 + j) * 0.06 * cyc;
+      particleBuf[o + 3] = (0.012 + hash01(si * 11 + j * 7) * 0.012) * (1.0 - cyc * 0.45);
+      particleBuf[o + 4] = scCol[0];
+      particleBuf[o + 5] = scCol[1] * (1.0 - cyc * 0.35);
+      particleBuf[o + 6] = scCol[2] * (1.0 - cyc * 0.50);
+      particleBuf[o + 7] = Math.sin(cyc * Math.PI) * 0.42 * sc.heat;
+    }
+  }
   particles.draw(cam, particleBuf, pCount, true);
   countDraw(1);
 
@@ -962,6 +1050,16 @@ function updateHud(ev) {
       subWrap.style.opacity = '0';
     }
   }
+  const fadeCurtain = el('fadeCurtain');
+  if (fadeCurtain) {
+    const fb = Math.max(0, Math.min(1, ev.fadeBlack || 0));
+    fadeCurtain.style.opacity = state.overlayDismissed ? fb.toFixed(3) : '0';
+  }
+  const finaleCard = el('finaleCard');
+  if (finaleCard) {
+    const fa = Math.max(0, Math.min(1, ev.finaleAlpha || 0));
+    finaleCard.style.opacity = state.overlayDismissed ? fa.toFixed(3) : '0';
+  }
   el('stTris').textContent = `${Math.round(triCount / 1000)}K TRIS`;
   el('stDraws').textContent = `${drawCount} DRAWS`;
 }
@@ -984,6 +1082,11 @@ function setCameraMode(mode) {
   const b = el('btnCam');
   b.classList.toggle('orbit', state.cameraMode === 'orbit');
   b.textContent = state.cameraMode === 'orbit' ? '◎ FREE ORBIT' : '🎥 DIRECTOR CAM';
+}
+function setScope(on) {
+  state.fx.scope = Boolean(on);
+  document.body.classList.toggle('scope-on', state.fx.scope);
+  syncFxButtons();
 }
 function setPreset(p) {
   state.preset = p === '60fps' ? '60fps' : 'ultra';
@@ -1009,6 +1112,9 @@ function dismissOverlay() {
   el('startOverlay').classList.add('hidden');
 }
 
+// Apply initial desktop landscape Cinemascope state
+setScope(state.fx.scope);
+
 el('btnPlay').addEventListener('click', () => setPaused(!state.paused));
 el('btnMute').addEventListener('click', () => {
   const m = audio.setMuted(!audio.isMuted());
@@ -1024,8 +1130,12 @@ el('btnPreset').addEventListener('click', () => setPreset(state.preset === 'ultr
 document.querySelectorAll('[data-fx]').forEach((b) => {
   b.addEventListener('click', () => {
     const k = b.dataset.fx;
-    state.fx[k] = !state.fx[k];
-    syncFxButtons();
+    if (k === 'scope') {
+      setScope(!state.fx.scope);
+    } else {
+      state.fx[k] = !state.fx[k];
+      syncFxButtons();
+    }
     if (state.paused) renderFrame(state.time, 0.016);
   });
 });
@@ -1047,6 +1157,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'ArrowRight') { state.time = Math.min(DURATION, state.time + 2.5); }
   else if (e.code === 'ArrowLeft') { state.time = Math.max(0, state.time - 2.5); }
   else if (e.key === 'f' || e.key === 'F') { setCameraMode(state.cameraMode === 'director' ? 'orbit' : 'director'); }
+  else if (e.key === 'c' || e.key === 'C') { setScope(!state.fx.scope); }
   else if (e.key === 'm' || e.key === 'M') {
     const m = audio.setMuted(!audio.isMuted());
     el('btnMute').textContent = m ? '🔇' : '🔊';
@@ -1149,7 +1260,11 @@ window.__houseDuel = {
   setPaused,
   setPreset,
   setCameraMode,
-  setFx: (k, v) => { if (k in state.fx) { state.fx[k] = Boolean(v); syncFxButtons(); } },
+  setScope,
+  setFx: (k, v) => {
+    if (k === 'scope') setScope(v);
+    else if (k in state.fx) { state.fx[k] = Boolean(v); syncFxButtons(); }
+  },
   dismissOverlay,
   renderOnce: () => renderFrame(state.time, 0.016),
   getStats: () => ({
