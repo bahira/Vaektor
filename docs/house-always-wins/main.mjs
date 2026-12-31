@@ -1,10 +1,11 @@
 // VÆKTOR CHRONICLES — THE HOUSE ALWAYS WINS (Duel of the Obsidian Krayt)
-// 100% Zero-Three.js Raw WebGL2 HDR 52s cinematic duel using:
-//   - RigMesh-3D dual-view 20-bone GPU-DQS characters (Kaelen Vance, Vexis Khor, Overlord Gorrak)
+// Photorealism v2 · 100% Zero-Three.js Raw WebGL2 HDR 52s cinematic duel using:
+//   - RigMesh-3D dual-view 20-bone GPU-DQS characters w/ calibrated PBR + SSS (zero chrome blowout!)
 //   - 6.3 KB 0-import XL WASM32 SIMD128 acceleration (vaektor-xl-holostack.wasm)
-//   - Wet basalt puddle-modulated planar SSR floor + molten cooling scorches
-//   - Instanced PBR bar/shelves/bottles/throne/crates/blast door (drastically fewer draws!)
-//   - Mathematically locked blade-on-blade X-cross contact, swept trails, anamorphic flare & GPU sparks.
+//   - Full linear HDR instanced architecture (envMode: 2, detailMode 1/3/4/5, ZERO double-gamma!)
+//   - Textured PBR bulkheads, vault blast door, fluted walnut bar, oxblood tufted velvet & ceiling I-beams
+//   - Wet basalt flagstone SSR floor w/ warm 2700K pendant pools, contact AO shadows & 4 molten scorches
+//   - Additive Fresnel-softened volumetric pendant & doorway light cones + fine cinema dust & welding sparks
 
 import {
   createGL2,
@@ -40,12 +41,12 @@ import {
   evalBottles,
   evalCards,
   evalScorches,
-  getBottleCount,
 } from './choreography.mjs';
 import {
   createCantinaTextures,
   createCantinaFloor,
   createTexturedQuad,
+  createLightCone,
   createSaberSystem,
 } from './cantina-shaders.mjs';
 import { createDuelAudio } from './audio.mjs';
@@ -57,11 +58,11 @@ const { gl } = createGL2(canvas, { antialias: true, powerPreference: 'high-perfo
 const post = createPostFX(gl, {
   samples: 4,
   depthEffects: true,
-  threshold: 0.92,
-  knee: 0.44,
-  bloomTight: 0.42,
-  bloomWide: 0.28,
-  exposure: 1.08,
+  threshold: 1.08,
+  knee: 0.38,
+  bloomTight: 0.28,
+  bloomWide: 0.18,
+  exposure: 1.04,
 });
 const cam = createOrbitCamera(canvas, {
   target: [0.1, 1.32, -0.6],
@@ -74,17 +75,17 @@ const cam = createOrbitCamera(canvas, {
 
 const texLib = createCantinaTextures(gl);
 const floor = createCantinaFloor(gl);
+const pbrWall = createTexturedQuad(gl, 'pbrWall');
 const signQuad = createTexturedQuad(gl, 'textured');
 const hazardQuad = createTexturedQuad(gl, 'textured');
 const portalQuad = createTexturedQuad(gl, 'portal');
 const flareQuad = createTexturedQuad(gl, 'flare');
-const velvetQuad = createTexturedQuad(gl, 'textured');
+const lightCone = createLightCone(gl, 24);
 const sabers = createSaberSystem(gl);
 const lines = createLineBatch(gl, 4096);
 const particles = createParticleRenderer(gl, 1024);
 const audio = createDuelAudio();
 
-// Real per-frame telemetry counters
 let drawCount = 0;
 let triCount = 0;
 function countDraw(tris) {
@@ -92,7 +93,6 @@ function countDraw(tris) {
   triCount += tris;
 }
 
-// Quaternion helpers ([qx, qy, qz, qw] for createInstancedMesh, [qw, qx, qy, qz] for createSkinnedRenderer)
 function qXYZWFromEuler(rx, ry, rz) {
   const cx = Math.cos(rx * 0.5), sx = Math.sin(rx * 0.5);
   const cy = Math.cos(ry * 0.5), sy = Math.sin(ry * 0.5);
@@ -152,107 +152,135 @@ function packInst(mesh, idx, q, p, s, rgb, emissive = 0.0) {
 }
 
 // ---------------------------------------------------------------------------
-// Instanced Cantina Architecture & PBR Props (exact upright Y-axis silhouettes, ultra-low draw calls!)
+// Instanced Linear-HDR Cantina Architecture & PBR Props (ZERO double-gamma!)
 // ---------------------------------------------------------------------------
-const FOG_COL = [0.020, 0.022, 0.036];
-const daisMesh = createInstancedMesh(gl, geoHexRing(1.55, 2.05, 0.38, 8), 4, { colored: true, metalness: 0.72, roughness: 0.28, fogCol: FOG_COL, fogDensity: 0.032 });
-const repulsorMesh = createInstancedMesh(gl, geoTorusRing(1.75, 0.042, 48, 10), 4, { colored: true, metalness: 0.22, roughness: 0.16, fogCol: FOG_COL, fogDensity: 0.02 });
-const cardMesh = createInstancedMesh(gl, geoBox(0.088, 0.004, 0.128), 36, { colored: true, metalness: 0.65, roughness: 0.22, fogCol: FOG_COL, fogDensity: 0.028 });
-// Sleek machined lightsaber hilt (Z-axis aligned so quatFromToZ(bladeDir) aligns blade & emitter to 1e-6!)
-const hiltMesh = createInstancedMesh(gl, geoCylinder(0.017, 0.021, 0.24, 18, true, 0.02), 4, { colored: true, metalness: 0.94, roughness: 0.16, fogCol: FOG_COL, fogDensity: 0.02 });
-const wallBack = createInstancedMesh(gl, geoBox(14.0, 6.2, 0.35), 2, { colored: true, metalness: 0.28, roughness: 0.62, fogCol: FOG_COL, fogDensity: 0.042 });
-const wallSide = createInstancedMesh(gl, geoBox(0.35, 6.2, 13.0), 2, { colored: true, metalness: 0.30, roughness: 0.60, fogCol: FOG_COL, fogDensity: 0.042 });
-const blastDoor = createInstancedMesh(gl, geoChamferBox(2.9, 4.4, 0.38, 0.05), 1, { colored: true, metalness: 0.72, roughness: 0.36, fogCol: FOG_COL, fogDensity: 0.032 });
-const barCounter = createInstancedMesh(gl, geoChamferBox(0.95, 1.04, 6.2, 0.05), 1, { colored: true, metalness: 0.32, roughness: 0.44, fogCol: FOG_COL, fogDensity: 0.032 });
-const barTop = createInstancedMesh(gl, geoChamferBox(1.18, 0.09, 6.4, 0.03), 1, { colored: true, metalness: 0.58, roughness: 0.20, fogCol: FOG_COL, fogDensity: 0.025 });
-const shelfPlank = createInstancedMesh(gl, geoChamferBox(0.46, 0.06, 5.8, 0.015), 3, { colored: true, metalness: 0.28, roughness: 0.48, fogCol: FOG_COL, fogDensity: 0.032 });
-const neonBar = createInstancedMesh(gl, geoBox(0.05, 0.045, 5.7), 4, { colored: true, metalness: 0.1, roughness: 0.15, fogCol: FOG_COL, fogDensity: 0.015 });
-const sconceStrip = createInstancedMesh(gl, geoBox(0.06, 3.6, 0.06), 6, { colored: true, metalness: 0.1, roughness: 0.18, fogCol: FOG_COL, fogDensity: 0.015 });
-const doorFrame = createInstancedMesh(gl, geoChamferBox(0.32, 3.35, 0.55, 0.04), 2, { colored: true, metalness: 0.78, roughness: 0.30, fogCol: FOG_COL, fogDensity: 0.03 });
-const doorHeader = createInstancedMesh(gl, geoChamferBox(0.48, 0.42, 3.1, 0.04), 1, { colored: true, metalness: 0.78, roughness: 0.30, fogCol: FOG_COL, fogDensity: 0.03 });
-const crateMesh = createInstancedMesh(gl, geoChamferBox(0.62, 0.62, 0.62, 0.05), 14, { colored: true, metalness: 0.35, roughness: 0.58, fogCol: FOG_COL, fogDensity: 0.035 });
-const throneBack = createInstancedMesh(gl, geoChamferBox(2.55, 1.55, 0.38, 0.09), 1, { colored: true, metalness: 0.14, roughness: 0.72, fogCol: FOG_COL, fogDensity: 0.03 });
-const seatPad = createInstancedMesh(gl, geoChamferBox(2.35, 0.34, 1.55, 0.08), 1, { colored: true, metalness: 0.10, roughness: 0.70, fogCol: FOG_COL, fogDensity: 0.03 });
-const throneArm = createInstancedMesh(gl, geoChamferBox(0.30, 0.58, 1.42, 0.07), 2, { colored: true, metalness: 0.18, roughness: 0.65, fogCol: FOG_COL, fogDensity: 0.03 });
-const pillarMesh = createInstancedMesh(gl, geoChamferBox(0.68, 6.2, 0.68, 0.07), 4, { colored: true, metalness: 0.68, roughness: 0.32, fogCol: FOG_COL, fogDensity: 0.035 });
-// Upright Y-axis hanging pendant domes, barstools & tall glowing liquor bottles!
-const lampShade = createInstancedMesh(gl, geoCylinderY(0.11, 0.36, 0.24, 24, true, 0), 2, { colored: true, metalness: 0.90, roughness: 0.18, fogCol: FOG_COL, fogDensity: 0.025 });
-const lampBulb = createInstancedMesh(gl, geoSphere(0.08, 10, 14), 2, { colored: true, metalness: 0.05, roughness: 0.1, fogCol: FOG_COL, fogDensity: 0.01 });
-const stoolSeat = createInstancedMesh(gl, geoCylinderY(0.22, 0.21, 0.08, 20, true, 0), 4, { colored: true, metalness: 0.25, roughness: 0.55, fogCol: FOG_COL, fogDensity: 0.03 });
-const stoolLeg = createInstancedMesh(gl, geoCylinderY(0.032, 0.045, 0.68, 12, true, 0), 4, { colored: true, metalness: 0.85, roughness: 0.25, fogCol: FOG_COL, fogDensity: 0.03 });
-const bottleUnit = createInstancedMesh(gl, geoCylinderY(0.034, 0.044, 0.21, 16, true, -0.02), 36, { colored: true, metalness: 0.24, roughness: 0.09, fogCol: FOG_COL, fogDensity: 0.02 });
-const bottleCap = createInstancedMesh(gl, geoCylinderY(0.014, 0.030, 0.095, 12, true, 0.12), 36, { colored: true, metalness: 0.86, roughness: 0.20, fogCol: FOG_COL, fogDensity: 0.02 });
+const FOG_COL = [0.022, 0.026, 0.042];
+const CANTINA_BASE = {
+  colored: true,
+  hdr: true,
+  envMode: 1,
+  sunCol: [0.58, 0.48, 0.38],
+  keyDir: [-0.28, 0.90, 0.34],
+  fillCol: [0.24, 0.36, 0.56],
+  fillDir: [0.52, 0.25, -0.45],
+  fogCol: FOG_COL,
+};
+const mk = (geo, max, extra) => createInstancedMesh(gl, geo, max, { ...CANTINA_BASE, ...extra });
 
-// Populate static architecture
+// Structural steel / industrial paneling (detailMode: 1)
+const wallBack = mk(geoBox(14.0, 6.2, 0.35), 2, { detailMode: 1, metalness: 0.45, roughness: 0.62, fogDensity: 0.028 });
+const wallSide = mk(geoBox(0.35, 6.2, 13.0), 2, { detailMode: 1, metalness: 0.45, roughness: 0.60, fogDensity: 0.028 });
+const ceilingSlab = mk(geoBox(14.0, 0.28, 13.5), 1, { detailMode: 1, metalness: 0.35, roughness: 0.68, fogDensity: 0.032 });
+const ceilingBeam = mk(geoChamferBox(12.8, 0.36, 0.34, 0.04), 4, { detailMode: 1, metalness: 0.72, roughness: 0.36, fogDensity: 0.028 });
+const blastDoor = mk(geoChamferBox(2.9, 4.4, 0.38, 0.05), 1, { detailMode: 1, metalness: 0.72, roughness: 0.36, fogDensity: 0.026 });
+const pillarMesh = mk(geoChamferBox(0.68, 6.2, 0.68, 0.07), 4, { detailMode: 1, metalness: 0.72, roughness: 0.34, fogDensity: 0.026 });
+const barCounter = mk(geoChamferBox(0.95, 1.04, 6.2, 0.05), 1, { detailMode: 0, metalness: 0.18, roughness: 0.56, fogDensity: 0.026 });
+const barTop = mk(geoChamferBox(1.18, 0.09, 6.4, 0.03), 1, { detailMode: 0, metalness: 0.24, roughness: 0.34, fogDensity: 0.022 });
+const shelfPlank = mk(geoChamferBox(0.46, 0.06, 5.8, 0.015), 3, { detailMode: 0, metalness: 0.22, roughness: 0.46, fogDensity: 0.026 });
+const doorFrame = mk(geoChamferBox(0.32, 3.35, 0.55, 0.04), 2, { detailMode: 1, metalness: 0.78, roughness: 0.30, fogDensity: 0.024 });
+const doorHeader = mk(geoChamferBox(0.48, 0.42, 3.1, 0.04), 1, { detailMode: 1, metalness: 0.78, roughness: 0.30, fogDensity: 0.024 });
+const crateMesh = mk(geoChamferBox(0.62, 0.62, 0.62, 0.05), 14, { detailMode: 1, metalness: 0.28, roughness: 0.58, fogDensity: 0.028 });
+const daisMesh = mk(geoHexRing(1.55, 2.05, 0.38, 8), 2, { detailMode: 1, metalness: 0.68, roughness: 0.28, fogDensity: 0.024 });
+
+// Deep oxblood leather / velvet upholstery (detailMode: 0 preserves true crimson albedo!)
+const throneBack = mk(geoChamferBox(2.55, 1.55, 0.38, 0.09), 1, { detailMode: 0, metalness: 0.06, roughness: 0.68, fogDensity: 0.024 });
+const seatPad = mk(geoChamferBox(2.35, 0.34, 1.55, 0.08), 1, { detailMode: 0, metalness: 0.06, roughness: 0.62, fogDensity: 0.024 });
+const throneArm = mk(geoChamferBox(0.30, 0.58, 1.42, 0.07), 2, { detailMode: 0, metalness: 0.08, roughness: 0.60, fogDensity: 0.024 });
+const stoolSeat = mk(geoCylinderY(0.22, 0.21, 0.08, 20, true, 0), 4, { detailMode: 0, metalness: 0.10, roughness: 0.48, fogDensity: 0.024 });
+
+// Brushed metal, brass & hanging pendant fixtures (detailMode: 0 / 3)
+const stoolLeg = mk(geoCylinderY(0.032, 0.045, 0.68, 12, true, 0), 4, { detailMode: 0, metalness: 0.88, roughness: 0.22, fogDensity: 0.024 });
+const lampShade = mk(geoCylinderY(0.11, 0.36, 0.24, 24, true, 0), 2, { detailMode: 0, metalness: 0.90, roughness: 0.22, fogDensity: 0.022 });
+const lampRod = mk(geoCylinderY(0.018, 0.018, 2.55, 10, true, 0), 2, { detailMode: 0, metalness: 0.84, roughness: 0.28, fogDensity: 0.024 });
+const bottleUnit = mk(geoCylinderY(0.034, 0.044, 0.21, 16, true, -0.02), 36, { detailMode: 0, metalness: 0.18, roughness: 0.06, fogDensity: 0.018 });
+const bottleCap = mk(geoCylinderY(0.014, 0.030, 0.095, 12, true, 0.12), 36, { detailMode: 3, metalness: 0.90, roughness: 0.20, fogDensity: 0.018 });
+const cardMesh = mk(geoBox(0.088, 0.004, 0.128), 36, { detailMode: 3, metalness: 0.78, roughness: 0.18, fogDensity: 0.022 });
+const hiltMesh = mk(geoCylinder(0.017, 0.021, 0.24, 18, true, 0.02), 4, { detailMode: 0, metalness: 0.95, roughness: 0.14, fogDensity: 0.018 });
+
+// Pure linear HDR emissive strips, Edison bulbs & repulsor rings (detailMode: 5)
+const neonBar = mk(geoBox(0.05, 0.045, 5.7), 4, { detailMode: 5, metalness: 0.0, roughness: 0.1, fogDensity: 0.010 });
+const sconceStrip = mk(geoBox(0.055, 3.6, 0.055), 6, { detailMode: 5, metalness: 0.0, roughness: 0.1, fogDensity: 0.010 });
+const lampBulb = mk(geoSphere(0.068, 10, 14), 2, { detailMode: 5, metalness: 0.0, roughness: 0.1, fogDensity: 0.008 });
+const repulsorMesh = mk(geoTorusRing(1.75, 0.038, 48, 10), 4, { detailMode: 5, metalness: 0.0, roughness: 0.1, fogDensity: 0.014 });
+
+// Populate static cantina architecture
 const IDQ = [0, 0, 0, 1];
-packInst(wallBack, 0, IDQ, [0, 3.0, -5.75], 1.0, [0.055, 0.050, 0.068]); wallBack.upload(1);
-packInst(wallSide, 0, IDQ, [-5.42, 3.0, -1.0], 1.0, [0.052, 0.048, 0.065]);
-packInst(wallSide, 1, IDQ, [5.12, 3.0, -1.0], 1.0, [0.048, 0.046, 0.062]);
+packInst(wallBack, 0, IDQ, [0, 3.0, -5.75], 1.0, [0.22, 0.24, 0.28]); wallBack.upload(1);
+packInst(wallSide, 0, IDQ, [-5.42, 3.0, -1.0], 1.0, [0.22, 0.23, 0.27]);
+packInst(wallSide, 1, IDQ, [5.12, 3.0, -1.0], 1.0, [0.20, 0.22, 0.26]);
 wallSide.upload(2);
 
-packInst(blastDoor, 0, IDQ, [LAYOUT.blastDoorX, 2.2, LAYOUT.blastDoorZ], 1.0, [0.11, 0.12, 0.15]); blastDoor.upload(1);
+packInst(ceilingSlab, 0, IDQ, [0, 5.65, -1.0], 1.0, [0.18, 0.20, 0.24]); ceilingSlab.upload(1);
+const BEAM_Z = [-4.2, -1.8, 0.6, 3.0];
+for (let i = 0; i < BEAM_Z.length; i++) {
+  packInst(ceilingBeam, i, IDQ, [0, 5.34, BEAM_Z[i]], 1.0, [0.30, 0.32, 0.37]);
+}
+ceilingBeam.upload(BEAM_Z.length);
+
+packInst(blastDoor, 0, IDQ, [LAYOUT.blastDoorX, 2.2, LAYOUT.blastDoorZ], 1.0, [0.32, 0.34, 0.39]); blastDoor.upload(1);
 
 // Pillars
-packInst(pillarMesh, 0, IDQ, [-4.85, 3.0, -4.95], 1.0, [0.09, 0.095, 0.12]);
-packInst(pillarMesh, 1, IDQ, [0.85, 3.0, -5.25], 1.0, [0.09, 0.095, 0.12]);
-packInst(pillarMesh, 2, IDQ, [4.65, 3.0, -5.15], 1.0, [0.09, 0.095, 0.12]);
-packInst(pillarMesh, 3, IDQ, [4.65, 3.0, 0.95], 1.0, [0.09, 0.095, 0.12]);
+packInst(pillarMesh, 0, IDQ, [-4.85, 3.0, -4.95], 1.0, [0.32, 0.34, 0.40]);
+packInst(pillarMesh, 1, IDQ, [0.85, 3.0, -5.25], 1.0, [0.32, 0.34, 0.40]);
+packInst(pillarMesh, 2, IDQ, [4.65, 3.0, -5.15], 1.0, [0.32, 0.34, 0.40]);
+packInst(pillarMesh, 3, IDQ, [4.65, 3.0, 0.95], 1.0, [0.32, 0.34, 0.40]);
 pillarMesh.upload(4);
 
-// Bar counter & 3 glowing backlit shelves
-packInst(barCounter, 0, IDQ, [LAYOUT.barX + 0.55, 0.52, LAYOUT.barZ], 1.0, [0.085, 0.055, 0.055]); barCounter.upload(1);
-packInst(barTop, 0, IDQ, [LAYOUT.barX + 0.55, 1.06, LAYOUT.barZ], 1.0, [0.16, 0.11, 0.09]); barTop.upload(1);
-packInst(shelfPlank, 0, IDQ, [LAYOUT.shelfX + 0.22, 1.52, LAYOUT.barZ], 1.0, [0.18, 0.10, 0.06]);
-packInst(shelfPlank, 1, IDQ, [LAYOUT.shelfX + 0.22, 2.14, LAYOUT.barZ], 1.0, [0.18, 0.10, 0.06]);
-packInst(shelfPlank, 2, IDQ, [LAYOUT.shelfX + 0.22, 2.76, LAYOUT.barZ], 1.0, [0.18, 0.10, 0.06]);
+// Bar counter & 3 shelves (smoked walnut + brushed dark stone slab top)
+packInst(barCounter, 0, IDQ, [LAYOUT.barX + 0.55, 0.52, LAYOUT.barZ], 1.0, [0.28, 0.17, 0.11]); barCounter.upload(1);
+packInst(barTop, 0, IDQ, [LAYOUT.barX + 0.55, 1.06, LAYOUT.barZ], 1.0, [0.14, 0.11, 0.09]); barTop.upload(1);
+packInst(shelfPlank, 0, IDQ, [LAYOUT.shelfX + 0.22, 1.52, LAYOUT.barZ], 1.0, [0.32, 0.19, 0.12]);
+packInst(shelfPlank, 1, IDQ, [LAYOUT.shelfX + 0.22, 2.14, LAYOUT.barZ], 1.0, [0.32, 0.19, 0.12]);
+packInst(shelfPlank, 2, IDQ, [LAYOUT.shelfX + 0.22, 2.76, LAYOUT.barZ], 1.0, [0.32, 0.19, 0.12]);
 shelfPlank.upload(3);
 
-// Glowing neon strips under shelves & bar counter
-packInst(neonBar, 0, IDQ, [LAYOUT.shelfX + 0.02, 1.58, LAYOUT.barZ], 1.0, [0.14, 0.85, 1.0], 2.2);
-packInst(neonBar, 1, IDQ, [LAYOUT.shelfX + 0.02, 2.20, LAYOUT.barZ], 1.0, [1.0, 0.20, 0.65], 2.1);
-packInst(neonBar, 2, IDQ, [LAYOUT.shelfX + 0.02, 2.82, LAYOUT.barZ], 1.0, [1.0, 0.58, 0.14], 2.0);
-packInst(neonBar, 3, IDQ, [LAYOUT.barX + 1.06, 0.90, LAYOUT.barZ], 1.0, [1.0, 0.16, 0.10], 2.2);
+// Subtle filmic linear HDR neon accents
+packInst(neonBar, 0, IDQ, [LAYOUT.shelfX + 0.02, 1.58, LAYOUT.barZ], 1.0, [0.22, 0.72, 0.92], 0.92);
+packInst(neonBar, 1, IDQ, [LAYOUT.shelfX + 0.02, 2.20, LAYOUT.barZ], 1.0, [0.88, 0.34, 0.42], 0.88);
+packInst(neonBar, 2, IDQ, [LAYOUT.shelfX + 0.02, 2.82, LAYOUT.barZ], 1.0, [0.95, 0.62, 0.24], 0.90);
+packInst(neonBar, 3, IDQ, [LAYOUT.barX + 1.06, 0.90, LAYOUT.barZ], 1.0, [0.96, 0.34, 0.14], 0.88);
 neonBar.upload(4);
 
-// Vertical wall sconces + blast-door amber center seam + red lock panel
-packInst(sconceStrip, 0, IDQ, [LAYOUT.blastDoorX, 2.1, LAYOUT.blastDoorZ + 0.22], 1.0, [1.0, 0.56, 0.16], 2.5);
-packInst(sconceStrip, 1, IDQ, [-3.65, 2.4, -5.52], 1.0, [1.0, 0.34, 0.12], 1.6);
-packInst(sconceStrip, 2, IDQ, [0.85, 2.4, -4.88], 1.0, [0.22, 0.82, 1.0], 1.2);
-packInst(sconceStrip, 3, IDQ, [LAYOUT.blastDoorX - 1.15, 1.45, LAYOUT.blastDoorZ + 0.23], 0.28, [1.0, 0.14, 0.10], 2.6);
+// Vertical sconces + blast-door amber hydraulic seam + lock beacon
+packInst(sconceStrip, 0, IDQ, [LAYOUT.blastDoorX, 2.1, LAYOUT.blastDoorZ + 0.23], 1.0, [1.0, 0.56, 0.18], 1.15);
+packInst(sconceStrip, 1, IDQ, [-3.65, 2.4, -5.52], 1.0, [1.0, 0.48, 0.18], 0.78);
+packInst(sconceStrip, 2, IDQ, [0.85, 2.4, -4.88], 1.0, [0.26, 0.72, 0.92], 0.74);
+packInst(sconceStrip, 3, IDQ, [LAYOUT.blastDoorX - 1.15, 1.45, LAYOUT.blastDoorZ + 0.24], 0.24, [1.0, 0.18, 0.10], 1.25);
 sconceStrip.upload(4);
 
 // Entrance alcove frame (right wall around volumetric portal)
-packInst(doorFrame, 0, IDQ, [LAYOUT.doorX, 1.65, LAYOUT.doorZ - 1.25], 1.0, [0.10, 0.105, 0.13]);
-packInst(doorFrame, 1, IDQ, [LAYOUT.doorX, 1.65, LAYOUT.doorZ + 1.25], 1.0, [0.10, 0.105, 0.13]);
+packInst(doorFrame, 0, IDQ, [LAYOUT.doorX, 1.65, LAYOUT.doorZ - 1.25], 1.0, [0.32, 0.34, 0.40]);
+packInst(doorFrame, 1, IDQ, [LAYOUT.doorX, 1.65, LAYOUT.doorZ + 1.25], 1.0, [0.32, 0.34, 0.40]);
 doorFrame.upload(2);
-packInst(doorHeader, 0, IDQ, [LAYOUT.doorX, 3.22, LAYOUT.doorZ], 1.0, [0.12, 0.10, 0.12]); doorHeader.upload(1);
+packInst(doorHeader, 0, IDQ, [LAYOUT.doorX, 3.22, LAYOUT.doorZ], 1.0, [0.34, 0.28, 0.30]); doorHeader.upload(1);
 
-// Two horizontal hanging dome pendant lamps over the bar
-packInst(lampShade, 0, IDQ, [-3.35, 3.15, -2.55], 1.0, [0.16, 0.17, 0.20]);
-packInst(lampShade, 1, IDQ, [-3.35, 3.15, -0.55], 1.0, [0.16, 0.17, 0.20]);
-lampShade.upload(2);
-packInst(lampBulb, 0, IDQ, [-3.35, 3.00, -2.55], 1.0, [1.0, 0.72, 0.34], 2.6);
-packInst(lampBulb, 1, IDQ, [-3.35, 3.00, -0.55], 1.0, [1.0, 0.72, 0.34], 2.6);
-lampBulb.upload(2);
+// Two hanging steel dome pendant lamps physically anchored to ceiling via lampRod
+const LAMP_POS = [[-3.35, -2.55], [-3.35, -0.55]];
+for (let i = 0; i < 2; i++) {
+  packInst(lampRod, i, IDQ, [LAMP_POS[i][0], 4.44, LAMP_POS[i][1]], 1.0, [0.34, 0.36, 0.40]);
+  packInst(lampShade, i, IDQ, [LAMP_POS[i][0], 3.15, LAMP_POS[i][1]], 1.0, [0.38, 0.34, 0.30]);
+  packInst(lampBulb, i, IDQ, [LAMP_POS[i][0], 3.00, LAMP_POS[i][1]], 1.0, [1.0, 0.78, 0.44], 1.55);
+}
+lampRod.upload(2); lampShade.upload(2); lampBulb.upload(2);
 
-// 4 Upright Barstools
+// 4 Upright Barstools (oxblood leather cushions + brushed steel pedestals)
 const STOOL_POS = [[-2.65, -3.1], [-2.65, -2.0], [-2.65, -0.35], [-2.65, 0.95]];
 for (let i = 0; i < 4; i++) {
-  packInst(stoolSeat, i, IDQ, [STOOL_POS[i][0], 0.70, STOOL_POS[i][1]], 1.0, [0.16, 0.025, 0.036]);
-  packInst(stoolLeg,  i, IDQ, [STOOL_POS[i][0], 0.34, STOOL_POS[i][1]], 1.0, [0.22, 0.24, 0.28]);
+  packInst(stoolSeat, i, IDQ, [STOOL_POS[i][0], 0.70, STOOL_POS[i][1]], 1.0, [0.46, 0.11, 0.11]);
+  packInst(stoolLeg,  i, IDQ, [STOOL_POS[i][0], 0.34, STOOL_POS[i][1]], 1.0, [0.58, 0.60, 0.66]);
 }
 stoolSeat.upload(4); stoolLeg.upload(4);
 
-// Gorrak's octagonal throne dais + glowing cyan repulsor rings + deep royal crimson velvet cushions + armrests
+// Gorrak's octagonal throne dais + subdued glowing cyan repulsor rings + deep oxblood leather booth
 const qFlat = qXYZWFromEuler(-Math.PI * 0.5, 0, 0);
-packInst(daisMesh, 0, qFlat, [LAYOUT.throneX, 0.19, LAYOUT.throneZ], 1.0, [0.12, 0.10, 0.14]); daisMesh.upload(1);
-packInst(repulsorMesh, 0, qFlat, [LAYOUT.throneX, 0.04, LAYOUT.throneZ], 1.02, [0.18, 0.88, 1.0], 2.2);
-packInst(repulsorMesh, 1, qFlat, [LAYOUT.throneX, 0.26, LAYOUT.throneZ], 0.98, [0.18, 0.88, 1.0], 1.0);
+packInst(daisMesh, 0, qFlat, [LAYOUT.throneX, 0.19, LAYOUT.throneZ], 1.0, [0.32, 0.30, 0.35]); daisMesh.upload(1);
+packInst(repulsorMesh, 0, qFlat, [LAYOUT.throneX, 0.04, LAYOUT.throneZ], 1.02, [0.18, 0.80, 0.96], 0.86);
+packInst(repulsorMesh, 1, qFlat, [LAYOUT.throneX, 0.26, LAYOUT.throneZ], 0.98, [0.18, 0.80, 0.96], 0.48);
 repulsorMesh.upload(2);
-packInst(seatPad, 0, IDQ, [LAYOUT.throneX, 0.54, LAYOUT.throneZ], 1.0, [0.11, 0.014, 0.024]); seatPad.upload(1);
-packInst(throneBack, 0, IDQ, [LAYOUT.throneX, 1.32, LAYOUT.throneZ - 0.72], 1.0, [0.09, 0.012, 0.020]); throneBack.upload(1);
-packInst(throneArm, 0, IDQ, [LAYOUT.throneX - 1.12, 0.86, LAYOUT.throneZ - 0.06], 1.0, [0.10, 0.014, 0.022]);
-packInst(throneArm, 1, IDQ, [LAYOUT.throneX + 1.12, 0.86, LAYOUT.throneZ - 0.06], 1.0, [0.10, 0.014, 0.022]);
+packInst(seatPad, 0, IDQ, [LAYOUT.throneX, 0.54, LAYOUT.throneZ], 1.0, [0.42, 0.08, 0.10]); seatPad.upload(1);
+packInst(throneBack, 0, IDQ, [LAYOUT.throneX, 1.32, LAYOUT.throneZ - 0.72], 1.0, [0.36, 0.07, 0.09]); throneBack.upload(1);
+packInst(throneArm, 0, IDQ, [LAYOUT.throneX - 1.12, 0.86, LAYOUT.throneZ - 0.06], 1.0, [0.38, 0.07, 0.09]);
+packInst(throneArm, 1, IDQ, [LAYOUT.throneX + 1.12, 0.86, LAYOUT.throneZ - 0.06], 1.0, [0.38, 0.07, 0.09]);
 throneArm.upload(2);
 
 // Stacked weathered supply crates behind throne
@@ -264,7 +292,7 @@ const CRATES = [
 ];
 for (let i = 0; i < CRATES.length; i++) {
   const [cx, cy, cz, cs] = CRATES[i];
-  const warm = (i % 3 === 0) ? [0.22, 0.14, 0.09] : [0.14, 0.12, 0.11];
+  const warm = (i % 3 === 0) ? [0.46, 0.34, 0.22] : [0.32, 0.28, 0.26];
   packInst(crateMesh, i, qXYZWFromEuler(0, i * 0.23, 0), [cx, cy, cz], cs, warm);
 }
 crateMesh.upload(CRATES.length);
@@ -276,8 +304,8 @@ const state = {
   ready: false,
   time: 0.0,
   paused: false,
-  cameraMode: 'director', // 'director' | 'orbit'
-  preset: 'ultra',        // 'ultra' | '60fps'
+  cameraMode: 'director',
+  preset: 'ultra',
   fx: {
     motionBlur: true,
     gtao: true,
@@ -288,32 +316,36 @@ const state = {
   },
   overlayDismissed: false,
   xlActive: false,
-  totalTrisStatic: 0,
 };
 
-// Reusable particle & ribbon buffers
 const particleBuf = new Float32Array(1024 * 8);
 const prevKaelenTip = { start: null, end: null };
 const prevVexisA = { start: null, end: null };
 const prevVexisB = { start: null, end: null };
 
-// Characters (populated in boot() via dual-view RigMesh-3D)
+// Calibrated realistic RigMesh-3D cast (natural skin roughness, metallic armor bevels, subtle SSS)
 const chars = {};
 const CHAR_DEFS = [
   {
     id: 'kaelen', name: 'Kaelen Vance',
     front: './assets/haw-kaelen-front.png', back: './assets/haw-kaelen-back.png',
-    targetH: 1.88, res: 72, roughness: 0.56, metallic: 0.22, rimCol: [0.22, 0.78, 1.0],
+    targetH: 1.88, res: 72, roughness: 0.62, metallic: 0.08, normalStrength: 1.70,
+    depthScale: 0.40, thickness: 0.15, rimCol: [0.16, 0.46, 0.72],
+    sss: 0.0, sssCol: [0.92, 0.36, 0.22], sheen: 0.10,
   },
   {
     id: 'vexis', name: 'Vexis Khor',
     front: './assets/haw-vexis-front.png', back: './assets/haw-vexis-back.png',
-    targetH: 1.90, res: 72, roughness: 0.42, metallic: 0.44, rimCol: [1.0, 0.20, 0.16],
+    targetH: 1.90, res: 72, roughness: 0.34, metallic: 0.52, normalStrength: 1.90,
+    depthScale: 0.42, thickness: 0.15, rimCol: [0.68, 0.18, 0.16],
+    sss: 0.0, sssCol: [0.8, 0.2, 0.15], sheen: 0.20,
   },
   {
     id: 'gorrak', name: 'Overlord Gorrak',
     front: './assets/haw-gorrak-front.png', back: './assets/haw-gorrak-back.png',
-    targetH: 1.98, res: 68, roughness: 0.58, metallic: 0.26, rimCol: [1.0, 0.68, 0.24],
+    targetH: 1.98, res: 68, roughness: 0.60, metallic: 0.12, normalStrength: 1.85,
+    depthScale: 0.44, thickness: 0.16, rimCol: [0.34, 0.22, 0.10],
+    sss: 0.0, sssCol: [0.76, 0.52, 0.22], sheen: 0.08,
   },
 ];
 
@@ -326,14 +358,12 @@ async function decodeImg(url) {
   return img;
 }
 
-// Compute bone world position inside character's transformed space
 function boneWorldPos(poseRes, boneIdx, charPos, yaw, scale) {
   const bp = poseRes.bonePositions;
   const local = [bp[boneIdx * 3] * scale, bp[boneIdx * 3 + 1] * scale, bp[boneIdx * 3 + 2] * scale];
   return add3(charPos, rotYVec(local, yaw));
 }
 
-// Build a dynamic lightsaber hilt + plasma blade array
 const invProjTmp = new Float32Array(16);
 const invVPTmp = new Float32Array(16);
 function setDirectorCam(eye, target, fovRad, aspect, traumaShake, t) {
@@ -357,14 +387,15 @@ function setDirectorCam(eye, target, fovRad, aspect, traumaShake, t) {
   cam.far = 60.0;
 }
 
+const LIGHT_RECEIVERS = [
+  wallBack, wallSide, ceilingSlab, ceilingBeam, blastDoor, pillarMesh,
+  barCounter, barTop, shelfPlank, doorFrame, doorHeader, daisMesh,
+  seatPad, throneBack, throneArm, crateMesh, lampShade, lampRod,
+  stoolSeat, stoolLeg, bottleUnit, bottleCap, cardMesh, hiltMesh,
+];
 function updateLightsOnMeshes(lights) {
-  const meshes = [
-    wallBack, wallSide, blastDoor, pillarMesh, barCounter, barTop, shelfPlank,
-    doorFrame, doorHeader, daisMesh, seatPad, throneBack, throneArm, crateMesh,
-    lampShade, stoolSeat, stoolLeg, bottleUnit, bottleCap, cardMesh, hiltMesh,
-  ];
   const l0 = lights[0], l1 = lights[1];
-  for (const m of meshes) {
+  for (const m of LIGHT_RECEIVERS) {
     m.setPointLight(l0.pos, l0.col);
     m.setPointLight2(l1.pos, l1.col);
   }
@@ -401,7 +432,6 @@ function renderFrame(t, dt = 0.016) {
   const aspect = cw / Math.max(1, ch);
   const ev = evaluateTimeline(t, aspect);
 
-  // Camera
   if (state.cameraMode === 'director') {
     setDirectorCam(ev.cam.eye, ev.cam.target, ev.cam.fovRad, aspect, ev.cam.traumaShake, t);
   } else {
@@ -426,22 +456,20 @@ function renderFrame(t, dt = 0.016) {
   const vWorld = [ev.vexis.pos[0], ev.vexis.pos[1] + vCh.groundY, ev.vexis.pos[2]];
   const gWorld = [ev.gorrak.pos[0], ev.gorrak.pos[1] + gCh.groundY, ev.gorrak.pos[2]];
 
-  // Exact world rHand bone positions (bone index 12) for zero-floating hilt locking!
   const kHand = boneWorldPos(kPose, 12, kWorld, ev.kaelen.yaw, kCh.scale);
   const vHand = boneWorldPos(vPose, 12, vWorld, ev.vexis.yaw, vCh.scale);
   const kLHand = boneWorldPos(kPose, 8, kWorld, ev.kaelen.yaw, kCh.scale);
 
-  // Compute exact saber blade directions (mathematically locked to clashPos during clash/lock beats!)
-  const kFwdDefault = norm3(add3(rotYVec([0.12, 0.72, 0.68], ev.kaelen.yaw), [0, 0, 0]));
+  // Mathematically locked saber blade directions meeting at clashPos during clash/lock beats
+  const kFwdDefault = norm3(rotYVec([0.16, 0.72, 0.66], ev.kaelen.yaw));
   const kToClash = norm3(sub3(ev.clash.pos, kHand));
   const kDir = norm3(lerp3(kFwdDefault, kToClash, ev.kaelen.aimAtClash));
 
   const spin = ev.vexis.staffSpin;
-  const vBase = norm3(rotYVec([-0.15, 0.62 + Math.sin(spin) * 0.25, 0.76 * Math.cos(spin * 0.5)], ev.vexis.yaw));
+  const vBase = norm3(rotYVec([-0.16, 0.64 + Math.sin(spin) * 0.25, 0.74 * Math.cos(spin * 0.5)], ev.vexis.yaw));
   const vToClash = norm3(sub3(ev.clash.pos, vHand));
   const vDir = norm3(lerp3(vBase, vToClash, ev.vexis.aimAtClash));
 
-  // Hilts placed directly at rHand, blade extends from emitter tip
   const kBladeStart = add3(kHand, scale3(kDir, 0.14));
   const kBladeEnd   = add3(kBladeStart, scale3(kDir, 1.18 * ev.kaelen.bladeIgnited));
   const kMid        = lerp3(kBladeStart, kBladeEnd, 0.5);
@@ -452,79 +480,90 @@ function renderFrame(t, dt = 0.016) {
   const vBladeBEnd   = add3(vBladeBStart, scale3(vDir, -1.04 * ev.vexis.bladeBIgnited));
   const vMid         = lerp3(vBladeAStart, vBladeAEnd, 0.45);
 
-  // Calibrated dynamic HDR lights (gentle falloff so skin/armor retains full detail under ACES!)
+  // Calibrated dynamic HDR room lights (for floor, PBR bulkheads, blast door, props)
   const clashActive = ev.clash.intensity;
   const lights = [
     {
-      pos: ev.kaelen.bladeIgnited > 0.05 ? kMid : [-2.2, 2.2, 1.0],
-      col: ev.kaelen.bladeIgnited > 0.05 ? [0.22, 1.32, 2.25] : [0.28, 0.62, 0.95],
+      pos: ev.kaelen.bladeIgnited > 0.05 ? kMid : [-2.2, 2.4, 1.2],
+      col: ev.kaelen.bladeIgnited > 0.05 ? [0.22, 1.18, 2.05] : [0.34, 0.56, 0.85],
     },
     {
-      pos: ev.vexis.bladeAIgnited > 0.05 ? vMid : [LAYOUT.doorX - 0.5, 1.8, LAYOUT.doorZ],
-      col: ev.vexis.bladeAIgnited > 0.05 ? [2.35, 0.24, 0.20] : [0.95, 0.35, 0.45],
+      pos: ev.vexis.bladeAIgnited > 0.05 ? vMid : [LAYOUT.doorX - 0.6, 1.9, LAYOUT.doorZ],
+      col: ev.vexis.bladeAIgnited > 0.05 ? [2.15, 0.24, 0.18] : [0.85, 0.34, 0.40],
     },
     {
       pos: ev.clash.forceGlowPos || ev.clash.pos,
       col: ev.clash.forceGlowPos
-        ? [0.42, 1.65, 2.85]
-        : [2.2 * clashActive + 0.18, 1.8 * clashActive + 0.18, 2.3 * clashActive + 0.18],
+        ? [0.38, 1.48, 2.55]
+        : [1.9 * clashActive + 0.22, 1.6 * clashActive + 0.20, 2.0 * clashActive + 0.22],
     },
     {
-      pos: [LAYOUT.doorX - 0.6, 1.9, LAYOUT.doorZ],
-      col: [0.55, 1.05, 1.40],
+      pos: [-3.35, 2.85, -1.55], // Warm 2700K bar pendant bounce!
+      col: [1.35, 0.82, 0.36],
     },
   ];
-  // Barstool fire light during BAR CRASH / EPILOGUE
   if (ev.barStoolFire > 0.05) {
     const fl = 0.85 + Math.sin(t * 17.0) * 0.15;
-    lights[2] = { pos: LAYOUT.stoolFirePos, col: [3.1 * ev.barStoolFire * fl, 1.25 * ev.barStoolFire * fl, 0.24 * ev.barStoolFire * fl] };
+    lights[2] = { pos: LAYOUT.stoolFirePos, col: [2.8 * ev.barStoolFire * fl, 1.15 * ev.barStoolFire * fl, 0.22 * ev.barStoolFire * fl] };
   }
 
   updateLightsOnMeshes(lights);
 
-  // Update dynamic 36 tall PBR glass liquor bottles (neck shares exact pos/quat so caps stay locked in 6-DOF tumble!)
+  // Dynamic elliptical contact shadows under Kaelen's boots, Vexis's boots, and the 4 barstools
+  const contactShadows = [
+    [ev.kaelen.pos[0], ev.kaelen.pos[2], 0.52, ev.kaelen.visible ? 0.68 : 0.0],
+    [ev.vexis.pos[0],  ev.vexis.pos[2],  0.52, ev.vexis.visible  ? 0.68 : 0.0],
+    [STOOL_POS[0][0], STOOL_POS[0][1], 0.38, 0.62],
+    [STOOL_POS[1][0], STOOL_POS[1][1], 0.38, 0.62],
+    [STOOL_POS[2][0], STOOL_POS[2][1], 0.38, 0.62],
+    [STOOL_POS[3][0], STOOL_POS[3][1], 0.38, 0.62],
+  ];
+
+  // Realistic dark smoked glass liquor bottles (emissive: 0.03!) + brushed brass caps (0.0)
   const bottles = evalBottles(t);
   for (let i = 0; i < bottles.length; i++) {
     const b = bottles[i];
     const s = 0.88 + (b.scale[1] - 0.26) * 2.2;
-    packInst(bottleUnit, i, b.quat, b.pos, s, b.color, b.blasted ? 0.28 : 0.62);
-    packInst(bottleCap,  i, b.quat, b.pos, s, [0.88, 0.74, 0.46], 0.08);
+    packInst(bottleUnit, i, b.quat, b.pos, s, b.color, 0.03);
+    packInst(bottleCap,  i, b.quat, b.pos, s, [0.76, 0.60, 0.32], 0.0);
   }
   bottleUnit.upload(bottles.length);
   bottleCap.upload(bottles.length);
 
-  // Update 32 flying Sabacc cards
+  // Metallic gold-foil / obsidian / burgundy Sabacc cards (emissive: 0.04!)
   const cards = evalCards(t);
   for (let i = 0; i < cards.length; i++) {
-    packInst(cardMesh, i, cards[i].quat, cards[i].pos, 1.45, cards[i].color, cards[i].landed ? 0.15 : 0.65);
+    packInst(cardMesh, i, cards[i].quat, cards[i].pos, 1.45, cards[i].color, 0.04);
   }
   cardMesh.upload(cards.length);
 
-  // Sleek machined lightsaber hilts locked strictly to rHand bones & blade direction via quatFromToZ
+  // Sleek machined saber hilts locked strictly to rHand bones
   let hiltCount = 0;
   if (ev.kaelen.visible) {
-    packInst(hiltMesh, hiltCount++, quatFromToZ(kDir), kHand, 1.0, [0.76, 0.80, 0.86], 0.0);
+    packInst(hiltMesh, hiltCount++, quatFromToZ(kDir), kHand, 1.0, [0.72, 0.76, 0.82], 0.0);
   }
   if (ev.vexis.visible) {
-    packInst(hiltMesh, hiltCount++, quatFromToZ(vDir), vHand, 1.25, [0.34, 0.36, 0.42], 0.0);
+    packInst(hiltMesh, hiltCount++, quatFromToZ(vDir), vHand, 1.25, [0.36, 0.38, 0.44], 0.0);
   }
   hiltMesh.upload(hiltCount);
 
   // ---------------- HDR RENDER PASS ----------------
   post.begin(cw, ch);
-  gl.clearColor(0.012, 0.012, 0.022, 1.0);
+  gl.clearColor(0.010, 0.012, 0.018, 1.0);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST);
   gl.depthMask(true);
 
-  // Floor (wet basalt + puddle SSR + 4 dynamic lights + cooling molten scorches)
+  // Wet basalt flagstone floor w/ SSR, warm 2700K pools, contact AO shadows & cooling scorches
   const scorches = evalScorches(t);
-  floor.draw(cam, t, { ssr: state.fx.wetSsr, gtao: state.fx.gtao, lights, scorches });
+  floor.draw(cam, t, { ssr: state.fx.wetSsr, gtao: state.fx.gtao, lights, scorches, contactShadows });
   countDraw(2);
 
-  // Static cantina architecture (instanced, ultra-low draw calls!)
+  // Static linear-HDR cantina architecture + ceiling + steel I-beams + pendant rods
   wallBack.draw(1, cam, t); countDraw(12);
   wallSide.draw(2, cam, t); countDraw(24);
+  ceilingSlab.draw(1, cam, t); countDraw(12);
+  ceilingBeam.draw(BEAM_Z.length, cam, t); countDraw(BEAM_Z.length * 128);
   blastDoor.draw(1, cam, t); countDraw(128);
   pillarMesh.draw(4, cam, t); countDraw(512);
   barCounter.draw(1, cam, t); countDraw(128);
@@ -534,6 +573,7 @@ function renderFrame(t, dt = 0.016) {
   sconceStrip.draw(4, cam, t); countDraw(48);
   doorFrame.draw(2, cam, t); countDraw(256);
   doorHeader.draw(1, cam, t); countDraw(128);
+  lampRod.draw(2, cam, t); countDraw(120);
   lampShade.draw(2, cam, t); countDraw(192);
   lampBulb.draw(2, cam, t); countDraw(560);
   stoolSeat.draw(4, cam, t); countDraw(288);
@@ -549,61 +589,89 @@ function renderFrame(t, dt = 0.016) {
   if (cards.length > 0) { cardMesh.draw(cards.length, cam, t); countDraw(cards.length * 12); }
   if (hiltCount > 0) { hiltMesh.draw(hiltCount, cam, t); countDraw(hiltCount * 64); }
 
-  // Illuminated cantina neon sign, hazard lintel, tufted velvet overlay, & volumetric doorway portal
-  signQuad.draw(cam, [LAYOUT.doorX - 0.16, 4.08, LAYOUT.doorZ], [3.55, 1.12], -Math.PI * 0.5, { tex: texLib.signTex, emissive: 1.48 });
+  // Textured PBR architectural overlays reacting dynamically to the 4 HDR lights!
+  pbrWall.draw(cam, [0, 3.0, -5.54], [14.0, 6.2], 0, {
+    tex: texLib.bulkheadTex, repeat: [3.2, 1.8], lights, roughness: 0.56, metalness: 0.42, ambient: 0.68,
+  }); countDraw(2);
+  pbrWall.draw(cam, [-5.21, 3.0, -1.0], [13.0, 6.2], Math.PI * 0.5, {
+    tex: texLib.bulkheadTex, repeat: [3.0, 1.8], lights, roughness: 0.56, metalness: 0.42, ambient: 0.66,
+  }); countDraw(2);
+  pbrWall.draw(cam, [4.91, 3.0, -1.0], [13.0, 6.2], -Math.PI * 0.5, {
+    tex: texLib.bulkheadTex, repeat: [3.0, 1.8], lights, roughness: 0.56, metalness: 0.42, ambient: 0.64,
+  }); countDraw(2);
+  pbrWall.draw(cam, [LAYOUT.blastDoorX, 2.2, LAYOUT.blastDoorZ + 0.22], [2.86, 4.34], 0, {
+    tex: texLib.blastDoorTex, repeat: [1, 1], lights, roughness: 0.42, metalness: 0.62, ambient: 0.72,
+  }); countDraw(2);
+  pbrWall.draw(cam, [LAYOUT.barX + 1.055, 0.52, LAYOUT.barZ], [6.15, 1.02], Math.PI * 0.5, {
+    tex: texLib.barWoodTex, repeat: [3.0, 1.0], lights, roughness: 0.44, metalness: 0.24, ambient: 0.80,
+  }); countDraw(2);
+  pbrWall.draw(cam, [LAYOUT.throneX, 1.32, LAYOUT.throneZ - 0.50], [2.28, 1.36], 0, {
+    tex: texLib.velvetTex, repeat: [2.0, 1.2], lights, roughness: 0.62, metalness: 0.08, ambient: 0.90,
+  }); countDraw(2);
+
+  // Illuminated neon cantina sign, chipped hazard lintel & volumetric doorway portal
+  signQuad.draw(cam, [LAYOUT.doorX - 0.16, 4.08, LAYOUT.doorZ], [3.55, 1.12], -Math.PI * 0.5, { tex: texLib.signTex, emissive: 1.25 });
   countDraw(2);
-  hazardQuad.draw(cam, [LAYOUT.doorX - 0.25, 3.22, LAYOUT.doorZ], [3.08, 0.34], -Math.PI * 0.5, { tex: texLib.hazardTex, emissive: 0.72 });
+  hazardQuad.draw(cam, [LAYOUT.doorX - 0.25, 3.22, LAYOUT.doorZ], [3.08, 0.34], -Math.PI * 0.5, { tex: texLib.hazardTex, emissive: 0.58 });
   countDraw(2);
-  velvetQuad.draw(cam, [LAYOUT.throneX, 1.32, LAYOUT.throneZ - 0.49], [2.28, 1.36], 0, { tex: texLib.velvetTex, emissive: 0.92 });
-  countDraw(2);
-  portalQuad.draw(cam, [LAYOUT.doorX + 0.04, 1.55, LAYOUT.doorZ], [2.42, 3.08], -Math.PI * 0.5, { time: t, intensity: 0.86 });
+  portalQuad.draw(cam, [LAYOUT.doorX + 0.04, 1.55, LAYOUT.doorZ], [2.42, 3.08], -Math.PI * 0.5, { time: t, intensity: 0.85 });
   countDraw(2);
 
-  // Draw RigMesh-3D 20-bone GPU-DQS characters (balanced 3-point lighting so faces/helmets/armor POP!)
-  const keyPos = [0.4, 3.4, 4.2];
-  const keyCol = [1.05, 0.98, 0.92];
-  const fillPos = [-3.6, 2.2, -1.6];
-  const fillCol = [0.42, 0.82, 1.18];
-
+  // Draw RigMesh-3D 20-bone GPU-DQS characters calibrated against PBR_TEX_FS 18/d^2 (balanced filmic key/fill, zero wax washout!)
   if (ev.gorrak.visible) {
     const gQ = qWXYZFromYaw(ev.gorrak.yaw);
     gCh.skinned.draw(cam, gPose.skinDualQuats, gCh.texBundle, {
       pose: [gQ[0], gQ[1], gQ[2], gQ[3], gWorld[0], gWorld[1], gWorld[2]],
       scale: gCh.scale,
-      keyPos: [LAYOUT.throneX - 0.8, 2.6, LAYOUT.throneZ + 2.8],
-      keyCol: [1.18, 0.88, 0.64],
-      fillPos: [-3.0, 2.0, -2.0],
-      fillCol: [0.36, 0.78, 1.15],
+      keyPos: [LAYOUT.throneX - 1.1, 3.2, LAYOUT.throneZ + 2.8],
+      keyCol: [0.85, 0.66, 0.42],
+      fillPos: [-3.2, 2.4, -0.5],
+      fillCol: [0.28, 0.40, 0.58],
       rimCol: gCh.def.rimCol,
-      normalScale: 1.05,
+      normalScale: 1.0,
+      sss: gCh.def.sss,
+      sssCol: gCh.def.sssCol,
+      sheen: gCh.def.sheen,
     });
     countDraw(gCh.tris);
   }
   if (ev.kaelen.visible) {
     const kQ = qWXYZFromYaw(ev.kaelen.yaw);
+    const kKey = add3(ev.kaelen.pos, [-1.4, 2.4, 2.4]);
+    const kKeyCol = ev.kaelen.bladeIgnited > 0.1 ? [0.66, 0.80, 0.94] : [0.82, 0.72, 0.62];
+    const kFillPos = add3(ev.vexis.pos, [0.4, 1.8, 1.6]);
+    const kFillCol = ev.vexis.bladeAIgnited > 0.1 ? [0.62, 0.22, 0.20] : [0.24, 0.34, 0.48];
     kCh.skinned.draw(cam, kPose.skinDualQuats, kCh.texBundle, {
       pose: [kQ[0], kQ[1], kQ[2], kQ[3], kWorld[0], kWorld[1], kWorld[2]],
       scale: kCh.scale,
-      keyPos: ev.kaelen.bladeIgnited > 0.1 ? kMid : keyPos,
-      keyCol: ev.kaelen.bladeIgnited > 0.1 ? [0.48, 1.05, 1.45] : keyCol,
-      fillPos: ev.vexis.bladeAIgnited > 0.1 ? vMid : fillPos,
-      fillCol: ev.vexis.bladeAIgnited > 0.1 ? [1.05, 0.24, 0.20] : fillCol,
+      keyPos: kKey,
+      keyCol: kKeyCol,
+      fillPos: kFillPos,
+      fillCol: kFillCol,
       rimCol: kCh.def.rimCol,
-      normalScale: 1.02,
+      normalScale: 1.0,
+      sss: kCh.def.sss,
+      sssCol: kCh.def.sssCol,
+      sheen: kCh.def.sheen,
     });
     countDraw(kCh.tris);
   }
   if (ev.vexis.visible) {
     const vQ = qWXYZFromYaw(ev.vexis.yaw);
+    const vKeyPos = add3(ev.vexis.pos, [1.2, 2.5, 2.5]);
+    const vKeyCol = ev.vexis.bladeAIgnited > 0.1 ? [1.12, 0.68, 0.74] : [0.92, 1.04, 1.32];
+    const vFillPos = add3(ev.kaelen.pos, [-0.5, 1.8, 1.8]);
+    const vFillCol = ev.kaelen.bladeIgnited > 0.1 ? [0.48, 0.95, 1.40] : [0.36, 0.52, 0.76];
     vCh.skinned.draw(cam, vPose.skinDualQuats, vCh.texBundle, {
       pose: [vQ[0], vQ[1], vQ[2], vQ[3], vWorld[0], vWorld[1], vWorld[2]],
       scale: vCh.scale,
-      keyPos: ev.vexis.bladeAIgnited > 0.1 ? vMid : [LAYOUT.doorX - 1.2, 2.2, LAYOUT.doorZ + 2.8],
-      keyCol: ev.vexis.bladeAIgnited > 0.1 ? [1.18, 0.34, 0.28] : [0.95, 1.05, 1.22],
-      fillPos: ev.kaelen.bladeIgnited > 0.1 ? kMid : [-1.8, 2.0, 2.4],
-      fillCol: ev.kaelen.bladeIgnited > 0.1 ? [0.40, 0.96, 1.42] : [0.55, 0.78, 1.05],
+      keyPos: vKeyPos,
+      keyCol: vKeyCol,
+      fillPos: vFillPos,
+      fillCol: vFillCol,
       rimCol: vCh.def.rimCol,
-      normalScale: 1.08,
+      normalScale: 1.05,
+      sheen: vCh.def.sheen,
     });
     countDraw(vCh.tris);
   }
@@ -611,10 +679,10 @@ function renderFrame(t, dt = 0.016) {
   // HDR Plasma Blades + Swept Motion-Blur Trails
   if (ev.kaelen.visible && ev.kaelen.bladeIgnited > 0.02) {
     if (state.fx.motionBlur && ev.cam.motionBlurAmt > 0.1 && prevKaelenTip.start) {
-      sabers.drawTrail(cam, kBladeStart, kBladeEnd, prevKaelenTip.start, prevKaelenTip.end, [0.16, 0.78, 1.0], ev.cam.motionBlurAmt * 0.9);
+      sabers.drawTrail(cam, kBladeStart, kBladeEnd, prevKaelenTip.start, prevKaelenTip.end, [0.16, 0.78, 1.0], ev.cam.motionBlurAmt * 0.85);
       countDraw(2);
     }
-    sabers.drawBlade(cam, kBladeStart, kBladeEnd, [0.16, 0.78, 1.0], 0.125, 0.94, [0.92, 0.98, 1.0]);
+    sabers.drawBlade(cam, kBladeStart, kBladeEnd, [0.16, 0.78, 1.0], 0.122, 0.94, [0.92, 0.98, 1.0]);
     countDraw(2);
     prevKaelenTip.start = kBladeStart.slice();
     prevKaelenTip.end = kBladeEnd.slice();
@@ -624,10 +692,10 @@ function renderFrame(t, dt = 0.016) {
 
   if (ev.vexis.visible && ev.vexis.bladeAIgnited > 0.02) {
     if (state.fx.motionBlur && ev.cam.motionBlurAmt > 0.1 && prevVexisA.start) {
-      sabers.drawTrail(cam, vBladeAStart, vBladeAEnd, prevVexisA.start, prevVexisA.end, [1.0, 0.14, 0.10], ev.cam.motionBlurAmt * 0.85);
+      sabers.drawTrail(cam, vBladeAStart, vBladeAEnd, prevVexisA.start, prevVexisA.end, [1.0, 0.14, 0.10], ev.cam.motionBlurAmt * 0.82);
       countDraw(2);
     }
-    sabers.drawBlade(cam, vBladeAStart, vBladeAEnd, [1.0, 0.12, 0.09], 0.125, 0.94, [1.0, 0.92, 0.88]);
+    sabers.drawBlade(cam, vBladeAStart, vBladeAEnd, [1.0, 0.12, 0.09], 0.122, 0.94, [1.0, 0.92, 0.88]);
     countDraw(2);
     prevVexisA.start = vBladeAStart.slice();
     prevVexisA.end = vBladeAEnd.slice();
@@ -636,15 +704,27 @@ function renderFrame(t, dt = 0.016) {
   }
   if (ev.vexis.visible && ev.vexis.bladeBIgnited > 0.02) {
     if (state.fx.motionBlur && ev.cam.motionBlurAmt > 0.1 && prevVexisB.start) {
-      sabers.drawTrail(cam, vBladeBStart, vBladeBEnd, prevVexisB.start, prevVexisB.end, [1.0, 0.14, 0.10], ev.cam.motionBlurAmt * 0.8);
+      sabers.drawTrail(cam, vBladeBStart, vBladeBEnd, prevVexisB.start, prevVexisB.end, [1.0, 0.14, 0.10], ev.cam.motionBlurAmt * 0.78);
       countDraw(2);
     }
-    sabers.drawBlade(cam, vBladeBStart, vBladeBEnd, [1.0, 0.12, 0.09], 0.12, 0.90, [1.0, 0.92, 0.88]);
+    sabers.drawBlade(cam, vBladeBStart, vBladeBEnd, [1.0, 0.12, 0.09], 0.118, 0.90, [1.0, 0.92, 0.88]);
     countDraw(2);
     prevVexisB.start = vBladeBStart.slice();
     prevVexisB.end = vBladeBEnd.slice();
   } else {
     prevVexisB.start = null;
+  }
+
+  // Softened volumetric warm 2700K pendant cones, throne spotlight & doorway mist shaft
+  if (state.fx.volSmoke) {
+    lightCone.draw(cam, [-3.35, 3.04, -2.55], 0.36, 1.72, 2.95, [1.0, 0.78, 0.48], 0.075, t);
+    countDraw(48);
+    lightCone.draw(cam, [-3.35, 3.04, -0.55], 0.36, 1.72, 2.95, [1.0, 0.78, 0.48], 0.075, t + 2.3);
+    countDraw(48);
+    lightCone.draw(cam, [LAYOUT.doorX - 0.55, 2.95, LAYOUT.doorZ], 0.65, 1.90, 2.85, [0.38, 0.68, 0.96], 0.045, t * 0.8);
+    countDraw(48);
+    lightCone.draw(cam, [LAYOUT.throneX, 4.90, LAYOUT.throneZ + 0.15], 0.75, 2.55, 4.80, [1.0, 0.76, 0.44], 0.032, t * 0.5 + 1.1);
+    countDraw(48);
   }
 
   // Forked electric clash lightning & radial shockwave ring lines
@@ -663,7 +743,7 @@ function renderFrame(t, dt = 0.016) {
     const sw = ev.clash.shockwave;
     const rad = 0.35 + sw * 6.8;
     const segs = 40;
-    const alpha = (1 - sw) * 0.92;
+    const alpha = (1 - sw) * 0.88;
     for (let i = 0; i < segs; i++) {
       const a0 = (i / segs) * Math.PI * 2;
       const a1 = ((i + 1) / segs) * Math.PI * 2;
@@ -677,23 +757,30 @@ function renderFrame(t, dt = 0.016) {
   lines.draw(cam, true);
   countDraw(1);
 
-  // GPU Instanced Particles (1 draw call!): floor-bouncing clash sparks, ambient haze motes, barstool fire
+  // Fine cinema dust motes & crisp incandescent welding clash sparks (1 draw call!)
   let pCount = 0;
-  // Ambient cantina dust / embers (180)
-  for (let i = 0; i < 180; i++) {
-    const life = (hash01(i * 11) + t * 0.08) % 1.0;
-    const x = (hash01(i * 3) - 0.5) * 9.5;
-    const z = (hash01(i * 5) - 0.5) * 9.0 - 1.0;
-    const y = life * 4.2;
-    const warm = (i % 2) === 0;
+  for (let i = 0; i < 160; i++) {
+    const life = (hash01(i * 11) + t * 0.07) % 1.0;
+    // Concentrate half the motes near the warm pendant light cones
+    let x, z, y;
+    if (i < 80) {
+      const lx = -3.35, lz = (i % 2 === 0) ? -2.55 : -0.55;
+      x = lx + (hash01(i * 3) - 0.5) * 2.1;
+      z = lz + (hash01(i * 5) - 0.5) * 2.1;
+      y = 0.8 + life * 2.4;
+    } else {
+      x = (hash01(i * 3) - 0.5) * 9.0;
+      z = (hash01(i * 5) - 0.5) * 8.6 - 1.0;
+      y = 0.3 + life * 4.0;
+    }
+    const warm = (i % 3) !== 0;
     const o = pCount++ * 8;
-    particleBuf[o] = x; particleBuf[o + 1] = y; particleBuf[o + 2] = z; particleBuf[o + 3] = 0.028 + hash01(i * 7) * 0.028;
-    particleBuf[o + 4] = warm ? 1.0 : 0.30; particleBuf[o + 5] = warm ? 0.62 : 0.84; particleBuf[o + 6] = warm ? 0.22 : 1.0;
-    particleBuf[o + 7] = Math.sin(life * Math.PI) * 0.32;
+    particleBuf[o] = x; particleBuf[o + 1] = y; particleBuf[o + 2] = z; particleBuf[o + 3] = 0.007 + hash01(i * 7) * 0.007;
+    particleBuf[o + 4] = warm ? 1.0 : 0.45; particleBuf[o + 5] = warm ? 0.72 : 0.82; particleBuf[o + 6] = warm ? 0.34 : 1.0;
+    particleBuf[o + 7] = Math.sin(life * Math.PI) * 0.16;
   }
-  // Radial floor-bouncing blade clash sparks (220 during clash/lock)
   if (ev.clash.intensity > 0.15) {
-    const nSp = Math.floor(220 * ev.clash.intensity);
+    const nSp = Math.floor(240 * ev.clash.intensity);
     for (let i = 0; i < nSp; i++) {
       const cyc = ((t * (1.8 + hash01(i * 13) * 1.4)) + hash01(i * 17)) % 1.0;
       const a = hash01(i * 19) * Math.PI * 2;
@@ -702,17 +789,16 @@ function renderFrame(t, dt = 0.016) {
       const px = ev.clash.pos[0] + Math.cos(a) * Math.cos(elv) * spd * cyc;
       const pz = ev.clash.pos[2] + Math.sin(a) * Math.cos(elv) * spd * cyc;
       let py = ev.clash.pos[1] + Math.sin(elv) * spd * cyc - 4.8 * cyc * cyc;
-      if (py < 0.04) py = Math.abs(py - 0.04) * 0.42 + 0.04; // Floor bounce!
+      if (py < 0.04) py = Math.abs(py - 0.04) * 0.42 + 0.04;
       const isHot = (i % 3) === 0;
       const o = pCount++ * 8;
-      particleBuf[o] = px; particleBuf[o + 1] = py; particleBuf[o + 2] = pz; particleBuf[o + 3] = (0.045 + hash01(i * 31) * 0.04) * (1 - cyc * 0.5);
-      particleBuf[o + 4] = isHot ? 1.0 : 1.0;
+      particleBuf[o] = px; particleBuf[o + 1] = py; particleBuf[o + 2] = pz; particleBuf[o + 3] = (0.011 + hash01(i * 31) * 0.012) * (1 - cyc * 0.45);
+      particleBuf[o + 4] = 1.0;
       particleBuf[o + 5] = isHot ? 0.94 : 0.62;
       particleBuf[o + 6] = isHot ? 0.72 : 0.20;
-      particleBuf[o + 7] = (1 - cyc) * 1.1;
+      particleBuf[o + 7] = (1 - cyc) * 1.15;
     }
   }
-  // Force push cyan energy burst from Kaelen's left hand
   if (ev.clash.forceGlowPos && ev.clash.shockwave > 0.01 && ev.clash.shockwave < 0.85) {
     for (let i = 0; i < 64; i++) {
       const a = hash01(i * 41) * Math.PI * 2;
@@ -721,12 +807,11 @@ function renderFrame(t, dt = 0.016) {
       particleBuf[o] = kLHand[0] + Math.cos(a) * r;
       particleBuf[o + 1] = kLHand[1] + (hash01(i * 47) - 0.5) * 0.85;
       particleBuf[o + 2] = kLHand[2] + Math.sin(a) * r;
-      particleBuf[o + 3] = 0.08 * (1 - ev.clash.shockwave);
-      particleBuf[o + 4] = 0.35; particleBuf[o + 5] = 0.90; particleBuf[o + 6] = 1.0;
-      particleBuf[o + 7] = (1 - ev.clash.shockwave) * 0.95;
+      particleBuf[o + 3] = 0.055 * (1 - ev.clash.shockwave);
+      particleBuf[o + 4] = 0.35; particleBuf[o + 5] = 0.88; particleBuf[o + 6] = 1.0;
+      particleBuf[o + 7] = (1 - ev.clash.shockwave) * 0.85;
     }
   }
-  // Barstool fire burst (BAR CRASH & EPILOGUE)
   if (ev.barStoolFire > 0.05) {
     for (let i = 0; i < 110; i++) {
       const cyc = (t * (1.35 + hash01(i * 53) * 1.1) + hash01(i * 59)) % 1.0;
@@ -734,68 +819,66 @@ function renderFrame(t, dt = 0.016) {
       particleBuf[o] = LAYOUT.stoolFirePos[0] + (hash01(i * 61) - 0.5) * 0.42 * (1 + cyc * 0.5);
       particleBuf[o + 1] = LAYOUT.stoolFirePos[1] + cyc * 1.35;
       particleBuf[o + 2] = LAYOUT.stoolFirePos[2] + (hash01(i * 67) - 0.5) * 0.42 * (1 + cyc * 0.5);
-      particleBuf[o + 3] = (0.14 + hash01(i * 71) * 0.12) * (1 - cyc * 0.45) * ev.barStoolFire;
+      particleBuf[o + 3] = (0.12 + hash01(i * 71) * 0.10) * (1 - cyc * 0.45) * ev.barStoolFire;
       particleBuf[o + 4] = 1.0;
-      particleBuf[o + 5] = 0.58 * (1 - cyc * 0.72);
+      particleBuf[o + 5] = 0.56 * (1 - cyc * 0.72);
       particleBuf[o + 6] = 0.10 * (1 - cyc);
-      particleBuf[o + 7] = Math.sin(cyc * Math.PI) * 0.78 * ev.barStoolFire;
+      particleBuf[o + 7] = Math.sin(cyc * Math.PI) * 0.72 * ev.barStoolFire;
     }
   }
   particles.draw(cam, particleBuf, pCount, true);
   countDraw(1);
 
-  // Anamorphic cinema horizontal lens flare anchored to clash point
+  // Subtle horizontal anamorphic cinema lens flare
   if (state.fx.anamorphic && ev.clash.anamorphic > 0.05) {
     const fPos = ev.clash.forceGlowPos && ev.clash.shockwave < 0.35 ? ev.clash.forceGlowPos : ev.clash.pos;
     const fModel = new Float32Array([
-      2.8, 0, 0, 0,
-      0, 0.85, 0, 0,
+      2.6, 0, 0, 0,
+      0, 0.72, 0, 0,
       0, 0, 1, 0,
       fPos[0], fPos[1], fPos[2], 1,
     ]);
-    // Billboard orientation aligned to camera right/up
     const rx = cam.view[0], ry = cam.view[4], rz = cam.view[8];
     const ux = cam.view[1], uy = cam.view[5], uz = cam.view[9];
-    fModel[0] = rx * 3.1; fModel[1] = ry * 3.1; fModel[2] = rz * 3.1;
-    fModel[4] = ux * 0.92; fModel[5] = uy * 0.92; fModel[6] = uz * 0.92;
+    fModel[0] = rx * 2.5; fModel[1] = ry * 2.5; fModel[2] = rz * 2.5;
+    fModel[4] = ux * 0.68; fModel[5] = uy * 0.68; fModel[6] = uz * 0.68;
     flareQuad.draw(cam, fPos, [1, 1], 0, {
       model: fModel,
       tint: [0.68, 0.84, 1.0],
-      intensity: ev.clash.anamorphic * 0.85,
+      intensity: ev.clash.anamorphic * 0.48,
     });
     countDraw(2);
   }
 
-  // PostFX HDR Resolve (GTAO + Volumetric Smoke Fog + Rack-Focus Bokeh DoF + ACES Filmic + Bloom + CA)
+  // Filmic ACES PostFX Resolve
   post.end({
     cam,
-    ao: { enabled: state.fx.gtao, radius: 0.65, bias: 0.03, intensity: 1.35 },
+    ao: { enabled: state.fx.gtao, radius: 0.62, bias: 0.03, intensity: 1.45 },
     fog: {
       enabled: state.fx.volSmoke,
       lightPos: [LAYOUT.doorX, 1.9, LAYOUT.doorZ],
-      lightColor: [0.55, 0.72, 1.0],
-      color: [0.025, 0.028, 0.045],
-      density: 0.048,
-      heightFalloff: 0.36,
+      lightColor: [0.46, 0.64, 0.92],
+      color: FOG_COL,
+      density: 0.028,
+      heightFalloff: 0.38,
       baseHeight: 0.1,
-      shafts: 0.58,
-      scatterG: 0.52,
+      shafts: 0.48,
+      scatterG: 0.54,
       time: t,
     },
     dof: {
       enabled: state.fx.dof && state.cameraMode === 'director',
       focusDist: ev.cam.focusDist,
       aperture: ev.cam.aperture,
-      maxBlur: 2.8,
+      maxBlur: 2.4,
     },
-    exposure: 1.06,
-    bloomTight: 0.36,
-    bloomWide: 0.24,
-    ca: 0.0014 + ev.cam.caBoost,
-    grade: { preset: 'neutral', contrast: 1.08, saturation: 1.12, vignette: 0.32 },
+    exposure: 1.18,
+    bloomTight: 0.24,
+    bloomWide: 0.15,
+    ca: 0.0012 + ev.cam.caBoost,
+    grade: { preset: 'neutral', contrast: 1.08, saturation: 1.08, vignette: 0.34 },
   });
 
-  // Update DOM HUD & audio
   updateHud(ev);
   audio.tick(t, state.paused, ev);
 }
@@ -840,7 +923,6 @@ function updateHud(ev) {
   el('stDraws').textContent = `${drawCount} DRAWS`;
 }
 
-// Build clickable scrubber tick marks for all beats after 0
 const ticksEl = el('scrubTicks');
 for (let i = 1; i < BEATS.length; i++) {
   const d = document.createElement('div');
@@ -956,11 +1038,11 @@ async function boot() {
       splitOrmChannels: false,
       roughness: def.roughness,
       metallic: def.metallic,
-      depthScale: 0.44,
-      thickness: 0.14,
-      normalStrength: 2.4,
+      depthScale: def.depthScale,
+      thickness: def.thickness,
+      normalStrength: def.normalStrength,
       bgThreshold: 22,
-      segmentBackground: false, // Already clean pre-cutout alpha PNGs!
+      segmentBackground: false,
       xlAccelerator: xl,
     });
     const m = asset.mesh;
@@ -991,7 +1073,6 @@ async function boot() {
   renderFrame(2.0, 0.016);
 }
 
-// Deterministic QA & Cinema Capture API
 window.__houseDuel = {
   isReady: () => state.ready,
   setTime: (sec) => { state.time = Math.max(0, Math.min(DURATION, Number(sec) || 0)); },
@@ -1012,7 +1093,6 @@ window.__houseDuel = {
   }),
 };
 
-// Main animation loop
 let lastNow = performance.now();
 let fpsAcc = 0, fpsCnt = 0;
 let lastDrawnTime = -1;

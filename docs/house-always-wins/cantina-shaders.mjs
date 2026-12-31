@@ -1,9 +1,17 @@
-// Custom Raw WebGL2 HDR Shaders & Procedural PBR Textures for THE HOUSE ALWAYS WINS.
-// Features: wet basalt floor w/ puddle-modulated planar SSR + 4 dynamic colored lights + molten scorches,
-// volumetric cyan-to-crimson doorway portal, illuminated neon cantina signboard, HDR plasma sabers,
-// SE(3) swept motion-blur ribbons, and anamorphic cinema lens flare.
+// Photorealistic Raw WebGL2 HDR Shaders & Procedural PBR Textures for THE HOUSE ALWAYS WINS.
+// Features:
+//   - Corrugated steel bulkhead, heavy vault blast door, fluted walnut bar & oxblood tufted velvet textures
+//   - pbrWall shader reacting physically to 4 dynamic HDR blade/lamp/portal lights + micro-bump + fog
+//   - Wet basalt flagstone floor w/ puddle SSR, warm 2700K pendant pools, doorway spill, contact AO shadows & scorches
+//   - Additive Fresnel-softened volumetric light cones w/ drifting haze wisps
+//   - HDR plasma sabers, swept motion-blur trails & cinema anamorphic flare
 
 import { compileProgram } from '../vaektor-gl2.mjs';
+
+function hashDet(n) {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
 
 function makeCanvasTex(gl, w, h, drawFn, opts = {}) {
   const c = document.createElement('canvas');
@@ -27,56 +35,59 @@ export function createCantinaTextures(gl) {
   // Illuminated Neon Signboard: THE OBSIDIAN KRAYT / THE HOUSE ALWAYS WINS
   const signTex = makeCanvasTex(gl, 1024, 320, (ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, '#160508');
-    grad.addColorStop(0.5, '#26080d');
-    grad.addColorStop(1, '#0c101b');
+    grad.addColorStop(0, '#120406');
+    grad.addColorStop(0.5, '#1e070b');
+    grad.addColorStop(1, '#090d16');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle weathered panel lines & grime
-    ctx.strokeStyle = 'rgba(255,90,60,0.22)';
+    // Subtle grime & brushed steel streaks
+    for (let i = 0; i < 160; i++) {
+      ctx.fillStyle = `rgba(255,255,255,${(hashDet(i * 3) * 0.025).toFixed(3)})`;
+      ctx.fillRect(0, hashDet(i * 7) * h, w, 1 + hashDet(i * 11) * 2);
+    }
+
+    ctx.strokeStyle = 'rgba(255,78,48,0.28)';
     ctx.lineWidth = 4;
     ctx.strokeRect(10, 10, w - 20, h - 20);
-    ctx.strokeStyle = 'rgba(46,200,255,0.26)';
+    ctx.strokeStyle = 'rgba(46,200,255,0.28)';
     ctx.lineWidth = 2;
     ctx.strokeRect(20, 20, w - 40, h - 40);
 
     // Corner rivets
-    ctx.fillStyle = '#403238';
+    ctx.fillStyle = '#3b2e33';
     for (const [rx, ry] of [[30, 30], [w - 30, 30], [30, h - 30], [w - 30, h - 30]]) {
       ctx.beginPath(); ctx.arc(rx, ry, 6, 0, Math.PI * 2); ctx.fill();
     }
 
-    // Main title with neon glow
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '800 84px "Avenir Next","Segoe UI",system-ui,sans-serif';
-    ctx.shadowColor = '#ff2a1e';
-    ctx.shadowBlur = 24;
-    ctx.fillStyle = '#ff6d4d';
+    ctx.shadowColor = '#ff281c';
+    ctx.shadowBlur = 22;
+    ctx.fillStyle = '#ff6342';
     ctx.fillText('THE OBSIDIAN KRAYT', w * 0.5, 118);
-    ctx.shadowBlur = 8;
-    ctx.fillStyle = '#ffd5be';
+    ctx.shadowBlur = 7;
+    ctx.fillStyle = '#ffd8c4';
     ctx.fillText('THE OBSIDIAN KRAYT', w * 0.5, 118);
 
-    // Subtitle
     ctx.font = '700 42px "Avenir Next","Segoe UI",system-ui,sans-serif';
-    ctx.shadowColor = '#2ec8ff';
-    ctx.shadowBlur = 16;
+    ctx.shadowColor = '#28b8f0';
+    ctx.shadowBlur = 14;
     ctx.fillStyle = '#8ee3ff';
     ctx.fillText('THE HOUSE ALWAYS WINS', w * 0.5, 206);
 
     ctx.shadowBlur = 0;
     ctx.font = '600 24px ui-monospace,"SF Mono",monospace';
-    ctx.fillStyle = 'rgba(255,226,166,0.88)';
+    ctx.fillStyle = 'rgba(255,222,162,0.88)';
     ctx.fillText('COCKTAILS  ·  SABACC  ·  LIVE DUELS', w * 0.5, 266);
   }, { wrap: 'clamp', flipY: true });
 
-  // Hazard-striped blast lintel texture
+  // Hazard-striped blast lintel texture with chipped grime
   const hazardTex = makeCanvasTex(gl, 512, 64, (ctx, w, h) => {
-    ctx.fillStyle = '#1b0d0e';
+    ctx.fillStyle = '#180c0d';
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#c8341c';
+    ctx.fillStyle = '#b82e18';
     for (let x = -h; x < w + h; x += 48) {
       ctx.beginPath();
       ctx.moveTo(x, h);
@@ -86,52 +97,239 @@ export function createCantinaTextures(gl) {
       ctx.closePath();
       ctx.fill();
     }
-    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    for (let i = 0; i < 80; i++) {
+      ctx.fillStyle = `rgba(12,8,8,${(0.18 + hashDet(i * 19) * 0.35).toFixed(2)})`;
+      ctx.fillRect(hashDet(i * 5) * w, hashDet(i * 9) * h, 4 + hashDet(i * 13) * 16, 2 + hashDet(i * 17) * 8);
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
     ctx.fillRect(0, h - 10, w, 10);
     ctx.fillRect(0, 0, w, 8);
   }, { wrap: 'repeat', flipY: true });
 
-  // Tufted crimson velvet throne upholstery
+  // Deeper oxblood-crimson diamond-tufted leather upholstery w/ grain & tarnished brass buttons
   const velvetTex = makeCanvasTex(gl, 256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#360710';
+    ctx.fillStyle = '#480b14';
     ctx.fillRect(0, 0, w, h);
     const step = 64;
     for (let y = 0; y <= h; y += step) {
       for (let x = 0; x <= w; x += step) {
-        const g = ctx.createRadialGradient(x + step * 0.5, y + step * 0.5, 4, x + step * 0.5, y + step * 0.5, step * 0.62);
-        g.addColorStop(0, '#781022');
-        g.addColorStop(0.75, '#420813');
-        g.addColorStop(1, '#1a0206');
+        const g = ctx.createRadialGradient(x + step * 0.5, y + step * 0.45, 3, x + step * 0.5, y + step * 0.5, step * 0.62);
+        g.addColorStop(0, '#b82438');
+        g.addColorStop(0.58, '#6e101f');
+        g.addColorStop(1, '#26040a');
         ctx.fillStyle = g;
         ctx.fillRect(x, y, step, step);
-        ctx.strokeStyle = 'rgba(18,0,4,0.75)';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(18,2,5,0.88)';
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.moveTo(x, y + step * 0.5); ctx.lineTo(x + step * 0.5, y);
         ctx.lineTo(x + step, y + step * 0.5); ctx.lineTo(x + step * 0.5, y + step);
         ctx.closePath();
         ctx.stroke();
-        // Brass tuft button
-        ctx.fillStyle = '#c89640';
-        ctx.beginPath(); ctx.arc(x + step * 0.5, y + step * 0.5, 2.5, 0, Math.PI * 2); ctx.fill();
+        // Specular crease edge
+        ctx.strokeStyle = 'rgba(220,76,94,0.34)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x + 2, y + step * 0.5); ctx.lineTo(x + step * 0.5, y + 2);
+        ctx.stroke();
+        // Tarnished brass tuft button
+        ctx.fillStyle = '#c2923c';
+        ctx.beginPath(); ctx.arc(x + step * 0.5, y + step * 0.5, 3.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#f5d988';
+        ctx.beginPath(); ctx.arc(x + step * 0.5 - 0.8, y + step * 0.5 - 0.8, 1.2, 0, Math.PI * 2); ctx.fill();
       }
     }
+    // Fine leather grain
+    for (let i = 0; i < 650; i++) {
+      ctx.fillStyle = `rgba(0,0,0,${(0.05 + hashDet(i * 7.3) * 0.11).toFixed(2)})`;
+      ctx.fillRect(hashDet(i * 2.1) * w, hashDet(i * 5.7) * h, 2, 1);
+    }
+  }, { wrap: 'repeat', flipY: true });
+
+  // Weathered corrugated industrial steel bulkhead panels + soot streaks + rivets + stencil
+  const bulkheadTex = makeCanvasTex(gl, 1024, 512, (ctx, w, h) => {
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#363d4d');
+    bg.addColorStop(0.55, '#4c5568');
+    bg.addColorStop(1, '#282d39');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Corrugated vertical metal flutes w/ readable bevel contrast
+    for (let x = 0; x < w; x += 24) {
+      const fg = ctx.createLinearGradient(x, 0, x + 24, 0);
+      fg.addColorStop(0, 'rgba(0,0,0,0.34)');
+      fg.addColorStop(0.28, 'rgba(255,255,255,0.13)');
+      fg.addColorStop(0.58, 'rgba(0,0,0,0.06)');
+      fg.addColorStop(1, 'rgba(0,0,0,0.32)');
+      ctx.fillStyle = fg;
+      ctx.fillRect(x, 0, 24, h);
+    }
+
+    // Horizontal armored plate bands & welded seams
+    for (const yBand of [0, 128, 256, 384]) {
+      ctx.fillStyle = 'rgba(0,0,0,0.56)';
+      ctx.fillRect(0, yBand, w, 5);
+      ctx.fillStyle = 'rgba(225,235,248,0.18)';
+      ctx.fillRect(0, yBand + 5, w, 2);
+      // Rivet row
+      for (let x = 16; x < w; x += 64) {
+        ctx.fillStyle = '#181c24';
+        ctx.beginPath(); ctx.arc(x, yBand + 14, 3.4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(220,232,248,0.38)';
+        ctx.beginPath(); ctx.arc(x - 0.8, yBand + 13.2, 1.5, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // Vertical structural panel seams & recessed conduit pipes
+    for (let x = 256; x < w; x += 256) {
+      ctx.fillStyle = 'rgba(0,0,0,0.58)';
+      ctx.fillRect(x - 4, 0, 8, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(x + 4, 0, 2, h);
+    }
+
+    // Drip/soot grime streaks & micro-scratches
+    for (let i = 0; i < 140; i++) {
+      const gx = hashDet(i * 4.3) * w;
+      const gy = hashDet(i * 6.7) * h * 0.7;
+      const gh = 40 + hashDet(i * 9.1) * 200;
+      const gw = 2 + hashDet(i * 11.7) * 10;
+      const sg = ctx.createLinearGradient(0, gy, 0, gy + gh);
+      sg.addColorStop(0, `rgba(10,10,12,${(0.16 + hashDet(i * 13) * 0.24).toFixed(2)})`);
+      sg.addColorStop(1, 'rgba(10,10,12,0)');
+      ctx.fillStyle = sg;
+      ctx.fillRect(gx, gy, gw, gh);
+    }
+    // Lower damp baseboard rust/grime band
+    const base = ctx.createLinearGradient(0, h - 110, 0, h);
+    base.addColorStop(0, 'rgba(32,18,12,0)');
+    base.addColorStop(1, 'rgba(36,18,10,0.62)');
+    ctx.fillStyle = base;
+    ctx.fillRect(0, h - 110, w, 110);
+
+    // Subtle worn painted stencil
+    ctx.save();
+    ctx.font = '700 22px ui-monospace,"SF Mono",monospace';
+    ctx.fillStyle = 'rgba(238,192,130,0.46)';
+    ctx.fillText('SECTOR 09 // KRAYT VAULT', 36, 178);
+    ctx.font = '600 14px ui-monospace,"SF Mono",monospace';
+    ctx.fillStyle = 'rgba(182,208,228,0.34)';
+    ctx.fillText('PRESSURE LOCK · AUTHORIZED SYNDICATE ONLY', 36, 200);
+    ctx.restore();
+  }, { wrap: 'repeat', flipY: true });
+
+  // Heavy armored vault blast door texture
+  const blastDoorTex = makeCanvasTex(gl, 512, 768, (ctx, w, h) => {
+    const bg = ctx.createLinearGradient(0, 0, w, 0);
+    bg.addColorStop(0, '#3a4250');
+    bg.addColorStop(0.46, '#5c6678');
+    bg.addColorStop(0.5, '#12151c');
+    bg.addColorStop(0.54, '#5c6678');
+    bg.addColorStop(1, '#3a4250');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Horizontal armored reinforcement ribs
+    for (let y = 76; y < h - 60; y += 92) {
+      ctx.fillStyle = 'rgba(0,0,0,0.52)';
+      ctx.fillRect(18, y, w - 36, 10);
+      ctx.fillStyle = 'rgba(225,235,248,0.22)';
+      ctx.fillRect(18, y + 10, w - 36, 4);
+      ctx.fillStyle = '#6c7688';
+      ctx.fillRect(28, y + 18, w - 56, 22);
+      ctx.fillStyle = 'rgba(0,0,0,0.40)';
+      ctx.fillRect(28, y + 40, w - 56, 5);
+    }
+
+    // Central hydraulic seam bevel
+    ctx.fillStyle = '#0e1016';
+    ctx.fillRect(w * 0.5 - 10, 0, 20, h);
+    ctx.strokeStyle = 'rgba(255,168,72,0.55)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(w * 0.5 - 12, 0, 24, h);
+
+    // Diagonal hazard kickplate at base
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, h - 68, w, 68); ctx.clip();
+    ctx.fillStyle = '#2c2018';
+    ctx.fillRect(0, h - 68, w, 68);
+    ctx.fillStyle = '#d47c24';
+    for (let x = -80; x < w + 80; x += 44) {
+      ctx.beginPath();
+      ctx.moveTo(x, h); ctx.lineTo(x + 22, h); ctx.lineTo(x + 44, h - 68); ctx.lineTo(x + 22, h - 68);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+
+    // Oil drips & edge wear
+    for (let i = 0; i < 95; i++) {
+      const gx = hashDet(i * 3.9) * w;
+      const gy = hashDet(i * 8.1) * h * 0.85;
+      ctx.fillStyle = `rgba(12,10,10,${(0.12 + hashDet(i * 15) * 0.22).toFixed(2)})`;
+      ctx.fillRect(gx, gy, 3 + hashDet(i * 2) * 8, 18 + hashDet(i * 6) * 90);
+    }
+
+    // Vault stencil
+    ctx.textAlign = 'center';
+    ctx.font = '800 32px ui-monospace,"SF Mono",monospace';
+    ctx.fillStyle = 'rgba(255,204,126,0.72)';
+    ctx.fillText('VAULT 07', w * 0.5 - 120, 232);
+    ctx.font = '700 24px ui-monospace,"SF Mono",monospace';
+    ctx.fillStyle = 'rgba(255,108,82,0.75)';
+    ctx.fillText('LOCKED', w * 0.5 + 122, 232);
+  }, { wrap: 'clamp', flipY: true });
+
+  // Smoked dark walnut fluted bar front + tarnished antique brass rails
+  const barWoodTex = makeCanvasTex(gl, 512, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#3c2214';
+    ctx.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 20) {
+      const g = ctx.createLinearGradient(x, 0, x + 20, 0);
+      g.addColorStop(0, '#1e0f08');
+      g.addColorStop(0.32, '#7d4a2a');
+      g.addColorStop(0.58, '#5c331c');
+      g.addColorStop(1, '#201008');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, 0, 20, h);
+    }
+    // Wood grain fibers
+    for (let i = 0; i < 360; i++) {
+      ctx.fillStyle = `rgba(0,0,0,${(0.08 + hashDet(i * 11) * 0.16).toFixed(2)})`;
+      ctx.fillRect(hashDet(i * 3.1) * w, 0, 1 + hashDet(i * 7.7) * 2, h);
+    }
+    // Tarnished brass trim rails top & bottom
+    const brass = ctx.createLinearGradient(0, 0, 0, 34);
+    brass.addColorStop(0, '#cfa04c');
+    brass.addColorStop(0.45, '#f4d482');
+    brass.addColorStop(1, '#7a5620');
+    ctx.fillStyle = brass;
+    ctx.fillRect(0, 24, w, 18);
+    ctx.fillRect(0, h - 46, w, 18);
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(0, h - 28, w, 28);
   }, { wrap: 'repeat', flipY: true });
 
   return {
     signTex,
     hazardTex,
     velvetTex,
+    bulkheadTex,
+    blastDoorTex,
+    barWoodTex,
     dispose() {
       gl.deleteTexture(signTex);
       gl.deleteTexture(hazardTex);
       gl.deleteTexture(velvetTex);
+      gl.deleteTexture(bulkheadTex);
+      gl.deleteTexture(blastDoorTex);
+      gl.deleteTexture(barWoodTex);
     },
   };
 }
 
-// Wet Basalt Tiled Floor with puddle-modulated planar SSR reflections,
-// 4 dynamic HDR blade/portal lights, bar neon bounce, and 4 cooling molten scorches.
+// Wet Basalt Flagstone Floor with puddle-modulated planar SSR reflections,
+// warm 2700K pendant pools, doorway mist spill, 4 dynamic HDR lights, contact AO shadows & 4 molten scorches.
 export function createCantinaFloor(gl) {
   const S = 11.5;
   const verts = new Float32Array([
@@ -157,6 +355,7 @@ export function createCantinaFloor(gl) {
     uniform vec3 uLightsCol[4];
     uniform vec4 uScorchesPos[4]; // xyz, len
     uniform vec4 uScorchesCol[4]; // rgb, heat
+    uniform vec4 uContactShadows[6]; // x, z, radius, strength
     out vec4 fragColor;
 
     const float PI = 3.14159265;
@@ -175,7 +374,7 @@ export function createCantinaFloor(gl) {
       );
     }
     float fbm(vec2 p) {
-      return noise2(p) * 0.55 + noise2(p * 2.13 + 7.1) * 0.30 + noise2(p * 4.71 - 3.3) * 0.15;
+      return noise2(p) * 0.52 + noise2(p * 2.13 + 7.1) * 0.30 + noise2(p * 4.71 - 3.3) * 0.18;
     }
     float distGGX(float ndh, float r) {
       float a = r * r;
@@ -186,19 +385,19 @@ export function createCantinaFloor(gl) {
 
     vec3 evalPoint(vec3 N, vec3 V, vec3 pPos, vec3 pCol, float rough, vec3 alb, vec3 F0) {
       vec3 toL = pPos - vW;
-      float d2 = max(dot(toL, toL), 0.18);
+      float d2 = max(dot(toL, toL), 0.16);
       vec3 L = toL * inversesqrt(d2);
       float ndl = max(dot(N, L), 0.0);
       vec3 H = normalize(L + V);
       float D = distGGX(max(dot(N, H), 0.0), rough);
       vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
-      vec3 spec = D * F * 0.28;
+      vec3 spec = D * F * 0.32;
       vec3 diff = (1.0 - F) * alb / PI;
-      float atten = 1.0 / (0.65 + d2 * 0.42 + d2 * d2 * 0.012);
+      float atten = 1.0 / (0.55 + d2 * 0.32 + d2 * d2 * 0.008);
       return (diff + spec) * pCol * atten * ndl;
     }
 
-    // Ray-hit analytical reflections for doorway portal, bar neon strips, & lightsaber cores
+    // Ray-hit analytical reflections for doorway portal, bar neon strips, pendant bulbs & saber cores
     vec3 traceCantinaReflection(vec3 ro, vec3 rd, float puddle) {
       vec3 refl = vec3(0.0);
       // Bar neon wall (x = -4.95)
@@ -206,13 +405,13 @@ export function createCantinaFloor(gl) {
         float tx = (-4.95 - ro.x) / rd.x;
         if (tx > 0.05 && tx < 18.0) {
           vec3 hp = ro + rd * tx;
-          if (hp.z > -4.8 && hp.z < 1.2 && hp.y > 0.2 && hp.y < 3.6) {
-            float barA = exp(-pow((hp.y - 1.50) * 8.5, 2.0));
-            float barB = exp(-pow((hp.y - 2.12) * 8.5, 2.0));
-            float barC = exp(-pow((hp.y - 2.74) * 8.5, 2.0));
-            float under = exp(-pow((hp.y - 0.88) * 6.0, 2.0));
-            refl += (vec3(0.14, 0.78, 1.0) * barA + vec3(1.0, 0.20, 0.62) * barB + vec3(1.0, 0.56, 0.14) * barC) * 1.15;
-            refl += vec3(0.95, 0.14, 0.10) * under * 0.85;
+          if (hp.z > -4.8 && hp.z < 1.4 && hp.y > 0.2 && hp.y < 3.6) {
+            float barA = exp(-pow((hp.y - 1.54) * 9.0, 2.0));
+            float barB = exp(-pow((hp.y - 2.16) * 9.0, 2.0));
+            float barC = exp(-pow((hp.y - 2.78) * 9.0, 2.0));
+            float under = exp(-pow((hp.y - 0.88) * 6.5, 2.0));
+            refl += (vec3(0.14, 0.72, 0.95) * barA + vec3(0.95, 0.24, 0.56) * barB + vec3(1.0, 0.58, 0.18) * barC) * 0.92;
+            refl += vec3(0.95, 0.22, 0.12) * under * 0.65;
           }
         }
       }
@@ -223,9 +422,9 @@ export function createCantinaFloor(gl) {
           vec3 hp = ro + rd * tx;
           if (hp.z > -3.15 && hp.z < -0.95 && hp.y > 0.0 && hp.y < 2.95) {
             float v = hp.y / 2.95;
-            vec3 pCol = mix(vec3(1.0, 0.20, 0.18), vec3(0.28, 0.88, 1.0), smoothstep(0.12, 0.82, v));
-            float edge = smoothstep(0.0, 0.2, 1.0 - abs(hp.z + 2.05) / 1.1);
-            refl += pCol * 1.85 * edge;
+            vec3 pCol = mix(vec3(0.95, 0.16, 0.14), vec3(0.18, 0.76, 1.0), smoothstep(0.10, 0.84, v));
+            float edge = smoothstep(0.0, 0.22, 1.0 - abs(hp.z + 2.05) / 1.1);
+            refl += pCol * 1.45 * edge;
           }
         }
       }
@@ -235,7 +434,17 @@ export function createCantinaFloor(gl) {
         if (tz > 0.05 && tz < 18.0) {
           vec3 hp = ro + rd * tz;
           float seam = exp(-pow((hp.x - 2.85) * 16.0, 2.0)) * step(0.0, hp.y) * step(hp.y, 4.2);
-          refl += vec3(1.0, 0.52, 0.14) * seam * 1.4;
+          refl += vec3(1.0, 0.52, 0.14) * seam * 1.25;
+        }
+      }
+      // Ceiling pendant warm lamp glints (y = 3.0)
+      if (rd.y > 0.04) {
+        float ty = (3.0 - ro.y) / rd.y;
+        if (ty > 0.05 && ty < 16.0) {
+          vec3 hp = ro + rd * ty;
+          float g1 = exp(-dot(hp.xz - vec2(-3.35, -2.55), hp.xz - vec2(-3.35, -2.55)) * 4.5);
+          float g2 = exp(-dot(hp.xz - vec2(-3.35, -0.55), hp.xz - vec2(-3.35, -0.55)) * 4.5);
+          refl += vec3(1.0, 0.68, 0.30) * (g1 + g2) * 1.15;
         }
       }
       // Specular streak glints of the 3 active blade/clash lights
@@ -245,8 +454,8 @@ export function createCantinaFloor(gl) {
         if (tProj > 0.0) {
           vec3 closest = ro + rd * tProj;
           float d = length(closest - uLightsPos[i]);
-          float glow = exp(-d * d * (3.6 - puddle * 1.8)) / (1.0 + tProj * 0.12);
-          refl += uLightsCol[i] * glow * 0.42;
+          float glow = exp(-d * d * (3.8 - puddle * 1.9)) / (1.0 + tProj * 0.12);
+          refl += uLightsCol[i] * glow * 0.34;
         }
       }
       return refl;
@@ -254,51 +463,91 @@ export function createCantinaFloor(gl) {
 
     void main() {
       vec2 xz = vW.xz;
-      vec2 tileUv = xz * 0.85;
+      // Running-bond basalt flagstone layout (natural staggered joints!)
+      vec2 tileUv = xz * vec2(0.72, 1.05);
+      float rowId = floor(tileUv.y);
+      tileUv.x += mod(rowId, 2.0) * 0.5;
       vec2 f = abs(fract(tileUv) - 0.5);
-      float grout = smoothstep(0.455, 0.492, max(f.x, f.y));
+      float grout = smoothstep(0.455, 0.494, max(f.x, f.y));
+      float bevel = smoothstep(0.39, 0.46, max(f.x, f.y)) * (1.0 - grout);
       float tileId = h21(floor(tileUv));
 
-      // Wet puddle & micro-bump variation
-      float wetNoise = fbm(xz * 0.58 + 2.4);
-      float puddle = smoothstep(0.42, 0.68, wetNoise);
-      float fine = fbm(xz * 4.5);
-      vec3 N = normalize(vec3((noise2(xz * 3.1) - 0.5) * (0.045 - puddle * 0.032), 1.0, (noise2(xz * 3.1 + 11.7) - 0.5) * (0.045 - puddle * 0.032)));
+      // Mineral stone grain, damp puddles & micro-relief
+      float wetNoise = fbm(xz * 0.54 + 2.4);
+      float puddle = smoothstep(0.44, 0.70, wetNoise);
+      float fine = fbm(xz * 4.8);
+      float speck = noise2(xz * 18.0);
+      vec2 gGrad = vec2(
+        noise2(xz * 3.8) - 0.5 + (tileUv.x > 0.0 ? 0.0 : 0.0),
+        noise2(xz * 3.8 + 11.7) - 0.5
+      );
+      vec3 N = normalize(vec3(
+        gGrad.x * (0.085 - puddle * 0.068) + (fine - 0.5) * 0.04,
+        1.0,
+        gGrad.y * (0.085 - puddle * 0.068) + (speck - 0.5) * 0.03
+      ));
       vec3 V = normalize(uCamPos - vW);
       float ndv = max(dot(N, V), 1e-4);
 
-      vec3 alb = vec3(0.032, 0.035, 0.046) * (0.78 + tileId * 0.44) * (1.0 - grout * 0.72) * (1.0 - puddle * 0.35);
-      float rough = mix(clamp(0.42 + fine * 0.18 + grout * 0.35, 0.25, 0.88), 0.075, puddle);
-      vec3 F0 = mix(vec3(0.04), vec3(0.075), puddle);
+      // Rich dark wet slate/basalt stone (NOT pitch black!)
+      vec3 stoneCol = mix(vec3(0.056, 0.058, 0.068), vec3(0.092, 0.088, 0.096), tileId);
+      vec3 alb = stoneCol * (0.82 + fine * 0.34 + speck * 0.14) * (1.0 - grout * 0.72) * (1.0 - puddle * 0.28) * (1.0 - bevel * 0.18);
+      float rough = mix(clamp(0.46 + fine * 0.22 + grout * 0.34, 0.28, 0.90), 0.085, puddle);
+      vec3 F0 = mix(vec3(0.042), vec3(0.072), puddle);
 
-      // Subtle architectural contact AO around bar, throne dais, and walls
+      // Architectural contact AO around bar, walls, & throne dais
       float ao = 1.0;
       if (uGtaoOn > 0.5) {
-        float dBar = max(0.0, xz.x - (-3.7));
-        float dWallZ = max(0.0, xz.y - (-5.2));
-        float dWallX = max(0.0, 5.1 - xz.x);
-        float dThrone = max(0.0, length(xz - vec2(1.55, -3.25)) - 1.45);
-        ao *= mix(0.42, 1.0, smoothstep(0.0, 0.95, dBar));
-        ao *= mix(0.45, 1.0, smoothstep(0.0, 1.1, dWallZ));
-        ao *= mix(0.45, 1.0, smoothstep(0.0, 1.0, dWallX));
-        ao *= mix(0.48, 1.0, smoothstep(0.0, 0.75, dThrone));
+        float dBar = max(0.0, xz.x - (-3.65));
+        float dWallZ = max(0.0, xz.y - (-5.15));
+        float dWallX = max(0.0, 5.0 - xz.x);
+        float dThrone = max(0.0, length(xz - vec2(1.55, -3.25)) - 1.55);
+        ao *= mix(0.40, 1.0, smoothstep(0.0, 1.05, dBar));
+        ao *= mix(0.42, 1.0, smoothstep(0.0, 1.15, dWallZ));
+        ao *= mix(0.42, 1.0, smoothstep(0.0, 1.05, dWallX));
+        ao *= mix(0.48, 1.0, smoothstep(0.0, 0.85, dThrone));
       }
 
-      vec3 col = alb * vec3(0.18, 0.22, 0.32) * ao;
+      // Dynamic elliptical soft contact shadows under boots & barstools
+      float cShadow = 1.0;
+      for (int i = 0; i < 6; i++) {
+        float r = uContactShadows[i].z;
+        float str = uContactShadows[i].w;
+        if (r > 0.01 && str > 0.001) {
+          vec2 d = (xz - uContactShadows[i].xy) / r;
+          float s = exp(-dot(d, d) * 1.9);
+          cShadow *= (1.0 - s * str);
+        }
+      }
+      ao *= cShadow;
+
+      vec3 col = alb * vec3(0.46, 0.49, 0.62) * ao;
+
+      // Dynamic HDR lights (sabers + clash + portal)
       for (int i = 0; i < 4; i++) {
         col += evalPoint(N, V, uLightsPos[i], uLightsCol[i], rough, alb, F0) * ao;
       }
 
-      // Soft bar counter under-glow bleed
-      float barBleed = exp(-max(0.0, xz.x + 3.85) * 1.15) * smoothstep(2.2, 0.0, abs(xz.y + 1.6));
-      col += vec3(0.55, 0.09, 0.08) * barBleed * 0.28 * ao;
+      // Warm 2700K pools directly under both bar pendant lamps
+      vec3 lampA = vec3(-3.35, 2.95, -2.55);
+      vec3 lampB = vec3(-3.35, 2.95, -0.55);
+      col += evalPoint(N, V, lampA, vec3(1.15, 0.72, 0.34), rough, alb, F0) * ao;
+      col += evalPoint(N, V, lampB, vec3(1.15, 0.72, 0.34), rough, alb, F0) * ao;
+
+      // Subtle warm golden throne dais bounce + bar under-glow + doorway floor spill
+      float throneGlow = exp(-dot(xz - vec2(1.55, -2.45), xz - vec2(1.55, -2.45)) * 0.22);
+      col += alb * vec3(0.65, 0.44, 0.22) * throneGlow * 0.85 * ao;
+      float barBleed = exp(-max(0.0, xz.x + 3.65) * 1.15) * smoothstep(2.6, 0.0, abs(xz.y + 1.6));
+      col += vec3(0.45, 0.09, 0.07) * barBleed * 0.30 * ao;
+      float doorSpill = exp(-dot(xz - vec2(4.0, -2.05), xz - vec2(4.0, -2.05)) * 0.24);
+      col += mix(vec3(0.58, 0.14, 0.12), vec3(0.18, 0.56, 0.85), clamp((xz.y + 2.8) * 0.35, 0.0, 1.0)) * doorSpill * 0.38 * ao;
 
       // Wet planar SSR reflections modulated by puddle mask & Schlick Fresnel
       if (uSsrOn > 0.5) {
         vec3 R = reflect(-V, N);
-        float fres = 0.08 + 0.92 * pow(1.0 - ndv, 4.0);
-        float mask = mix(0.24, 1.0, puddle) * (1.0 - grout * 0.85) * fres;
-        col += traceCantinaReflection(vW + vec3(0.0, 0.02, 0.0), R, puddle) * mask * 0.95 * ao;
+        float fres = 0.06 + 0.94 * pow(1.0 - ndv, 4.0);
+        float mask = mix(0.20, 0.95, puddle) * (1.0 - grout * 0.88) * fres;
+        col += traceCantinaReflection(vW + vec3(0.0, 0.02, 0.0), R, puddle) * mask * 0.88 * ao;
       }
 
       // Cooling molten blade scorch decals
@@ -313,14 +562,14 @@ export function createCantinaFloor(gl) {
           float qx = abs(lp.x) - len * 0.5;
           float dist = length(vec2(max(qx, 0.0), lp.y));
           float burn = exp(-dist * 18.0);
-          float core = exp(-dist * 52.0);
-          col *= mix(1.0, 0.18, burn * 0.85);
-          col += uScorchesCol[i].rgb * (core * 3.8 + burn * 0.9) * heat;
+          float core = exp(-dist * 54.0);
+          col *= mix(1.0, 0.16, burn * 0.86);
+          col += uScorchesCol[i].rgb * (core * 3.6 + burn * 0.85) * heat;
         }
       }
 
-      float edgeFade = exp(-dot(xz, xz) * 0.006);
-      fragColor = vec4(clamp(col * edgeFade, vec3(0.0), vec3(10.0)), 1.0);
+      float edgeFade = exp(-dot(xz, xz) * 0.0055);
+      fragColor = vec4(clamp(col * edgeFade, vec3(0.0), vec3(8.0)), 1.0);
     }
   `);
 
@@ -338,11 +587,13 @@ export function createCantinaFloor(gl) {
   const uSsr = U('uSsrOn'), uGtao = U('uGtaoOn');
   const uLPos = U('uLightsPos'), uLCol = U('uLightsCol');
   const uSPos = U('uScorchesPos'), uSCol = U('uScorchesCol');
+  const uCSh = U('uContactShadows');
 
   const lPosArr = new Float32Array(12);
   const lColArr = new Float32Array(12);
   const sPosArr = new Float32Array(16);
   const sColArr = new Float32Array(16);
+  const cShArr = new Float32Array(24);
 
   return {
     draw(cam, time, opts = {}) {
@@ -365,6 +616,11 @@ export function createCantinaFloor(gl) {
         sColArr[i * 4 + 2] = sc.col[2];
         sColArr[i * 4 + 3] = sc.heat;
       }
+      cShArr.fill(0);
+      const shadows = opts.contactShadows || [];
+      for (let i = 0; i < Math.min(6, shadows.length); i++) {
+        cShArr.set(shadows[i], i * 4);
+      }
       gl.useProgram(prog);
       gl.bindVertexArray(vao);
       gl.uniformMatrix4fv(uVP, false, cam.viewProj);
@@ -376,6 +632,7 @@ export function createCantinaFloor(gl) {
       gl.uniform3fv(uLCol, lColArr);
       gl.uniform4fv(uSPos, sPosArr);
       gl.uniform4fv(uSCol, sColArr);
+      gl.uniform4fv(uCSh, cShArr);
       gl.disable(gl.CULL_FACE);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
       gl.enable(gl.CULL_FACE);
@@ -388,7 +645,7 @@ export function createCantinaFloor(gl) {
   };
 }
 
-// Textured quad helper for illuminated cantina neon sign, hazard lintel, & volumetric doorway portal
+// Textured quad helper: 'textured' | 'pbrWall' | 'portal' | 'flare'
 export function createTexturedQuad(gl, mode = 'textured') {
   const quad = new Float32Array([
     -0.5, -0.5, 0, 0, 0,
@@ -419,7 +676,6 @@ export function createTexturedQuad(gl, mode = 'textured') {
       float core = exp(-pow((vUv.x - 0.5) * 2.3, 2.0));
       float vGlow = 0.52 + 0.48 * sin(vUv.y * 3.14159);
       vec3 col = midCol * (0.52 + core * 0.78) * vGlow * (0.72 + smoke * 0.46) * uIntensity;
-      // Soft atmospheric mist wisps drifting across doorway
       col += vec3(0.55, 0.78, 1.0) * smoothstep(0.50, 0.92, smoke) * core * 0.24;
       fragColor = vec4(col, 1.0);
     }
@@ -431,13 +687,73 @@ export function createTexturedQuad(gl, mode = 'textured') {
     out vec4 fragColor;
     void main() {
       vec2 p = vUv - 0.5;
-      // Anamorphic horizontal streak + crisp tight core star (never washes out fighter faces!)
-      float streak = exp(-abs(p.y) * 42.0) * exp(-abs(p.x) * 3.4);
-      float streakThin = exp(-abs(p.y) * 110.0) * exp(-abs(p.x) * 1.9);
-      float core = exp(-dot(p * vec2(18.0, 18.0), p * vec2(18.0, 18.0)));
-      float halo = exp(-dot(p * vec2(7.0, 7.0), p * vec2(7.0, 7.0))) * 0.24;
-      vec3 col = mix(uTint, vec3(1.0, 0.97, 0.94), core * 0.8) * (core * 1.25 + halo + streak * 0.68 + streakThin * 1.05) * uIntensity;
+      float streak = exp(-abs(p.y) * 44.0) * exp(-abs(p.x) * 3.6);
+      float streakThin = exp(-abs(p.y) * 115.0) * exp(-abs(p.x) * 2.0);
+      float core = exp(-dot(p * vec2(20.0, 20.0), p * vec2(20.0, 20.0)));
+      float halo = exp(-dot(p * vec2(7.5, 7.5), p * vec2(7.5, 7.5))) * 0.20;
+      vec3 col = mix(uTint, vec3(1.0, 0.97, 0.94), core * 0.82) * (core * 1.15 + halo + streak * 0.62 + streakThin * 0.96) * uIntensity;
       fragColor = vec4(col, 1.0);
+    }
+  ` : mode === 'pbrWall' ? `#version 300 es
+    precision highp float;
+    in vec2 vUv;
+    in vec3 vW;
+    in vec3 vN;
+    uniform sampler2D uTex;
+    uniform vec2 uUvRepeat;
+    uniform vec3 uCamPos;
+    uniform vec3 uLightsPos[4];
+    uniform vec3 uLightsCol[4];
+    uniform float uRough;
+    uniform float uMetal;
+    uniform float uAmbient;
+    out vec4 fragColor;
+    const float PI = 3.14159265;
+    float distGGX(float ndh, float r) {
+      float a = r * r; float a2 = a * a;
+      float d = ndh * ndh * (a2 - 1.0) + 1.0;
+      return a2 / max(PI * d * d, 1e-5);
+    }
+    void main() {
+      vec2 uv = vUv * uUvRepeat;
+      vec3 c = texture(uTex, uv).rgb;
+      vec3 alb = pow(max(c, vec3(0.0)), vec3(2.2));
+      float luma = dot(c, vec3(0.299, 0.587, 0.114));
+      // Subtle derivative micro-bump from texture luminance!
+      vec3 N = normalize(vN);
+      vec3 dpdx = dFdx(vW);
+      vec3 dpdy = dFdy(vW);
+      vec3 r1 = cross(dpdy, N);
+      vec3 r2 = cross(N, dpdx);
+      float det = dot(dpdx, r1);
+      if (abs(det) > 1e-7) {
+        vec3 grad = (dFdx(luma) * r1 + dFdy(luma) * r2) / det;
+        float gl2 = length(grad);
+        if (gl2 > 1e-5) N = normalize(N - (grad / gl2) * min(gl2 * 0.18, 0.28));
+      }
+      vec3 V = normalize(uCamPos - vW);
+      float rough = clamp(uRough + (0.5 - luma) * 0.22, 0.22, 0.92);
+      vec3 F0 = mix(vec3(0.04), alb, uMetal);
+      // Warm-cantina / cool-slate dual hemisphere bounce + subtle vertical height AO
+      float vAo = mix(0.68, 1.0, smoothstep(0.0, 1.6, vW.y)) * mix(1.0, 0.72, smoothstep(3.8, 5.6, vW.y));
+      vec3 hemi = mix(vec3(0.32, 0.24, 0.20), vec3(0.28, 0.36, 0.50), N.y * 0.5 + 0.5);
+      vec3 col = alb * hemi * uAmbient * vAo;
+      for (int i = 0; i < 4; i++) {
+        vec3 toL = uLightsPos[i] - vW;
+        float d2 = max(dot(toL, toL), 0.28);
+        vec3 L = toL * inversesqrt(d2);
+        float ndl = max(dot(N, L), 0.0);
+        vec3 H = normalize(L + V);
+        float D = distGGX(max(dot(N, H), 0.0), rough);
+        vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+        vec3 kD = (1.0 - F) * (1.0 - uMetal);
+        float atten = 1.0 / (0.55 + d2 * 0.14 + d2 * d2 * 0.002);
+        col += (kD * alb / PI + D * F * 0.36) * uLightsCol[i] * atten * ndl;
+      }
+      float dist = length(uCamPos - vW);
+      float fogF = 1.0 - exp(-pow(dist * 0.028, 2.0));
+      col = mix(col, vec3(0.022, 0.026, 0.042), clamp(fogF, 0.0, 0.62));
+      fragColor = vec4(clamp(col, vec3(0.0), vec3(6.0)), 1.0);
     }
   ` : `#version 300 es
     precision highp float;
@@ -457,9 +773,14 @@ export function createTexturedQuad(gl, mode = 'textured') {
     uniform mat4 uViewProj;
     uniform mat4 uModel;
     out vec2 vUv;
+    out vec3 vW;
+    out vec3 vN;
     void main() {
       vUv = aUv;
-      gl_Position = uViewProj * uModel * vec4(aPos, 1.0);
+      vec4 wp = uModel * vec4(aPos, 1.0);
+      vW = wp.xyz;
+      vN = normalize(mat3(uModel) * vec3(0.0, 0.0, 1.0));
+      gl_Position = uViewProj * wp;
     }
   `, fsSrc);
 
@@ -477,6 +798,10 @@ export function createTexturedQuad(gl, mode = 'textured') {
   const U = (n) => gl.getUniformLocation(prog, n);
   const uVP = U('uViewProj'), uM = U('uModel'), uTex = U('uTex'), uEm = U('uEmissive');
   const uTime = U('uTime'), uInt = U('uIntensity'), uTint = U('uTint');
+  const uRep = U('uUvRepeat'), uCam = U('uCamPos'), uLPos = U('uLightsPos'), uLCol = U('uLightsCol');
+  const uRough = U('uRough'), uMetal = U('uMetal'), uAmb = U('uAmbient');
+  const lPosArr = new Float32Array(12);
+  const lColArr = new Float32Array(12);
 
   function makeModel(pos, size, rotY = 0) {
     const c = Math.cos(rotY), s = Math.sin(rotY);
@@ -501,6 +826,23 @@ export function createTexturedQuad(gl, mode = 'textured') {
       } else if (mode === 'flare') {
         gl.uniform3fv(uTint, opts.tint ?? [0.62, 0.85, 1.0]);
         gl.uniform1f(uInt, opts.intensity ?? 1.0);
+      } else if (mode === 'pbrWall') {
+        lPosArr.fill(0); lColArr.fill(0);
+        const lights = opts.lights || [];
+        for (let i = 0; i < Math.min(4, lights.length); i++) {
+          lPosArr.set(lights[i].pos, i * 3);
+          lColArr.set(lights[i].col, i * 3);
+        }
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, opts.tex);
+        gl.uniform1i(uTex, 0);
+        gl.uniform2fv(uRep, opts.repeat ?? [1, 1]);
+        gl.uniform3fv(uCam, cam.eye);
+        gl.uniform3fv(uLPos, lPosArr);
+        gl.uniform3fv(uLCol, lColArr);
+        gl.uniform1f(uRough, opts.roughness ?? 0.62);
+        gl.uniform1f(uMetal, opts.metalness ?? 0.35);
+        gl.uniform1f(uAmb, opts.ambient ?? 0.28);
       } else {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, opts.tex);
@@ -530,6 +872,119 @@ export function createTexturedQuad(gl, mode = 'textured') {
   };
 }
 
+// Additive Fresnel-softened volumetric light cone/shaft for pendant lamps & doorway mist
+export function createLightCone(gl, segs = 24) {
+  const verts = [];
+  const idx = [];
+  for (let i = 0; i <= segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    const c = Math.cos(a), s = Math.sin(a);
+    // Top ring (v=0, radius=1) & bottom ring (v=1, radius=1 — tapered in shader)
+    verts.push(c, 0, s, c, 0, s, i / segs, 0);
+    verts.push(c, -1, s, c, 0, s, i / segs, 1);
+  }
+  for (let i = 0; i < segs; i++) {
+    const b = i * 2;
+    idx.push(b, b + 1, b + 2, b + 2, b + 1, b + 3);
+  }
+  const prog = compileProgram(gl, `#version 300 es
+    layout(location = 0) in vec3 aPos;
+    layout(location = 1) in vec3 aNorm;
+    layout(location = 2) in vec2 aUv;
+    uniform mat4 uViewProj;
+    uniform vec3 uApex;
+    uniform float uRTop;
+    uniform float uRBot;
+    uniform float uHeight;
+    out vec3 vW;
+    out vec3 vN;
+    out vec2 vUv;
+    void main() {
+      float r = mix(uRTop, uRBot, aUv.y);
+      vec3 lp = vec3(aPos.x * r, aPos.y * uHeight, aPos.z * r);
+      vec3 wp = uApex + lp;
+      vW = wp;
+      vN = normalize(aNorm);
+      vUv = aUv;
+      gl_Position = uViewProj * vec4(wp, 1.0);
+    }
+  `, `#version 300 es
+    precision highp float;
+    in vec3 vW;
+    in vec3 vN;
+    in vec2 vUv;
+    uniform vec3 uCamPos;
+    uniform vec3 uColor;
+    uniform float uIntensity;
+    uniform float uTime;
+    out vec4 fragColor;
+    float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n2(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+    }
+    void main() {
+      vec3 V = normalize(uCamPos - vW);
+      float edgeSoft = pow(abs(dot(normalize(vN), V)), 1.65);
+      float vertFade = smoothstep(0.0, 0.14, vUv.y) * pow(max(0.0, 1.0 - vUv.y), 1.85);
+      float haze = 0.72 + 0.28 * n2(vec2(vUv.x * 6.0 + uTime * 0.12, vUv.y * 3.5 - uTime * 0.18));
+      vec3 col = uColor * edgeSoft * vertFade * haze * uIntensity;
+      fragColor = vec4(col, 1.0);
+    }
+  `);
+
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const vbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+  const ibo = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+
+  const U = (n) => gl.getUniformLocation(prog, n);
+  const uVP = U('uViewProj'), uApex = U('uApex'), uRT = U('uRTop'), uRB = U('uRBot');
+  const uH = U('uHeight'), uCam = U('uCamPos'), uCol = U('uColor'), uInt = U('uIntensity'), uTime = U('uTime');
+
+  return {
+    draw(cam, apex, rTop, rBot, height, color, intensity, time) {
+      gl.useProgram(prog);
+      gl.bindVertexArray(vao);
+      gl.uniformMatrix4fv(uVP, false, cam.viewProj);
+      gl.uniform3fv(uApex, apex);
+      gl.uniform1f(uRT, rTop);
+      gl.uniform1f(uRB, rBot);
+      gl.uniform1f(uH, height);
+      gl.uniform3fv(uCam, cam.eye);
+      gl.uniform3fv(uCol, color);
+      gl.uniform1f(uInt, intensity);
+      gl.uniform1f(uTime, time);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.depthMask(false);
+      gl.disable(gl.CULL_FACE);
+      gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
+      gl.enable(gl.CULL_FACE);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    },
+    dispose() {
+      gl.deleteBuffer(vbo);
+      gl.deleteBuffer(ibo);
+      gl.deleteVertexArray(vao);
+      gl.deleteProgram(prog);
+    },
+  };
+}
+
 // Additive HDR Plasma Saber Beam & Swept Motion-Blur Trail renderer (2 draw calls total!)
 export function createSaberSystem(gl) {
   const prog = compileProgram(gl, `#version 300 es
@@ -551,19 +1006,17 @@ export function createSaberSystem(gl) {
     out vec4 fragColor;
     void main() {
       if (uIsTrail > 0.5) {
-        // Swept velocity-stretched motion trail ribbon
         float along = smoothstep(0.0, 0.2, vUv.x) * (1.0 - smoothstep(0.75, 1.0, vUv.x));
         float wake = pow(1.0 - vUv.y, 1.9);
         vec3 col = mix(uColor, uCoreColor, wake * 0.28) * wake * along * uIntensity * 0.72;
         fragColor = vec4(col, 1.0);
       } else {
-        // Cylindrical plasma core + saturated Fresnel outer halo
-        float across = abs(vUv.x - 0.5) * 2.0; // 0 center, 1 edge
+        float across = abs(vUv.x - 0.5) * 2.0;
         float tipFade = smoothstep(1.0, 0.88, vUv.y) * smoothstep(0.0, 0.04, vUv.y);
-        float core = exp(-across * across * 16.0);
-        float inner = exp(-across * across * 4.2);
-        float outer = pow(max(0.0, 1.0 - across), 2.2);
-        vec3 col = (uCoreColor * core * 3.1 + uColor * (inner * 1.45 + outer * 0.95)) * tipFade * uIntensity;
+        float core = exp(-across * across * 18.0);
+        float inner = exp(-across * across * 4.5);
+        float outer = pow(max(0.0, 1.0 - across), 2.3);
+        vec3 col = (uCoreColor * core * 3.0 + uColor * (inner * 1.40 + outer * 0.92)) * tipFade * uIntensity;
         fragColor = vec4(col, 1.0);
       }
     }
@@ -589,14 +1042,13 @@ export function createSaberSystem(gl) {
   function norm3(v) { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }
 
   function writeQuad(p0, p1, p2, p3) {
-    // (x,y,z, u,v): p0=(0,0), p1=(1,0), p2=(1,1), p3=(0,1)
     const set = (o, p, u, v) => { buf[o] = p[0]; buf[o + 1] = p[1]; buf[o + 2] = p[2]; buf[o + 3] = u; buf[o + 4] = v; };
     set(0,  p0, 0, 0); set(5,  p1, 1, 0); set(10, p2, 1, 1);
     set(15, p0, 0, 0); set(20, p2, 1, 1); set(25, p3, 0, 1);
   }
 
   return {
-    drawBlade(cam, start, end, color, width = 0.14, intensity = 1.0, coreColor = [0.96, 0.99, 1.0]) {
+    drawBlade(cam, start, end, color, width = 0.125, intensity = 0.94, coreColor = [0.96, 0.99, 1.0]) {
       const axis = sub3(end, start);
       const mid = [(start[0] + end[0]) * 0.5, (start[1] + end[1]) * 0.5, (start[2] + end[2]) * 0.5];
       const toCam = sub3(cam.eye, mid);
