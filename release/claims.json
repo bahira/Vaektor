@@ -1,6 +1,6 @@
 {
   "repo": "Vaektor",
-  "version": "3.12.0",
+  "version": "3.13.0",
   "status": "PASS",
   "gates.G1_frozen_abi": true,
   "gates.G2_multiruntime_suites": true,
