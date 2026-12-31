@@ -357,6 +357,222 @@
       background-size: 180px 180px;
       animation: grainShift 0.25s steps(6) infinite;
     }
+    /* Mode Switch & Top Action Pills */
+    .top-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; pointer-events: auto; justify-content: flex-end; }
+    .mode-switch {
+      display: inline-flex; align-items: center; padding: 2px; border-radius: 999px;
+      background: var(--glass); border: 1px solid var(--border);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    }
+    .mode-btn {
+      height: 26px; padding: 0 11px; border-radius: 999px; border: 0; cursor: pointer;
+      background: transparent; color: var(--muted); font-size: 10px; font-weight: 800;
+      letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap;
+      transition: background 0.16s, color 0.16s;
+    }
+    .mode-btn.active {
+      background: linear-gradient(95deg, rgba(46,200,255,0.34), rgba(255,30,24,0.30));
+      color: #fff; box-shadow: 0 0 12px rgba(46,200,255,0.22);
+    }
+    .top-btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      height: 30px; padding: 0 11px; border-radius: 999px; cursor: pointer;
+      background: var(--glass); border: 1px solid var(--border);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      color: var(--text); font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em;
+      text-transform: uppercase; white-space: nowrap;
+      transition: border-color 0.16s, background 0.16s;
+    }
+    .top-btn:hover { border-color: var(--border-hi); background: rgba(24, 28, 42, 0.92); }
+    .btn-start.play-cta {
+      border-color: rgba(255, 118, 92, 0.72);
+      background: linear-gradient(95deg, rgba(255,30,24,0.38), rgba(46,200,255,0.28));
+    }
+    #btnPlayMute { display: none; }
+    body.play-mode #btnPlayMute { display: inline-flex; }
+
+    /* Mode visibility toggles */
+    body.play-mode .dock-wrap,
+    body.play-mode .title-card,
+    body.play-mode .subtitle-wrap,
+    body.play-mode #finaleCard { display: none !important; }
+    body.play-mode .scope-bar { display: none !important; }
+
+    /* Interactive Duel Combat HUD */
+    .duel-hud {
+      position: fixed; inset: 0; z-index: 12; pointer-events: none;
+      display: none; flex-direction: column; justify-content: space-between;
+      padding: max(56px, calc(env(safe-area-inset-top) + 46px)) max(18px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+    }
+    body.play-mode .duel-hud { display: flex; }
+    .duel-top-bars {
+      display: grid; grid-template-columns: minmax(150px, 1fr) auto minmax(150px, 1fr);
+      gap: 14px; align-items: start; width: min(100%, 1080px); margin: 0 auto;
+    }
+    .fighter-card {
+      background: rgba(6, 8, 14, 0.76); border: 1px solid rgba(255,255,255,0.14);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border-radius: 12px; padding: 9px 12px; display: flex; flex-direction: column; gap: 5px;
+    }
+    .fighter-card.vexis { text-align: right; }
+    .fighter-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .fighter-card.vexis .fighter-head { flex-direction: row-reverse; }
+    .fighter-name { font-size: 11px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }
+    .fighter-num { font-family: var(--mono); font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .phase-chip {
+      font-family: var(--mono); font-size: 9px; font-weight: 800; letter-spacing: 0.12em;
+      padding: 2px 7px; border-radius: 999px; border: 1px solid rgba(255,80,70,0.55);
+      background: rgba(255,30,24,0.18); color: #ffb3ae;
+    }
+    .bar-track {
+      height: 8px; border-radius: 999px; background: rgba(255,255,255,0.10); overflow: hidden;
+    }
+    .bar-track.thin { height: 5px; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.08s linear; }
+    .bar-fill.k-hp { background: linear-gradient(90deg, #1aa8ff, #65e8ff); box-shadow: 0 0 10px rgba(46,200,255,0.55); }
+    .bar-fill.k-stam { background: linear-gradient(90deg, #1ec987, #72f5c0); }
+    .bar-fill.k-force { background: linear-gradient(90deg, #7f7dff, #3ce4ff); }
+    .bar-fill.v-hp { background: linear-gradient(90deg, #ff6230, #ff1e18); margin-left: auto; box-shadow: 0 0 10px rgba(255,30,24,0.55); }
+    .bar-fill.v-post { background: linear-gradient(90deg, #ffcf66, #ff8f24); margin-left: auto; }
+    .mini-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 1px; }
+    .mini-lbl { font-family: var(--mono); font-size: 8.5px; color: var(--muted); letter-spacing: 0.08em; display: flex; justify-content: space-between; }
+
+    .style-hub {
+      display: flex; flex-direction: column; align-items: center; gap: 4px;
+      min-width: 82px; padding: 6px 10px; border-radius: 14px;
+      background: rgba(6, 8, 14, 0.78); border: 1px solid rgba(255,255,255,0.16);
+      backdrop-filter: blur(12px);
+    }
+    .style-rank {
+      font-size: 28px; font-weight: 900; line-height: 1; letter-spacing: 0.06em;
+      color: var(--gold); text-shadow: 0 0 18px rgba(255, 200, 90, 0.65);
+    }
+    .style-rank[data-rank="D"], .style-rank[data-rank="C"] { color: #9fc5e8; text-shadow: 0 0 12px rgba(100,180,255,0.45); }
+    .style-rank[data-rank="S"], .style-rank[data-rank="SS"], .style-rank[data-rank="SSS"] { color: #ffdf73; text-shadow: 0 0 22px rgba(255,95,45,0.85); }
+    .style-meta { font-family: var(--mono); font-size: 9.5px; color: rgba(245,244,240,0.88); letter-spacing: 0.08em; white-space: nowrap; }
+
+    .duel-callout {
+      position: fixed; left: 50%; top: 24%; transform: translateX(-50%);
+      z-index: 13; pointer-events: none; text-align: center;
+      font-size: clamp(16px, 2.8vw, 30px); font-weight: 900; letter-spacing: 0.18em;
+      text-transform: uppercase; color: #fffdf9; opacity: 0;
+      text-shadow: 0 4px 20px rgba(0,0,0,0.95), 0 0 22px rgba(46,200,255,0.55);
+      transition: opacity 0.16s ease, transform 0.16s ease;
+    }
+    .duel-callout.show { opacity: 1; transform: translateX(-50%) scale(1.04); }
+
+    .duel-controls-hint {
+      align-self: center; padding: 6px 14px; border-radius: 999px;
+      background: rgba(6, 8, 14, 0.72); border: 1px solid rgba(255,255,255,0.12);
+      font-family: var(--mono); font-size: 10px; color: rgba(245,244,240,0.82); letter-spacing: 0.05em;
+    }
+
+    /* Mobile Touch Controls */
+    .touch-pad {
+      display: none; position: fixed; inset: auto 0 0 0; z-index: 15;
+      padding: 0 max(16px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+      justify-content: space-between; align-items: flex-end; pointer-events: none;
+    }
+    .vjoy {
+      width: 112px; height: 112px; border-radius: 50%; pointer-events: auto;
+      background: rgba(8,10,18,0.52); border: 1px solid rgba(255,255,255,0.22);
+      position: relative; touch-action: none; backdrop-filter: blur(8px);
+    }
+    .vknob {
+      width: 44px; height: 44px; border-radius: 50%;
+      background: rgba(46,200,255,0.42); border: 2px solid rgba(140,232,255,0.85);
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    .action-cluster {
+      display: grid; grid-template-columns: repeat(3, 58px); gap: 8px; pointer-events: auto;
+    }
+    .touch-btn {
+      height: 48px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.24);
+      background: rgba(10,12,22,0.68); color: #fff; font-size: 10px; font-weight: 800;
+      letter-spacing: 0.08em; text-transform: uppercase; touch-action: none;
+      backdrop-filter: blur(8px);
+    }
+    .touch-btn:active, .touch-btn.pressed { background: rgba(46,200,255,0.42); border-color: #9be8ff; }
+    .touch-btn.heavy { border-color: rgba(255,140,70,0.55); }
+    .touch-btn.parry { border-color: rgba(255,220,120,0.60); }
+    .touch-btn.push { border-color: rgba(46,200,255,0.68); grid-column: span 2; }
+    @media (max-width: 900px), (pointer: coarse) {
+      body.play-mode .touch-pad { display: flex; }
+      body.play-mode .duel-controls-hint { display: none; }
+    }
+    @media (max-width: 680px) {
+      body.play-mode #beatBadge,
+      body.play-mode #statsBadge { display: none; }
+      body.play-mode .duel-hud {
+        padding: max(84px, calc(env(safe-area-inset-top) + 78px)) 8px max(12px, env(safe-area-inset-bottom)) 8px;
+      }
+      body.play-mode .duel-top-bars {
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        gap: 6px;
+      }
+      body.play-mode .fighter-card { padding: 6px 8px; gap: 4px; }
+      body.play-mode .fighter-name { font-size: 9.5px; letter-spacing: 0.08em; }
+      body.play-mode .fighter-num { font-size: 8.5px; }
+    }
+
+    /* Modals (Cast, Export, Result) */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 40; display: none;
+      align-items: center; justify-content: center; padding: 18px;
+      background: rgba(2, 3, 7, 0.72); backdrop-filter: blur(8px);
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: min(100%, 440px); border-radius: 18px; padding: 18px 20px;
+      background: rgba(9, 11, 18, 0.94); border: 1px solid var(--border-hi);
+      box-shadow: 0 24px 64px rgba(0,0,0,0.75);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .modal-head { display: flex; align-items: center; justify-content: space-between; }
+    .modal-title { font-size: 13px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }
+    .modal-close {
+      width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border);
+      background: transparent; color: var(--text); cursor: pointer; font-size: 14px;
+    }
+    .modal-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .modal-label { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
+    .seg-btn {
+      flex: 1 1 0; height: 32px; border-radius: 10px; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.04); color: var(--muted); font-size: 11px; font-weight: 700;
+      letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer;
+    }
+    .seg-btn.active { border-color: var(--blue); color: #dff6ff; background: rgba(46,200,255,0.16); }
+    .file-input {
+      width: 100%; padding: 8px 10px; border-radius: 10px;
+      border: 1px dashed rgba(255,255,255,0.22); background: rgba(255,255,255,0.03);
+      color: var(--text); font-family: var(--mono); font-size: 11px;
+    }
+    .modal-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+    .modal-btn {
+      flex: 1 1 auto; height: 36px; padding: 0 14px; border-radius: 10px; cursor: pointer;
+      border: 1px solid rgba(46,200,255,0.55); background: rgba(46,200,255,0.18);
+      color: #fff; font-size: 11px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
+    }
+    .modal-btn.ghost { border-color: var(--border); background: rgba(255,255,255,0.05); color: var(--text); }
+    .modal-status { font-family: var(--mono); font-size: 10.5px; color: #9ce6ff; min-height: 16px; }
+    .result-stats {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
+    }
+    .stat-tile {
+      padding: 10px; border-radius: 12px; background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+      text-align: center;
+    }
+    .stat-tile b { display: block; font-size: 20px; color: var(--gold); font-variant-numeric: tabular-nums; }
+    .stat-tile span { font-family: var(--mono); font-size: 9.5px; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; }
+    @media (max-width: 680px) {
+      .duel-top-bars { grid-template-columns: 1fr auto 1fr; gap: 6px; }
+      .fighter-card { padding: 6px 8px; }
+      .fighter-name { font-size: 9.5px; }
+      .style-hub { min-width: 58px; padding: 4px 6px; }
+      .style-rank { font-size: 20px; }
+      .style-meta { font-size: 8.5px; }
+    }
   </style>
 </head>
 <body>
@@ -375,12 +591,21 @@
           <span class="beat-dot"></span>
           <span id="beatLabel">BLACKOUT</span>
         </div>
+        <div class="mode-switch" role="group" aria-label="Experience mode">
+          <button class="mode-btn active" id="btnModeCinema" type="button">Cinema (78s)</button>
+          <button class="mode-btn" id="btnModePlay" type="button">Play Duel</button>
+        </div>
       </div>
-      <div class="stats-badge" id="statsBadge">
-        <b id="stFps">— FPS</b><span class="stats-sep">·</span>
-        <span id="stTris">— TRIS</span><span class="stats-sep">·</span>
-        <span id="stDraws">— DRAWS</span><span class="stats-sep">·</span>
-        <span id="stXl">XL SIMD</span>
+      <div class="top-right">
+        <button class="top-btn" id="btnPlayMute" type="button" title="Mute / Unmute (M)" aria-label="Toggle audio">🔇</button>
+        <button class="top-btn" id="btnCast" type="button" title="Import custom fighter">🎭 Cast</button>
+        <button class="top-btn" id="btnExport" type="button" title="Export rigged fighter or scene">⬇ Export</button>
+        <div class="stats-badge" id="statsBadge">
+          <b id="stFps">— FPS</b><span class="stats-sep">·</span>
+          <span id="stTris">— TRIS</span><span class="stats-sep">·</span>
+          <span id="stDraws">— DRAWS</span><span class="stats-sep">·</span>
+          <span id="stXl">XL SIMD</span>
+        </div>
       </div>
     </header>
 
@@ -414,6 +639,125 @@
     </div>
   </div>
 
+  <!-- Interactive Duel Combat HUD -->
+  <div class="duel-hud" id="duelHud" aria-live="polite">
+    <div class="duel-top-bars">
+      <div class="fighter-card kaelen">
+        <div class="fighter-head">
+          <span class="fighter-name" style="color:#8ee3ff">Kaelen Vance</span>
+          <span class="fighter-num" id="hudKHpNum">100 / 100</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill k-hp" id="hudKHpBar" style="width:100%"></div></div>
+        <div class="mini-bars">
+          <div>
+            <div class="mini-lbl"><span>STAM</span><span id="hudKStamNum">100</span></div>
+            <div class="bar-track thin"><div class="bar-fill k-stam" id="hudKStamBar" style="width:100%"></div></div>
+          </div>
+          <div>
+            <div class="mini-lbl"><span>KINETIC</span><span id="hudKForceNum">60</span></div>
+            <div class="bar-track thin"><div class="bar-fill k-force" id="hudKForceBar" style="width:60%"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="style-hub">
+        <div class="style-rank" id="hudStyleRank" data-rank="D">D</div>
+        <div class="style-meta"><span id="hudCombo">×0</span> · <span id="hudParries">P0</span></div>
+      </div>
+
+      <div class="fighter-card vexis">
+        <div class="fighter-head">
+          <span class="fighter-name" style="color:#ff9c97">Vexis Khor</span>
+          <span class="phase-chip" id="hudVPhase">PHASE I</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill v-hp" id="hudVHpBar" style="width:100%"></div></div>
+        <div>
+          <div class="mini-lbl"><span>POSTURE</span><span id="hudVPostNum">0%</span></div>
+          <div class="bar-track thin"><div class="bar-fill v-post" id="hudVPostBar" style="width:0%"></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="duel-callout" id="duelCallout"></div>
+    <div class="duel-controls-hint">WASD / Arrows Move · J / Click Slash · K Cleave · Space / R-Click Parry · E Kinetic Push · Shift Dash</div>
+  </div>
+
+  <!-- Responsive Mobile Touch Controls -->
+  <div class="touch-pad" id="touchPad" aria-label="Touch duel controls">
+    <div class="vjoy" id="vJoy"><div class="vknob" id="vKnob"></div></div>
+    <div class="action-cluster">
+      <button class="touch-btn" data-act="light" type="button">Slash</button>
+      <button class="touch-btn heavy" data-act="heavy" type="button">Heavy</button>
+      <button class="touch-btn parry" data-act="parry" type="button">Parry</button>
+      <button class="touch-btn push" data-act="push" type="button">Push</button>
+      <button class="touch-btn" data-act="dash" type="button">Dash</button>
+    </div>
+  </div>
+
+  <!-- Cast Custom Fighter Modal -->
+  <div class="modal-backdrop" id="castModal" role="dialog" aria-modal="true" aria-labelledby="castModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 class="modal-title" id="castModalTitle">🎭 Cast Custom Fighter</h3>
+        <button class="modal-close" id="btnCastClose" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="modal-label">Target Slot</div>
+      <div class="modal-row">
+        <button class="seg-btn active" data-cast-slot="kaelen" type="button">Kaelen</button>
+        <button class="seg-btn" data-cast-slot="vexis" type="button">Vexis</button>
+      </div>
+      <div class="modal-label">Front Image (PNG/JPG) or 3D Model (.GLB)</div>
+      <input class="file-input" id="castFileFront" type="file" accept=".png,.jpg,.jpeg,.webp,.glb">
+      <div class="modal-label">Optional Back Image (PNG/JPG)</div>
+      <input class="file-input" id="castFileBack" type="file" accept=".png,.jpg,.jpeg,.webp">
+      <div class="modal-actions">
+        <button class="modal-btn" id="btnCastApply" type="button">Hot-Swap Actor</button>
+        <button class="modal-btn ghost" id="btnCastReset" type="button">Reset Default</button>
+      </div>
+      <div class="modal-status" id="castStatus">Pick a PNG/JPG portrait or .glb to rig live with 20-bone GPU-DQS.</div>
+    </div>
+  </div>
+
+  <!-- Export Rig / Scene Modal -->
+  <div class="modal-backdrop" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 class="modal-title" id="exportModalTitle">⬇ Export Fighter &amp; Scene</h3>
+        <button class="modal-close" id="btnExportClose" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="modal-label">Character Asset</div>
+      <div class="modal-row">
+        <button class="seg-btn active" data-export-slot="kaelen" type="button">Kaelen</button>
+        <button class="seg-btn" data-export-slot="vexis" type="button">Vexis</button>
+      </div>
+      <div class="modal-label">Character Format</div>
+      <div class="modal-actions" id="exportFormatButtons"></div>
+      <div class="modal-label">Portable Web Launcher</div>
+      <div class="modal-actions">
+        <button class="modal-btn ghost" id="btnExportSceneHtml" type="button">Web Scene Launcher (.html)</button>
+      </div>
+      <div class="modal-status" id="exportStatus">Select a format to download directly from browser memory.</div>
+    </div>
+  </div>
+
+  <!-- Victory / Defeat Result Modal -->
+  <div class="modal-backdrop" id="duelResultModal" role="dialog" aria-modal="true" aria-labelledby="duelResultTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 class="modal-title" id="duelResultTitle">VICTORY</h3>
+      </div>
+      <div class="result-stats">
+        <div class="stat-tile"><b id="resParries">0</b><span>Parries</span></div>
+        <div class="stat-tile"><b id="resMaxCombo">0</b><span>Max Combo</span></div>
+        <div class="stat-tile"><b id="resRank">D</b><span>Style Rank</span></div>
+        <div class="stat-tile"><b id="resTime">0.0s</b><span>Time</span></div>
+      </div>
+      <div class="modal-actions">
+        <button class="modal-btn" id="btnResultRematch" type="button">⚔ Rematch</button>
+        <button class="modal-btn ghost" id="btnResultCinema" type="button">🎬 Watch Cinema</button>
+      </div>
+    </div>
+  </div>
+
   <div class="title-card" id="titleCard">
     <div class="eyebrow">VÆKTOR CHRONICLES · RAW WEBGL2 HDR</div>
     <h2>THE HOUSE ALWAYS WINS</h2>
@@ -438,13 +782,14 @@
     <div class="start-sub">Kaelen Vance vs Vexis Khor · Duel of the Obsidian Krayt</div>
     <div id="bootStatus">Forging Obsidian Krayt cantina &amp; RigMesh-3D cast…</div>
     <div class="start-actions" id="startActions" style="display:none">
+      <button class="btn-start play-cta" id="btnStartDuel" type="button">⚔ Play Duel (Interactive)</button>
       <button class="btn-start" id="btnStartSound" type="button">▶ Start Duel (Sound)</button>
       <button class="btn-start ghost" id="btnStartOrbit" type="button">◎ Free Orbit</button>
     </div>
     <div class="start-badges">
       <span>78s Director's Cut</span>
+      <span>Playable 3-Phase Boss</span>
       <span>12 Stylized Voices</span>
-      <span>3D Rain Alley · 35mm Grain</span>
       <span>0-Three.js Raw WebGL2</span>
       <span>11 KB SE(3) WASM</span>
       <span>6.3 KB XL SIMD128</span>

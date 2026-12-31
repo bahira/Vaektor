@@ -32,6 +32,9 @@ import {
   imageSourceToRGBA,
   sampleArticulatedPose,
   loadHoloStackXl,
+  exportAsset,
+  listExporters,
+  adaptModelToVaektorRig,
 } from '../engine/img-to-vaektor.mjs';
 import {
   DURATION,
@@ -43,6 +46,12 @@ import {
   evalScorches,
   evalTumblers,
 } from './choreography.mjs';
+import {
+  createDuelSession,
+  resetDuelSession,
+  stepDuel,
+  evalDuelFrame,
+} from './combat-sim.mjs';
 import {
   createCantinaTextures,
   createCantinaFloor,
@@ -324,6 +333,7 @@ tapTowerMesh.upload(5);
 // ---------------------------------------------------------------------------
 const state = {
   ready: false,
+  mode: 'cinema',
   time: 0.0,
   paused: false,
   cameraMode: 'director',
@@ -340,6 +350,70 @@ const state = {
   overlayDismissed: false,
   xlActive: false,
 };
+
+const duelSession = createDuelSession();
+const duelInput = {
+  moveX: 0,
+  moveZ: 0,
+  light: false,
+  heavy: false,
+  parry: false,
+  dash: false,
+  push: false,
+};
+const heldKeys = new Set();
+let touchMoveX = 0;
+let touchMoveZ = 0;
+let touchActionMask = { light: false, heavy: false, parry: false, dash: false, push: false };
+let qaActionPulse = { light: 0, heavy: 0, parry: 0, dash: 0, push: 0 };
+let xlInstance = null;
+const defaultCast = {};
+let castSlot = 'kaelen';
+let exportSlot = 'kaelen';
+let lastVoiceSeq = duelSession.voiceSeq;
+let activeDuelAudioEl = null;
+let resultShownForStatus = 'fighting';
+
+function playVoiceCueSafe(cue) {
+  if (!cue || audio.isMuted()) return;
+  try {
+    if (typeof audio.playVoiceCue === 'function') {
+      audio.playVoiceCue(cue);
+      return;
+    }
+    if (activeDuelAudioEl) {
+      activeDuelAudioEl.pause();
+      activeDuelAudioEl = null;
+    }
+    const a = new Audio(`./assets/haw-vo/${cue}`);
+    a.volume = 0.85;
+    activeDuelAudioEl = a;
+    a.play().catch(() => {});
+  } catch {
+    // Ignore audio decode/autoplay errors safely
+  }
+}
+
+function syncDuelInputFromDevices() {
+  let kx = 0, kz = 0;
+  if (heldKeys.has('KeyA') || heldKeys.has('ArrowLeft')) kx -= 1;
+  if (heldKeys.has('KeyD') || heldKeys.has('ArrowRight')) kx += 1;
+  if (heldKeys.has('KeyW') || heldKeys.has('ArrowUp')) kz -= 1;
+  if (heldKeys.has('KeyS') || heldKeys.has('ArrowDown')) kz += 1;
+  duelInput.moveX = Math.max(-1, Math.min(1, kx + touchMoveX));
+  duelInput.moveZ = Math.max(-1, Math.min(1, kz + touchMoveZ));
+  duelInput.light = heldKeys.has('KeyJ') || touchActionMask.light || qaActionPulse.light > 0;
+  duelInput.heavy = heldKeys.has('KeyK') || touchActionMask.heavy || qaActionPulse.heavy > 0;
+  duelInput.parry = heldKeys.has('Space') || touchActionMask.parry || qaActionPulse.parry > 0;
+  duelInput.dash = heldKeys.has('ShiftLeft') || heldKeys.has('ShiftRight') || touchActionMask.dash || qaActionPulse.dash > 0;
+  duelInput.push = heldKeys.has('KeyE') || touchActionMask.push || qaActionPulse.push > 0;
+}
+
+function consumeQaPulses() {
+  for (const k of Object.keys(qaActionPulse)) {
+    if (qaActionPulse[k] > 0) qaActionPulse[k]--;
+  }
+}
 
 const particleBuf = new Float32Array(1024 * 8);
 const prevKaelenTip = { start: null, end: null };
@@ -454,10 +528,13 @@ function renderFrame(t, dt = 0.016) {
     canvas.height = ch;
   }
   const aspect = cw / Math.max(1, ch);
-  const ev = evaluateTimeline(t, aspect);
+  const isPlay = state.mode === 'play';
+  const ev = isPlay ? evalDuelFrame(duelSession, aspect) : evaluateTimeline(t, aspect);
+  const frameT = ev.t;
+  t = frameT;
 
   if (state.cameraMode === 'director') {
-    setDirectorCam(ev.cam.eye, ev.cam.target, ev.cam.fovRad, aspect, ev.cam.traumaShake, t);
+    setDirectorCam(ev.cam.eye, ev.cam.target, ev.cam.fovRad, aspect, ev.cam.traumaShake, frameT);
   } else {
     cam.update(aspect, dt, 0.0);
     mat4Invert(cam.proj, invProjTmp);
@@ -527,7 +604,7 @@ function renderFrame(t, dt = 0.016) {
     },
   ];
   if (ev.barStoolFire > 0.05) {
-    const fl = 0.85 + Math.sin(t * 17.0) * 0.15;
+    const fl = 0.85 + Math.sin(frameT * 17.0) * 0.15;
     lights[2] = { pos: LAYOUT.stoolFirePos, col: [2.8 * ev.barStoolFire * fl, 1.15 * ev.barStoolFire * fl, 0.22 * ev.barStoolFire * fl] };
   }
   const strobe = Math.max(0, Math.min(1, ev.strobe || 0));
@@ -561,7 +638,7 @@ function renderFrame(t, dt = 0.016) {
   const fanPitch = 0.22;
   const sp = Math.sin(fanPitch * 0.5), cp = Math.cos(fanPitch * 0.5);
   for (let i = 0; i < 4; i++) {
-    const ang = t * 2.1 + i * (Math.PI * 0.5);
+    const ang = frameT * 2.1 + i * (Math.PI * 0.5);
     const sy = Math.sin(ang * 0.5), cy = Math.cos(ang * 0.5);
     const qBlade = [cy * sp, sy * cp, -sy * sp, cy * cp];
     const bPos = [FAN_POS[0] + Math.cos(ang) * 0.68, FAN_POS[1] - 0.09, FAN_POS[2] - Math.sin(ang) * 0.68];
@@ -570,7 +647,7 @@ function renderFrame(t, dt = 0.016) {
   fanBlade.upload(4);
 
   // 6 crystal whiskey tumblers on the veined obsidian-slate bar top driven by evalTumblers(t)
-  const tumblers = evalTumblers(t);
+  const tumblers = isPlay ? ev.duelTumblers : evalTumblers(frameT);
   const nTumblers = Math.min(6, tumblers.length);
   for (let i = 0; i < nTumblers; i++) {
     const tu = tumblers[i];
@@ -582,7 +659,7 @@ function renderFrame(t, dt = 0.016) {
   tumblerMesh.upload(nTumblers);
 
   // Realistic dark smoked glass liquor bottles (emissive: 0.03!) + brushed brass caps (0.0)
-  const bottles = evalBottles(t);
+  const bottles = isPlay ? ev.duelBottles : evalBottles(frameT);
   for (let i = 0; i < bottles.length; i++) {
     const b = bottles[i];
     const s = 0.88 + (b.scale[1] - 0.26) * 2.2;
@@ -593,7 +670,7 @@ function renderFrame(t, dt = 0.016) {
   bottleCap.upload(bottles.length);
 
   // Metallic gold-foil / obsidian / burgundy vault cards (emissive: 0.04!)
-  const cards = evalCards(t);
+  const cards = isPlay ? ev.duelCards : evalCards(frameT);
   for (let i = 0; i < cards.length; i++) {
     packInst(cardMesh, i, cards[i].quat, cards[i].pos, 1.45, cards[i].color, 0.04);
   }
@@ -617,8 +694,8 @@ function renderFrame(t, dt = 0.016) {
   gl.depthMask(true);
 
   // Wet basalt flagstone floor w/ SSR, warm 2700K pools, contact AO shadows & cooling scorches
-  const scorches = evalScorches(t);
-  floor.draw(cam, t, { ssr: state.fx.wetSsr, gtao: state.fx.gtao, lights, scorches, contactShadows });
+  const scorches = isPlay ? ev.duelScorches : evalScorches(frameT);
+  floor.draw(cam, frameT, { ssr: state.fx.wetSsr, gtao: state.fx.gtao, lights, scorches, contactShadows });
   countDraw(2);
 
   // Static linear-HDR cantina architecture + ceiling + steel I-beams + pendant rods
@@ -998,7 +1075,7 @@ function renderFrame(t, dt = 0.016) {
       time: t,
     },
     dof: {
-      enabled: state.fx.dof && state.cameraMode === 'director',
+      enabled: state.fx.dof && state.cameraMode === 'director' && !isPlay,
       focusDist: ev.cam.focusDist,
       aperture: ev.cam.aperture,
       maxBlur: 2.4,
@@ -1010,8 +1087,16 @@ function renderFrame(t, dt = 0.016) {
     grade: { preset: 'neutral', contrast: 1.09, saturation: 1.04, vignette: 0.36 },
   });
 
-  updateHud(ev);
-  audio.tick(t, state.paused, ev);
+  if (isPlay) {
+    updateDuelHud(ev);
+    if (ev.hud && ev.hud.voiceSeq !== lastVoiceSeq) {
+      lastVoiceSeq = ev.hud.voiceSeq;
+      playVoiceCueSafe(ev.hud.voiceCue);
+    }
+  } else {
+    updateHud(ev);
+    audio.tick(t, state.paused, ev);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1139,30 +1224,485 @@ document.querySelectorAll('[data-fx]').forEach((b) => {
     if (state.paused) renderFrame(state.time, 0.016);
   });
 });
+function syncMuteButtons() {
+  const icon = audio.isMuted() ? '🔇' : '🔊';
+  if (el('btnMute')) el('btnMute').textContent = icon;
+  if (el('btnPlayMute')) el('btnPlayMute').textContent = icon;
+}
+
+function toggleMute() {
+  audio.unlock();
+  const m = audio.setMuted(!audio.isMuted());
+  syncMuteButtons();
+  return m;
+}
+
+function updateDuelHud(ev) {
+  const h = ev.hud;
+  if (!h) return;
+  const badge = el('beatBadge');
+  if (badge) badge.dataset.accent = h.vexisPhase === 3 ? 'crimson' : (h.vexisPhase === 2 ? 'dual' : 'azure');
+  if (el('beatLabel')) el('beatLabel').textContent = ev.beat.label;
+
+  const kHpPct = Math.max(0, Math.min(100, (h.kaelenHp / Math.max(1, h.kaelenMaxHp)) * 100));
+  const vHpPct = Math.max(0, Math.min(100, (h.vexisHp / Math.max(1, h.vexisMaxHp)) * 100));
+  if (el('hudKHpNum')) el('hudKHpNum').textContent = `${h.kaelenHp} / ${h.kaelenMaxHp}`;
+  if (el('hudKHpBar')) el('hudKHpBar').style.width = `${kHpPct.toFixed(1)}%`;
+  if (el('hudKStamNum')) el('hudKStamNum').textContent = `${h.kaelenStamina}`;
+  if (el('hudKStamBar')) el('hudKStamBar').style.width = `${Math.max(0, Math.min(100, h.kaelenStamina)).toFixed(1)}%`;
+  if (el('hudKForceNum')) el('hudKForceNum').textContent = `${h.kaelenForce}`;
+  if (el('hudKForceBar')) el('hudKForceBar').style.width = `${Math.max(0, Math.min(100, h.kaelenForce)).toFixed(1)}%`;
+
+  if (el('hudVHpBar')) el('hudVHpBar').style.width = `${vHpPct.toFixed(1)}%`;
+  if (el('hudVPostNum')) el('hudVPostNum').textContent = `${h.vexisPosture}%`;
+  if (el('hudVPostBar')) el('hudVPostBar').style.width = `${Math.max(0, Math.min(100, h.vexisPosture)).toFixed(1)}%`;
+  if (el('hudVPhase')) el('hudVPhase').textContent = h.vexisPhase === 3 ? 'PHASE III' : (h.vexisPhase === 2 ? 'PHASE II' : 'PHASE I');
+
+  const sr = el('hudStyleRank');
+  if (sr) {
+    sr.textContent = h.styleRank;
+    sr.dataset.rank = h.styleRank;
+  }
+  if (el('hudCombo')) el('hudCombo').textContent = `×${h.combo}`;
+  if (el('hudParries')) el('hudParries').textContent = `P${h.parries}`;
+
+  const callEl = el('duelCallout');
+  if (callEl) {
+    callEl.textContent = h.callout || '';
+    callEl.classList.toggle('show', Boolean(h.callout));
+  }
+
+  const resModal = el('duelResultModal');
+  if (resModal && h.status !== 'fighting' && resultShownForStatus !== h.status) {
+    resultShownForStatus = h.status;
+    if (el('duelResultTitle')) el('duelResultTitle').textContent = h.status === 'victory' ? 'VICTORY' : 'DEFEATED';
+    if (el('resParries')) el('resParries').textContent = String(h.parries);
+    if (el('resMaxCombo')) el('resMaxCombo').textContent = String(h.maxCombo);
+    if (el('resRank')) el('resRank').textContent = h.styleRank;
+    if (el('resTime')) el('resTime').textContent = `${h.elapsed.toFixed(1)}s`;
+    resModal.classList.add('open');
+  }
+  el('stTris').textContent = `${Math.round(triCount / 1000)}K TRIS`;
+  el('stDraws').textContent = `${drawCount} DRAWS`;
+}
+
+function setMode(nextMode) {
+  const mode = nextMode === 'play' ? 'play' : 'cinema';
+  state.mode = mode;
+  document.body.classList.toggle('play-mode', mode === 'play');
+  if (el('btnModeCinema')) el('btnModeCinema').classList.toggle('active', mode === 'cinema');
+  if (el('btnModePlay')) el('btnModePlay').classList.toggle('active', mode === 'play');
+  heldKeys.clear();
+  touchMoveX = 0;
+  touchMoveZ = 0;
+  for (const k of Object.keys(touchActionMask)) touchActionMask[k] = false;
+  if (mode === 'play') {
+    setCameraMode('director');
+    setPaused(false);
+    resetDuelSession(duelSession);
+    lastVoiceSeq = duelSession.voiceSeq;
+    resultShownForStatus = 'fighting';
+    if (el('duelResultModal')) el('duelResultModal').classList.remove('open');
+    if (state.overlayDismissed && !audio.isMuted()) {
+      playVoiceCueSafe(duelSession.voiceCue);
+    }
+  } else {
+    if (el('duelResultModal')) el('duelResultModal').classList.remove('open');
+    if (activeDuelAudioEl) { activeDuelAudioEl.pause(); activeDuelAudioEl = null; }
+  }
+  if (state.ready) renderFrame(state.time, 0.016);
+}
+
+function isAnyModalOpen() {
+  return Boolean(
+    el('castModal')?.classList.contains('open') ||
+    el('exportModal')?.classList.contains('open') ||
+    el('duelResultModal')?.classList.contains('open')
+  );
+}
+
+// Topbar & Landing listeners
+if (el('btnPlayMute')) el('btnPlayMute').addEventListener('click', toggleMute);
+if (el('btnModeCinema')) el('btnModeCinema').addEventListener('click', () => { dismissOverlay(); setMode('cinema'); });
+if (el('btnModePlay')) el('btnModePlay').addEventListener('click', () => { dismissOverlay(); setMode('play'); });
+if (el('btnStartDuel')) {
+  el('btnStartDuel').addEventListener('click', () => {
+    audio.unlock();
+    audio.setMuted(false);
+    syncMuteButtons();
+    dismissOverlay();
+    setMode('play');
+  });
+}
 el('btnStartSound').addEventListener('click', () => {
   audio.unlock();
   audio.setMuted(false);
-  el('btnMute').textContent = '🔊';
+  syncMuteButtons();
   dismissOverlay();
+  setMode('cinema');
   setPaused(false);
   state.time = 0;
 });
 el('btnStartOrbit').addEventListener('click', () => {
   dismissOverlay();
+  setMode('cinema');
   setCameraMode('orbit');
   setPaused(false);
 });
+if (el('btnResultRematch')) {
+  el('btnResultRematch').addEventListener('click', () => {
+    el('duelResultModal')?.classList.remove('open');
+    resetDuelSession(duelSession);
+    lastVoiceSeq = duelSession.voiceSeq;
+    resultShownForStatus = 'fighting';
+    if (!audio.isMuted()) playVoiceCueSafe(duelSession.voiceCue);
+  });
+}
+if (el('btnResultCinema')) {
+  el('btnResultCinema').addEventListener('click', () => {
+    el('duelResultModal')?.classList.remove('open');
+    setMode('cinema');
+    state.time = 0;
+    setPaused(false);
+  });
+}
+
+// Keyboard controls strictly gated by mode
 window.addEventListener('keydown', (e) => {
+  if (isAnyModalOpen()) {
+    if (e.code === 'Escape') {
+      el('castModal')?.classList.remove('open');
+      el('exportModal')?.classList.remove('open');
+    }
+    return;
+  }
+  if (e.key === 'm' || e.key === 'M') { toggleMute(); return; }
+  if (e.key === 'f' || e.key === 'F') { setCameraMode(state.cameraMode === 'director' ? 'orbit' : 'director'); return; }
+  if (e.key === 'c' || e.key === 'C') { setScope(!state.fx.scope); return; }
+
+  if (state.mode === 'play') {
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+      e.preventDefault();
+    }
+    heldKeys.add(e.code);
+    return;
+  }
+
+  // Cinema mode shortcuts (100% preserved)
   if (e.code === 'Space') { e.preventDefault(); setPaused(!state.paused); }
   else if (e.code === 'ArrowRight') { state.time = Math.min(DURATION, state.time + 2.5); }
   else if (e.code === 'ArrowLeft') { state.time = Math.max(0, state.time - 2.5); }
-  else if (e.key === 'f' || e.key === 'F') { setCameraMode(state.cameraMode === 'director' ? 'orbit' : 'director'); }
-  else if (e.key === 'c' || e.key === 'C') { setScope(!state.fx.scope); }
-  else if (e.key === 'm' || e.key === 'M') {
-    const m = audio.setMuted(!audio.isMuted());
-    el('btnMute').textContent = m ? '🔇' : '🔊';
-  }
 });
+window.addEventListener('keyup', (e) => {
+  heldKeys.delete(e.code);
+});
+window.addEventListener('blur', () => {
+  heldKeys.clear();
+  for (const k of Object.keys(touchActionMask)) touchActionMask[k] = false;
+});
+
+// Mouse combat controls strictly gated to play mode & director camera
+canvas.addEventListener('mousedown', (e) => {
+  if (state.mode !== 'play' || state.cameraMode === 'orbit' || isAnyModalOpen() || !state.overlayDismissed) return;
+  if (e.button === 0) qaActionPulse.light = 2;
+  else if (e.button === 2) qaActionPulse.parry = 4;
+});
+canvas.addEventListener('contextmenu', (e) => {
+  if (state.mode === 'play') e.preventDefault();
+});
+
+// Responsive mobile touch controls
+(function bindTouchControls() {
+  const joy = el('vJoy');
+  const knob = el('vKnob');
+  let activeId = null;
+  if (joy && knob) {
+    const updateJoy = (clientX, clientY) => {
+      const r = joy.getBoundingClientRect();
+      const cx = r.left + r.width * 0.5;
+      const cy = r.top + r.height * 0.5;
+      const maxR = Math.max(18, r.width * 0.38);
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+      knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+      touchMoveX = dx / maxR;
+      touchMoveZ = dy / maxR;
+    };
+    const endJoy = () => {
+      activeId = null;
+      touchMoveX = 0;
+      touchMoveZ = 0;
+      knob.style.transform = 'translate(-50%, -50%)';
+    };
+    joy.addEventListener('pointerdown', (e) => {
+      activeId = e.pointerId;
+      joy.setPointerCapture(e.pointerId);
+      updateJoy(e.clientX, e.clientY);
+    });
+    joy.addEventListener('pointermove', (e) => {
+      if (e.pointerId === activeId) updateJoy(e.clientX, e.clientY);
+    });
+    joy.addEventListener('pointerup', (e) => { if (e.pointerId === activeId) endJoy(); });
+    joy.addEventListener('pointercancel', endJoy);
+  }
+  document.querySelectorAll('#touchPad [data-act]').forEach((btn) => {
+    const act = btn.dataset.act;
+    const setPressed = (on) => {
+      if (act in touchActionMask) touchActionMask[act] = on;
+      btn.classList.toggle('pressed', on);
+    };
+    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); setPressed(true); });
+    btn.addEventListener('pointerup', () => setPressed(false));
+    btn.addEventListener('pointerleave', () => setPressed(false));
+    btn.addEventListener('pointercancel', () => setPressed(false));
+  });
+})();
+
+// ---------------------------------------------------------------------------
+// Custom Fighter Hot-Swap (PNG/JPG or .GLB) & Exporter Modals
+// ---------------------------------------------------------------------------
+function disposeCharGpu(entry) {
+  if (!entry) return;
+  try { entry.texBundle?.dispose?.(); } catch {}
+  try { entry.skinned?.dispose?.(); } catch {}
+}
+
+async function decodeBlobToRGBA(blob, maxDim = 512) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await decodeImg(url);
+    return imageSourceToRGBA(img, maxDim);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function buildGlbTextureSet(rawImages) {
+  const makeSolid = (w, h, r, g, b, a = 255) => {
+    const out = new Uint8Array(w * h * 4);
+    for (let i = 0; i < out.length; i += 4) {
+      out[i] = r; out[i + 1] = g; out[i + 2] = b; out[i + 3] = a;
+    }
+    return out;
+  };
+  let width = 64, height = 64;
+  let albedo = makeSolid(width, height, 198, 204, 214, 255);
+  let normal = makeSolid(width, height, 128, 128, 255, 255);
+  let orm = makeSolid(width, height, 255, 140, 48, 255);
+  try {
+    if (rawImages?.albedo?.bytes) {
+      const rgba = await decodeBlobToRGBA(new Blob([rawImages.albedo.bytes], { type: rawImages.albedo.mimeType || 'image/png' }), 512);
+      width = rgba.width; height = rgba.height; albedo = rgba.data;
+      normal = makeSolid(width, height, 128, 128, 255, 255);
+      orm = makeSolid(width, height, 255, 140, 48, 255);
+    }
+    if (rawImages?.normal?.bytes) {
+      const nRgba = await decodeBlobToRGBA(new Blob([rawImages.normal.bytes], { type: rawImages.normal.mimeType || 'image/png' }), Math.max(width, height));
+      if (nRgba.width === width && nRgba.height === height) normal = nRgba.data;
+    }
+    if (rawImages?.orm?.bytes) {
+      const oRgba = await decodeBlobToRGBA(new Blob([rawImages.orm.bytes], { type: rawImages.orm.mimeType || 'image/png' }), Math.max(width, height));
+      if (oRgba.width === width && oRgba.height === height) orm = oRgba.data;
+    }
+  } catch {
+    // Fallback to neutral PBR maps if embedded texture decoding fails
+  }
+  return { width, height, albedo, normal, orm };
+}
+
+function finalizeActorEntry(def, asset, texSet) {
+  const m = asset.mesh;
+  const hRaw = Math.max(0.1, asset.bounds.max[1] - asset.bounds.min[1]);
+  const scale = def.targetH / hRaw;
+  const groundY = -asset.bounds.min[1] * scale;
+  const nBones = m.rig.boneCount;
+  return {
+    def,
+    asset,
+    rig: m.rig,
+    scale,
+    groundY,
+    tris: asset.stats.triangles,
+    texBundle: createPBRTextureBundle(gl, texSet, { clamp: true }),
+    skinned: createSkinnedRenderer(gl, m, Math.max(32, nBones)),
+    scratch: {
+      twists: new Float64Array(nBones * 6),
+      bonePositions: new Float32Array(nBones * 3),
+    },
+  };
+}
+
+function downloadBlob(data, filename, mimeType = 'application/octet-stream') {
+  const blob = data instanceof Blob ? data : new Blob([data], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function buildPortableSceneLauncherHTML(activeCharName) {
+  const safeName = String(activeCharName).replace(/[<>&"]/g, '');
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VÆKTOR · ${safeName} · The House Always Wins Launcher</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#05060b;color:#f5f4f0;font-family:system-ui,sans-serif;text-align:center;padding:24px}
+  .card{max-width:520px;padding:28px;border-radius:18px;border:1px solid rgba(255,255,255,.16);background:rgba(12,15,24,.92)}
+  a{display:inline-block;margin-top:16px;padding:12px 22px;border-radius:999px;background:linear-gradient(95deg,#1d8fcc,#b82924);color:#fff;text-decoration:none;font-weight:700;letter-spacing:.08em}
+  code{display:block;margin-top:14px;padding:10px;border-radius:8px;background:#0b0d14;color:#8ee3ff;font-size:12px}
+</style>
+</head>
+<body>
+  <div class="card">
+    <h2>THE HOUSE ALWAYS WINS</h2>
+    <p>Portable launcher featuring <strong>${safeName}</strong> on the VÆKTOR Raw WebGL2 HDR engine.</p>
+    <a href="./house-always-wins.html">Launch Cantina Duel</a>
+    <code>node scripts/export-house-always-wins-bundle.mjs --out /tmp/haw-web-bundle</code>
+  </div>
+</body>
+</html>`;
+}
+
+function populateExportFormats() {
+  const container = el('exportFormatButtons');
+  if (!container) return;
+  container.innerHTML = '';
+  const exporters = listExporters();
+  const preferredOrder = ['glb', 'html', 'unity', 'godot', 'obj', 'esm', 'three-js'];
+  const sorted = exporters.slice().sort((a, b) => {
+    const ia = preferredOrder.indexOf(a.id);
+    const ib = preferredOrder.indexOf(b.id);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  for (const exp of sorted) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'modal-btn' + (exp.id === 'glb' ? '' : ' ghost');
+    const label = exp.label || `${exp.id.toUpperCase()} (${exp.extension})`;
+    btn.textContent = label;
+    btn.addEventListener('click', () => {
+      const ch = chars[exportSlot];
+      if (!ch?.asset) return;
+      try {
+        const out = exportAsset(ch.asset, exp.id, { name: ch.def.name, includeAnimations: true });
+        const ext = exp.extension || `.${exp.id}`;
+        const fname = `haw-${exportSlot}${ext}`;
+        downloadBlob(out, fname, exp.mimeType || 'application/octet-stream');
+        if (el('exportStatus')) el('exportStatus').textContent = `Downloaded ${fname}`;
+      } catch (err) {
+        if (el('exportStatus')) el('exportStatus').textContent = `Export failed: ${err.message}`;
+      }
+    });
+    container.appendChild(btn);
+  }
+}
+
+if (el('btnCast')) {
+  el('btnCast').addEventListener('click', () => {
+    el('castModal')?.classList.add('open');
+  });
+}
+if (el('btnCastClose')) el('btnCastClose').addEventListener('click', () => el('castModal')?.classList.remove('open'));
+document.querySelectorAll('[data-cast-slot]').forEach((b) => {
+  b.addEventListener('click', () => {
+    castSlot = b.dataset.castSlot;
+    document.querySelectorAll('[data-cast-slot]').forEach((x) => x.classList.toggle('active', x === b));
+  });
+});
+if (el('btnCastReset')) {
+  el('btnCastReset').addEventListener('click', () => {
+    const def = defaultCast[castSlot];
+    if (!def) return;
+    const prev = chars[castSlot];
+    if (prev && prev !== def) disposeCharGpu(prev);
+    chars[castSlot] = def;
+    if (el('castStatus')) el('castStatus').textContent = `Restored default ${def.def.name}.`;
+    if (state.ready) renderFrame(state.time, 0.016);
+  });
+}
+if (el('btnCastApply')) {
+  el('btnCastApply').addEventListener('click', async () => {
+    const fInput = el('castFileFront');
+    const bInput = el('castFileBack');
+    const status = el('castStatus');
+    const file = fInput?.files?.[0];
+    if (!file) {
+      if (status) status.textContent = 'Select a PNG/JPG portrait or .glb file first.';
+      return;
+    }
+    const def = CHAR_DEFS.find((d) => d.id === castSlot);
+    if (!def) return;
+    if (status) status.textContent = `Rigging ${file.name}…`;
+    try {
+      let asset, texSet;
+      if (file.name.toLowerCase().endsWith('.glb')) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        asset = adaptModelToVaektorRig(bytes, { name: file.name.replace(/\.glb$/i, '') });
+        texSet = await buildGlbTextureSet(asset.rawImages);
+      } else {
+        const fRgba = await decodeBlobToRGBA(file, 512);
+        const bFile = bInput?.files?.[0];
+        const bRgba = bFile ? await decodeBlobToRGBA(bFile, 512) : null;
+        asset = imgToVaektor(fRgba, {
+          name: file.name.replace(/\.(png|jpg|jpeg|webp)$/i, ''),
+          mode: 'articulated',
+          skeletonType: 'humanoid',
+          resolution: def.res,
+          backImage: bRgba,
+          splitOrmChannels: false,
+          roughness: def.roughness,
+          metallic: def.metallic,
+          depthScale: def.depthScale,
+          thickness: def.thickness,
+          normalStrength: def.normalStrength,
+          bgThreshold: 22,
+          segmentBackground: true,
+          xlAccelerator: xlInstance,
+        });
+        texSet = asset.textures;
+      }
+      const nextEntry = finalizeActorEntry(def, asset, texSet);
+      const prev = chars[castSlot];
+      chars[castSlot] = nextEntry;
+      if (prev && prev !== defaultCast[castSlot]) disposeCharGpu(prev);
+      if (status) status.textContent = `Swapped ${def.name}: ${nextEntry.rig.boneCount} bones, ${nextEntry.tris} tris.`;
+      if (state.ready) renderFrame(state.time, 0.016);
+    } catch (err) {
+      if (status) status.textContent = `Swap failed: ${err.message}`;
+    }
+  });
+}
+
+if (el('btnExport')) {
+  el('btnExport').addEventListener('click', () => {
+    populateExportFormats();
+    el('exportModal')?.classList.add('open');
+  });
+}
+if (el('btnExportClose')) el('btnExportClose').addEventListener('click', () => el('exportModal')?.classList.remove('open'));
+document.querySelectorAll('[data-export-slot]').forEach((b) => {
+  b.addEventListener('click', () => {
+    exportSlot = b.dataset.exportSlot;
+    document.querySelectorAll('[data-export-slot]').forEach((x) => x.classList.toggle('active', x === b));
+  });
+});
+if (el('btnExportSceneHtml')) {
+  el('btnExportSceneHtml').addEventListener('click', () => {
+    const ch = chars[exportSlot];
+    const html = buildPortableSceneLauncherHTML(ch?.def?.name || 'Kaelen Vance');
+    downloadBlob(html, 'house-always-wins-launcher.html', 'text/html');
+    if (el('exportStatus')) el('exportStatus').textContent = 'Downloaded house-always-wins-launcher.html';
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Boot (XL WASM32 SIMD128 + 3 Dual-View RigMesh-3D Characters)
@@ -1172,6 +1712,7 @@ async function boot() {
   let xl = null;
   try {
     xl = await loadHoloStackXl('./vaektor-xl-holostack.wasm');
+    xlInstance = xl;
     state.xlActive = Boolean(xl);
   } catch (err) {
     console.warn('XL SIMD fallback to JS:', err);
@@ -1208,8 +1749,6 @@ async function boot() {
     });
     const m = asset.mesh;
     const hRaw = Math.max(0.1, asset.bounds.max[1] - asset.bounds.min[1]);
-    const scale = def.targetH / hRaw;
-    const groundY = -asset.bounds.min[1] * scale;
     if (def.id === 'kaelen' && m.submeshes) {
       const jc = m.submeshes.find((s) => s.id === 'jointCaps');
       if (jc && jc.caps && jc.caps[0] === 'neck' && jc.vertexCount % jc.caps.length === 0) {
@@ -1230,21 +1769,9 @@ async function boot() {
         }
       }
     }
-    const nBones = m.rig.boneCount;
-    chars[def.id] = {
-      def,
-      asset,
-      rig: m.rig,
-      scale,
-      groundY,
-      tris: asset.stats.triangles,
-      texBundle: createPBRTextureBundle(gl, asset.textures, { clamp: true }),
-      skinned: createSkinnedRenderer(gl, m, Math.max(32, nBones)),
-      scratch: {
-        twists: new Float64Array(nBones * 6),
-        bonePositions: new Float32Array(nBones * 3),
-      },
-    };
+    const entry = finalizeActorEntry(def, asset, asset.textures);
+    chars[def.id] = entry;
+    defaultCast[def.id] = entry;
   }
 
   state.ready = true;
@@ -1261,6 +1788,48 @@ window.__houseDuel = {
   setPreset,
   setCameraMode,
   setScope,
+  setMode,
+  getMode: () => state.mode,
+  getDuelState: () => {
+    const ev = evalDuelFrame(duelSession, (canvas.width || 1280) / Math.max(1, canvas.height || 720));
+    return {
+      hud: ev.hud,
+      kaelenPos: ev.kaelen.pos,
+      vexisPos: ev.vexis.pos,
+      clashPos: ev.clash.pos,
+      strobe: ev.strobe,
+      barStoolFire: ev.barStoolFire,
+      bottlesBlasted: ev.duelBottles.filter((b) => b.blasted).length,
+      tumblersBlasted: ev.duelTumblers.filter((g) => g.blasted).length,
+      cardsActive: ev.duelCards.length,
+      scorchCount: ev.duelScorches.length,
+    };
+  },
+  triggerDuelAction: (name) => {
+    if (name === 'reset') {
+      resetDuelSession(duelSession);
+      lastVoiceSeq = duelSession.voiceSeq;
+      resultShownForStatus = 'fighting';
+      el('duelResultModal')?.classList.remove('open');
+      return;
+    }
+    if (name === 'hit_vexis') {
+      duelSession.vexis.hp = Math.max(0, duelSession.vexis.hp - 95);
+      const ratio = duelSession.vexis.hp / duelSession.vexis.maxHp;
+      if (ratio < 0.65 && duelSession.vexis.phase < 2) { duelSession.vexis.phase = 2; duelSession.vexis.bladeBIgnited = 1; }
+      if (ratio < 0.30 && duelSession.vexis.phase < 3) { duelSession.vexis.phase = 3; duelSession.barStoolFire = 1; }
+      if (duelSession.vexis.hp <= 0) duelSession.status = 'victory';
+      return;
+    }
+    if (name in qaActionPulse) qaActionPulse[name] = 3;
+    stepDuel(duelSession, {
+      light: name === 'light',
+      heavy: name === 'heavy',
+      parry: name === 'parry',
+      dash: name === 'dash',
+      push: name === 'push',
+    }, 0.016);
+  },
   setFx: (k, v) => {
     if (k === 'scope') setScope(v);
     else if (k in state.fx) { state.fx[k] = Boolean(v); syncFxButtons(); }
@@ -1268,6 +1837,7 @@ window.__houseDuel = {
   dismissOverlay,
   renderOnce: () => renderFrame(state.time, 0.016),
   getStats: () => ({
+    mode: state.mode,
     time: Number(state.time.toFixed(2)),
     draws: drawCount,
     tris: triCount,
@@ -1287,24 +1857,41 @@ function loop(now) {
   const dt = Math.min(0.05, (now - lastNow) * 0.001);
   lastNow = now;
   if (state.ready) {
+    const isPlay = state.mode === 'play';
     const advancing = !state.paused && state.overlayDismissed;
-    if (advancing) {
-      state.time += dt;
-      if (state.time >= DURATION) state.time = 0.0;
-    }
-    const needDraw = advancing || state.cameraMode === 'orbit' || state.time !== lastDrawnTime ||
-      (canvas.clientWidth || window.innerWidth) !== lastDrawnW ||
-      (canvas.clientHeight || window.innerHeight) !== lastDrawnH;
-    if (needDraw) {
+    if (isPlay) {
+      if (advancing && !isAnyModalOpen()) {
+        syncDuelInputFromDevices();
+        stepDuel(duelSession, duelInput, dt);
+        consumeQaPulses();
+      }
       renderFrame(state.time, dt);
-      lastDrawnTime = state.time;
-      lastDrawnW = canvas.clientWidth || window.innerWidth;
-      lastDrawnH = canvas.clientHeight || window.innerHeight;
       if (advancing) {
         fpsAcc += dt; fpsCnt++;
         if (fpsAcc >= 0.45) {
           el('stFps').textContent = `${Math.round(fpsCnt / fpsAcc)} FPS`;
           fpsAcc = 0; fpsCnt = 0;
+        }
+      }
+    } else {
+      if (advancing) {
+        state.time += dt;
+        if (state.time >= DURATION) state.time = 0.0;
+      }
+      const needDraw = advancing || state.cameraMode === 'orbit' || state.time !== lastDrawnTime ||
+        (canvas.clientWidth || window.innerWidth) !== lastDrawnW ||
+        (canvas.clientHeight || window.innerHeight) !== lastDrawnH;
+      if (needDraw) {
+        renderFrame(state.time, dt);
+        lastDrawnTime = state.time;
+        lastDrawnW = canvas.clientWidth || window.innerWidth;
+        lastDrawnH = canvas.clientHeight || window.innerHeight;
+        if (advancing) {
+          fpsAcc += dt; fpsCnt++;
+          if (fpsAcc >= 0.45) {
+            el('stFps').textContent = `${Math.round(fpsCnt / fpsAcc)} FPS`;
+            fpsAcc = 0; fpsCnt = 0;
+          }
         }
       }
     }

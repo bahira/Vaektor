@@ -254,6 +254,8 @@ export {
   imgToVaektor,
   exportGLB,
   exportOBJFromAsset,
+  exportUnityCSharp,
+  exportGodotGDScript,
   generateVaektorCode,
   generateVaektorHTML,
   encodePNGIsomorphic,
@@ -300,3 +302,29 @@ export {
   autoRigMesh3D,
   adaptModelToVaektorRig,
 } from './img-to-vaektor.mjs';
+
+export {
+  utf8Encode,
+  sha256Bytes,
+  sha512Bytes,
+  ed25519PublicKeyFromSeed,
+  ed25519Sign,
+  ed25519Verify,
+  canonicalJson,
+  VAEKTOR_SE3_SCHEMA,
+  XL_MIND_SE3_SCHEMA,
+  signSe3Receipt,
+  verifySe3Receipt,
+} from './ed25519-receipt.mjs';
+
+export {
+  FRUSTUM_OUTSIDE,
+  FRUSTUM_INTERSECT,
+  FRUSTUM_INSIDE,
+  extractFrustumPlanes,
+  testAABBFrustum,
+  testSphereFrustum,
+  buildQuantizedBVH,
+  cullBVHFrustum,
+} from './frustum-cull.mjs';
+

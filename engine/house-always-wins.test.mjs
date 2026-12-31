@@ -18,6 +18,15 @@ import {
   evalScorches,
   evaluateTimeline,
 } from '../docs/house-always-wins/choreography.mjs';
+import {
+  ARENA_BOUNDS,
+  STYLE_RANKS,
+  clampArenaPos,
+  createDuelSession,
+  resetDuelSession,
+  stepDuel,
+  evalDuelFrame,
+} from '../docs/house-always-wins/combat-sim.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HAW_DIR = path.resolve(HERE, '../docs/house-always-wins');
@@ -201,5 +210,215 @@ test('house-always-wins: all 12 stylized character voice MP3s exist and are non-
     assert.ok(fs.existsSync(full), `missing voice asset: ${name}`);
     const stat = fs.statSync(full);
     assert.ok(stat.size > 1000, `voice asset too small (${stat.size}B): ${name}`);
+  }
+});
+
+test('combat-sim: arena bounds clamp bar counter and throne dais exclusions', () => {
+  const [bx, bz] = clampArenaPos(-5.0, 0.0);
+  assert.ok(bx >= ARENA_BOUNDS.minX && bx >= -2.35, `bar counter clamp failed: ${bx}`);
+  assert.equal(bz, 0.0);
+
+  const [mx, mz] = clampArenaPos(8.0, 9.0);
+  assert.equal(mx, ARENA_BOUNDS.maxX);
+  assert.equal(mz, ARENA_BOUNDS.maxZ);
+
+  const [tx, tz] = clampArenaPos(0.2, -4.0);
+  assert.ok(!(tz < -3.45 && Math.abs(tx) < 1.6), `throne dais exclusion failed: (${tx}, ${tz})`);
+
+  const s = createDuelSession();
+  for (let i = 0; i < 60; i++) {
+    stepDuel(s, { moveX: -1, moveZ: -1 }, 0.03);
+    assert.ok(s.kaelen.x >= -2.35 && s.kaelen.x <= 3.6);
+    assert.ok(s.kaelen.z >= -4.2 && s.kaelen.z <= 2.2);
+    assert.ok(!(s.kaelen.z < -3.45 && Math.abs(s.kaelen.x) < 1.6));
+    assert.ok(s.vexis.x >= -2.35 && s.vexis.x <= 3.6);
+    assert.ok(s.vexis.z >= -4.2 && s.vexis.z <= 2.2);
+    assert.ok(!(s.vexis.z < -3.45 && Math.abs(s.vexis.x) < 1.6));
+  }
+});
+
+test('combat-sim: 3-hit light combo damages Vexis and heavy cleave adds molten scorch', () => {
+  const s = createDuelSession();
+  s.kaelen.x = 0.0; s.kaelen.z = 0.0;
+  s.vexis.x = 1.4; s.vexis.z = 0.0;
+  s.vexis.attackCooldown = 99;
+  const startHp = s.vexis.hp;
+
+  // 3-hit combo chain
+  for (let hit = 1; hit <= 3; hit++) {
+    stepDuel(s, { light: true }, 0.016);
+    assert.equal(s.kaelen.comboStep, hit, `expected comboStep ${hit}`);
+    for (let f = 0; f < 22; f++) stepDuel(s, { light: false }, 0.02);
+  }
+  assert.ok(s.vexis.hp < startHp, '3-hit combo must reduce Vexis HP');
+  assert.ok(s.combo >= 3, `expected combo >= 3, got ${s.combo}`);
+  assert.ok(STYLE_RANKS.includes(s.styleRank), `invalid style rank ${s.styleRank}`);
+
+  // Heavy cleave adds molten floor scorch and posture damage
+  const scorchBefore = s.scorches.length;
+  s.kaelen.stamina = 100;
+  s.kaelen.action = 'idle';
+  stepDuel(s, { heavy: true }, 0.016);
+  for (let f = 0; f < 30; f++) stepDuel(s, {}, 0.02);
+  assert.ok(s.scorches.length > scorchBefore, 'heavy cleave must add a molten floor scorch');
+  assert.ok(s.vexis.posture > 0 || s.vexis.stunTimer > 0, 'heavy cleave must inflict posture damage');
+});
+
+test('combat-sim: Perfect Parry triggers Saber Lock clash, parries++, and posture break', () => {
+  const s = createDuelSession();
+  s.kaelen.x = 0.0; s.kaelen.z = 0.0;
+  s.vexis.x = 1.3; s.vexis.z = 0.0;
+  s.vexis.posture = 70; // 70 + 40 perfect parry >= 100 => posture break
+
+  // Start Vexis strike right before hit window
+  s.vexis.action = 'strike';
+  s.vexis.attackType = 'slash';
+  s.vexis.actionTimer = 0.08;
+  s.vexis.actionDur = 0.36;
+  s.vexis.attackHitDone = false;
+
+  // Player taps Parry within 220ms Perfect Parry window
+  stepDuel(s, { parry: true }, 0.016);
+  assert.ok(s.kaelen.parryWindow > 0.18, 'parry window must start at ~220ms');
+  stepDuel(s, { parry: true }, 0.02);
+
+  assert.equal(s.parries, 1, 'perfect parry must increment parries');
+  assert.ok(s.clashTimer > 0.5, 'perfect parry must trigger Saber Lock clash');
+  assert.ok(s.vexis.stunTimer > 1.0, 'posture overflow on parry must stagger Vexis');
+  assert.equal(s.kaelen.hp, s.kaelen.maxHp, 'perfect parry must negate HP damage');
+});
+
+test('combat-sim: Kinetic Push blasts 36 bottles, 6 tumblers, 32 cards and adds scorch', () => {
+  const s = createDuelSession();
+  s.kaelen.x = -0.2; s.kaelen.z = 0.2;
+  s.vexis.x = 1.2; s.vexis.z = 0.0;
+  s.kaelen.force = 100;
+
+  const before = evalDuelFrame(s, 16 / 9);
+  assert.equal(before.duelBottles.length, 36);
+  assert.equal(before.duelBottles.filter((b) => b.blasted).length, 0);
+  assert.equal(before.duelTumblers.length, 6);
+  assert.equal(before.duelTumblers.filter((g) => g.blasted).length, 0);
+  assert.equal(before.duelCards.length, 0);
+
+  const vStartX = s.vexis.x;
+  stepDuel(s, { push: true }, 0.016);
+  assert.ok(s.vexis.x > vStartX + 1.0, 'kinetic push must knock Vexis back');
+  assert.ok(s.scorches.length >= 1, 'kinetic push must add scorch mark');
+  assert.equal(before.hud.voiceCue, '02-vexis-entry.mp3');
+  assert.equal(s.voiceCue, '05-kaelen-enough.mp3');
+
+  // Advance 2.5s so all staggered blast timers have triggered
+  for (let i = 0; i < 125; i++) stepDuel(s, {}, 0.02);
+  const after = evalDuelFrame(s, 16 / 9);
+  assert.equal(after.duelBottles.filter((b) => b.blasted).length, 36);
+  assert.equal(after.duelTumblers.filter((g) => g.blasted).length, 6);
+  assert.equal(after.duelCards.length, 32);
+  assert.ok(after.duelScorches.length >= 1);
+});
+
+test('combat-sim: 3-phase Vexis transitions, victory, defeat, and reset invariants', () => {
+  const s = createDuelSession();
+  s.kaelen.x = 0.0; s.kaelen.z = 0.0;
+  s.vexis.x = 1.3; s.vexis.z = 0.0;
+  s.vexis.attackCooldown = 99;
+
+  // Phase 1 check
+  const f1 = evalDuelFrame(s, 16 / 9);
+  assert.equal(f1.hud.vexisPhase, 1);
+  assert.equal(f1.vexis.bladeBIgnited, 0);
+  assert.equal(f1.strobe, 0);
+  assert.equal(f1.kaelen.overrides.headYaw, 0.0);
+  assert.ok(f1.clash.pos[1] <= 1.36);
+
+  // Drop into Phase 2 (< 65% HP) via heavy hit
+  s.vexis.hp = s.vexis.maxHp * 0.66;
+  s.kaelen.stamina = 100;
+  stepDuel(s, { heavy: true }, 0.016);
+  for (let i = 0; i < 35; i++) stepDuel(s, {}, 0.02);
+  const f2 = evalDuelFrame(s, 16 / 9);
+  assert.equal(f2.hud.vexisPhase, 2);
+  assert.ok(f2.vexis.bladeBIgnited > 0.7, 'phase 2 must ignite dual-ended crimson staff');
+  assert.equal(f2.strobe, 0);
+
+  // Drop into Phase 3 (< 30% HP)
+  s.vexis.hp = s.vexis.maxHp * 0.31;
+  s.kaelen.stamina = 100;
+  s.kaelen.action = 'idle';
+  stepDuel(s, { heavy: true }, 0.016);
+  for (let i = 0; i < 45; i++) stepDuel(s, {}, 0.02);
+  const f3 = evalDuelFrame(s, 16 / 9);
+  assert.equal(f3.hud.vexisPhase, 3);
+  assert.ok(f3.barStoolFire > 0.4, 'phase 3 must ignite barStoolFire');
+  assert.ok(f3.kaelen.overrides.headYaw === 0.0);
+  assert.ok(f3.clash.pos[1] <= 1.36);
+  let sawStrobe = f3.strobe > 0;
+  for (let i = 0; i < 20 && !sawStrobe; i++) {
+    stepDuel(s, {}, 0.03);
+    sawStrobe = evalDuelFrame(s, 16 / 9).strobe > 0;
+  }
+  assert.ok(sawStrobe, 'phase 3 must pulse emergency strobe');
+
+  // Victory
+  s.vexis.hp = 10;
+  s.kaelen.stamina = 100;
+  s.kaelen.action = 'idle';
+  stepDuel(s, { heavy: true }, 0.016);
+  for (let i = 0; i < 20; i++) stepDuel(s, {}, 0.02);
+  assert.equal(s.status, 'victory');
+
+  // Reset restores fresh state
+  resetDuelSession(s);
+  assert.equal(s.status, 'fighting');
+  assert.equal(s.vexis.phase, 1);
+  assert.equal(s.vexis.hp, s.vexis.maxHp);
+  assert.equal(s.kaelen.hp, s.kaelen.maxHp);
+  assert.equal(s.pushTriggerTime, null);
+  assert.equal(evalDuelFrame(s, 16 / 9).duelBottles.filter((b) => b.blasted).length, 0);
+
+  // Defeat path
+  s.kaelen.hp = 5;
+  s.vexis.action = 'strike';
+  s.vexis.actionTimer = 0.09;
+  s.vexis.actionDur = 0.36;
+  s.vexis.attackHitDone = false;
+  s.kaelen.x = 0.0; s.kaelen.z = 0.0;
+  s.vexis.x = 1.2; s.vexis.z = 0.0;
+  stepDuel(s, {}, 0.02);
+  assert.equal(s.status, 'defeat');
+});
+
+test('combat-sim: portrait viewport widens camera distance & FOV and respects framing invariants', () => {
+  const s = createDuelSession();
+  const land = evalDuelFrame(s, 16 / 9);
+  const port = evalDuelFrame(s, 390 / 844);
+  const dLand = Math.hypot(
+    land.cam.eye[0] - land.cam.target[0],
+    land.cam.eye[1] - land.cam.target[1],
+    land.cam.eye[2] - land.cam.target[2],
+  );
+  const dPort = Math.hypot(
+    port.cam.eye[0] - port.cam.target[0],
+    port.cam.eye[1] - port.cam.target[1],
+    port.cam.eye[2] - port.cam.target[2],
+  );
+  assert.ok(dPort > dLand * 1.35, `portrait dist ${dPort.toFixed(2)} must exceed landscape ${dLand.toFixed(2)}`);
+  assert.ok(port.cam.fovRad > land.cam.fovRad, 'portrait FOV must widen vs landscape');
+  assert.equal(port.kaelen.overrides.headYaw, 0.0);
+  assert.ok(port.clash.pos[1] <= 1.36);
+});
+
+test('house-always-wins: bundle exporter script and HTML contain zero forbidden IP', () => {
+  const targets = [
+    path.resolve(HERE, '../docs/house-always-wins.html'),
+    path.resolve(HERE, '../docs/house-always-wins/combat-sim.mjs'),
+    path.resolve(HERE, '../scripts/export-house-always-wins-bundle.mjs'),
+  ];
+  const forbidden = /\b(jedi|sith|lightsaber|sabacc|skywalker|vader|palpatine|yoda|jabba|tatooine|mustafar|coruscant|darth|obi-wan|maul)\b/i;
+  for (const tPath of targets) {
+    assert.ok(fs.existsSync(tPath), `missing file: ${tPath}`);
+    const src = fs.readFileSync(tPath, 'utf8');
+    const m = src.match(forbidden);
+    assert.equal(m, null, `${path.basename(tPath)} matched forbidden token: ${m?.[0]}`);
   }
 });

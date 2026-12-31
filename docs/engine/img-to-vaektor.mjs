@@ -38,6 +38,8 @@ import {
   generateVaektorCode,
   generateVaektorHTML,
   encodePNGIsomorphic,
+  exportUnityCSharp,
+  exportGodotGDScript,
 } from './img-to-vaektor/exporters.mjs';
 import {
   isParetoDominated,
@@ -286,6 +288,8 @@ export {
   generateVaektorCode,
   generateVaektorHTML,
   encodePNGIsomorphic,
+  exportUnityCSharp,
+  exportGodotGDScript,
   isParetoDominated,
   filterParetoFrontier,
   scoreReconstructionFidelity,

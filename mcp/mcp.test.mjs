@@ -105,7 +105,7 @@ function createMcpClient({ framed = false, extraHeaders = [] } = {}) {
   return { request, batchRequest, notify, close };
 }
 
-test('vaektor-mcp 2025-06-18 NDJSON: 40 tools, 13 resources, 7 prompts, batch, structured errors', async () => {
+test('vaektor-mcp 2025-06-18 NDJSON: 42 tools, 13 resources, 7 prompts, batch, structured errors', async () => {
   const client = createMcpClient({ framed: false });
   try {
     const init = await client.request('initialize', {
@@ -141,9 +141,9 @@ test('vaektor-mcp 2025-06-18 NDJSON: 40 tools, 13 resources, 7 prompts, batch, s
     assert.deepEqual(batchResp[0].result, {});
     assert.deepEqual(batchResp[1].result, { resourceTemplates: [] });
 
-    // 40 tools with annotations + outputSchema
+    // 42 tools with annotations + outputSchema
     const toolsList = await client.request('tools/list');
-    assert.equal(toolsList.result.tools.length, 40);
+    assert.equal(toolsList.result.tools.length, 42);
     for (const t of toolsList.result.tools) {
       assert.equal(typeof t.title, 'string');
       assert.equal(t.annotations?.readOnlyHint, true);
@@ -759,7 +759,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   assert.ok(v.stdout.includes('3.13.0') && v.stdout.includes('2025-06-18'));
 
   const h = await execFileAsync(process.execPath, [SERVER_PATH, '--help']);
-  assert.ok(h.stdout.includes('Tools (40)'));
+  assert.ok(h.stdout.includes('Tools (42)'));
 
   const sc = await execFileAsync(process.execPath, [SERVER_PATH, '--selfcheck']);
   assert.equal(JSON.parse(sc.stdout).pass, true);
@@ -770,7 +770,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   const doc = await execFileAsync(process.execPath, [SETUP_PATH, '--doctor', '--json']);
   const report = JSON.parse(doc.stdout);
   assert.equal(report.pass, true);
-  assert.equal(report.counts.tools, 40);
+  assert.equal(report.counts.tools, 42);
   assert.equal(report.counts.resources, 13);
   assert.equal(report.counts.prompts, 7);
   assert.equal(report.framing.multiHeaderContentLength, true);
@@ -796,6 +796,78 @@ test('vaektor-mcp vaektor_img_to_scene supports RigMesh-3D asset preset titan-ix
     assert.equal(sc.rigMeta?.boneCount, 22);
     assert.ok(sc.threeJsCode?.includes("skeletonType: 'mech'") || sc.threeJsSnippet?.includes("skeletonType: 'mech'"), JSON.stringify(Object.keys(sc)));
     assert.ok(sc.code?.includes('skeletonType: "mech"') || sc.esmCode?.includes('skeletonType: "mech"'), JSON.stringify(Object.keys(sc)));
+  } finally {
+    const { stderr } = await client.close();
+    assert.equal(stderr, '');
+  }
+});
+
+test('vaektor-mcp supports vaektor_receipt_verify, vaektor_frustum_cull, and Unity/Godot exports', async () => {
+  const client = createMcpClient({ framed: false });
+  try {
+    await client.request('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'eco-v4-test', version: '1.0.0' },
+    });
+
+    const seedHex = '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60';
+    const signed = await client.request('tools/call', {
+      name: 'vaektor_receipt_verify',
+      arguments: {
+        action: 'sign',
+        seedHex,
+        payload: { task: 'se3-mcp', pose_count: 8, max_err: 1e-15 },
+      },
+    });
+    assert.equal(signed.result.isError, undefined, JSON.stringify(signed.result));
+    assert.equal(signed.result.structuredContent.valid, true);
+    assert.equal(signed.result.structuredContent.signatureValid, true);
+    const receipt = signed.result.structuredContent.receipt;
+
+    const verified = await client.request('tools/call', {
+      name: 'vaektor_receipt_verify',
+      arguments: { action: 'verify', receipt },
+    });
+    assert.equal(verified.result.structuredContent.valid, true);
+
+    const tampered = { ...receipt, pose_count: 999 };
+    const bad = await client.request('tools/call', {
+      name: 'vaektor_receipt_verify',
+      arguments: { action: 'verify', receipt: tampered },
+    });
+    assert.equal(bad.result.structuredContent.valid, false);
+
+    // Simple identity NDC ortho matrix [-1, 1]^3
+    const vp = [
+      1, 0, 0, 0,
+      0, 1, 0, 0,
+      0, 0, 1, 0,
+      0, 0, 0, 1,
+    ];
+    const cull = await client.request('tools/call', {
+      name: 'vaektor_frustum_cull',
+      arguments: {
+        viewProj: vp,
+        leafSize: 1,
+        aabbs: [
+          { min: [-0.2, -0.2, -0.2], max: [0.2, 0.2, 0.2] },
+          { min: [5.0, 5.0, 5.0], max: [6.0, 6.0, 6.0] },
+          { min: [-5.0, -5.0, -5.0], max: [-4.0, -4.0, -4.0] },
+        ],
+      },
+    });
+    assert.equal(cull.result.isError, undefined, JSON.stringify(cull.result));
+    assert.deepEqual(cull.result.structuredContent.visibleIndices, [0]);
+    assert.equal(cull.result.structuredContent.culledItems, 2);
+
+    const eng = await client.request('tools/call', {
+      name: 'vaektor_img_to_scene',
+      arguments: { preset: 'neon-crest', mode: 'extrude', resolution: 16, includeCode: false, includeUnity: true, includeGodot: true },
+    });
+    assert.equal(eng.result.isError, undefined, JSON.stringify(eng.result));
+    assert.ok(eng.result.structuredContent.unityCode?.includes('using UnityEngine;'));
+    assert.ok(eng.result.structuredContent.godotCode?.includes('extends Node3D'));
   } finally {
     const { stderr } = await client.close();
     assert.equal(stderr, '');

@@ -825,4 +825,56 @@ export function autoRigMesh3D(positions: Float32Array, normals?: Float32Array, b
 export function adaptModelToVaektorRig(input: unknown, opts?: Record<string, unknown>): Record<string, unknown>;
 export function toThreeSkinnedMesh(asset: Record<string, unknown>, THREE: Record<string, unknown>, opts?: Record<string, unknown>): { group: unknown; skinnedMesh: unknown; skeleton: unknown; bones: unknown[]; boneMap: Map<string, unknown>; playClip(clipName?: string, timeSec?: number, overrides?: Record<string, number>): unknown; setBoneEuler(boneName: string, rx?: number, ry?: number, rz?: number): boolean; resetPose(): void; dispose(): void };
 export function generateThreeJSSkinnedCode(asset: Record<string, unknown>, opts?: Record<string, unknown>): string;
+export function exportUnityCSharp(asset: Record<string, unknown>, opts?: Record<string, unknown>): string;
+export function exportGodotGDScript(asset: Record<string, unknown>, opts?: Record<string, unknown>): string;
+
+export const VAEKTOR_SE3_SCHEMA: 'vaektor.se3.receipt.v1';
+export const XL_MIND_SE3_SCHEMA: 'xl.mind.se3.receipt.v1';
+export function utf8Encode(str: string): Uint8Array;
+export function sha256Bytes(bytesInput: Uint8Array | ArrayLike<number>): Uint8Array;
+export function sha256Hex(input: string | Uint8Array | ArrayLike<number>): string;
+export function sha512Bytes(bytesInput: Uint8Array | ArrayLike<number>): Uint8Array;
+export function ed25519PublicKeyFromSeed(seed32: Uint8Array): Uint8Array;
+export function ed25519Sign(messageBytes: Uint8Array, seed32: Uint8Array): Uint8Array;
+export function ed25519Verify(messageBytes: Uint8Array, sig64: Uint8Array, pub32: Uint8Array): boolean;
+export function canonicalJson(value: unknown): string;
+export function signSe3Receipt(payload: Record<string, unknown>, seedHex: string, opts?: { schema?: string }): Record<string, unknown>;
+export function verifySe3Receipt(receiptInput: Record<string, unknown> | string): {
+  valid: boolean;
+  schema: string | null;
+  digestValid: boolean;
+  signatureValid: boolean | null;
+  reason: string | null;
+  computedSha256: string | null;
+};
+
+export const FRUSTUM_OUTSIDE: 0;
+export const FRUSTUM_INTERSECT: 1;
+export const FRUSTUM_INSIDE: 2;
+export interface QuantizedBVH {
+  nodeCount: number;
+  itemCount: number;
+  rootMin: Float64Array;
+  rootMax: Float64Array;
+  scale: Float64Array;
+  invScale: Float64Array;
+  nodeBoundsI8: Int8Array;
+  nodeLeft: Int32Array;
+  nodeRight: Int32Array;
+  nodeStart: Int32Array;
+  nodeCountLeaf: Int32Array;
+  itemIndices: Int32Array;
+}
+export function extractFrustumPlanes(viewProj: ArrayLike<number>): Float64Array;
+export function testAABBFrustum(planes: Float64Array, min: ArrayLike<number>, max: ArrayLike<number>): 0 | 1 | 2;
+export function testSphereFrustum(planes: Float64Array, center: ArrayLike<number>, radius: number): 0 | 1 | 2;
+export function buildQuantizedBVH(
+  aabbs: ArrayLike<{ min: ArrayLike<number>; max: ArrayLike<number> }> | Float32Array | Float64Array,
+  opts?: { leafSize?: number }
+): QuantizedBVH;
+export function cullBVHFrustum(
+  bvh: QuantizedBVH,
+  viewProj: ArrayLike<number>
+): { visibleIndices: Int32Array; testedNodes: number; culledNodes: number; totalItems: number };
+
 

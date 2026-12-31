@@ -109,6 +109,12 @@ import {
   computeParetoFrontier,
   selectParetoOptimal,
   loadHoloStackXl,
+  signSe3Receipt,
+  verifySe3Receipt,
+  VAEKTOR_SE3_SCHEMA,
+  XL_MIND_SE3_SCHEMA,
+  buildQuantizedBVH,
+  cullBVHFrustum,
 } from '../engine/index.mjs';
 import { decodeBase64ImageRGBA, loadImageFileRGBA, RIGMESH_ASSET_PRESETS, RIGMESH_ASSET_PRESET_IDS } from '../scripts/image-io.mjs';
 import { parseGLB, computeAutoSkin } from '../docs/vaektor-glb.mjs';
@@ -139,10 +145,10 @@ const SERVER_INSTRUCTIONS = [
   'VÆKTOR v3.13.0 — Certified Float64 SE(3) Lie algebra & game-engine MCP server backed by freestanding 0-import vaektor.wasm (11,054 B).',
   'Conventions: twist=[rho_x,rho_y,rho_z,phi_x,phi_y,phi_z] (translation rho first, rotation rad phi second); pose=[qw,qx,qy,qz,tx,ty,tz] (scalar-first unit quat); 6x6 left Jacobian is row-major.',
   'Use vaektor_convert_pose to convert losslessly between vaektor [wxyz,t], xyzw (Three.js/glTF/ROS), Matrix4 (col/row-major), Euler (XYZ/ZYX), and axis-angle.',
-  'Use vaektor_img_to_scene (ImgToVÆKTOR) to turn any image path, base64/data-URL, built-in preset, or external .glb into a 3D PBR mesh (relief/extrude/depth-layers/voxel/pbr-card/holostack/voxel-tomo/articulated RigMesh-3D with optional back-view dual atlas & 20-bone DQS), GLB/OBJ export, SE(3) turntable poses, standalone Raw WebGL2 HTML/ESM, Three.js SkinnedMesh/HoloStack-3D snippet, and optional 0-import XL WASM32 SIMD128 acceleration.',
+  'Use vaektor_img_to_scene (ImgToVÆKTOR) to turn any image path, base64/data-URL, built-in preset, or external .glb into a 3D PBR mesh (relief/extrude/depth-layers/voxel/pbr-card/holostack/voxel-tomo/articulated RigMesh-3D with optional back-view dual atlas & 20-bone DQS), GLB/OBJ/Unity C#/Godot 4 GDScript export, SE(3) turntable poses, standalone Raw WebGL2 HTML/ESM, Three.js SkinnedMesh/HoloStack-3D snippet, and optional 0-import XL WASM32 SIMD128 acceleration.',
   'Use vaektor_pipeline to chain up to 32 tool calls in one round-trip with $prev / $step[i].field references.',
-  'Game/scene builders: vaektor_camera_director, vaektor_world_layout, vaektor_rpg_simulate, vaektor_glb_inspect, vaektor_mesh_generate, vaektor_particle_sim, vaektor_scene_scaffold, and vaektor_img_to_scene mirror the 18 browser-verbatim docs/engine/*.mjs modules.',
-  'Algebraic Jewels (from bahira/xeno-algebraic-jewels): vaektor_exact_numerics (Kulisch92/Welford/Mahler 2-U), vaektor_freivalds_verify (F_{2^61-1}), vaektor_valuation_rbf_filter (0-mul IEEE-754 0 FN), vaektor_se3_mitm_search & vaektor_se3_mitm_benchmark (greedy clustering, Rop bound, entropy auto-tuner).',
+  'Game/scene builders: vaektor_camera_director, vaektor_world_layout, vaektor_rpg_simulate, vaektor_glb_inspect, vaektor_mesh_generate, vaektor_particle_sim, vaektor_scene_scaffold, vaektor_frustum_cull, vaektor_receipt_verify, and vaektor_img_to_scene mirror the 20 browser-verbatim docs/engine/*.mjs modules.',
+  'Algebraic Jewels & Ecosystem v2.6.1: vaektor_exact_numerics (Kulisch92/Welford/Mahler 2-U), vaektor_freivalds_verify (F_{2^61-1}), vaektor_valuation_rbf_filter (0-mul IEEE-754 0 FN), vaektor_se3_mitm_search & vaektor_se3_mitm_benchmark, vaektor_receipt_verify (pure-JS RFC 8032 Ed25519 vaektor.se3.receipt.v1 / xl.mind.se3.receipt.v1), and vaektor_frustum_cull (INT8 signed-interval BVH, 0 FN).',
   'Canonical half-turn sign is enforced at theta=pi (q == -q). Left Jacobian inverse guards theta=2*pi*k singularities (code: SINGULARITY_2PI).',
 ].join(' ');
 
@@ -234,10 +240,12 @@ const GAME_SYSTEMS_JSON = JSON.stringify({
     { file: 'docs/engine/valuation-filter.mjs', mcpTools: ['vaektor_valuation_rbf_filter'], summary: '0-mul IEEE-754 bit-order & dyadic valuation RBF/Gaussian pre-filter (0 FN) + 64-bit BITBUCKET Dual-Bound & MSD entropy auto-tuner' },
     { file: 'docs/engine/se3-mitm.mjs', mcpTools: ['vaektor_se3_mitm_search', 'vaektor_se3_mitm_benchmark'], summary: 'Greedy-clustered zero-alloc SE(3) Z₂ MITM with exact SO(3) operator-norm bound, entropy auto-tuner & optional 0-import WASM loader' },
     { file: 'docs/engine/audio-mixer.mjs', mcpTools: [], summary: 'Procedural Web Audio synthesizer, combat foley, music beds & dynamic SFX mixer' },
-    { file: 'docs/engine/img-to-vaektor.mjs', mcpTools: ['vaektor_img_to_scene'], summary: 'SOLID Image-to-3D PBR & RigMesh-3D pipeline (8 modes incl. articulated 20-bone DQS & .glb adaptation, greedy quad merge, Pareto frontier, GLB/OBJ/HTML/ESM/Three.js exporters)' },
+    { file: 'docs/engine/img-to-vaektor.mjs', mcpTools: ['vaektor_img_to_scene'], summary: 'SOLID Image-to-3D PBR & RigMesh-3D pipeline (8 modes incl. articulated 20-bone DQS & .glb adaptation, greedy quad merge, Pareto frontier, GLB/OBJ/HTML/ESM/Three.js/Unity C#/Godot 4 GDScript exporters)' },
     { file: 'docs/engine/portal-bridge.mjs', mcpTools: [], summary: 'Cross-demo portal state bridge & deep-link serialization' },
     { file: 'docs/engine/vkp1-codec.mjs', mcpTools: ['vaektor_vkp1_codec'], summary: 'Browser-verbatim VKP1 SE(3) twist-delta zigzag varint replay codec' },
     { file: 'docs/engine/xl-simd.mjs', mcpTools: [], summary: 'Xeno-lang SIMD128 WebAssembly kernel loader & JS fallback dispatch' },
+    { file: 'docs/engine/ed25519-receipt.mjs', mcpTools: ['vaektor_receipt_verify'], summary: 'Zero-dep pure-JS FIPS 180-4 SHA-256/SHA-512 & RFC 8032 Ed25519 receipt signer/verifier (vaektor.se3.receipt.v1 + xeno-lang v2.6.1 xl.mind.se3.receipt.v1)' },
+    { file: 'docs/engine/frustum-cull.mjs', mcpTools: ['vaektor_frustum_cull'], summary: 'Zero-dep Gribb-Hartmann 6-plane frustum culling & conservative INT8 signed-interval BVH broadphase (0 false negatives)' },
   ],
   standaloneWebGL2Modules: [
     { file: 'docs/vaektor-gl2.mjs', resource: 'vaektor://gl2-engine', summary: 'Raw WebGL2 Cook-Torrance PBR, HDR Bloom, Volumetric Fog, SSAO, Bokeh DoF, SSS & ACES Color Grading' },
@@ -1792,6 +1800,8 @@ const TOOLS = [
         includeThreeJs: { type: 'boolean', description: 'Include copy-pasteable Three.js SkinnedMesh/HoloStack-3D snippet (default: false)' },
         includeHtml: { type: 'boolean', description: 'Include standalone zero-CDN Raw WebGL2 HTML (default: false)' },
         includeObj: { type: 'boolean', description: 'Include Wavefront OBJ text (default: false)' },
+        includeUnity: { type: 'boolean', description: 'Include Unity C# MonoBehaviour script (default: false)' },
+        includeGodot: { type: 'boolean', description: 'Include Godot 4 @tool GDScript (default: false)' },
         includeGlbBase64: { type: 'boolean', description: 'Include base64 binary glTF 2.0 .glb (default: false)' },
         useXl: { type: 'boolean', description: 'Accelerate PBR/tomography/voxel culling via 0-import XL WASM32 SIMD128 (default: false)' },
         pareto: { type: 'string', enum: ['lightweight', 'knee', 'high-fidelity'], description: 'Auto-select optimal (mode, resolution) on the multi-objective Pareto frontier (always includes pareto summary)' },
@@ -1886,10 +1896,94 @@ const TOOLS = [
         xlSimd: { type: 'boolean' },
         html: { type: 'string' },
         obj: { type: 'string' },
+        unityCode: { type: 'string' },
+        godotCode: { type: 'string' },
         glbBase64: { type: 'string' },
         glbBytes: { type: 'integer' },
       },
       required: ['name', 'mode', 'source', 'width', 'height', 'vertices', 'triangles', 'bytes', 'foregroundRatio', 'palette', 'bounds', 'turntablePoses'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_receipt_verify',
+    title: 'Ed25519 SE(3) Receipt Signer & Verifier',
+    description: 'Signs or verifies deterministic canonical-JSON SE(3) receipts offline using pure-JS FIPS 180-4 SHA-256/SHA-512 and RFC 8032 Ed25519. Supports both vaektor.se3.receipt.v1 and xeno-lang v2.6.1 xl.mind.se3.receipt.v1 schemas.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['verify', 'sign'], description: 'Operation to perform (default: verify).' },
+        receipt: { description: 'Receipt object or raw JSON string to verify (required when action=verify).' },
+        payload: { type: 'object', description: 'Payload object to sign (required when action=sign).' },
+        seedHex: { type: 'string', description: '64-hex-char 32-byte Ed25519 seed (required when action=sign).' },
+        schema: { type: 'string', enum: [VAEKTOR_SE3_SCHEMA, XL_MIND_SE3_SCHEMA], description: 'Receipt schema (default: vaektor.se3.receipt.v1).' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['verify', 'sign'] },
+        valid: { type: 'boolean' },
+        schema: { type: ['string', 'null'] },
+        digestValid: { type: 'boolean' },
+        signatureValid: { type: ['boolean', 'null'] },
+        reason: { type: ['string', 'null'] },
+        computedSha256: { type: ['string', 'null'] },
+        receipt: { type: 'object' },
+      },
+      required: ['action', 'valid'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_frustum_cull',
+    title: 'INT8 Signed-Interval BVH Frustum Culler',
+    description: 'Builds a conservative INT8 signed-interval BVH (guaranteed 0 false negatives) and culls AABBs against a column-major 4x4 WebGL viewProj matrix using Gribb-Hartmann 6-plane frustum tests.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        viewProj: {
+          type: 'array',
+          items: { type: 'number' },
+          minItems: 16,
+          maxItems: 16,
+          description: 'Column-major 4x4 WebGL view-projection matrix.',
+        },
+        aabbs: {
+          type: 'array',
+          minItems: 0,
+          maxItems: 10000,
+          items: {
+            type: 'object',
+            properties: {
+              min: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+              max: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+            },
+            required: ['min', 'max'],
+            additionalProperties: false,
+          },
+          description: 'Array of axis-aligned bounding boxes { min: [x,y,z], max: [x,y,z] }.',
+        },
+        leafSize: { type: 'integer', minimum: 1, maximum: 64, description: 'Max items per BVH leaf (default: 4).' },
+      },
+      required: ['viewProj', 'aabbs'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        visibleIndices: { type: 'array', items: { type: 'integer' } },
+        visibleCount: { type: 'integer' },
+        culledItems: { type: 'integer' },
+        totalItems: { type: 'integer' },
+        nodeCount: { type: 'integer' },
+        testedNodes: { type: 'integer' },
+        culledNodes: { type: 'integer' },
+      },
+      required: ['visibleIndices', 'visibleCount', 'culledItems', 'totalItems', 'nodeCount', 'testedNodes', 'culledNodes'],
       additionalProperties: false,
     },
   },
@@ -3117,7 +3211,7 @@ async function callTool(name, args, runtime) {
         'preset', 'mode', 'skeletonType', 'resolution',
         'depthScale', 'thickness', 'normalStrength', 'roughness', 'metallic',
         'segmentBackground', 'bgThreshold', 'invertDepth', 'layers', 'slices', 'name',
-        'includeCode', 'includeThreeJs', 'includeHtml', 'includeObj', 'includeGlbBase64',
+        'includeCode', 'includeThreeJs', 'includeHtml', 'includeObj', 'includeUnity', 'includeGodot', 'includeGlbBase64',
         'useXl', 'pareto', 'includeParetoFrontier',
       ]);
       for (const k of Object.keys(a)) {
@@ -3192,6 +3286,8 @@ async function callTool(name, args, runtime) {
       const includeThreeJs = checkBool('includeThreeJs', false);
       const includeHtml = checkBool('includeHtml', false);
       const includeObj = checkBool('includeObj', false);
+      const includeUnity = checkBool('includeUnity', false);
+      const includeGodot = checkBool('includeGodot', false);
       const includeGlbBase64 = checkBool('includeGlbBase64', false);
       const useXl = checkBool('useXl', false);
       const includeParetoFrontier = checkBool('includeParetoFrontier', false);
@@ -3351,6 +3447,8 @@ async function callTool(name, args, runtime) {
       if (includeThreeJs) out.threeJsCode = exportAsset(asset, 'three-js');
       if (includeHtml) out.html = exportAsset(asset, 'html');
       if (includeObj) out.obj = exportAsset(asset, 'obj');
+      if (includeUnity) out.unityCode = exportAsset(asset, 'unity');
+      if (includeGodot) out.godotCode = exportAsset(asset, 'godot');
       if (includeGlbBase64) {
         const glb = exportAsset(asset, 'glb', {
           name: asset.name,
@@ -3362,6 +3460,70 @@ async function callTool(name, args, runtime) {
         out.glbBytes = glb.byteLength;
       }
       return out;
+    }
+
+    case 'vaektor_receipt_verify': {
+      const action = a.action === undefined ? 'verify' : String(a.action);
+      if (action === 'sign') {
+        if (!a.payload || typeof a.payload !== 'object' || Array.isArray(a.payload)) {
+          throw new Error('vaektor_receipt_verify action="sign" requires a payload object');
+        }
+        if (typeof a.seedHex !== 'string' || !/^[0-9a-fA-F]{64}$/.test(a.seedHex)) {
+          throw new Error('vaektor_receipt_verify action="sign" requires a 64-hex-char seedHex');
+        }
+        const schema = a.schema || VAEKTOR_SE3_SCHEMA;
+        const receipt = signSe3Receipt(a.payload, a.seedHex, { schema });
+        const check = verifySe3Receipt(receipt);
+        return {
+          action: 'sign',
+          valid: check.valid,
+          schema: check.schema,
+          digestValid: check.digestValid,
+          signatureValid: check.signatureValid,
+          reason: check.reason,
+          computedSha256: check.computedSha256,
+          receipt,
+        };
+      }
+      if (action !== 'verify') {
+        throw new Error(`Invalid action "${action}"; expected "verify" or "sign"`);
+      }
+      if (a.receipt === undefined) {
+        throw new Error('vaektor_receipt_verify action="verify" requires receipt (object or JSON string)');
+      }
+      const res = verifySe3Receipt(a.receipt);
+      return {
+        action: 'verify',
+        valid: res.valid,
+        schema: res.schema,
+        digestValid: res.digestValid,
+        signatureValid: res.signatureValid,
+        reason: res.reason,
+        computedSha256: res.computedSha256,
+      };
+    }
+
+    case 'vaektor_frustum_cull': {
+      if (!Array.isArray(a.viewProj) || a.viewProj.length !== 16) {
+        throw new RangeError('viewProj must be an array of exactly 16 numbers');
+      }
+      const vp = asFiniteVec(a.viewProj, 16, 'viewProj');
+      if (!Array.isArray(a.aabbs)) {
+        throw new TypeError('aabbs must be an array of { min: [x,y,z], max: [x,y,z] }');
+      }
+      const leafSize = a.leafSize === undefined ? 4 : Math.max(1, Math.min(64, Math.floor(Number(a.leafSize))));
+      const bvh = buildQuantizedBVH(a.aabbs, { leafSize });
+      const res = cullBVHFrustum(bvh, vp);
+      const visibleIndices = Array.from(res.visibleIndices);
+      return {
+        visibleIndices,
+        visibleCount: visibleIndices.length,
+        culledItems: res.totalItems - visibleIndices.length,
+        totalItems: res.totalItems,
+        nodeCount: bvh.nodeCount,
+        testedNodes: res.testedNodes,
+        culledNodes: res.culledNodes,
+      };
     }
 
     case 'vaektor_verify_selfcheck':
