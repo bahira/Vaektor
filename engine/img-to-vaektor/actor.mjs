@@ -98,6 +98,8 @@ export function createSpriteActor(asset, opts = {}) {
     afterTimer: 0,
     time: 0,
     slashHitId: 0,
+    rigClip: 'idle',
+    rigTime: 0,
     pose: [1, 0, 0, 0, 0, floorY + footY, 0],
     scale: [baseScale, baseScale, baseScale],
     slashArc: { active: false, origin: [0, 0, 0], dir: [0, 0, 1], yaw: 0, progress: 0, comboStep: 0, hitId: 0 },
@@ -259,6 +261,17 @@ export function createSpriteActor(asset, opts = {}) {
     const sxz = baseScale * Math.sqrt(baseScale / Math.max(0.01, sy));
     const worldY = floorY + footY * (sy / baseScale) + state.pos[1] + bobY;
 
+    if (state.slashTimer > 0) {
+      state.rigClip = 'combat';
+      state.rigTime = arcProgress * 1.1;
+    } else if (state.dashTimer > 0 || !state.grounded || hSpeed > 0.45) {
+      state.rigClip = 'walk';
+      state.rigTime += dt * (state.dashTimer > 0 ? 1.85 : clamp(0.75 + moveRatio * 0.65, 0.75, 1.5));
+    } else {
+      state.rigClip = 'idle';
+      state.rigTime += dt;
+    }
+
     state.pose = [q[0], q[1], q[2], q[3], state.pos[0], worldY, state.pos[2]];
     state.scale = [sxz, sy, sxz];
 
@@ -286,6 +299,8 @@ export function createSpriteActor(asset, opts = {}) {
       afterimages: state.afterimages,
       hitFlash: state.hitFlash,
       comboStep: state.comboStep,
+      rigClip: state.rigClip,
+      rigTime: state.rigTime,
       events,
     };
   }
@@ -376,6 +391,8 @@ export function createArenaSession(asset, opts = {}) {
     actor.state.afterimages = [];
     actor.state.dashTimer = 0;
     actor.state.slashTimer = 0;
+    actor.state.rigClip = 'idle';
+    actor.state.rigTime = 0;
     wave = 1;
     score = 0;
     combo = 0;
@@ -535,6 +552,8 @@ export function createArenaSession(asset, opts = {}) {
       actorScale: actor.state.scale,
       actorPos: actor.state.pos,
       actorYaw: actor.state.yaw,
+      actorRigClip: actor.state.rigClip,
+      actorRigTime: actor.state.rigTime,
       dashing: actor.state.dashTimer > 0,
       slashArc: actor.state.slashArc,
       afterimages: actor.state.afterimages,

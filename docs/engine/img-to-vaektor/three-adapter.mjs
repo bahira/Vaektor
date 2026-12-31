@@ -481,9 +481,10 @@ export function toThreeSkinnedMesh(asset, THREE, opts = {}) {
 
 export function generateThreeJSSkinnedCode(asset, opts = {}) {
   const name = asset?.name || 'rigmesh_character';
+  const skeletonType = opts.skeletonType ?? asset?.rig?.skeletonType ?? asset?.mesh?.rigMeta?.skeletonType ?? asset?.options?.skeletonType ?? 'auto';
   const boneCount = asset?.rig?.boneCount ?? asset?.mesh?.rig?.boneCount ?? 20;
   const resolution = opts.resolution ?? asset?.options?.resolution ?? 72;
-  return `// Auto-generated Three.js SkinnedMesh integration for VÆKTOR RigMesh-3D (${JSON.stringify(name)}, ${boneCount} bones)
+  return `// Auto-generated Three.js SkinnedMesh integration for VÆKTOR RigMesh-3D (${JSON.stringify(name)}, ${skeletonType}, ${boneCount} bones)
 import * as THREE from 'three';
 import { adaptModelToVaektorRig, toThreeSkinnedMesh, sampleArticulatedPose } from 'vaektor-workspace/img-to-vaektor';
 
@@ -491,6 +492,7 @@ export function buildRiggedCharacter(frontImage, backImage = null, opts = {}) {
   // Accepts { front, back }, a single image/turnaround sheet, OR a real .glb ArrayBuffer/Uint8Array!
   const asset = adaptModelToVaektorRig(backImage ? { front: frontImage, back: backImage } : frontImage, {
     name: ${jsSingleQuote(name)},
+    skeletonType: ${jsSingleQuote(skeletonType)},
     resolution: ${resolution},
     ...opts,
   });

@@ -110,11 +110,12 @@ import {
   selectParetoOptimal,
   loadHoloStackXl,
 } from '../engine/index.mjs';
-import { decodeBase64ImageRGBA, loadImageFileRGBA } from '../scripts/image-io.mjs';
+import { decodeBase64ImageRGBA, loadImageFileRGBA, RIGMESH_ASSET_PRESETS, RIGMESH_ASSET_PRESET_IDS } from '../scripts/image-io.mjs';
 import { parseGLB, computeAutoSkin } from '../docs/vaektor-glb.mjs';
 
 const SERVER_NAME = 'vaektor-mcp';
-const SERVER_VERSION = '3.12.0';
+const SERVER_VERSION = '3.13.0';
+const ALL_MCP_PRESETS = Object.freeze([...IMG_TO_VAEKTOR_PRESETS, ...RIGMESH_ASSET_PRESET_IDS]);
 const SUPPORTED_PROTOCOLS = new Set(['2025-06-18', '2025-03-26', '2024-11-05']);
 const DEFAULT_PROTOCOL = '2025-06-18';
 const MAX_BATCH = 10000;
@@ -135,7 +136,7 @@ const LOG_LEVELS = new Set(['debug', 'info', 'notice', 'warning', 'error', 'crit
 let currentLogLevel = 'info';
 
 const SERVER_INSTRUCTIONS = [
-  'VÆKTOR v3.12.0 — Certified Float64 SE(3) Lie algebra & game-engine MCP server backed by freestanding 0-import vaektor.wasm (11,054 B).',
+  'VÆKTOR v3.13.0 — Certified Float64 SE(3) Lie algebra & game-engine MCP server backed by freestanding 0-import vaektor.wasm (11,054 B).',
   'Conventions: twist=[rho_x,rho_y,rho_z,phi_x,phi_y,phi_z] (translation rho first, rotation rad phi second); pose=[qw,qx,qy,qz,tx,ty,tz] (scalar-first unit quat); 6x6 left Jacobian is row-major.',
   'Use vaektor_convert_pose to convert losslessly between vaektor [wxyz,t], xyzw (Three.js/glTF/ROS), Matrix4 (col/row-major), Euler (XYZ/ZYX), and axis-angle.',
   'Use vaektor_img_to_scene (ImgToVÆKTOR) to turn any image path, base64/data-URL, built-in preset, or external .glb into a 3D PBR mesh (relief/extrude/depth-layers/voxel/pbr-card/holostack/voxel-tomo/articulated RigMesh-3D with optional back-view dual atlas & 20-bone DQS), GLB/OBJ export, SE(3) turntable poses, standalone Raw WebGL2 HTML/ESM, Three.js SkinnedMesh/HoloStack-3D snippet, and optional 0-import XL WASM32 SIMD128 acceleration.',
@@ -1772,7 +1773,7 @@ const TOOLS = [
         glbBase64: { type: 'string', description: 'Optional raw base64 or data:...;base64,... binary glTF 2.0 (.glb, max 10 MiB). Mutually exclusive with glbPath and image/preset inputs.' },
         forceAutoSkin: { type: 'boolean', description: 'When adapting a .glb model, force VÆKTOR humanoid auto-skinning even if the GLB contains a source skin (default: false).' },
         includeAnimations: { type: 'boolean', description: 'Include skeletal animation clips when exporting GLB (default: true).' },
-        preset: { type: 'string', enum: [...IMG_TO_VAEKTOR_PRESETS], description: 'Built-in procedural preset (used if no imagePath/imageBase64/glbPath/glbBase64 provided)' },
+        preset: { type: 'string', enum: [...ALL_MCP_PRESETS], description: 'Built-in procedural or RigMesh-3D preset (used if no imagePath/imageBase64/glbPath/glbBase64 provided)' },
         mode: { type: 'string', enum: [...IMG_TO_VAEKTOR_MODES] },
         skeletonType: { type: 'string', enum: ['auto', ...SKELETON_TYPES], description: 'RigMesh-3D skeleton archetype (auto/humanoid/winged/mech/quadruped, default: auto)' },
         resolution: { type: 'integer', minimum: 12, maximum: 160 },
@@ -3156,8 +3157,9 @@ async function callTool(name, args, runtime) {
       const glbBase64 = checkStr('glbBase64');
       const forceAutoSkin = checkBool('forceAutoSkin', false);
       const includeAnimations = checkBool('includeAnimations', true);
-      const preset = checkEnum('preset', IMG_TO_VAEKTOR_PRESETS);
+      const preset = checkEnum('preset', ALL_MCP_PRESETS);
       const modeArg = checkEnum('mode', IMG_TO_VAEKTOR_MODES);
+      const explicitSkeleton = a.skeletonType !== undefined;
       const skeletonTypeArg = checkEnum('skeletonType', ['auto', ...SKELETON_TYPES]) ?? 'auto';
       const paretoArg = checkEnum('pareto', ['lightweight', 'knee', 'high-fidelity']);
       const nameArg = checkStr('name');
@@ -3236,12 +3238,26 @@ async function callTool(name, args, runtime) {
         });
       } else {
         let img;
+        let resolvedSkeletonType = skeletonTypeArg;
         if (imagePath) {
           img = await loadImageFileRGBA(imagePath);
           sourceLabel = imagePath;
         } else if (imageBase64) {
           img = await decodeBase64ImageRGBA(imageBase64);
           sourceLabel = 'base64';
+        } else if (preset && RIGMESH_ASSET_PRESETS[preset]) {
+          const def = RIGMESH_ASSET_PRESETS[preset];
+          const frontPath = fileURLToPath(new URL(def.front, REPO_ROOT_URL));
+          img = await loadImageFileRGBA(frontPath);
+          img.name = def.name;
+          img.suggestedMode = def.suggestedMode;
+          img.defaultSegmentBackground = true;
+          if (!backImagePath && !backImageBase64 && def.back) {
+            const backPath = fileURLToPath(new URL(def.back, REPO_ROOT_URL));
+            backImage = await loadImageFileRGBA(backPath);
+          }
+          if (!explicitSkeleton) resolvedSkeletonType = def.skeletonType;
+          sourceLabel = `preset:${preset}`;
         } else {
           const presetId = preset ?? 'neon-crest';
           img = createPresetImage(presetId, Math.max(96, resolution));
@@ -3266,7 +3282,7 @@ async function callTool(name, args, runtime) {
           invertDepth,
           layers,
           slices,
-          skeletonType: skeletonTypeArg,
+          skeletonType: resolvedSkeletonType,
           xlAccelerator,
           ...(backImage ? { backImage } : {}),
         };

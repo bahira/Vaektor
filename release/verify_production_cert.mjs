@@ -114,7 +114,7 @@ const allPass =
   gates.G4_checksums_and_mit &&
   gates.G5_zero_import_wasm;
 
-const body = { repo: "Vaektor", version: "3.12.0", status: allPass ? "PASS" : "FAIL", gates };
+const body = { repo: "Vaektor", version: "3.13.0", status: allPass ? "PASS" : "FAIL", gates };
 const receiptSha256 = crypto.createHash("sha256").update(canonicalStringify(body)).digest("hex");
 const receipt = { ...body, receipt_sha256: receiptSha256 };
 

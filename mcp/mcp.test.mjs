@@ -115,7 +115,7 @@ test('vaektor-mcp 2025-06-18 NDJSON: 40 tools, 13 resources, 7 prompts, batch, s
     });
     assert.equal(init.result.protocolVersion, '2025-06-18');
     assert.equal(init.result.serverInfo.name, 'vaektor-mcp');
-    assert.equal(init.result.serverInfo.version, '3.12.0');
+    assert.equal(init.result.serverInfo.version, '3.13.0');
     assert.equal(typeof init.result.instructions, 'string');
     assert.ok(init.result.instructions.includes('vaektor_convert_pose'));
     assert.ok(init.result.capabilities.prompts);
@@ -756,7 +756,7 @@ test('vaektor-mcp multi-header Content-Length framing (Content-Type before Conte
 
 test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   const v = await execFileAsync(process.execPath, [SERVER_PATH, '--version']);
-  assert.ok(v.stdout.includes('3.12.0') && v.stdout.includes('2025-06-18'));
+  assert.ok(v.stdout.includes('3.13.0') && v.stdout.includes('2025-06-18'));
 
   const h = await execFileAsync(process.execPath, [SERVER_PATH, '--help']);
   assert.ok(h.stdout.includes('Tools (40)'));
@@ -775,4 +775,29 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   assert.equal(report.counts.prompts, 7);
   assert.equal(report.framing.multiHeaderContentLength, true);
   assert.ok(report.compactJsonSavings.savedPct > 25);
+});
+
+test('vaektor-mcp vaektor_img_to_scene supports RigMesh-3D asset preset titan-ix', async () => {
+  const client = createMcpClient({ framed: false });
+  try {
+    await client.request('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'rigmesh-preset-test', version: '1.0.0' },
+    });
+    const res = await client.request('tools/call', {
+      name: 'vaektor_img_to_scene',
+      arguments: { preset: 'titan-ix', resolution: 32, includeThreeJs: true, includeCode: true },
+    });
+    assert.equal(res.result.isError, undefined, JSON.stringify(res.result));
+    const sc = res.result.structuredContent;
+    assert.equal(sc.mode, 'articulated');
+    assert.equal(sc.rigMeta?.skeletonType, 'mech');
+    assert.equal(sc.rigMeta?.boneCount, 22);
+    assert.ok(sc.threeJsCode?.includes("skeletonType: 'mech'") || sc.threeJsSnippet?.includes("skeletonType: 'mech'"), JSON.stringify(Object.keys(sc)));
+    assert.ok(sc.code?.includes('skeletonType: "mech"') || sc.esmCode?.includes('skeletonType: "mech"'), JSON.stringify(Object.keys(sc)));
+  } finally {
+    const { stderr } = await client.close();
+    assert.equal(stderr, '');
+  }
 });

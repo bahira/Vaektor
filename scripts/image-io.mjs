@@ -501,3 +501,36 @@ export async function loadImageRGBA(input) {
   if (looksLikeBase64) return decodeBase64ImageRGBA(trimmed);
   return loadImageFileRGBA(trimmed);
 }
+
+export const RIGMESH_ASSET_PRESETS = Object.freeze({
+  'vanguard-sentinel': Object.freeze({
+    name: 'Vanguard Sentinel',
+    front: 'docs/assets/rig-vanguard-front.png',
+    back: 'docs/assets/rig-vanguard-back.png',
+    skeletonType: 'humanoid',
+    suggestedMode: 'articulated',
+  }),
+  'aurelia-seraph': Object.freeze({
+    name: 'AURELIA Seraph',
+    front: 'docs/assets/rig-aurelia-front.png',
+    back: 'docs/assets/rig-aurelia-back.png',
+    skeletonType: 'winged',
+    suggestedMode: 'articulated',
+  }),
+  'titan-ix': Object.freeze({
+    name: 'TITAN-IX',
+    front: 'docs/assets/rig-titan-front.png',
+    back: 'docs/assets/rig-titan-back.png',
+    skeletonType: 'mech',
+    suggestedMode: 'articulated',
+  }),
+  'fenrir-07': Object.freeze({
+    name: 'FENRIR-07',
+    front: 'docs/assets/rig-fenrir-side.png',
+    back: null,
+    skeletonType: 'quadruped',
+    suggestedMode: 'articulated',
+  }),
+});
+
+export const RIGMESH_ASSET_PRESET_IDS = Object.freeze(Object.keys(RIGMESH_ASSET_PRESETS));

@@ -16,18 +16,19 @@ import {
   selectParetoOptimal,
   loadHoloStackXl,
 } from '../engine/index.mjs';
-import { loadImageFileRGBA } from './image-io.mjs';
+import { loadImageFileRGBA, RIGMESH_ASSET_PRESETS, RIGMESH_ASSET_PRESET_IDS } from './image-io.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PARETO_PROFILES = Object.freeze(['lightweight', 'knee', 'high-fidelity']);
 const CLI_SKELETONS = Object.freeze(['auto', ...SKELETON_TYPES]);
+const ALL_CLI_PRESETS = Object.freeze([...IMG_TO_VAEKTOR_PRESETS, ...RIGMESH_ASSET_PRESET_IDS]);
 
 function printHelp() {
   console.log(`ImgToVÆKTOR CLI — Turn any image or .glb into a 3D VÆKTOR WebGL2 HDR asset
 
 Usage:
   imgtovaektor <image.(png|jpg|webp|bmp|ppm)|model.glb> [options]
-  imgtovaektor --preset <${IMG_TO_VAEKTOR_PRESETS.join('|')}> [options]
+  imgtovaektor --preset <${ALL_CLI_PRESETS.join('|')}> [options]
 
 Options:
   --mode <name>            3D mode: ${IMG_TO_VAEKTOR_MODES.join('|')} (default: relief)
@@ -185,8 +186,8 @@ async function main() {
   if (opts.input && opts.preset) {
     throw new Error('Cannot specify both an input file and --preset');
   }
-  if (opts.preset && !IMG_TO_VAEKTOR_PRESETS.includes(opts.preset)) {
-    throw new Error(`Invalid --preset "${opts.preset}". Expected: ${IMG_TO_VAEKTOR_PRESETS.join(', ')}`);
+  if (opts.preset && !ALL_CLI_PRESETS.includes(opts.preset)) {
+    throw new Error(`Invalid --preset "${opts.preset}". Expected: ${ALL_CLI_PRESETS.join(', ')}`);
   }
   if (opts.mode !== null && !IMG_TO_VAEKTOR_MODES.includes(opts.mode)) {
     throw new Error(`Invalid --mode "${opts.mode}". Expected: ${IMG_TO_VAEKTOR_MODES.join(', ')}`);
@@ -219,10 +220,23 @@ async function main() {
   } else {
     let img;
     let backImage = null;
+    let resolvedSkeleton = opts.skeleton;
     if (opts.input) {
       img = await loadImageFileRGBA(opts.input);
       sourceLabel = opts.input;
       if (!opts.name) opts.name = path.basename(opts.input, path.extname(opts.input));
+    } else if (RIGMESH_ASSET_PRESETS[opts.preset]) {
+      const def = RIGMESH_ASSET_PRESETS[opts.preset];
+      img = await loadImageFileRGBA(path.join(REPO_ROOT, def.front));
+      img.name = def.name;
+      img.suggestedMode = def.suggestedMode;
+      img.defaultSegmentBackground = true;
+      if (!opts.back && def.back) {
+        backImage = await loadImageFileRGBA(path.join(REPO_ROOT, def.back));
+      }
+      if (resolvedSkeleton === 'auto') resolvedSkeleton = def.skeletonType;
+      sourceLabel = `preset:${opts.preset}`;
+      if (!opts.name) opts.name = def.name;
     } else {
       img = createPresetImage(opts.preset, Math.max(96, opts.resolution));
       sourceLabel = `preset:${opts.preset}`;
@@ -234,7 +248,7 @@ async function main() {
 
     const baseOpts = {
       name: opts.name,
-      skeletonType: opts.skeleton,
+      skeletonType: resolvedSkeleton,
       resolution: opts.resolution,
       depthScale: opts.depthScale,
       thickness: opts.thickness,

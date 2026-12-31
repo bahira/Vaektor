@@ -630,3 +630,18 @@ test('recursive docs/engine/img-to-vaektor bidirectional mirror parity & zero fo
     assert.equal(/(?:\bfrom\s+|\bimport\s*\(\s*)['"]node:/.test(text), false, `${rel} must not import node:`);
   }
 });
+
+test('CLI --preset supports RigMesh-3D asset presets (aurelia-seraph, fenrir-07)', async () => {
+  const cli = path.join(REPO_ROOT, 'scripts/img-to-vaektor.mjs');
+  const rWing = await execFileAsync(process.execPath, [cli, '--preset', 'aurelia-seraph', '--resolution', '32', '--json']);
+  const sWing = JSON.parse(rWing.stdout);
+  assert.equal(sWing.mode, 'articulated');
+  assert.equal(sWing.rigMeta?.skeletonType, 'winged');
+  assert.equal(sWing.rigMeta?.boneCount, 26);
+
+  const rQuad = await execFileAsync(process.execPath, [cli, '--preset', 'fenrir-07', '--resolution', '32', '--json']);
+  const sQuad = JSON.parse(rQuad.stdout);
+  assert.equal(sQuad.mode, 'articulated');
+  assert.equal(sQuad.rigMeta?.skeletonType, 'quadruped');
+  assert.equal(sQuad.rigMeta?.boneCount, 20);
+});

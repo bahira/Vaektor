@@ -882,3 +882,42 @@ test('CLI --skeleton supports winged and quadruped archetypes', async () => {
   }
 });
 
+test('Lot A/B: index.d.ts covers 100% of engine exports, snippets propagate skeletonType, actor binds rigClip', async () => {
+  const engineIdx = await import('./index.mjs');
+  const dts = await fs.readFile(path.join(REPO_ROOT, 'engine/index.d.ts'), 'utf8');
+  const missing = Object.keys(engineIdx).filter((k) => !new RegExp(`\\b${k}\\b`).test(dts));
+  assert.deepEqual(missing, [], `Missing exports in engine/index.d.ts: ${missing.join(', ')}`);
+
+  for (const skel of ['humanoid', 'winged', 'mech', 'quadruped']) {
+    const fakeAsset = { name: `Test-${skel}`, mode: 'articulated', rig: { skeletonType: skel, boneCount: 20 }, options: { resolution: 64 } };
+    const esm = engineIdx.generateVaektorCode(fakeAsset);
+    const three = engineIdx.generateThreeJSSkinnedCode(fakeAsset);
+    assert.ok(esm.includes(`skeletonType: "${skel}"`), `ESM snippet missing skeletonType for ${skel}`);
+    assert.ok(three.includes(`skeletonType: '${skel}'`), `Three.js snippet missing skeletonType for ${skel}`);
+  }
+
+  const fakeRigAsset = { bounds: { min: [0, -1, 0], max: [0, 1, 0] } };
+  const actor = engineIdx.createSpriteActor(fakeRigAsset, { floorY: 0, arenaRadius: 10 });
+  const idleSnap = actor.step(0.016, {});
+  assert.equal(idleSnap.rigClip, 'idle');
+  assert.ok(Number.isFinite(idleSnap.rigTime) && idleSnap.rigTime >= 0);
+
+  let walkSnap = idleSnap;
+  for (let i = 0; i < 12; i++) walkSnap = actor.step(0.025, { moveX: 1 });
+  assert.equal(walkSnap.rigClip, 'walk');
+  assert.ok(walkSnap.rigTime > idleSnap.rigTime);
+
+  const slashSnap = actor.step(0.016, { slash: true });
+  assert.equal(slashSnap.rigClip, 'combat');
+  assert.ok(Number.isFinite(slashSnap.rigTime));
+
+  const arena = engineIdx.createArenaSession(fakeRigAsset, { floorY: 0, arenaRadius: 10, droneCount: 2 });
+  const a0 = arena.step(0.016, {});
+  assert.equal(a0.actorRigClip, 'idle');
+  const a1 = arena.step(0.016, { slash: true });
+  assert.equal(a1.actorRigClip, 'combat');
+  arena.reset();
+  assert.equal(arena.getSnapshot().actorRigClip, 'idle');
+  assert.equal(arena.getSnapshot().actorRigTime, 0);
+});
+

@@ -259,7 +259,46 @@ function hash01(i) {
   return x - Math.floor(x);
 }
 
+const CITADEL_STORAGE_KEY = 'vaektor_studio_citadel_char_v1';
+let customHeroActive = false;
+
+function loadCustomHeroSpec() {
+  if (params.get('custom') !== '1') return null;
+  try {
+    const raw = sessionStorage.getItem(CITADEL_STORAGE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    if (!p?.frontDataUrl) return null;
+    return {
+      ...CHAR_SPECS[0],
+      id: 'vanguard',
+      isCustom: true,
+      label: p.name || 'Studio Hero',
+      skeletonType: p.skeletonType || 'auto',
+      front: p.frontDataUrl,
+      back: p.backDataUrl || null,
+      res: Math.min(76, Math.max(40, Number(p.resolution) || 72)),
+      roughness: Number.isFinite(p.roughness) ? p.roughness : 0.42,
+      metallic: Number.isFinite(p.metallic) ? p.metallic : 0.34,
+      bgThreshold: Number.isFinite(p.bgThreshold) ? p.bgThreshold : 34,
+      segmentBackground: p.segmentBackground !== false,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function boot() {
+  const customSpec = loadCustomHeroSpec();
+  if (customSpec) {
+    CHAR_SPECS[0] = customSpec;
+    customHeroActive = true;
+    const row = document.getElementById('customHeroRow');
+    const nm = document.getElementById('customHeroName');
+    if (nm) nm.textContent = `Studio Hero: ${customSpec.label}`;
+    if (row) row.style.display = 'flex';
+  }
+
   let xl = null;
   try {
     xl = await loadHoloStackXl('./vaektor-xl-holostack.wasm');
@@ -289,8 +328,8 @@ async function boot() {
       roughness: spec.roughness,
       metallic: spec.metallic,
       normalStrength: 2.5,
-      bgThreshold: 34,
-      segmentBackground: true,
+      bgThreshold: spec.bgThreshold ?? 34,
+      segmentBackground: spec.segmentBackground !== false,
       xlAccelerator: xl,
     });
     const m = asset.mesh;
@@ -703,7 +742,137 @@ function renderFrame(t, dt = 0.016) {
     gl.enable(gl.DEPTH_TEST);
   }
   post.end({ grade: 'neutral' });
+  citadelAudio.tick(t);
 }
+
+// Zero-dependency procedural Web Audio synthesizer for Obsidian Citadel (user-toggle only)
+const citadelAudio = (() => {
+  let ctx = null;
+  let master = null;
+  let padFilter = null;
+  let enabled = false;
+  let lastBoltIdx = -1;
+  let lastChimeIdx = -1;
+  let lastStrideIdx = -1;
+
+  function ensureInit() {
+    if (ctx) return true;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    try {
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = 0.0;
+      master.connect(ctx.destination);
+
+      padFilter = ctx.createBiquadFilter();
+      padFilter.type = 'lowpass';
+      padFilter.frequency.value = 260;
+      padFilter.Q.value = 2.4;
+
+      const padGain = ctx.createGain();
+      padGain.gain.value = 0.24;
+      padFilter.connect(padGain);
+      padGain.connect(master);
+
+      for (const [freq, type, detune] of [[55, 'sawtooth', -5], [82.41, 'triangle', 6]]) {
+        const osc = ctx.createOscillator();
+        osc.type = type;
+        osc.frequency.value = freq;
+        osc.detune.value = detune;
+        osc.connect(padFilter);
+        osc.start();
+      }
+      return true;
+    } catch {
+      ctx = null;
+      return false;
+    }
+  }
+
+  function updateBtn() {
+    const btn = document.getElementById('btnAudio');
+    if (!btn) return;
+    btn.classList.toggle('active', enabled);
+    btn.textContent = enabled ? 'Audio: ON (Live Synth)' : 'Audio: OFF (Click for Synth)';
+  }
+
+  function setEnabled(next) {
+    if (next) {
+      if (!ensureInit()) return false;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      enabled = true;
+      master.gain.setTargetAtTime(0.22, ctx.currentTime, 0.08);
+    } else {
+      enabled = false;
+      if (ctx && master) master.gain.setTargetAtTime(0.0, ctx.currentTime, 0.06);
+    }
+    updateBtn();
+    return enabled;
+  }
+
+  function playPlasma() {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(290, now);
+    osc.frequency.exponentialRampToValueAtTime(58, now + 0.16);
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(1400, now);
+    f.frequency.exponentialRampToValueAtTime(220, now + 0.16);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.20, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(f); f.connect(g); g.connect(master);
+    osc.start(now); osc.stop(now + 0.20);
+  }
+
+  function playShimmer(stepIdx) {
+    const notes = [587.33, 659.25, 880.0, 1046.5];
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(notes[stepIdx % notes.length], now);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.11, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+    osc.connect(g); g.connect(master);
+    osc.start(now); osc.stop(now + 0.58);
+  }
+
+  function playStride() {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(72, now + 0.045);
+    g.gain.setValueAtTime(0.06, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    osc.connect(g); g.connect(master);
+    osc.start(now); osc.stop(now + 0.06);
+  }
+
+  function tick(t) {
+    if (!enabled || !ctx || ctx.state !== 'running' || appState.paused || isCinema) return;
+    if (padFilter) padFilter.frequency.setTargetAtTime(220 + Math.sin(t * 0.45) * 95, ctx.currentTime, 0.08);
+    const boltIdx = Math.floor(t * 0.95 * 3);
+    if (boltIdx !== lastBoltIdx) { lastBoltIdx = boltIdx; playPlasma(); }
+    const chimeIdx = Math.floor(t / 1.8);
+    if (chimeIdx !== lastChimeIdx) { lastChimeIdx = chimeIdx; playShimmer(chimeIdx); }
+    const strideIdx = Math.floor(t / 0.65);
+    if (strideIdx !== lastStrideIdx) { lastStrideIdx = strideIdx; playStride(); }
+  }
+
+  return {
+    toggle: () => setEnabled(!enabled),
+    isEnabled: () => enabled,
+    tick,
+  };
+})();
 
 // UI Controls Wiring
 document.querySelectorAll('[data-mode]').forEach((btn) => {
@@ -734,6 +903,13 @@ document.getElementById('chkXray')?.addEventListener('change', (e) => {
 document.getElementById('chkPause')?.addEventListener('change', (e) => {
   appState.paused = Boolean(e.target.checked);
 });
+document.getElementById('btnAudio')?.addEventListener('click', () => {
+  citadelAudio.toggle();
+});
+document.getElementById('btnResetCustomHero')?.addEventListener('click', () => {
+  try { sessionStorage.removeItem(CITADEL_STORAGE_KEY); } catch { /* ignore */ }
+  window.location.href = './rigmesh-arena.html';
+});
 
 // Deterministic Playwright / Cinema Recorder API
 window.__arena = {
@@ -743,9 +919,12 @@ window.__arena = {
   setFocus: (id) => { appState.focus = id; },
   setXray: (b) => { appState.xray = Boolean(b); },
   setExplode: (f) => { appState.explode = Number(f) || 0; },
+  toggleAudio: () => citadelAudio.toggle(),
+  isAudioEnabled: () => citadelAudio.isEnabled(),
   renderOnce: () => { renderFrame(appState.time, 1 / 30); },
   getPerfStats: () => ({
     xlActive: appState.xlActive,
+    hasCustomHero: customHeroActive,
     bones: appState.totalBones,
     parts: appState.totalParts,
     caps: appState.totalCaps,

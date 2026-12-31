@@ -577,6 +577,9 @@ export interface RGBAImage {
 
 export interface ImgToVaektorOptions {
   mode?: ImgToVaektorMode;
+  skeletonType?: SkeletonType | 'auto';
+  backImage?: RGBAImage | null;
+  slices?: number;
   resolution?: number;
   depthScale?: number;
   thickness?: number;
@@ -788,8 +791,16 @@ export function setHoloStackAccelerator(accelerator: HoloStackXlAccelerator | nu
 export function getHoloStackAccelerator(): HoloStackXlAccelerator | null;
 
 // --- VÆKTOR RigMesh-3D: Universal Articulated Character System ---
+export type SkeletonType = 'humanoid' | 'winged' | 'mech' | 'quadruped';
+export const SKELETON_TYPES: ReadonlyArray<SkeletonType>;
 export const HUMANOID_BONE_NAMES: ReadonlyArray<string>;
 export const HUMANOID_PARENTS: ReadonlyArray<number>;
+export const WINGED_BONE_NAMES: ReadonlyArray<string>;
+export const WINGED_PARENTS: ReadonlyArray<number>;
+export const MECH_BONE_NAMES: ReadonlyArray<string>;
+export const MECH_PARENTS: ReadonlyArray<number>;
+export const QUADRUPED_BONE_NAMES: ReadonlyArray<string>;
+export const QUADRUPED_PARENTS: ReadonlyArray<number>;
 export const ARTICULATED_PART_NAMES: ReadonlyArray<'head' | 'torso' | 'lArm' | 'rArm' | 'lLeg' | 'rLeg'>;
 export interface ArticulatedSubmesh {
   id: string;
@@ -801,6 +812,7 @@ export interface ArticulatedSubmesh {
   caps?: ReadonlyArray<string>;
 }
 export function detectHumanoidLandmarks(mask: Uint8Array, w: number, h: number, opts?: { srcAspect?: number }): { rig: Record<string, unknown>; partMap: Uint8Array; landmarks: Record<string, unknown> };
+export function detectArchetypeLandmarks(mask: Uint8Array, w: number, h: number, opts?: { srcAspect?: number; skeletonType?: SkeletonType | 'auto' }): { rig: Record<string, unknown>; partMap: Uint8Array; landmarks: Record<string, unknown> };
 export function splitTurnaroundRGBA(rgba: RGBAImage): { front: RGBAImage; back: RGBAImage; splitX: number } | null;
 export function buildDualViewPBRAtlas(frontInput: unknown, backInput?: unknown, opts?: Record<string, unknown>): Record<string, unknown>;
 export function computeArticulatedWeights(positions: Float32Array, rig: Record<string, unknown>, partLabels?: Uint8Array | null, bounds?: Record<string, unknown> | null, opts?: { strictPartIsolation?: boolean }): { joints: Uint16Array; weights: Float32Array };

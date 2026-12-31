@@ -1,4 +1,4 @@
-# VÆKTOR MCP Server (`v3.12.0` · MCP `2025-06-18`)
+# VÆKTOR MCP Server (`v3.13.0` · MCP `2025-06-18`)
 
 Zero-dependency stdio **Model Context Protocol (JSON-RPC 2.0)** server backed by freestanding zero-import `release/vaektor.wasm` (`11 054 B`, FP64) and `engine/index.mjs`. Full audit & benchmark report: [`docs/MCP_INTEGRATION_REPORT.md`](../docs/MCP_INTEGRATION_REPORT.md).
 
@@ -72,7 +72,7 @@ Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./
 | `vaektor_freivalds_verify` | Zero-trust Freivalds verification over `F_{2^61-1}` (`matvec`, `matmul`, `conv1d`, `linear_system`) |
 | `vaektor_valuation_rbf_filter` | 0-mul IEEE-754 bit-order / dyadic valuation-window RBF & Gaussian pre-filter (`0 FN`) |
 | `vaektor_se3_mitm_benchmark` | Benchmarks greedy `SE(3)` MITM vs brute force w/ `θ=π` antipodal flip check & entropy cert |
-| `vaektor_img_to_scene` | ImgToVÆKTOR: image path/base64/preset → 3D PBR mesh (`5` modes), Pareto frontier, turntable poses, GLB/OBJ/HTML/ESM |
+| `vaektor_img_to_scene` | ImgToVÆKTOR: image/base64/`.glb`/preset (`8` presets incl. `vanguard-sentinel`, `aurelia-seraph`, `titan-ix`, `fenrir-07`) → 3D PBR mesh (`8` modes), Pareto frontier, turntable poses, GLB/OBJ/HTML/ESM/Three.js |
 
 ## Resources (`13`)
 

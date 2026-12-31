@@ -1,6 +1,6 @@
 {
   "name": "vaektor",
-  "version": "3.12.0",
+  "version": "3.13.0",
   "private": true,
   "description": "Certified Float64 SE(3) exponential, logarithm, and 6x6 left Jacobian (JS, C99, freestanding zero-import WASM)",
   "type": "commonjs",

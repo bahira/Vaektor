@@ -1270,25 +1270,37 @@ function frame(now) {
       [2.6, 2.2, 3.0], [1.0, 0.42, 0.16],
       [-2.6, 1.4, -2.2], [0.16, 0.72, 1.0],
     );
+    let activeRigPose = null;
+    if (state.skinnedGpu && isRigActive()) {
+      const clipName = (state.playMode && lastArenaSnap?.actorRigClip)
+        ? lastArenaSnap.actorRigClip
+        : state.rigClip;
+      const clipTime = (state.playMode && Number.isFinite(lastArenaSnap?.actorRigTime))
+        ? lastArenaSnap.actorRigTime
+        : t;
+      activeRigPose = sampleArticulatedPose(state.asset.rig, clipName, clipTime);
+    }
     if (state.playMode && lastArenaSnap) {
       drawArenaVisuals(lastArenaSnap, t);
-      if (state.meshGpu && state.texBundle) {
+      if (state.texBundle && (state.skinnedGpu || state.meshGpu)) {
         for (const af of lastArenaSnap.afterimages) {
           const k = af.life / af.maxLife;
-          state.meshGpu.draw(cam, state.texBundle, {
+          const afOpts = {
             pose: af.pose,
             scale: af.scale,
             tint: [0.2, 0.9, 1.0],
             emissive: [0.08 * k, 0.45 * k, 0.65 * k],
             normalScale: 0.4,
             wireframe: state.wireframe,
-          });
+            partExplode: state.partExplode,
+          };
+          if (state.skinnedGpu && activeRigPose) {
+            state.skinnedGpu.draw(cam, activeRigPose.skinDualQuats, state.texBundle, afOpts);
+          } else if (state.meshGpu) {
+            state.meshGpu.draw(cam, state.texBundle, afOpts);
+          }
         }
       }
-    }
-    let activeRigPose = null;
-    if (state.skinnedGpu && isRigActive()) {
-      activeRigPose = sampleArticulatedPose(state.asset.rig, state.rigClip, t);
     }
     if (state.meshGpu && state.texBundle && heroPose) {
       const common = {
@@ -1366,6 +1378,59 @@ loadHoloStackXl('./vaektor-xl-holostack.wasm')
     syncActiveButtons();
   });
 
+const CITADEL_STORAGE_KEY = 'vaektor_studio_citadel_char_v1';
+
+function rgbaToPngDataUrl(rgba, maxDim = 384) {
+  if (!rgba?.data || !rgba.width || !rgba.height) return null;
+  const src = document.createElement('canvas');
+  src.width = rgba.width;
+  src.height = rgba.height;
+  const sctx = src.getContext('2d');
+  const id = sctx.createImageData(rgba.width, rgba.height);
+  id.data.set(rgba.data);
+  sctx.putImageData(id, 0, 0);
+  const longest = Math.max(rgba.width, rgba.height);
+  if (longest <= maxDim) return src.toDataURL('image/png');
+  const scale = maxDim / longest;
+  const dst = document.createElement('canvas');
+  dst.width = Math.max(1, Math.round(rgba.width * scale));
+  dst.height = Math.max(1, Math.round(rgba.height * scale));
+  const dctx = dst.getContext('2d');
+  dctx.drawImage(src, 0, 0, dst.width, dst.height);
+  return dst.toDataURL('image/png');
+}
+
+function sendToCitadelArena(navigate = true) {
+  const src = state.sourceImage;
+  if (!src) {
+    if (navigate) window.location.href = './rigmesh-arena.html';
+    return { ok: false, reason: 'no-source-image' };
+  }
+  const frontDataUrl = rgbaToPngDataUrl(src, 384);
+  const backDataUrl = state.backImage ? rgbaToPngDataUrl(state.backImage, 384) : null;
+  const payload = {
+    name: state.name || 'Studio Hero',
+    skeletonType: state.asset?.mesh?.rigMeta?.skeletonType || state.skeletonType || 'auto',
+    resolution: Math.min(76, state.resolution),
+    roughness: state.roughness,
+    metallic: state.metallic,
+    bgThreshold: state.bgThreshold,
+    segmentBackground: state.segmentBackground,
+    frontDataUrl,
+    backDataUrl,
+  };
+  try {
+    sessionStorage.setItem(CITADEL_STORAGE_KEY, JSON.stringify(payload));
+  } catch (err) {
+    showToast(`Bridge storage full: ${err.message}`);
+    return { ok: false, reason: err.message };
+  }
+  if (navigate) window.location.href = './rigmesh-arena.html?custom=1';
+  return { ok: true, key: CITADEL_STORAGE_KEY, name: payload.name, skeletonType: payload.skeletonType };
+}
+
+el('btnSendToArena')?.addEventListener('click', () => sendToCitadelArena(true));
+
 // QA & automation surface
 window.__imgToVaektor = {
   loadImageUrl,
@@ -1385,6 +1450,7 @@ window.__imgToVaektor = {
   setGrade: (grade) => { state.grade = grade; syncActiveButtons(); },
   setWireframe: (on) => { state.wireframe = Boolean(on); syncActiveButtons(); },
   setPlayMode,
+  sendToCitadelArena,
   triggerSlash: () => { queuedSlash = true; },
   triggerDash: () => { queuedDash = true; },
   triggerJump: () => { queuedJump = true; },
@@ -1398,6 +1464,7 @@ window.__imgToVaektor = {
     kills: lastArenaSnap.kills,
     dashing: lastArenaSnap.dashing,
     slashActive: lastArenaSnap.slashArc.active,
+    actorRigClip: lastArenaSnap.actorRigClip,
     actorPos: lastArenaSnap.actorPos.slice(),
     aliveDrones: lastArenaSnap.drones.filter((d) => d.alive).length,
   } : null,
