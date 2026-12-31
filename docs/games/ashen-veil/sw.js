@@ -1,9 +1,10 @@
 /* Ashen Veil Service Worker — safe offline shell cache (HTTP/HTTPS only). */
-const CACHE_NAME = 'ashen-veil-shell-v3';
+const CACHE_NAME = 'ashen-veil-shell-v4';
 
 const APP_SHELL = [
   './Ashen_Veil_Arene_4v4.html',
   './ashen.css',
+  './story.css',
   './ashen-app.mjs',
   './manifest.json',
   './favicon.svg',
@@ -20,6 +21,11 @@ const APP_SHELL = [
   './src/input/input-controller.mjs',
   './src/ui/shell-presenter.mjs',
   './src/juice/combat-juice.mjs',
+  './src/audio/voice-director.mjs',
+  './src/story/bestiary.mjs',
+  './src/story/campaign.mjs',
+  './src/story/qte-engine.mjs',
+  './src/story/story-director.mjs',
   './assets/basalte.webp',
   './assets/mur.webp',
   './assets/pilier.webp',

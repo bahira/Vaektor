@@ -35,6 +35,7 @@ SOFTWARE.
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./ashen.css">
+  <link rel="stylesheet" href="./story.css">
 </head>
 <body data-view="lobby">
   <!-- PERSISTENT FULL-BLEED GAME STAGE (live animated coliseum behind title, frameless arena in match) -->
@@ -98,6 +99,7 @@ SOFTWARE.
         <label class="check-iron"><input id="soundOn" type="checkbox" checked> <span id="lblSoundOn">Sons</span></label>
         <label class="check-iron"><input id="musicOn" type="checkbox" checked> <span id="lblMusicOn">Musique</span></label>
         <label class="check-iron"><input id="hapticsOn" type="checkbox" checked> <span id="lblHapticsOn">Vibrations</span></label>
+        <label class="check-iron"><input id="jpVoiceOn" type="checkbox" checked> <span>Voix JP</span></label>
       </div>
     </section>
 
@@ -130,9 +132,18 @@ SOFTWARE.
       <p id="bonusStatus" class="herald-note" role="status"></p>
 
       <nav class="game-menu" aria-label="Menu principal">
+        <button id="openChronicleModal" type="button" class="menu-item menu-primary menu-chronicle">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+          </svg>
+          <span data-btn-label>Chronique</span>
+          <span class="jp-badge">七幕物語</span>
+        </button>
+
         <div class="play-group">
-          <button id="play4v4" type="button" class="menu-item menu-primary">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <button id="play4v4" type="button" class="menu-item">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M14.5 17.5L3 6V3h3l11.5 11.5"/>
               <path d="M13 19l6-6"/>
               <path d="M16 16l4 4"/>
@@ -146,43 +157,36 @@ SOFTWARE.
           </div>
         </div>
 
-        <button id="openOnlineModal" type="button" class="menu-item">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-            <circle cx="9" cy="7" r="4"/>
-            <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
-            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-          </svg>
-          <span data-btn-label>En ligne</span>
-        </button>
+        <div class="menu-pair">
+          <button id="openBestiaryModal" type="button" class="menu-item">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+            <span data-btn-label>Bestiaire · 36</span>
+          </button>
+          <button id="openOnlineModal" type="button" class="menu-item">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+              <circle cx="9" cy="7" r="4"/>
+            </svg>
+            <span data-btn-label>En ligne</span>
+          </button>
+        </div>
 
-        <button id="openModesModal" type="button" class="menu-item">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/>
-            <path d="M12 8v8"/>
-            <path d="M9 11h6"/>
-          </svg>
-          <span data-btn-label>Campagne & Modes</span>
-        </button>
-
-        <button id="openArmoryModal" type="button" class="menu-item">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M20.38 3.46L16 2 12 5 8 2 3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/>
-          </svg>
-          <span data-btn-label>Armurerie</span>
-        </button>
-
+        <div class="menu-pair">
+          <button id="openModesModal" type="button" class="menu-item">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg>
+            <span data-btn-label>Modes</span>
+          </button>
+          <button id="openArmoryModal" type="button" class="menu-item">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20.38 3.46L16 2 12 5 8 2 3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>
+            <span data-btn-label>Armurerie</span>
+          </button>
+        </div>
         <button id="openOptionsMenu" type="button" class="menu-item">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="4" y1="21" x2="4" y2="14"/>
-            <line x1="4" y1="10" x2="4" y2="3"/>
-            <line x1="12" y1="21" x2="12" y2="12"/>
-            <line x1="12" y1="8" x2="12" y2="3"/>
-            <line x1="20" y1="21" x2="20" y2="16"/>
-            <line x1="20" y1="12" x2="20" y2="3"/>
-            <line x1="1" y1="14" x2="7" y2="14"/>
-            <line x1="9" y1="8" x2="15" y2="8"/>
-            <line x1="17" y1="16" x2="23" y2="16"/>
+            <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+            <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+            <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+            <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
           </svg>
           <span data-btn-label>Options</span>
         </button>
@@ -758,6 +762,77 @@ SOFTWARE.
       </div>
     </div>
   </section>
+
+  <!-- MODAL: CHRONIQUE (7 ACTES) -->
+  <div id="modalChronicle" class="game-modal" role="dialog" aria-modal="true" aria-labelledby="chronicleHeading" hidden>
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-frame modal-wide">
+      <div class="modal-head">
+        <div>
+          <h2 id="chronicleHeading">Chronique des Sept Actes</h2>
+          <span id="chronicleProgress" class="modal-status">0 / 7 actes accomplis</span>
+        </div>
+        <button type="button" class="modal-close" data-close-modal aria-label="Fermer">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="chronicleList" class="chronicle-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: BESTIAIRE (36 CRÉATURES) -->
+  <div id="modalBestiary" class="game-modal" role="dialog" aria-modal="true" aria-labelledby="bestiaryHeading" hidden>
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-frame modal-wide">
+      <div class="modal-head">
+        <div>
+          <h2 id="bestiaryHeading">Bestiaire · Voile de Cendre</h2>
+          <span id="bestiaryProgress" class="modal-status">0 / 36 découverts</span>
+        </div>
+        <button type="button" class="modal-close" data-close-modal aria-label="Fermer">×</button>
+      </div>
+      <div class="modal-body bestiary-modal-body">
+        <div class="codex-bar"><div id="bestiaryBarFill" class="codex-bar-fill"></div></div>
+        <div class="bestiary-controls">
+          <div id="bestiaryFamilies" class="family-bar"></div>
+          <input id="bestiarySearch" type="text" placeholder="Rechercher…" aria-label="Rechercher dans le bestiaire">
+        </div>
+        <div class="bestiary-layout">
+          <div id="bestiaryGrid" class="bestiary-grid"></div>
+          <aside id="bestiaryDetail" class="bestiary-detail"></aside>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CINEMATIC DIALOGUE THEATER (JP Voices + Waveform + Letterbox) -->
+  <section id="cinemaOverlay" class="cinema-overlay" role="dialog" aria-modal="true" aria-label="Cinématique narrative" hidden>
+    <div class="cinema-bar cinema-bar-top" aria-hidden="true"></div>
+    <div class="cinema-stage">
+      <div class="cinema-box">
+        <div class="cinema-speaker-row">
+          <div id="cinemaCrest" class="cinema-crest">記</div>
+          <div class="cinema-meta">
+            <strong id="cinemaSpeaker">Chroniqueur</strong>
+            <span id="cinemaSpeakerJp">語り部</span>
+          </div>
+          <div id="cinemaWave" class="voice-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          <span id="cinemaStep" class="cinema-step">1 / 1</span>
+        </div>
+        <p id="cinemaJp" class="cinema-jp" lang="ja"></p>
+        <p id="cinemaText" class="cinema-text"></p>
+        <div class="cinema-actions">
+          <button id="cinemaVoiceBtn" type="button" class="iron-btn">JP ON</button>
+          <button id="cinemaSkip" type="button" class="iron-btn">Passer</button>
+          <button id="cinemaNext" type="button" class="iron-btn iron-btn-primary">Suivant ▸</button>
+        </div>
+      </div>
+    </div>
+    <div class="cinema-bar cinema-bar-bottom" aria-hidden="true"></div>
+  </section>
+
+  <!-- QTE TOUCH BAR -->
+  <div id="qteTouchBar" class="qte-touch-bar" hidden></div>
 
   <!-- Hidden legacy compatibility hooks so DOM queries remain clean -->
   <div hidden>

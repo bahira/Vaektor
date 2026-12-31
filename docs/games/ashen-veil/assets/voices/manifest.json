@@ -1,0 +1,234 @@
+[
+  {
+    "id": "nar_act1",
+    "speaker": "語り部",
+    "jp": "灰の帳が降り、かつて栄えた王都は沈黙に閉ざされた。だが、まだ消えぬ灯火がある。",
+    "romaji": "Hai no tobari ga ori, katsute sakaeta outo wa chinmoku ni tozasareta. Daga, mada kienu tomoshibi ga aru.",
+    "fr": "Le Voile de Cendre est tombé, scellant la capitale jadis radieuse dans le silence. Pourtant, une braise brûle encore.",
+    "bytes": 53085
+  },
+  {
+    "id": "nar_act2",
+    "speaker": "語り部",
+    "jp": "狭き橋の向こう、霧が記憶を喰らう。古の巫女が、忘れられた誓いを待っている。",
+    "romaji": "Semaki hashi no mukou, kiri ga kioku o kurau. Inishie no miko ga, wasurerareta chikai o matte iru.",
+    "fr": "Au-delà du pont étroit, la brume dévore les mémoires. Une prêtresse oubliée y veille sur un serment brisé.",
+    "bytes": 52509
+  },
+  {
+    "id": "nar_act3",
+    "speaker": "語り部",
+    "jp": "玄武岩の地下聖堂。千年の重みに耐えた守護者たちが、闖入者の魂を裁く。",
+    "romaji": "Genbugan no chika seidou. Sennen no omomi ni taeta shugosha-tachi ga, chinnyuusha no tamashii o sabaku.",
+    "fr": "La crypte de basalte. Des gardiens forgés dans mille années de pierre y jugent les âmes intruses.",
+    "bytes": 52077
+  },
+  {
+    "id": "nar_act4",
+    "speaker": "語り部",
+    "jp": "燃え盛る闘技場。深紅の旗の下、二つの刃が運命の鎖を断ち切る。",
+    "romaji": "Moesakaru tougijou. Shinku no hata no moto, futatsu no yaiba ga unmei no kusari o tachikiru.",
+    "fr": "Le Colisée des braises. Sous les bannières écarlates, deux lames trancheront les chaînes du destin.",
+    "bytes": 46605
+  },
+  {
+    "id": "nar_act5",
+    "speaker": "語り部",
+    "jp": "契りの双陣。一人では届かぬ闇を、背を預けた者だけが越えられる。",
+    "romaji": "Chigiri no soujin. Hitori de wa todokanu yami o, se o azuketa mono dake ga koerareru.",
+    "fr": "L'épreuve du pacte. Nul ne traverse ces ténèbres seul ; seuls ceux qui confient leurs dos survivent.",
+    "bytes": 45309
+  },
+  {
+    "id": "nar_act6",
+    "speaker": "語り部",
+    "jp": "翠の聖域。眠りについた翡翠の番人が、真なる覚悟を問う。",
+    "romaji": "Midori no seiiki. Nemuri ni tsuita hisui no bannin ga, shin naru kakugo o tou.",
+    "fr": "Le sanctuaire de jade. Le Gardien endormi s'éveille pour éprouver la volonté absolue.",
+    "bytes": 44733
+  },
+  {
+    "id": "nar_act7",
+    "speaker": "語り部",
+    "jp": "虚空の玉座。すべての灰が王冠へ集う時、最後の夜明けが始まる。",
+    "romaji": "Kokuu no gyokuza. Subete no hai ga oukan e tsudou toki, saigo no yoake ga hajimaru.",
+    "fr": "Le Trône du Néant. Lorsque toute cendre converge vers la couronne, la dernière aube s'élève.",
+    "bytes": 45597
+  },
+  {
+    "id": "nar_epilogue",
+    "speaker": "語り部",
+    "jp": "こうして灰の帳は晴れ、新たな夜明けが世界を包んだ。物語は、君の剣と共に刻まれる。",
+    "romaji": "Koushite hai no tobari wa hare, arata na yoake ga sekai o tsutsunda. Monogatari wa, kimi no tsurugi to tomo ni kizamareru.",
+    "fr": "Ainsi se dissipa le Voile de Cendre, et l'aube nouvelle embrassa le monde. La légende demeure gravée par ta lame.",
+    "bytes": 56829
+  },
+  {
+    "id": "ren_intro",
+    "speaker": "レン",
+    "jp": "俺の剣が導く。どんな闇だろうと、必ず切り開いてみせる。",
+    "romaji": "Ore no ken ga michibiku. Donna yami darou to, kanarazu kirihiraite miseru.",
+    "fr": "Ma lame nous guidera. Peu importe les ténèbres, je nous ouvrirai un chemin.",
+    "bytes": 35805
+  },
+  {
+    "id": "ren_qte",
+    "speaker": "レン",
+    "jp": "今だ！逃がすか！",
+    "romaji": "Ima da! Nigasu ka!",
+    "fr": "Maintenant ! Pas question de te laisser filer !",
+    "bytes": 17229
+  },
+  {
+    "id": "ren_limit",
+    "speaker": "レン",
+    "jp": "燃え尽きろ……灰燼の極撃！",
+    "romaji": "Moetsukiro… Kaijin no Kyokugeki!",
+    "fr": "Consume-toi… Brèche des Cendres !",
+    "bytes": 17373
+  },
+  {
+    "id": "ren_win",
+    "speaker": "レン",
+    "jp": "終わったな。まだ俺たちの戦いは続く。",
+    "romaji": "Owatta na. Mada ore-tachi no tatakai wa tsuzuku.",
+    "fr": "C'est fini… mais notre combat ne fait que commencer.",
+    "bytes": 25869
+  },
+  {
+    "id": "sera_act1",
+    "speaker": "セラ",
+    "jp": "レン、気をつけて。この霧の奥に、誰かの気配がするわ。",
+    "romaji": "Ren, ki o tsukete. Kono kiri no oku ni, dareka no kehai ga suru wa.",
+    "fr": "Ren, prends garde. Une présence se cache au fond de cette brume.",
+    "bytes": 37533
+  },
+  {
+    "id": "sera_act3",
+    "speaker": "セラ",
+    "jp": "盾の隙間が見えたわ！合図するから、合わせて！",
+    "romaji": "Tate no sukima ga mieta wa! Aizu suru kara, awasete!",
+    "fr": "J'ai vu une faille dans sa garde ! À mon signal, frappe ensemble !",
+    "bytes": 31629
+  },
+  {
+    "id": "sera_act4",
+    "speaker": "セラ",
+    "jp": "私が炎を受け止める。あなたは迷わず前へ進んで！",
+    "romaji": "Watashi ga honoo o uketomeru. Anata wa mayowazu mae e susunde!",
+    "fr": "Je retiens les flammes. Avance sans hésiter !",
+    "bytes": 34653
+  },
+  {
+    "id": "sera_act7",
+    "speaker": "セラ",
+    "jp": "信じてるわ、レン。この一撃で、長い夜を終わらせよう！",
+    "romaji": "Shinjiteru wa, Ren. Kono ichigeki de, nagai yoru o owaraseyou!",
+    "fr": "Je crois en toi, Ren. Par ce coup, mettons fin à la longue nuit !",
+    "bytes": 36669
+  },
+  {
+    "id": "lyra_act2",
+    "speaker": "リラ",
+    "jp": "古き誓いを忘れた者よ……霧は嘘を許さぬ。",
+    "romaji": "Furuki chikai o wasureta mono yo… kiri wa uso o yurusanu.",
+    "fr": "Toi qui as oublié l'ancien serment… la brume ne pardonne aucun mensonge.",
+    "bytes": 32205
+  },
+  {
+    "id": "lyra_act6",
+    "speaker": "リラ",
+    "jp": "翡翠の光が、ついに真の継承者を選んだのね。",
+    "romaji": "Hisui no hikari ga, tsui ni shin no keishousha o eranda no ne.",
+    "fr": "La lumière de jade a enfin choisi son véritable héritier.",
+    "bytes": 33213
+  },
+  {
+    "id": "vaelor_act5",
+    "speaker": "ヴァエロール",
+    "jp": "背中を預けると言ったな。なら、その覚悟を俺に見せてみろ。",
+    "romaji": "Senaka o azukeru to itta na. Nara, sono kakugo o ore ni misete miro.",
+    "fr": "Tu as juré de me confier ton dos. Alors montre-moi ta détermination.",
+    "bytes": 36669
+  },
+  {
+    "id": "vaelor_qte",
+    "speaker": "ヴァエロール",
+    "jp": "いくぞ！二人の呼吸を合わせろ！",
+    "romaji": "Ikuzo! Futari no kokyuu o awasero!",
+    "fr": "Allons-y ! Synchronise ton souffle avec le mien !",
+    "bytes": 23997
+  },
+  {
+    "id": "boss_guard",
+    "speaker": "門番",
+    "jp": "灰の門をくぐる資格があるか、試してやろう！",
+    "romaji": "Hai no mon o kuguru shikaku ga aru ka, tameshite yarou!",
+    "fr": "Voyons si tu mérites de franchir la Porte des Cendres !",
+    "bytes": 26877
+  },
+  {
+    "id": "boss_sentinel",
+    "speaker": "ルーンの歩哨",
+    "jp": "汝の魂、ルーンの審判を受けよ。",
+    "romaji": "Nanji no tamashii, ruun no shinpan o ukeyo.",
+    "fr": "Que ton âme subisse le jugement des runes !",
+    "bytes": 27597
+  },
+  {
+    "id": "boss_basalt",
+    "speaker": "玄武岩の守護者",
+    "jp": "愚かな羽虫め。玄武岩の重みに砕け散れ！",
+    "romaji": "Oroka na hamushi me. Genbugan no omomi ni kudake chire!",
+    "fr": "Pathétique insecte. Sois broyé sous le poids du basalte !",
+    "bytes": 32637
+  },
+  {
+    "id": "boss_crimson",
+    "speaker": "深紅の闘士",
+    "jp": "紅蓮の炎に踊れ！貴様の灰が私の王冠を飾る！",
+    "romaji": "Guren no honoo ni odore! Kisama no hai ga watashi no oukan o kazaru!",
+    "fr": "Danse dans les flammes écarlates ! Tes cendres orneront ma couronne !",
+    "bytes": 36813
+  },
+  {
+    "id": "boss_jade",
+    "speaker": "翡翠の番人",
+    "jp": "永き眠りを妨げる者よ……翠の静寂に帰れ。",
+    "romaji": "Nagaki nemuri o samatageru mono yo… midori no seijaku ni kaere.",
+    "fr": "Toi qui troubles mon sommeil éternel… retourne au silence de jade.",
+    "bytes": 35229
+  },
+  {
+    "id": "malakor_intro",
+    "speaker": "マラコール",
+    "jp": "よくぞここまで辿り着いた、光の子よ。だが希望など、ただの幻だ。",
+    "romaji": "Yokuzo koko made tadoritsuita, hikari no ko yo. Daga kibou nado, tada no maboroshi da.",
+    "fr": "Tu as osé venir jusqu'ici, enfant de la lumière. Mais l'espoir n'est qu'une illusion.",
+    "bytes": 48909
+  },
+  {
+    "id": "malakor_phase2",
+    "speaker": "マラコール",
+    "jp": "面白い……ならば見せてやろう、深淵の真なる力を！",
+    "romaji": "Omoshiroi… naraba misete yarou, shinen no shin naru chikara o!",
+    "fr": "Intéressant… Contemple alors la véritable puissance de l'abîme !",
+    "bytes": 33933
+  },
+  {
+    "id": "malakor_qte",
+    "speaker": "マラコール",
+    "jp": "消え去れ！終焉の闇よ！",
+    "romaji": "Kiesare! Shuuen no yami yo!",
+    "fr": "Disparais ! Ténèbres de la fin du monde !",
+    "bytes": 25293
+  },
+  {
+    "id": "malakor_defeat",
+    "speaker": "マラコール",
+    "jp": "ばかな……この俺の闇が……光に、溶けていく……。",
+    "romaji": "Baka na… kono ore no yami ga… hikari ni, tokete iku…",
+    "fr": "Impossible… mes ténèbres… se dissolvent dans la lumière…",
+    "bytes": 29469
+  }
+]

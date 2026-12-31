@@ -19,6 +19,7 @@ import {
   angleBetween,
 } from '../core/sim.mjs';
 import { validSkinDimensions } from '../skins/skin-manager.mjs';
+import { drawQteOverlay } from '../story/qte-engine.mjs';
 
 const FRESNEL_B64 = 'AGFzbQEAAAABCwJgAXwBfGABfAF8AwIBAAcJAQVzcGVhcgAAClgBVgBEexSuR+F6pD9EuB6F61G47j9EAAAAAAAA8D8gAKFEAAAAAAAA8D8gAKGiokQAAAAAAADwPyAAoUQAAAAAAADwPyAAoaKiRAAAAAAAAPA/IAChoqAL';
 const FRESNEL_STEPS = 1024;
@@ -299,6 +300,7 @@ export function createArenaRenderer({
   getSkinImage = () => null,
   getOpts = () => ({}),
   getJuice = () => null,
+  getQte = () => null,
   tr = (k) => k,
   coarseQuery = globalThis.matchMedia?.('(pointer: coarse)') ?? null,
 } = {}) {
@@ -606,7 +608,7 @@ export function createArenaRenderer({
   function drawMeter(x, y, w, title, hp, shownHp, maxHp, color) {
     ctx.fillStyle = '#11101be8'; ctx.fillRect(x, y, w, 40);
     ctx.strokeStyle = '#8f6e53'; ctx.lineWidth = 1; ctx.strokeRect(x, y, w, 40);
-    ctx.textAlign = 'left'; ctx.font = 'bold 13px system-ui'; ctx.fillStyle = '#f4e6cc'; ctx.fillText(title, x + 10, y + 16);
+    ctx.textAlign = 'left'; ctx.font = 'bold 12px system-ui'; ctx.fillStyle = '#f4e6cc'; ctx.fillText(title, x + 10, y + 16, w - 74);
     ctx.textAlign = 'right'; ctx.font = '12px system-ui'; ctx.fillText(`${hp}/${maxHp}`, x + w - 10, y + 16);
     ctx.fillStyle = '#32232f'; ctx.fillRect(x + 10, y + 24, w - 20, 6);
     ctx.fillStyle = '#e8a176'; ctx.fillRect(x + 10, y + 24, ((w - 20) * Math.max(0, shownHp)) / maxHp, 6);
@@ -1544,7 +1546,7 @@ export function createArenaRenderer({
         ctx.stroke();
         ctx.restore();
       }
-      if (!squad || !drawSquadActor(u, round.clock, depth, quiet)) drawActor(u, hostile && !squad, round, quiet);
+      if ((!squad && hostile) || !drawSquadActor(u, round.clock, depth || !squad, quiet)) drawActor(u, hostile && !squad, round, quiet);
       if (squad) {
         if (u.pending && u.weapon === 'sword') {
           const ph = 1 - u.pending.wait / weapons.sword.windup;
@@ -1640,6 +1642,8 @@ export function createArenaRenderer({
 
     // Screen-space Post-FX pass (respects quiet!)
     if (juice && !attract) drawPostFX(ctx, juice, ambient, quiet);
+    const qteState = attract ? null : (getQte?.() ?? null);
+    if (qteState?.active) drawQteOverlay(ctx, qteState, quiet);
 
     if (attract) return { attract: true };
     if (squad) {
@@ -1651,8 +1655,13 @@ export function createArenaRenderer({
       return { hub: false, squad: true, fighters: renderFighters };
     }
     if (!o.minimal) {
-      drawMeter(16, 14, 218, 'Héros', hero.hp, hero.shownHp, 100, '#75ac93');
-      drawMeter(534, 14, 218, duel ? 'Champion' : 'Veilleur', boss.hp, boss.shownHp, boss.maxHp, '#d37972');
+      drawMeter(16, 44, 218, 'Héros', hero.hp, hero.shownHp, 100, '#75ac93');
+      const bm = boss.monster;
+      drawMeter(534, 44, 218, bm ? bm.name : (duel ? 'Champion' : 'Veilleur'), boss.hp, boss.shownHp, boss.maxHp, bm?.visual?.color ?? '#d37972');
+      if (bm?.jpName) {
+        ctx.save(); ctx.textAlign = 'right'; ctx.font = '600 10px system-ui'; ctx.fillStyle = '#e7cfa0d9';
+        ctx.fillText(bm.jpName, 746, 97); ctx.restore();
+      }
       if (juice) {
         if (juice.callouts?.length) drawCallouts(ctx, juice.callouts, quiet);
         drawStyleCrest(ctx, juice, ambient, quiet);
@@ -1663,9 +1672,9 @@ export function createArenaRenderer({
       ctx.font = 'bold 13px system-ui'; ctx.fillStyle = '#aaf3e2'; ctx.fillText(tr('hud.riposte'), 384, 68);
       ctx.fillRect(319, 75, (130 * hero.riposte) / RIPOSTE_WINDOW, 3);
     }
-    ctx.fillStyle = '#232637'; ctx.fillRect(24, 60, 100, 3);
+    ctx.fillStyle = '#232637'; ctx.fillRect(24, 90, 100, 3);
     ctx.fillStyle = hero.dash ? '#a69ab3' : '#aaf3e2';
-    ctx.fillRect(24, 60, 100 * Math.max(0, 1 - hero.dash / DASH_COOLDOWN), 3);
+    ctx.fillRect(24, 90, 100 * Math.max(0, 1 - hero.dash / DASH_COOLDOWN), 3);
     if (boss.warning) {
       ctx.font = 'bold 13px system-ui'; ctx.fillStyle = '#ffd491';
       ctx.fillText(boss.warning.orb ? 'ORBE · PARE' : boss.warning.charge ? 'CHARGE' : boss.warning.kind === 'burst' ? 'ONDE' : 'TAILLE', 384, 42);

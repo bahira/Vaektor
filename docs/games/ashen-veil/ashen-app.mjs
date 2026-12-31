@@ -17,6 +17,9 @@ import { createArenaRenderer } from './src/render/arena-renderer.mjs';
 import { createInputController } from './src/input/input-controller.mjs';
 import { createShellPresenter } from './src/ui/shell-presenter.mjs';
 import { createCombatJuice } from './src/juice/combat-juice.mjs';
+import { createVoiceDirector } from './src/audio/voice-director.mjs';
+import { createQteEngine } from './src/story/qte-engine.mjs';
+import { createStoryDirector } from './src/story/story-director.mjs';
 
 const portal = mountPortalReturnButton({ gameId: 'ashen-veil', defaultReturn: '../../arcade.html', label: '← Arcade' });
 window.__ASHEN_PORTAL__ = portal;
@@ -39,6 +42,10 @@ const normProfile = (r) => {
     ghost: Array.isArray(s.ghost) ? s.ghost.slice(0, 600) : [],
     ghostWeapon: s.ghostWeapon === 'bow' ? 'bow' : 'sword',
     ftueDone: Boolean(s.ftueDone),
+    completedActs: Array.isArray(s.completedActs) ? s.completedActs.slice(0, 12) : [],
+    bestiary: s.bestiary && typeof s.bestiary === 'object' ? { ...s.bestiary } : {},
+    qtePerfects: posInt(s.qtePerfects),
+    jpVoiceOn: s.jpVoiceOn !== false,
     audio: { fx: clamp01(s.audio?.fx, 0.75), music: clamp01(s.audio?.music, 0.45), soundOn: s.audio?.soundOn !== false, musicOn: s.audio?.musicOn !== false, hapticsOn: s.audio?.hapticsOn !== false },
   };
 };
@@ -54,6 +61,9 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigat
 const saveProfile = () => { vault.save(profile); vaultTampered = false; shell.renderProfile(profile, false); };
 const sound = createSoundEngine({ lang: currentLang, ...profile.audio, isHidden: () => document.hidden });
 const isQuiet = () => Boolean(motionQ?.matches || $('calmEffects')?.checked);
+const voice = createVoiceDirector({ enabled: profile.jpVoiceOn, volume: 0.92, onDuck: (a) => sound.setVoiceDucking(a), onSpeaking: ({ speaking }) => story?.setSpeakingUi?.(speaking) });
+const qte = createQteEngine({ onHit: () => sound.play('hit', { combo: juice.getState().combo }), onResolve: (res) => story?.applyQteResult(res, game) });
+let story = null;
 const juice = createCombatJuice({
   seed: 1337,
   onRankUp: (r) => { if (document.body.dataset.view === 'match') sound.play('rankUp', { rankIndex: r?.index ?? 0 }); },
@@ -188,7 +198,7 @@ const net = createAshenNetClient({
 
 const renderer = createArenaRenderer({
   canvas: $('gameCanvas'), torchSpriteCanvas: $('torchSprite'), torchPreviewCanvas: $('torchPreview'),
-  getSkinImage: skins.getImage, getJuice: () => juice.getState(), tr, coarseQuery: coarseQ,
+  getSkinImage: skins.getImage, getJuice: () => juice.getState(), getQte: () => qte.getState(), tr, coarseQuery: coarseQ,
   getOpts: () => ({
     scenery: $('scenery').value, relief: $('relief').value, squadDepth: $('squadDepth').value, optics: $('optics').value, cameraMode,
     quiet: Boolean(motionQ?.matches || $('calmEffects').checked), minimal: $('minimalOn').checked, ghostOn: $('ghostOn').checked,
@@ -550,6 +560,9 @@ function frame(now) {
     attractGame.hero = attractSquad.fighters[0] ?? attractGame.hero; renderer.render(attractGame, attractSquad, { attract: true }); requestAnimationFrame(frame); return;
   }
   if (replay.stepPlayback(now, delta, (g, sq) => syncHud(renderer.render(g, sq), sq))) { requestAnimationFrame(frame); return; }
+  if (story?.isCinemaActive()) { renderer.render(game, arenaMatch?.squad ?? null); requestAnimationFrame(frame); return; }
+  if (qte.isActive()) { const qs = qte.step(delta); story?.syncQteTouchBar(qs); renderer.render(game, arenaMatch?.squad ?? null); requestAnimationFrame(frame); return; }
+  story?.syncQteTouchBar(null);
   const jStep = juice.step(delta, quiet);
   sound.setIntensity(document.body.dataset.view === 'match' ? juice.getState().intensity : 0);
   if (!arenaMatch?.online && (impactFreeze > 0 || jStep.hitstopActive)) { impactFreeze = Math.max(0, impactFreeze - delta); renderer.render(game, arenaMatch?.squad ?? null); requestAnimationFrame(frame); return; }
@@ -586,7 +599,7 @@ function frame(now) {
     if ($('controlMode').value === 'agent' && agentWait-- <= 0) { agentAction = normalizeAction(practiceAgent(duelObservation(game)), spell); agentWait = Math.round(60 / (Number($('agentRate').value) || 15)) - 1; }
     const inp = $('controlMode').value === 'agent' ? agentAction : human;
     if (game.hero.hp > 0 && game.boss.hp > 0 && (game.started || inp.x || inp.y || inp.attack || inp.cast || inp.dash)) replay.recordAction(inp, game.hero);
-    tick(game, inp, TICK_DT); recordCryptVictory(); pressParry = pressCover = casting = false; castBuffer = game.hero.spellCooldown > spellBefore ? 0 : Math.max(0, castBuffer - TICK_DT);
+    tick(game, inp, TICK_DT); recordCryptVictory(); story?.checkBattleTriggers(game); pressParry = pressCover = casting = false; castBuffer = game.hero.spellCooldown > spellBefore ? 0 : Math.max(0, castBuffer - TICK_DT);
     recordTournamentResult(game); if (arenaMatch) stepArenaMatch(arenaMatch, spell); recoil = Math.max(0, recoil - 0.75);
     for (const ev of game.cues) feedback(ev); replay.recordDuel(game);
     if (hero.moving && !hero.dashLeft && (stepTravel += Math.hypot(hero.x - bx, hero.y - by)) >= 29) { sound.play('step'); stepTravel -= 29; }
@@ -597,6 +610,27 @@ function frame(now) {
   syncHud(renderer.render(game, arenaMatch?.squad ?? null), arenaMatch?.squad ?? null); requestAnimationFrame(frame);
 }
 
+// --- Story / Bestiary / JP Voice / QTE Director ---
+story = createStoryDirector({
+  doc: document, profile, saveProfile, voiceDirector: voice, qteEngine: qte, sound, juice, isQuiet,
+  onCloseModals: closeAllModals, onOpenModal: (id) => shell.openModal(id),
+  onStartEncounter({ mode, variant, monster }) {
+    sound.unlock(); leaveArena(); replay.stop(); restart(mode === 'duel' ? 'duel' : 'crypt');
+    if (variant) $('arenaVariant').value = variant;
+    if (monster) {
+      game.drill = monster.aiPattern || '';
+      Object.assign(game.boss, { hp: monster.hp, maxHp: monster.hp, shownHp: monster.hp, monster });
+    }
+    game.started = true; arenaMatch = null; setView('match');
+  },
+  onAfterOutcome({ act, nextAct, monster }) {
+    const won = true;
+    const gp = act ? act.rewardGp : (monster?.dropGp ?? 25);
+    lastResultsMode = nextAct ? 'chronicle' : '1v1';
+    shell.showResults({ won, draw: false, subtitle: act ? `${act.num} · ${act.title}` : (monster?.name ?? ''), time: game.roundTime, deflections: 0, intercepts: 0, gp, mvp: tr('hud.you'), badges: profile.badges }, fmtClock);
+  },
+});
+story.bindUi();
 // --- Bootstrap ---
 syncPveStyles(); syncTrophyOptions(); applyLanguage(currentLang); skins.hydrate($('skinPlayer').value); renderer.drawTorchComparison(); syncHpMap(attractSquad); net.probeHealth(false).catch(() => {});
 try {

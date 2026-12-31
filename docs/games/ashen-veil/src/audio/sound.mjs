@@ -114,6 +114,7 @@ export function createSoundEngine({
   let fxGain = clamp01(fx, 0);
   let musicGain = clamp01(music, 0);
   let intensity = 0;
+  let voiceDuck = false;
 
   function stopTimer() {
     if (timer !== null) {
@@ -406,7 +407,7 @@ export function createSoundEngine({
     if (effects?.gain) effects.gain.value = sfxEnabled ? EFFECTS_BUS_BASE_GAIN * fxGain : 0;
     if (musicBus?.gain) {
       musicBus.gain.cancelScheduledValues?.(Number(ctx.currentTime) || 0);
-      musicBus.gain.value = musicEnabled ? MUSIC_BUS_BASE_GAIN * musicGain : 0;
+      musicBus.gain.value = musicEnabled ? MUSIC_BUS_BASE_GAIN * musicGain * (voiceDuck ? 0.28 : 1) : 0;
     }
     updateMusicFilter(true);
   }
@@ -520,6 +521,10 @@ export function createSoundEngine({
     setIntensity(v) {
       intensity = clamp01(v, 0);
       updateMusicFilter(true);
+    },
+    setVoiceDucking(active) {
+      voiceDuck = Boolean(active);
+      syncGains();
     },
     setMuted(mute) {
       sfxEnabled = !mute;

@@ -54,6 +54,10 @@ import { createSoundEngine, duelVibration } from '../docs/games/ashen-veil/src/a
 import { parsePngHeader, validSkinDimensions, createSkinManager } from '../docs/games/ashen-veil/src/skins/skin-manager.mjs';
 import { createReplayController, createFrameMetrics } from '../docs/games/ashen-veil/src/replay/replay-controller.mjs';
 import { STYLE_RANKS, createCombatJuice } from '../docs/games/ashen-veil/src/juice/combat-juice.mjs';
+import { VOICE_IDS, createVoiceDirector } from '../docs/games/ashen-veil/src/audio/voice-director.mjs';
+import { BESTIARY_FAMILIES, BESTIARY, filterBestiary, computeBestiaryStats } from '../docs/games/ashen-veil/src/story/bestiary.mjs';
+import { CHARACTERS, CAMPAIGN_ACTS, isActUnlocked, getNextActId } from '../docs/games/ashen-veil/src/story/campaign.mjs';
+import { createQteEngine, drawQteOverlay } from '../docs/games/ashen-veil/src/story/qte-engine.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ASHEN_DIR = path.join(REPO_ROOT, 'docs', 'games', 'ashen-veil');
@@ -430,7 +434,7 @@ test('ashen-veil sim.mjs symmetry, pillar smooth slide & i18n net.roomStatus {ma
   }
 });
 
-test('ashen-veil SOLID modules, sw.js APP_SHELL 32/32 & Pareto ceilings', async () => {
+test('ashen-veil SOLID modules, sw.js APP_SHELL 38/38 & Pareto ceilings', async () => {
   // 1) sound.mjs runs cleanly in pure Node (no window/document crash, mute/suspend/volumes/vibrate).
   const vibrated = [];
   const snd = createSoundEngine({
@@ -503,11 +507,11 @@ test('ashen-veil SOLID modules, sw.js APP_SHELL 32/32 & Pareto ceilings', async 
   const dec = rc.decodeVkp1(enc.envelope);
   assert.ok(dec && dec.fighterCount === 8 && dec.frameCount >= 2, `bad decode: ${lastStatus}`);
 
-  // 4) sw.js APP_SHELL entries ALL exist on disk (32/32).
+  // 4) sw.js APP_SHELL entries ALL exist on disk (38/38).
   const swSrc = await fs.readFile(path.join(ASHEN_DIR, 'sw.js'), 'utf8');
-  assert.match(swSrc, /ashen-veil-shell-v3/);
+  assert.match(swSrc, /ashen-veil-shell-v4/);
   const shellMatches = [...swSrc.matchAll(/'(\.\.?\/[^']+)'/g)].map((m) => m[1]);
-  assert.ok(shellMatches.length >= 32, `expected >= 32 sw.js APP_SHELL entries, got ${shellMatches.length}`);
+  assert.ok(shellMatches.length >= 38, `expected >= 38 sw.js APP_SHELL entries, got ${shellMatches.length}`);
   for (const rel of shellMatches) {
     const abs = path.resolve(ASHEN_DIR, rel);
     const stat = await fs.stat(abs);
@@ -530,6 +534,11 @@ test('ashen-veil SOLID modules, sw.js APP_SHELL 32/32 & Pareto ceilings', async 
     path.join(ASHEN_DIR, 'src', 'input', 'input-controller.mjs'),
     path.join(ASHEN_DIR, 'src', 'ui', 'shell-presenter.mjs'),
     path.join(ASHEN_DIR, 'src', 'juice', 'combat-juice.mjs'),
+    path.join(ASHEN_DIR, 'src', 'audio', 'voice-director.mjs'),
+    path.join(ASHEN_DIR, 'src', 'story', 'bestiary.mjs'),
+    path.join(ASHEN_DIR, 'src', 'story', 'campaign.mjs'),
+    path.join(ASHEN_DIR, 'src', 'story', 'qte-engine.mjs'),
+    path.join(ASHEN_DIR, 'src', 'story', 'story-director.mjs'),
   ];
   for (const mp of modulePaths) {
     const src = await fs.readFile(mp, 'utf8');
@@ -592,4 +601,81 @@ test('ashen-veil AAA combat-juice D-SSS, pools, online safety & adaptive sound',
     assert.ok(duelVibration(ev, null, 'squad'), `missing haptic for ${ev}`);
   }
   snd.close();
+});
+
+test('ashen-veil FF Chronicle (7 acts), 36 Bestiary, 29 JP neural voices & QTE engine', async () => {
+  // 1) 36 unique monsters, 6 families, filters & completion stats
+  assert.equal(BESTIARY_FAMILIES.length, 6);
+  assert.equal(BESTIARY.length, 36);
+  assert.equal(new Set(BESTIARY.map((m) => m.id)).size, 36);
+  assert.equal(filterBestiary({ family: 'archon' }).length, 6);
+  assert.equal(computeBestiaryStats({ ash_warden: { seen: true, kills: 1 } }).completionPct, 3);
+
+  // 2) 7 Campaign Acts, valid boss links, all 29 voices referenced, Act VII ends with nar_epilogue
+  assert.equal(Object.keys(CHARACTERS).length, 6);
+  assert.equal(CAMPAIGN_ACTS.length, 7);
+  assert.equal(isActUnlocked('act1', []), true);
+  assert.equal(isActUnlocked('act2', []), false);
+  assert.equal(isActUnlocked('act2', ['act1']), true);
+  assert.equal(getNextActId('act1'), 'act2');
+  assert.equal(getNextActId('act7'), null);
+  assert.equal(CAMPAIGN_ACTS[6].outroLines.at(-1).voiceId, 'nar_epilogue');
+  const voiceSet = new Set(VOICE_IDS);
+  for (const act of CAMPAIGN_ACTS) {
+    assert.ok(BESTIARY.some((m) => m.id === act.bossId), `missing boss ${act.bossId}`);
+    for (const ln of [...act.introLines, ...act.outroLines]) {
+      assert.ok(voiceSet.has(ln.voiceId), `invalid voiceId ${ln.voiceId}`);
+    }
+  }
+
+  // 3) All 29 Japanese neural MP3 files exist (> 3 KiB each, total < 1.2 MiB) & manifest matches
+  const voicesDir = path.join(ASHEN_DIR, 'assets', 'voices');
+  const manifest = JSON.parse(await fs.readFile(path.join(voicesDir, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.length, 29);
+  let totalBytes = 0;
+  for (const id of VOICE_IDS) {
+    const stat = await fs.stat(path.join(voicesDir, `${id}.mp3`));
+    assert.ok(stat.size > 3072, `${id}.mp3 too small: ${stat.size}`);
+    totalBytes += stat.size;
+  }
+  assert.ok(totalBytes < 1.2 * 1024 * 1024, `voices exceed 1.2 MiB: ${totalBytes}`);
+
+  // 4) voice-director.mjs Node-safe playback, ducking & fallback
+  const ducks = [];
+  const mockAudio = () => ({
+    currentTime: 0,
+    volume: 1,
+    preload: '',
+    listeners: {},
+    addEventListener(k, fn) { this.listeners[k] = fn; },
+    removeEventListener(k) { delete this.listeners[k]; },
+    play() { return Promise.resolve(); },
+    pause() {},
+    load() {},
+  });
+  const vd = createVoiceDirector({ enabled: true, onDuck: (d) => ducks.push(d), audioFactory: mockAudio });
+  vd.play('nar_act1', '灰の帳');
+  assert.equal(vd.isSpeaking(), true);
+  vd.stop();
+  vd.dispose();
+  assert.ok(ducks.includes(true) && ducks.includes(false), `unexpected ducks: ${ducks}`);
+
+  // 5) qte-engine.mjs strike, clash, sequence & drawQteOverlay stack parity
+  const qte = createQteEngine();
+  qte.start({ kind: 'sequence', steps: ['E', 'F', 'ESP'], duration: 3.0 });
+  assert.equal(qte.triggerInput('E').accepted, true);
+  assert.equal(qte.triggerInput('F').accepted, true);
+  const done = qte.triggerInput('Space');
+  assert.equal(done.finished, true);
+  assert.equal(done.grade, 'perfect');
+
+  let depth = 0;
+  const noop = () => {};
+  const grad = () => ({ addColorStop: noop });
+  const mockCtx = new Proxy({ save: () => { depth++; }, restore: () => { depth--; }, measureText: () => ({ width: 40 }), createLinearGradient: grad, createRadialGradient: grad }, {
+    get: (t, k) => (k in t ? t[k] : noop),
+    set: () => true,
+  });
+  drawQteOverlay(mockCtx, qte.getState(), false);
+  assert.equal(depth, 0);
 });
