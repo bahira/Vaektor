@@ -221,6 +221,76 @@ const sqDist = (x, y, lx, ly) => (x - lx) ** 2 + (y - ly) ** 2;
 const amberAt = (x, y) => Math.max(0, 1 - Math.sqrt(Math.min(sqDist(x, y, 134, 181), sqDist(x, y, 634, 181), sqDist(x, y, 91, 429), sqDist(x, y, 677, 429))) / 230);
 const squadPerspective = (u) => 0.78 + (u.y - 190) / 1080;
 
+const BRAZIERS_BACK = [[134, 182], [634, 182]];
+const BRAZIERS_FORE = [[91, 429], [677, 429]];
+const OVERDRIVE_GOLD = '#ffd97a';
+const OVERDRIVE_ROSE = '#ff6e9c';
+
+function makeGlowSprite(r, g, b, size = 128) {
+  if (typeof document === 'undefined') return null;
+  try {
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const g2 = c.getContext('2d');
+    if (!g2) return null;
+    const half = size / 2;
+    const grad = g2.createRadialGradient(half, half, 0, half, half, half);
+    grad.addColorStop(0, `rgba(${r},${g},${b},1)`);
+    grad.addColorStop(0.22, `rgba(${r},${g},${b},0.62)`);
+    grad.addColorStop(0.5, `rgba(${r},${g},${b},0.22)`);
+    grad.addColorStop(0.78, `rgba(${r},${g},${b},0.05)`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    g2.fillStyle = grad;
+    g2.fillRect(0, 0, size, size);
+    return c;
+  } catch {
+    return null;
+  }
+}
+
+function drawGlowSprite(c, sprite, x, y, rx, ry, alpha) {
+  if (!sprite || alpha <= 0.004) return;
+  const prev = c.globalAlpha;
+  c.globalAlpha = prev * Math.min(1, alpha);
+  c.drawImage(sprite, x - rx, y - ry, rx * 2, ry * 2);
+  c.globalAlpha = prev;
+}
+
+function drawGlowDot(c, x, y, rx, ry, color, alpha) {
+  if (alpha <= 0.004) return;
+  const prev = c.globalAlpha;
+  c.globalAlpha = prev * Math.min(1, alpha);
+  c.beginPath();
+  c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  c.fillStyle = color;
+  c.fill();
+  c.globalAlpha = prev;
+}
+
+function traceDiamondProgress(c, cx, cy, r, progress) {
+  const p = Math.max(0, Math.min(1, progress));
+  if (p <= 0.002) return;
+  const pts = [
+    [cx, cy - r],
+    [cx + r, cy],
+    [cx, cy + r],
+    [cx - r, cy],
+    [cx, cy - r],
+  ];
+  let rem = p * 4;
+  c.beginPath();
+  c.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 0; i < 4 && rem > 0; i++) {
+    const t = Math.min(1, rem);
+    const [x0, y0] = pts[i];
+    const [x1, y1] = pts[i + 1];
+    c.lineTo(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+    rem -= 1;
+  }
+  c.stroke();
+}
+
 export function createArenaRenderer({
   canvas,
   torchSpriteCanvas = null,
@@ -228,6 +298,7 @@ export function createArenaRenderer({
   assetBase = './assets',
   getSkinImage = () => null,
   getOpts = () => ({}),
+  getJuice = () => null,
   tr = (k) => k,
   coarseQuery = globalThis.matchMedia?.('(pointer: coarse)') ?? null,
 } = {}) {
@@ -249,6 +320,14 @@ export function createArenaRenderer({
   const fgCache = new WeakMap();
   const gradeCache = new WeakMap();
   const spriteStride = new WeakMap();
+  const glows = {
+    amber: makeGlowSprite(255, 168, 86),
+    gold: makeGlowSprite(255, 222, 128),
+    violet: makeGlowSprite(166, 122, 255),
+    cyan: makeGlowSprite(118, 232, 224),
+    crimson: makeGlowSprite(255, 92, 108),
+    white: makeGlowSprite(255, 248, 232),
+  };
   let dprCap = 1;
 
   function syncDpr() {
@@ -534,9 +613,770 @@ export function createArenaRenderer({
     ctx.fillStyle = color; ctx.fillRect(x + 10, y + 24, ((w - 20) * Math.max(0, hp)) / maxHp, 6);
   }
 
+  function pickGlowSprite(color) {
+    const s = String(color || '').toLowerCase();
+    if (s.includes('7ce') || s.includes('aaf') || s.includes('8ae') || s.includes('4fd') || s.includes('a8f') || s.includes('a4f') || s.includes('63d') || s.includes('9fc')) return glows.cyan;
+    if (s.includes('ff6') || s.includes('ff8') || s.includes('ff9') || s.includes('d37') || s.includes('ed4') || s.includes('bd4') || s.includes('ff3')) return glows.crimson;
+    if (s.includes('ba8') || s.includes('a88') || s.includes('947') || s.includes('e3b') || s.includes('cbc')) return glows.violet;
+    if (s.includes('fff')) return glows.white;
+    if (s.includes('ffd') || s.includes('ffe')) return glows.gold;
+    return glows.amber;
+  }
+
+  function drawVolumetricTorches(c, time, list, photo, quiet, power = 1) {
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < list.length; i++) {
+      const [x, y] = list[i];
+      const flick = quiet ? 1 : 0.88 + 0.12 * Math.sin(time * 5.3 + i * 2.1) * (0.65 + 0.35 * Math.cos(time * 12.7 + i * 1.3));
+      const baseAlpha = (photo ? 0.24 : 0.34) * flick * power;
+      // Warm stone floor bounce pool
+      drawGlowSprite(c, glows.amber, x, y + 22, 96, 30, baseAlpha * 0.85);
+      // Soft upward volumetric torch cone
+      drawGlowSprite(c, glows.amber, x, y - 28, 48, 72, baseAlpha * 0.55);
+      // Crisp hot flame halo
+      drawGlowSprite(c, glows.gold, x, y - 8, 28, 30, baseAlpha * 0.65);
+      if (photo) {
+        // Subtle animated flame core twinkle over photo braziers when not quiet
+        const lift = quiet ? 0 : Math.sin(time * 7.2 + i) * 2.5;
+        drawGlowDot(c, x, y - 10 - lift * 0.4, 5.5, 9 + lift * 0.4, '#ffd796', 0.22 * flick);
+      }
+    }
+    c.restore();
+  }
+
+  function drawDepthMotes(c, time, foreground, intensity, overdriveActive, quiet) {
+    if (quiet) return;
+    const count = foreground ? 10 : 20;
+    const boost = 1 + intensity * 0.45 + (overdriveActive ? 0.45 : 0);
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < count; i++) {
+      const seed = foreground ? 53 + i * 19 : i * 29;
+      const spd = foreground ? (18 + (i % 4) * 8) : (8 + (i % 5) * 3.5);
+      const drift = Math.sin(time * (foreground ? 1.4 : 0.8) + seed) * (foreground ? 26 : 14);
+      const rawX = (seed * 67.3 + time * (foreground ? 16 : 6) * (i % 2 ? 1 : -0.6) + drift) % 810;
+      const x = rawX < -20 ? rawX + 810 : rawX;
+      const y = 526 - ((seed * 41.7 + time * spd) % 540);
+      const pulse = 0.62 + 0.38 * Math.sin(time * (2.6 + (i % 3)) + seed);
+      const isHot = overdriveActive && i % 3 === 0;
+      if (foreground) {
+        const r = (2.4 + (i % 3) * 1.4) * (0.9 + intensity * 0.2);
+        drawGlowSprite(c, isHot ? glows.gold : glows.amber, x, y, r * 3.2, r * 3.2, 0.28 * pulse * boost);
+        drawGlowDot(c, x, y, r * 0.72, r * 0.72, isHot ? '#fff3c4' : '#ffcf88', 0.58 * pulse);
+      } else {
+        const r = i % 3 === 0 ? 1.6 : 0.9;
+        drawGlowDot(c, x, y, r, r * 0.9, i % 4 === 0 ? '#ffd79b' : '#cf885e', 0.28 * pulse * boost);
+      }
+    }
+    c.restore();
+  }
+
+  function drawDecals(c, decals, time, quiet) {
+    if (!decals || !decals.length) return;
+    c.save();
+    for (let i = 0; i < decals.length; i++) {
+      const d = decals[i];
+      if (!d || d.life <= 0) continue;
+      const lifeRatio = Math.max(0, Math.min(1, d.life / Math.max(0.001, d.maxLife || 1)));
+      const rx = Math.max(6, d.radius || 24);
+      const ry = rx * 0.52;
+      if (d.kind === 'rune') {
+        const hot = d.hotColor || d.color || '#aaf3e2';
+        c.globalCompositeOperation = 'lighter';
+        c.globalAlpha = lifeRatio * (quiet ? 0.32 : 0.52);
+        c.strokeStyle = d.color || '#68d7c8';
+        c.lineWidth = 1.6;
+        c.beginPath(); c.ellipse(d.x, d.y, rx, ry, 0, 0, Math.PI * 2); c.stroke();
+        c.strokeStyle = hot;
+        c.lineWidth = 1;
+        c.beginPath(); c.ellipse(d.x, d.y, rx * 0.76, ry * 0.76, 0, 0, Math.PI * 2); c.stroke();
+        // Engraved inner octagram / diamond ticks
+        const spin = quiet ? 0 : time * 0.25 + (d.x * 0.01);
+        c.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const a = spin + (k * Math.PI) / 2;
+          const x0 = d.x + Math.cos(a) * rx * 0.72;
+          const y0 = d.y + Math.sin(a) * ry * 0.72;
+          if (k === 0) c.moveTo(x0, y0);
+          else c.lineTo(x0, y0);
+        }
+        c.closePath();
+        c.stroke();
+        for (let k = 0; k < 8; k++) {
+          const a = spin + (k * Math.PI) / 4;
+          c.beginPath();
+          c.moveTo(d.x + Math.cos(a) * rx * 0.82, d.y + Math.sin(a) * ry * 0.82);
+          c.lineTo(d.x + Math.cos(a) * rx * 0.99, d.y + Math.sin(a) * ry * 0.99);
+          c.stroke();
+        }
+        drawGlowSprite(c, pickGlowSprite(hot), d.x, d.y, rx * 0.85, ry * 0.85, lifeRatio * 0.22);
+        c.globalCompositeOperation = 'source-over';
+      } else {
+        // 'scorch' or 'crater'
+        const isCrater = d.kind === 'crater';
+        const hot = d.hotColor || (isCrater ? '#ff7d40' : '#ffa152');
+        c.globalCompositeOperation = 'source-over';
+        c.globalAlpha = lifeRatio * (isCrater ? 0.62 : 0.44);
+        c.fillStyle = '#09070e';
+        c.beginPath(); c.ellipse(d.x, d.y, rx, ry, 0, 0, Math.PI * 2); c.fill();
+        // Deterministic cracks radiating from crater center
+        const spokes = isCrater ? 7 : 5;
+        const seed = (d.x * 0.13 + d.y * 0.07);
+        c.strokeStyle = '#0c0812';
+        c.lineWidth = isCrater ? 2.1 : 1.4;
+        c.beginPath();
+        for (let s = 0; s < spokes; s++) {
+          const a = seed + (s * Math.PI * 2) / spokes + Math.sin(seed + s * 3.1) * 0.28;
+          const len = 0.62 + (s % 3) * 0.19;
+          const mx = d.x + Math.cos(a + 0.14) * rx * len * 0.55;
+          const my = d.y + Math.sin(a + 0.14) * ry * len * 0.55;
+          c.moveTo(d.x + Math.cos(a) * rx * 0.14, d.y + Math.sin(a) * ry * 0.14);
+          c.lineTo(mx, my);
+          c.lineTo(d.x + Math.cos(a) * rx * len, d.y + Math.sin(a) * ry * len);
+        }
+        c.stroke();
+        // Cooling ember core & glowing crack veins
+        const cool = Math.max(0, lifeRatio - 0.12) / 0.88;
+        if (cool > 0.02) {
+          const pulse = quiet ? 1 : 0.78 + 0.22 * Math.sin(time * 5.2 + seed);
+          c.globalCompositeOperation = 'lighter';
+          drawGlowSprite(c, glows.amber, d.x, d.y, rx * (isCrater ? 0.78 : 0.56), ry * (isCrater ? 0.78 : 0.56), cool * (isCrater ? 0.52 : 0.28) * pulse);
+          c.globalAlpha = cool * (isCrater ? 0.55 : 0.34) * pulse;
+          c.strokeStyle = hot;
+          c.lineWidth = isCrater ? 1.25 : 0.9;
+          c.beginPath();
+          for (let s = 0; s < spokes; s++) {
+            const a = seed + (s * Math.PI * 2) / spokes + Math.sin(seed + s * 3.1) * 0.28;
+            const len = 0.42 + (s % 2) * 0.22;
+            c.moveTo(d.x + Math.cos(a) * rx * 0.1, d.y + Math.sin(a) * ry * 0.1);
+            c.lineTo(d.x + Math.cos(a + 0.14) * rx * len * 0.6, d.y + Math.sin(a + 0.14) * ry * len * 0.6);
+          }
+          c.stroke();
+          c.globalCompositeOperation = 'source-over';
+        }
+      }
+    }
+    c.restore();
+  }
+
+  function drawAfterimages(c, afterimages) {
+    if (!afterimages || !afterimages.length) return;
+    c.save();
+    for (let i = 0; i < afterimages.length; i++) {
+      const a = afterimages[i];
+      if (!a || a.life <= 0) continue;
+      const ratio = Math.max(0, Math.min(1, a.life / Math.max(0.001, a.maxLife || 0.25)));
+      const s = 0.78 + (a.y - 190) / 1080;
+      const facing = a.facing < 0 ? -1 : 1;
+      const col = a.color || (a.team === 1 ? '#ff8e7a' : '#7ce8db');
+      c.save();
+      c.translate(a.x, a.y);
+      c.scale(facing * s, s);
+      // Tapered cloak/warrior silhouette echo
+      c.globalCompositeOperation = 'source-over';
+      c.globalAlpha = ratio * 0.24;
+      c.fillStyle = col;
+      c.beginPath();
+      c.moveTo(-18, -4);
+      c.lineTo(-14, -44);
+      c.lineTo(-5, -56);
+      c.lineTo(6, -54);
+      c.lineTo(13, -38);
+      c.lineTo(16, -6);
+      c.lineTo(4, -2);
+      c.lineTo(-6, -10);
+      c.closePath();
+      c.fill();
+      // Additive sharp rim edge + phantom head
+      c.globalCompositeOperation = 'lighter';
+      c.globalAlpha = ratio * 0.42;
+      c.strokeStyle = col;
+      c.lineWidth = 1.6;
+      c.stroke();
+      c.beginPath();
+      c.ellipse(2, -59, 6.2, 7.6, 0, 0, Math.PI * 2);
+      c.fillStyle = col;
+      c.fill();
+      if (a.weapon === 'bow') {
+        c.beginPath();
+        c.arc(11, -34, 15, -1.05, 1.05);
+        c.stroke();
+      } else {
+        c.beginPath();
+        c.moveTo(10, -34);
+        c.lineTo(31, -46);
+        c.stroke();
+      }
+      c.restore();
+    }
+    c.restore();
+  }
+
+  function drawRunicCircle(c, x, y, color, core, phase, time, quiet) {
+    const r = 28 + phase * 12;
+    const ry = r * 0.48;
+    const spin = quiet ? 0 : time * 2.8;
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    drawGlowSprite(c, pickGlowSprite(color), x, y, r * 1.15, ry * 1.25, (1 - phase * 0.5) * 0.36);
+    c.globalAlpha = (1 - phase * 0.45) * (quiet ? 0.5 : 0.78);
+    c.strokeStyle = color;
+    c.lineWidth = 1.5;
+    c.beginPath(); c.ellipse(x, y, r, ry, 0, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = core;
+    c.lineWidth = 0.9;
+    c.beginPath(); c.ellipse(x, y, r * 0.74, ry * 0.74, 0, 0, Math.PI * 2); c.stroke();
+    // Counter-rotating rune polygon
+    c.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = spin + (i * Math.PI) / 3;
+      const px = x + Math.cos(a) * r * 0.74;
+      const py = y + Math.sin(a) * ry * 0.74;
+      if (i === 0) c.moveTo(px, py);
+      else c.lineTo(px, py);
+    }
+    c.closePath();
+    c.stroke();
+    // Radial ticks
+    c.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = -spin * 1.2 + (i * Math.PI) / 3;
+      c.moveTo(x + Math.cos(a) * r * 0.76, y + Math.sin(a) * ry * 0.76);
+      c.lineTo(x + Math.cos(a) * r * 1.02, y + Math.sin(a) * ry * 1.02);
+    }
+    c.stroke();
+    c.restore();
+  }
+
+  function drawOverdriveAura(c, u, time, quiet) {
+    const s = 0.8 + (u.y - 190) / 960;
+    const pulse = quiet ? 1 : 0.84 + 0.16 * Math.sin(time * 9.4);
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    // Ground golden/rose flame pool
+    drawGlowSprite(c, glows.gold, u.x, u.y + 1, 56 * s * pulse, 18 * s, 0.42);
+    drawGlowSprite(c, glows.crimson, u.x, u.y - 30 * s, 44 * s * pulse, 50 * s * pulse, 0.24);
+    // Spinning golden solar halo behind torso
+    c.translate(u.x, u.y - 32 * s);
+    c.scale(s, s);
+    const spin = quiet ? 0 : time * 2.1;
+    c.globalAlpha = 0.55 * pulse;
+    c.strokeStyle = OVERDRIVE_GOLD;
+    c.lineWidth = 2;
+    c.beginPath(); c.arc(0, 0, 29, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = OVERDRIVE_ROSE;
+    c.lineWidth = 1.1;
+    c.beginPath(); c.arc(0, 0, 34, 0, Math.PI * 2); c.stroke();
+    // Rising halo rays
+    c.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = spin + (i * Math.PI) / 4;
+      const len = i % 2 === 0 ? 41 : 34;
+      c.moveTo(Math.cos(a) * 28, Math.sin(a) * 28);
+      c.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+    }
+    c.strokeStyle = '#fff3c4';
+    c.lineWidth = 1.4;
+    c.stroke();
+    // Rising flame wisps around shoulders
+    if (!quiet) {
+      for (let i = 0; i < 5; i++) {
+        const ph = (time * 2.4 + i * 0.2) % 1;
+        const fx = Math.sin(i * 2.1 + time * 4) * 18;
+        const fy = 26 - ph * 68;
+        drawGlowDot(c, fx, fy, (1 - ph) * 3.8 + 0.8, (1 - ph) * 7 + 1.4, i % 2 ? OVERDRIVE_GOLD : OVERDRIVE_ROSE, (1 - ph) * 0.55);
+      }
+    }
+    c.restore();
+  }
+
+  function drawDynamicLightPools(c, arrows, cast, playerUnit, juice, squad, heroTeam, quiet) {
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < arrows.length; i++) {
+      const ar = arrows[i];
+      if (!ar || !ar.kind) continue;
+      const sp = spells[ar.kind] ?? spells.arcane;
+      const hue = ar.reflected ? '#a4ffee' : (squad ? ar.team !== heroTeam : ar.hostile) ? '#ff816b' : sp.color;
+      const spr = pickGlowSprite(hue);
+      drawGlowSprite(c, spr, ar.x, ar.y + 1, 34, 13, quiet ? 0.22 : 0.34);
+      drawGlowSprite(c, spr, ar.x, ar.y - 24, 22, 18, quiet ? 0.24 : 0.36);
+    }
+    for (let i = 0; i < cast.length; i++) {
+      const u = cast[i].unit;
+      if (!u || u.hp <= 0 || !u.castPose) continue;
+      const sp = spells[u.castKind] ?? spells.arcane;
+      drawGlowSprite(c, pickGlowSprite(sp.color), u.x, u.y + 1, 46, 17, 0.3);
+    }
+    if (juice?.overdriveActive && playerUnit && playerUnit.hp > 0) {
+      drawGlowSprite(c, glows.gold, playerUnit.x, playerUnit.y + 2, 72, 24, quiet ? 0.22 : 0.34);
+    }
+    c.restore();
+  }
+
+  function drawJuiceSlashes(c, slashes, quiet) {
+    if (!slashes || !slashes.length) return;
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < slashes.length; i++) {
+      const s = slashes[i];
+      if (!s || s.life <= 0) continue;
+      const p = 1 - Math.max(0, Math.min(1, s.life / Math.max(0.001, s.maxLife || 0.2)));
+      const fade = (1 - p) * (1 - p * 0.45);
+      const radius = (s.radius || 58) + p * 12;
+      const arc = s.arc || 1.35;
+      const dir = s.dir || 1;
+      const sweep = s.angle + dir * (p - 0.45) * 0.52;
+      const thick = (s.weapon === 'bow' ? 7 : 15) * (1 - p * 0.48);
+      const aStart = sweep - arc * 0.5;
+      const aEnd = sweep + arc * 0.5;
+      const steps = 10;
+      const col = s.color || '#ffbe6b';
+      const core = s.core || '#fff7df';
+      c.save();
+      c.translate(s.x, s.y - 24);
+      // Tapered crescent blade smear polygon
+      c.beginPath();
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        const a = aStart + (aEnd - aStart) * t;
+        const rOut = radius + Math.sin(t * Math.PI) * thick * 0.35;
+        if (k === 0) c.moveTo(Math.cos(a) * rOut, Math.sin(a) * rOut);
+        else c.lineTo(Math.cos(a) * rOut, Math.sin(a) * rOut);
+      }
+      for (let k = steps; k >= 0; k--) {
+        const t = k / steps;
+        const a = aStart + (aEnd - aStart) * t;
+        const widthFactor = dir > 0 ? Math.sin(Math.pow(t, 0.72) * Math.PI) : Math.sin(Math.pow(1 - t, 0.72) * Math.PI);
+        const rIn = Math.max(8, radius - thick * widthFactor);
+        c.lineTo(Math.cos(a) * rIn, Math.sin(a) * rIn);
+      }
+      c.closePath();
+      c.globalAlpha = fade * (quiet ? 0.34 : 0.48);
+      c.fillStyle = col;
+      c.fill();
+      // Crisp hot ivory leading arc edge
+      c.globalAlpha = fade * (quiet ? 0.55 : 0.92);
+      c.strokeStyle = core;
+      c.lineCap = 'round';
+      c.lineWidth = Math.max(1.2, (1 - p) * 3.1);
+      c.beginPath();
+      c.arc(0, 0, radius + thick * 0.14, aStart + arc * 0.12, aEnd - arc * 0.04);
+      c.stroke();
+      // Outer bloom stroke (no shadowBlur!)
+      if (!quiet) {
+        c.globalAlpha = fade * 0.32;
+        c.strokeStyle = col;
+        c.lineWidth = Math.max(3, (1 - p) * 9);
+        c.beginPath();
+        c.arc(0, 0, radius, aStart, aEnd);
+        c.stroke();
+      }
+      c.restore();
+    }
+    c.restore();
+  }
+
+  function drawJuiceShockwaves(c, shockwaves) {
+    if (!shockwaves || !shockwaves.length) return;
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < shockwaves.length; i++) {
+      const sw = shockwaves[i];
+      if (!sw || sw.life <= 0) continue;
+      const ratio = Math.max(0, Math.min(1, sw.life / Math.max(0.001, sw.maxLife || 0.35)));
+      const rx = Math.max(4, sw.rx || ((1 - ratio) * (sw.maxR || 64)));
+      const ry = rx * 0.55;
+      const w = Math.max(0.8, (sw.width || 3) * ratio);
+      const col = sw.color || '#ffd97a';
+      c.globalAlpha = ratio * 0.34;
+      c.strokeStyle = col;
+      c.lineWidth = w * 2.6;
+      c.beginPath(); c.ellipse(sw.x, sw.y, rx, ry, 0, 0, Math.PI * 2); c.stroke();
+      c.globalAlpha = ratio * 0.9;
+      c.strokeStyle = '#fff5da';
+      c.lineWidth = w * 0.95;
+      c.beginPath(); c.ellipse(sw.x, sw.y, rx, ry, 0, 0, Math.PI * 2); c.stroke();
+      if (sw.ring && rx > 18) {
+        c.globalAlpha = ratio * 0.45;
+        c.strokeStyle = col;
+        c.lineWidth = Math.max(0.7, w * 0.65);
+        c.beginPath(); c.ellipse(sw.x, sw.y, rx * 0.72, ry * 0.72, 0, 0, Math.PI * 2); c.stroke();
+      }
+    }
+    c.restore();
+  }
+
+  function drawJuiceParticles(c, particles, quiet) {
+    if (!particles || !particles.length) return;
+    c.save();
+    // Pass 1: ground micro-shadows under airborne sparks/embers
+    c.globalCompositeOperation = 'source-over';
+    c.fillStyle = '#090610';
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      if (!p || p.life <= 0 || p.z <= 6 || p.kind === 'smoke') continue;
+      const lifeR = Math.max(0, Math.min(1, p.life / Math.max(0.001, p.maxLife || 0.4)));
+      const sz = Math.max(1, (p.size || 2) * (1 - Math.min(0.65, p.z / 120)));
+      c.globalAlpha = lifeR * 0.28;
+      c.beginPath(); c.ellipse(p.x, p.y + 2, sz * 1.4, sz * 0.55, 0, 0, Math.PI * 2); c.fill();
+    }
+    // Pass 2: soft smoke puffs
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      if (!p || p.life <= 0 || p.kind !== 'smoke') continue;
+      const lifeR = Math.max(0, Math.min(1, p.life / Math.max(0.001, p.maxLife || 0.6)));
+      const grow = 1 + (1 - lifeR) * 1.45;
+      const r = (p.size || 5) * grow;
+      c.globalAlpha = lifeR * 0.26;
+      c.fillStyle = p.color || '#3c3044';
+      c.beginPath(); c.ellipse(p.x, p.y - (p.z || 0), r, r * 0.72, 0, 0, Math.PI * 2); c.fill();
+    }
+    // Pass 3: additive sparks, embers, soul pearls & mini-rings
+    c.globalCompositeOperation = 'lighter';
+    c.lineCap = 'round';
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      if (!p || p.life <= 0 || p.kind === 'smoke') continue;
+      const lifeR = Math.max(0, Math.min(1, p.life / Math.max(0.001, p.maxLife || 0.4)));
+      const py = p.y - (p.z || 0);
+      const sz = Math.max(0.8, p.size || 2);
+      const col = p.color || '#ffbe6b';
+      if (p.kind === 'soul') {
+        drawGlowDot(c, p.x, py, sz * 2.4, sz * 2.4, col, lifeR * 0.28);
+        drawGlowDot(c, p.x, py, sz * 1.05, sz * 1.05, p.core || '#fffaf0', lifeR * 0.9);
+      } else if (p.kind === 'ring') {
+        const rr = sz * (1 + (1 - lifeR) * 2.6);
+        c.globalAlpha = lifeR * 0.65;
+        c.strokeStyle = col;
+        c.lineWidth = Math.max(0.8, 1.8 * lifeR);
+        c.beginPath(); c.ellipse(p.x, py, rr, rr * 0.56, 0, 0, Math.PI * 2); c.stroke();
+      } else {
+        // Elongated velocity-aligned spark/ember streak with hot core (no shadowBlur!)
+        const dvx = p.vx || 0;
+        const dvy = (p.vy || 0) - (p.vz || 0);
+        const speed = Math.hypot(dvx, dvy);
+        const len = quiet ? Math.min(4, sz * 1.6) : Math.max(sz * 2.2, Math.min(24, speed * 0.055));
+        const ux = speed > 1 ? dvx / speed : 1;
+        const uy = speed > 1 ? dvy / speed : 0;
+        const tx = p.x - ux * len;
+        const ty = py - uy * len;
+        c.globalAlpha = lifeR * 0.48;
+        c.strokeStyle = col;
+        c.lineWidth = sz * 2.1;
+        c.beginPath(); c.moveTo(tx, ty); c.lineTo(p.x, py); c.stroke();
+        c.globalAlpha = lifeR * 0.95;
+        c.strokeStyle = p.core || '#fff6de';
+        c.lineWidth = Math.max(0.9, sz * 0.85);
+        c.beginPath(); c.moveTo(p.x - ux * len * 0.52, py - uy * len * 0.52); c.lineTo(p.x, py); c.stroke();
+      }
+    }
+    c.restore();
+  }
+
+  function drawSoulOrbs(c, soulOrbs, time, quiet) {
+    if (!soulOrbs || !soulOrbs.length) return;
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    c.lineCap = 'round';
+    for (let i = 0; i < soulOrbs.length; i++) {
+      const orb = soulOrbs[i];
+      if (!orb || orb.life <= 0) continue;
+      const ratio = Math.max(0, Math.min(1, orb.life / Math.max(0.001, orb.maxLife || 0.7)));
+      const col = orb.color || '#a8f0e4';
+      const spr = pickGlowSprite(col);
+      const vx = orb.vx || 0;
+      const vy = orb.vy || 0;
+      const pulse = quiet ? 1 : 0.85 + 0.15 * Math.sin(time * 14 + i);
+      // Trailing essence wisp ribbon
+      c.globalAlpha = ratio * 0.36;
+      c.strokeStyle = col;
+      c.lineWidth = 6.5;
+      c.beginPath();
+      c.moveTo(orb.x - vx * 0.085, orb.y - 24 - vy * 0.085);
+      c.lineTo(orb.x - vx * 0.03, orb.y - 24 - vy * 0.03);
+      c.lineTo(orb.x, orb.y - 24);
+      c.stroke();
+      c.globalAlpha = ratio * 0.85;
+      c.strokeStyle = '#fff9ee';
+      c.lineWidth = 2.1;
+      c.beginPath();
+      c.moveTo(orb.x - vx * 0.045, orb.y - 24 - vy * 0.045);
+      c.lineTo(orb.x, orb.y - 24);
+      c.stroke();
+      drawGlowSprite(c, spr, orb.x, orb.y - 24, 18 * pulse, 18 * pulse, ratio * 0.65);
+      drawGlowDot(c, orb.x, orb.y - 24, 4.2 * pulse, 4.2 * pulse, '#fffdf5', ratio * 0.96);
+    }
+    c.restore();
+  }
+
+  function drawPostFX(c, juice, time, quiet) {
+    if (!juice) return;
+    c.save();
+    // Low-HP crimson heartbeat vignette (calm static hint if quiet, pulsing otherwise)
+    const lowHp = Math.max(0, Math.min(1, juice.lowHpPulse || 0));
+    if (lowHp > 0.02) {
+      const beat = quiet ? 0.5 : 0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(time * 6.4), 2);
+      const v = c.createRadialGradient(384, 256, 175, 384, 256, 470);
+      v.addColorStop(0, 'rgba(180,12,28,0)');
+      v.addColorStop(0.7, `rgba(160,12,30,${(lowHp * 0.14 * beat).toFixed(3)})`);
+      v.addColorStop(1, `rgba(210,18,40,${(lowHp * 0.42 * beat).toFixed(3)})`);
+      c.fillStyle = v;
+      c.fillRect(0, 0, 768, 512);
+    }
+    if (quiet) { c.restore(); return; }
+
+    // Brief high-contrast radial impact flash
+    const flash = Math.max(0, Math.min(1, juice.impactFlash || 0));
+    if (flash > 0.01) {
+      c.globalCompositeOperation = 'lighter';
+      c.globalAlpha = flash * 0.28;
+      c.fillStyle = juice.flashColor || '#fff2d6';
+      c.fillRect(0, 0, 768, 512);
+      c.globalCompositeOperation = 'source-over';
+    }
+
+    // Crisp edge-only cyan/crimson chromatic fringe
+    const chroma = Math.max(0, Math.min(1, juice.chroma || 0));
+    if (chroma > 0.05) {
+      c.globalCompositeOperation = 'lighter';
+      const w = 14 + chroma * 28;
+      const gL = c.createLinearGradient(0, 0, w, 0);
+      gL.addColorStop(0, `rgba(56,242,255,${(chroma * 0.34).toFixed(3)})`);
+      gL.addColorStop(1, 'rgba(56,242,255,0)');
+      c.fillStyle = gL;
+      c.fillRect(0, 0, w, 512);
+      const gR = c.createLinearGradient(768, 0, 768 - w, 0);
+      gR.addColorStop(0, `rgba(255,61,110,${(chroma * 0.34).toFixed(3)})`);
+      gR.addColorStop(1, 'rgba(255,61,110,0)');
+      c.fillStyle = gR;
+      c.fillRect(768 - w, 0, w, 512);
+      c.globalCompositeOperation = 'source-over';
+    }
+
+    // Radial edge-only anime speed lines (center stays crystal clear!)
+    const sl = Math.max(0, Math.min(1, juice.speedLines || 0));
+    if (sl > 0.04) {
+      c.globalCompositeOperation = 'lighter';
+      const lines = 28;
+      const phase = time * 19;
+      for (let i = 0; i < lines; i++) {
+        const a = (i * Math.PI * 2) / lines + Math.sin(phase * 0.35 + i * 2.7) * 0.06;
+        const jitter = 0.5 + 0.5 * Math.sin(phase + i * 4.3);
+        if (jitter < 0.28) continue;
+        const rx0 = 290 + (1 - sl) * 45 + jitter * 58;
+        const ry0 = 195 + (1 - sl) * 32 + jitter * 36;
+        const rx1 = 495;
+        const ry1 = 355;
+        c.globalAlpha = sl * jitter * 0.34;
+        c.strokeStyle = i % 5 === 0 ? '#ffe7a0' : '#f4fbff';
+        c.lineWidth = i % 3 === 0 ? 2.2 : 1.1;
+        c.beginPath();
+        c.moveTo(384 + Math.cos(a) * rx0, 256 + Math.sin(a) * ry0);
+        c.lineTo(384 + Math.cos(a) * rx1, 256 + Math.sin(a) * ry1);
+        c.stroke();
+      }
+      c.globalCompositeOperation = 'source-over';
+    }
+
+    // Smooth black cinematic letterbox bars (max 28px)
+    const lb = Math.max(0, Math.min(1, juice.letterbox || 0));
+    if (lb > 0.02) {
+      const h = Math.min(28, 28 * lb);
+      c.fillStyle = '#06050a';
+      c.fillRect(0, 0, 768, h);
+      c.fillRect(0, 512 - h, 768, h);
+      c.fillStyle = `rgba(218,176,108,${(lb * 0.55).toFixed(3)})`;
+      c.fillRect(0, h - 1, 768, 1);
+      c.fillRect(0, 512 - h, 768, 1);
+    }
+    c.restore();
+  }
+
+  function drawStyleCrest(c, juice, time, quiet) {
+    if (!juice) return;
+    const combo = juice.combo || 0;
+    const stylePoints = juice.stylePoints || 0;
+    const od = Math.max(0, Math.min(1, juice.overdrive || 0));
+    const odActive = Boolean(juice.overdriveActive);
+    if (combo < 1 && stylePoints <= 0 && !odActive) return;
+    const rank = juice.styleRank ?? { id: 'D', label: 'CENDRE', color: '#9c9288', glow: '#6a625c', index: 0 };
+    const cx = 706;
+    const cy = 86;
+    const r = 23;
+    const pop = quiet ? 0 : Math.min(0.45, juice.rankPop || 0);
+    const scale = 1 + pop * 0.42;
+
+    c.save();
+    // Subtle outer glow behind diamond
+    c.globalCompositeOperation = 'lighter';
+    drawGlowSprite(c, pickGlowSprite(rank.glow || rank.color), cx, cy, 42 * scale, 42 * scale, (rank.index >= 4 || odActive) ? 0.42 : 0.24);
+    c.globalCompositeOperation = 'source-over';
+
+    c.translate(cx, cy);
+    c.scale(scale, scale);
+    // Obsidian diamond body
+    c.beginPath();
+    c.moveTo(0, -r); c.lineTo(r, 0); c.lineTo(0, r); c.lineTo(-r, 0); c.closePath();
+    c.fillStyle = '#0d0b14eb';
+    c.fill();
+    c.strokeStyle = '#5c4738';
+    c.lineWidth = 2.6;
+    c.stroke();
+    // Inner engraved bevel diamond
+    const ri = r - 4.5;
+    c.beginPath();
+    c.moveTo(0, -ri); c.lineTo(ri, 0); c.lineTo(0, ri); c.lineTo(-ri, 0); c.closePath();
+    c.strokeStyle = rank.color;
+    c.lineWidth = 0.85;
+    c.globalAlpha = 0.45;
+    c.stroke();
+    c.globalAlpha = 1;
+    // Progress track & glowing clockwise progress arc around diamond perimeter
+    c.strokeStyle = '#251e2c';
+    c.lineWidth = 2.4;
+    traceDiamondProgress(c, 0, 0, r + 2, 1);
+    c.strokeStyle = rank.color;
+    c.lineWidth = 2.6;
+    traceDiamondProgress(c, 0, 0, r + 2, odActive ? 1 : (juice.styleNextProgress || 0));
+    if (!quiet && (rank.index >= 4 || odActive)) {
+      c.globalCompositeOperation = 'lighter';
+      c.strokeStyle = rank.glow || rank.color;
+      c.lineWidth = 4.6;
+      c.globalAlpha = 0.35 + 0.15 * Math.sin(time * 7);
+      traceDiamondProgress(c, 0, 0, r + 2, odActive ? 1 : (juice.styleNextProgress || 0));
+      c.globalCompositeOperation = 'source-over';
+      c.globalAlpha = 1;
+    }
+    // Engraved Rank Letter
+    const fSize = rank.id.length >= 3 ? 13 : rank.id.length === 2 ? 16 : 20;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = `900 ${fSize}px system-ui`;
+    c.fillStyle = '#09070f';
+    c.fillText(rank.id, 1, 2);
+    c.fillStyle = rank.color;
+    c.fillText(rank.id, 0, 1);
+    c.restore();
+
+    // Tier label pill
+    c.save();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = 'bold 9px system-ui';
+    const lbl = rank.label || 'CENDRE';
+    const pw = Math.max(52, Math.ceil(c.measureText(lbl).width) + 12);
+    c.fillStyle = '#0d0b14dc';
+    c.fillRect(cx - pw / 2, cy + 28, pw, 13);
+    c.strokeStyle = rank.color;
+    c.lineWidth = 0.9;
+    c.strokeRect(cx - pw / 2, cy + 28, pw, 13);
+    c.fillStyle = rank.color;
+    c.fillText(lbl, cx, cy + 35);
+
+    // Spring-bouncing Nx HIT counter
+    let nextY = cy + 51;
+    if (combo >= 2) {
+      const cPop = quiet ? 0 : Math.min(0.5, juice.comboPop || 0);
+      const cScale = 1 + cPop * 0.45;
+      c.save();
+      c.translate(cx, nextY);
+      c.scale(cScale, cScale);
+      c.font = '900 13px system-ui';
+      const txt = `${combo}× HIT`;
+      c.lineWidth = 3.2;
+      c.lineJoin = 'round';
+      c.strokeStyle = '#09070f';
+      c.strokeText(txt, 0, 0);
+      c.fillStyle = combo >= 8 ? '#fff3c4' : '#ffe29a';
+      c.fillText(txt, 0, 0);
+      c.restore();
+      nextY += 13;
+    }
+
+    // Slim flaming Overdrive bar
+    if (od > 0.02 || odActive) {
+      const bw = 62;
+      const bh = 5;
+      const bx = cx - bw / 2;
+      const by = nextY - 2;
+      c.fillStyle = '#140f1ce8';
+      c.fillRect(bx, by, bw, bh);
+      const fillRatio = odActive ? Math.max(0.05, od) : od;
+      const gr = c.createLinearGradient(bx, 0, bx + bw, 0);
+      if (odActive) {
+        gr.addColorStop(0, '#ff9d3b');
+        gr.addColorStop(0.5, '#fff3c4');
+        gr.addColorStop(1, OVERDRIVE_ROSE);
+      } else {
+        gr.addColorStop(0, '#b8682c');
+        gr.addColorStop(1, OVERDRIVE_GOLD);
+      }
+      c.fillStyle = gr;
+      c.fillRect(bx, by, bw * fillRatio, bh);
+      c.strokeStyle = odActive ? '#fff3c4' : '#9c7852';
+      c.lineWidth = odActive ? 1.2 : 0.9;
+      c.strokeRect(bx, by, bw, bh);
+    }
+    c.restore();
+  }
+
+  function drawCallouts(c, callouts, quiet) {
+    if (!callouts || !callouts.length) return;
+    c.save();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.lineJoin = 'round';
+    for (let i = 0; i < callouts.length; i++) {
+      const co = callouts[i];
+      if (!co || co.life <= 0 || !co.text) continue;
+      const maxL = Math.max(0.001, co.maxLife || 1);
+      const lifeR = Math.max(0, Math.min(1, co.life / maxL));
+      const p = 1 - lifeR;
+      const pop = quiet ? 1 : (p < 0.14 ? 0.65 + (p / 0.14) * 0.55 : p < 0.28 ? 1.2 - ((p - 0.14) / 0.14) * 0.2 : 1);
+      const scale = (co.scale || 1) * pop;
+      const alpha = lifeR < 0.25 ? lifeR / 0.25 : 1;
+      const x = Math.max(92, Math.min(676, co.x));
+      const y = Math.max(58, Math.min(454, co.y));
+      const col = co.color || '#ffd97a';
+      c.save();
+      c.translate(x, y);
+      c.scale(scale, scale);
+      c.globalAlpha = alpha;
+      c.font = '900 17px system-ui';
+      if (!quiet) {
+        // Subtle glow backing without shadowBlur
+        c.globalCompositeOperation = 'lighter';
+        c.globalAlpha = alpha * 0.28;
+        c.strokeStyle = col;
+        c.lineWidth = 7;
+        c.strokeText(co.text, 0, 0);
+        c.globalCompositeOperation = 'source-over';
+        c.globalAlpha = alpha;
+      }
+      c.lineWidth = 4;
+      c.strokeStyle = '#0c0814';
+      c.strokeText(co.text, 0, 0);
+      c.fillStyle = col;
+      c.fillText(co.text, 0, 0);
+      if (co.sub) {
+        c.font = 'bold 10px system-ui';
+        c.lineWidth = 2.8;
+        c.strokeStyle = '#0c0814';
+        c.strokeText(co.sub, 0, 15);
+        c.fillStyle = '#f6ebd5';
+        c.fillText(co.sub, 0, 15);
+      }
+      c.restore();
+    }
+    c.restore();
+  }
+
   function render(g, squad = null, opts = {}) {
     const attract = Boolean(opts.attract);
     const o = getOpts();
+    const juice = getJuice?.() ?? null;
     const camMode = attract ? 'classic' : (o.cameraMode ?? 'classic');
     const quiet = Boolean(o.quiet);
     const ambient = quiet ? 0 : g.clock;
@@ -552,8 +1392,15 @@ export function createArenaRenderer({
     ctx.fillRect(0, 0, 768, 512);
     ctx.save();
     const p = CAMERA_PRESETS[camMode] ?? CAMERA_PRESETS.classic;
-    ctx.translate(384 * (1 - p.x), 256 * (1 - p.y));
-    ctx.scale(p.x, p.y);
+    const useJuiceCam = Boolean(juice && !quiet && !o.playback && !attract);
+    const jZoom = useJuiceCam ? Math.max(1, Math.min(1.12, juice.zoom || 1)) : 1;
+    const jSx = useJuiceCam ? (juice.shakeX || 0) : 0;
+    const jSy = useJuiceCam ? (juice.shakeY || 0) : 0;
+    const jSr = useJuiceCam ? (juice.shakeRot || 0) : 0;
+    ctx.translate(384 + jSx, 256 + jSy);
+    if (jSr) ctx.rotate(jSr);
+    ctx.scale(p.x * jZoom, p.y * jZoom);
+    ctx.translate(-384, -256);
 
     if (photo) ctx.drawImage(photoArena, 0, 0, 768, 512);
     else if (duel) drawArenaGround(ctx, ambient);
@@ -561,6 +1408,15 @@ export function createArenaRenderer({
     if (duel && !photo && o.relief === 'on' && materials.basalte.naturalWidth) {
       reliefLayer ??= bakeRelief(materials.basalte);
       ctx.save(); ctx.globalAlpha = 0.85 + Math.sin(ambient * 5) * 0.12; ctx.drawImage(reliefLayer, 0, 182, 768, 288); ctx.restore();
+    }
+    if (duel) {
+      drawVolumetricTorches(ctx, ambient, BRAZIERS_BACK, photo, quiet, 1);
+      if (!photo) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        drawGlowSprite(ctx, glows.violet, 384, 134, 62, 78, quiet ? 0.16 : 0.22 + Math.sin(ambient * 1.9) * 0.05);
+        ctx.restore();
+      }
     }
     if (optics || depth) ctx.drawImage(opticsLayer, parallax * 0.32 + Math.sin(ambient * 0.64) * 3, 0);
     if (duel) {
@@ -607,24 +1463,28 @@ export function createArenaRenderer({
       drawSquadShadows([hero]);
       if (!drawSquadActor(hero, g.clock, true, quiet)) drawActor(hero, false, g, quiet);
       drawArenaForeground(ctx, ambient);
+      drawVolumetricTorches(ctx, ambient, BRAZIERS_FORE, false, quiet, 0.85);
       ctx.restore();
       return { hub: true, activeGate };
     }
 
+    // Ground decals under shadows and fighters
+    if (juice?.decals?.length) drawDecals(ctx, juice.decals, ambient, quiet);
+
     if (depth && squad) drawSquadShadows(squad.fighters);
-    const pCount = quiet ? 0 : 14;
-    for (let i = 0; i < pCount; i++) {
-      ellipse((i * 179 + g.clock * (7 + (i % 4))) % 768, 500 - (i * 87 + g.clock * (12 + (i % 5))) % 500, i % 3 === 0 ? 1.4 : 0.7, 0.8, i % 3 === 0 ? '#ffc673a6' : '#cd835a70');
-    }
+    // Depth-layered background ember/ash motes
+    drawDepthMotes(ctx, ambient, false, juice?.intensity || 0, Boolean(juice?.overdriveActive), quiet);
 
     const { hero, boss } = g;
     const renderFighters = squad ? (o.interpolatedFighters ?? squad.fighters) : null;
     const partner = o.partner ?? null;
     const effects = squad ? squad.effects : partner ? g.effects.concat(partner.effects) : g.effects;
     const arrows = squad ? squad.shots : partner ? g.arrows.concat(partner.arrows) : g.arrows;
+    const playerUnit = squad ? (renderFighters.find((u) => u.label === (squad.view ?? 'J1')) ?? hero) : hero;
+    const heroTeam = playerUnit?.team ?? hero?.team ?? 0;
 
     ctx.save();
-    if (!o.playback && o.recoil > 0 && !quiet) ctx.translate(Math.sin(g.clock * 150) * o.recoil, Math.sin(g.clock * 100) * o.recoil * 0.55);
+    if (!o.playback && o.recoil > 0 && !quiet && !useJuiceCam) ctx.translate(Math.sin(g.clock * 150) * o.recoil, Math.sin(g.clock * 100) * o.recoil * 0.55);
     if (o.ghostOn) {
       if (o.reviewGhost) ellipse(o.reviewGhost.x, o.reviewGhost.y, 13, 6, '#9cd0ed64');
       if (o.reviewMistake) ellipse(o.reviewMistake.x, o.reviewMistake.y, 19, 9, '#f0807869');
@@ -653,8 +1513,37 @@ export function createArenaRenderer({
     if (g.pact && g.coverActor) cast.push({ unit: g.coverActor, hostile: false, round: g });
     else if (partner) cast.push({ unit: partner.hero, hostile: false, round: partner }, { unit: partner.boss, hostile: true, round: partner });
     cast.sort((a, b) => a.unit.y - b.unit.y);
+
+    // Dynamic moving ground light pools under projectiles, casters & Overdrive player
+    drawDynamicLightPools(ctx, arrows, cast, playerUnit, juice, Boolean(squad), heroTeam, quiet);
+    // Dash afterimages behind active fighters
+    if (juice?.afterimages?.length) drawAfterimages(ctx, juice.afterimages);
+
     for (const { unit: u, hostile, round } of cast) {
       if (u.hp <= 0) continue;
+      // Rotating runic floor seal under casting units
+      if (u.castPose > 0) {
+        const sp = spells[u.castKind] ?? spells.arcane;
+        drawRunicCircle(ctx, u.x, u.y + 1, sp.color, sp.core, 1 - u.castPose / 0.22, ambient, quiet);
+      }
+      // Golden flaming Overdrive aura behind the player
+      if (juice?.overdriveActive && u === playerUnit) {
+        drawOverdriveAura(ctx, u, ambient, quiet);
+      }
+      // Subtle brief impact aura/flash ring behind flinching units (keeps silhouettes sharp!)
+      if (!quiet && (u.flinch || 0) > 0.06) {
+        const fl = Math.min(1, (u.flinch - 0.06) / 0.12);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        drawGlowSprite(ctx, glows.gold, u.x, u.y - 34, 34, 38, fl * 0.36);
+        ctx.globalAlpha = fl * 0.42;
+        ctx.strokeStyle = '#fff5d6';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(u.x, u.y - 34, 24 + (1 - fl) * 14, 28 + (1 - fl) * 10, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
       if (!squad || !drawSquadActor(u, round.clock, depth, quiet)) drawActor(u, hostile && !squad, round, quiet);
       if (squad) {
         if (u.pending && u.weapon === 'sword') {
@@ -677,7 +1566,7 @@ export function createArenaRenderer({
     for (const ar of arrows) {
       if (ar.kind) {
         const sp = spells[ar.kind] ?? spells.arcane;
-        const hue = ar.reflected ? '#a4ffee' : (squad ? ar.team !== hero.team : ar.hostile) ? '#ff816b' : sp.color;
+        const hue = ar.reflected ? '#a4ffee' : (squad ? ar.team !== heroTeam : ar.hostile) ? '#ff816b' : sp.color;
         ctx.save(); ctx.translate(ar.x, ar.y - 24); ctx.rotate(Math.atan2(ar.dy, ar.dx)); ctx.lineCap = 'round';
         ctx.strokeStyle = `${hue}44`; ctx.lineWidth = 11; ctx.beginPath(); ctx.moveTo(quiet ? -17 : -32, 0); ctx.lineTo(0, 0); ctx.stroke();
         ctx.strokeStyle = hue; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-19, 0); ctx.lineTo(0, 0); ctx.stroke();
@@ -688,6 +1577,14 @@ export function createArenaRenderer({
         ctx.beginPath(); ctx.moveTo(ar.x, ar.y - 25); ctx.lineTo(ar.x - 19 * ar.dx, ar.y - 25 - 19 * ar.dy);
         ctx.strokeStyle = '#ffe0a1'; ctx.lineWidth = 3; ctx.stroke();
       }
+    }
+
+    // Juice combat VFX layers: shockwaves, swept blade smears, 2.5D sparks & soul orbs
+    if (juice) {
+      if (juice.shockwaves?.length) drawJuiceShockwaves(ctx, juice.shockwaves);
+      if (juice.slashes?.length) drawJuiceSlashes(ctx, juice.slashes, quiet);
+      if (juice.particles?.length) drawJuiceParticles(ctx, juice.particles, quiet);
+      if (juice.soulOrbs?.length) drawSoulOrbs(ctx, juice.soulOrbs, ambient, quiet);
     }
 
     for (const ef of effects) {
@@ -729,7 +1626,11 @@ export function createArenaRenderer({
     }
     ctx.restore();
 
-    if (duel && !photo) { ctx.save(); ctx.translate(-parallax, fgLift); drawArenaForeground(ctx, ambient); ctx.restore(); }
+    // Depth-layered foreground drifting bokeh sparks
+    drawDepthMotes(ctx, ambient, true, juice?.intensity || 0, Boolean(juice?.overdriveActive), quiet);
+
+    if (duel && !photo) { ctx.save(); ctx.translate(-parallax, fgLift); drawArenaForeground(ctx, ambient); drawVolumetricTorches(ctx, ambient, BRAZIERS_FORE, false, quiet, 0.9); ctx.restore(); }
+    else if (duel && photo) { drawVolumetricTorches(ctx, ambient, BRAZIERS_FORE, true, quiet, 0.65); }
     else if (!duel && bg.naturalWidth) {
       const edges = [[0, 372], [35, 362], [50, 389], [93, 407], [147, 450], [225, 482], [280, 512]];
       ctx.save(); ctx.beginPath(); ctx.moveTo(...edges[0]); for (let i = 1; i < edges.length; i++) ctx.lineTo(...edges[i]);
@@ -737,14 +1638,25 @@ export function createArenaRenderer({
     }
     ctx.restore();
 
+    // Screen-space Post-FX pass (respects quiet!)
+    if (juice && !attract) drawPostFX(ctx, juice, ambient, quiet);
+
     if (attract) return { attract: true };
     if (squad) {
       drawSquadMarkers({ ...squad, fighters: renderFighters }, camMode);
+      if (juice && !o.minimal) {
+        if (juice.callouts?.length) drawCallouts(ctx, juice.callouts, quiet);
+        drawStyleCrest(ctx, juice, ambient, quiet);
+      }
       return { hub: false, squad: true, fighters: renderFighters };
     }
     if (!o.minimal) {
       drawMeter(16, 14, 218, 'Héros', hero.hp, hero.shownHp, 100, '#75ac93');
       drawMeter(534, 14, 218, duel ? 'Champion' : 'Veilleur', boss.hp, boss.shownHp, boss.maxHp, '#d37972');
+      if (juice) {
+        if (juice.callouts?.length) drawCallouts(ctx, juice.callouts, quiet);
+        drawStyleCrest(ctx, juice, ambient, quiet);
+      }
     }
     ctx.textAlign = 'center';
     if (hero.riposte > 0) {

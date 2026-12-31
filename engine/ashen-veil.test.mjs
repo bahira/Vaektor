@@ -53,6 +53,7 @@ import { createAshenServer } from '../server/ashen-veil/ashen-server.mjs';
 import { createSoundEngine, duelVibration } from '../docs/games/ashen-veil/src/audio/sound.mjs';
 import { parsePngHeader, validSkinDimensions, createSkinManager } from '../docs/games/ashen-veil/src/skins/skin-manager.mjs';
 import { createReplayController, createFrameMetrics } from '../docs/games/ashen-veil/src/replay/replay-controller.mjs';
+import { STYLE_RANKS, createCombatJuice } from '../docs/games/ashen-veil/src/juice/combat-juice.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ASHEN_DIR = path.join(REPO_ROOT, 'docs', 'games', 'ashen-veil');
@@ -429,7 +430,7 @@ test('ashen-veil sim.mjs symmetry, pillar smooth slide & i18n net.roomStatus {ma
   }
 });
 
-test('ashen-veil SOLID modules, sw.js APP_SHELL 31/31 & Pareto ceilings', async () => {
+test('ashen-veil SOLID modules, sw.js APP_SHELL 32/32 & Pareto ceilings', async () => {
   // 1) sound.mjs runs cleanly in pure Node (no window/document crash, mute/suspend/volumes/vibrate).
   const vibrated = [];
   const snd = createSoundEngine({
@@ -502,10 +503,11 @@ test('ashen-veil SOLID modules, sw.js APP_SHELL 31/31 & Pareto ceilings', async 
   const dec = rc.decodeVkp1(enc.envelope);
   assert.ok(dec && dec.fighterCount === 8 && dec.frameCount >= 2, `bad decode: ${lastStatus}`);
 
-  // 4) sw.js APP_SHELL entries ALL exist on disk (31/31).
+  // 4) sw.js APP_SHELL entries ALL exist on disk (32/32).
   const swSrc = await fs.readFile(path.join(ASHEN_DIR, 'sw.js'), 'utf8');
+  assert.match(swSrc, /ashen-veil-shell-v3/);
   const shellMatches = [...swSrc.matchAll(/'(\.\.?\/[^']+)'/g)].map((m) => m[1]);
-  assert.ok(shellMatches.length >= 31, `expected >= 31 sw.js APP_SHELL entries, got ${shellMatches.length}`);
+  assert.ok(shellMatches.length >= 32, `expected >= 32 sw.js APP_SHELL entries, got ${shellMatches.length}`);
   for (const rel of shellMatches) {
     const abs = path.resolve(ASHEN_DIR, rel);
     const stat = await fs.stat(abs);
@@ -527,6 +529,7 @@ test('ashen-veil SOLID modules, sw.js APP_SHELL 31/31 & Pareto ceilings', async 
     path.join(ASHEN_DIR, 'src', 'render', 'arena-renderer.mjs'),
     path.join(ASHEN_DIR, 'src', 'input', 'input-controller.mjs'),
     path.join(ASHEN_DIR, 'src', 'ui', 'shell-presenter.mjs'),
+    path.join(ASHEN_DIR, 'src', 'juice', 'combat-juice.mjs'),
   ];
   for (const mp of modulePaths) {
     const src = await fs.readFile(mp, 'utf8');
@@ -534,4 +537,59 @@ test('ashen-veil SOLID modules, sw.js APP_SHELL 31/31 & Pareto ceilings', async 
     assert.equal(/\b(?:eval|new Function)\b/.test(src), false, `${mp}: eval/Function forbidden`);
     assert.equal(/https?:\/\/(?!127\.0\.0\.1|localhost)/i.test(src), false, `${mp}: external URL forbidden`);
   }
+});
+
+test('ashen-veil AAA combat-juice D-SSS, pools, online safety & adaptive sound', () => {
+  assert.equal(STYLE_RANKS.length, 7);
+  assert.equal(STYLE_RANKS[0].id, 'D');
+  assert.equal(STYLE_RANKS[6].id, 'SSS');
+
+  const ranks = [];
+  let overdrives = 0;
+  const j = createCombatJuice({
+    seed: 1337,
+    onRankUp: (r) => ranks.push(r.id),
+    onOverdrive: () => { overdrives++; },
+  });
+  for (let i = 0; i < 24; i++) {
+    j.onHit({ x: 380, y: 260, angle: 0.3, value: 20, source: 'sword', isPlayer: true, isCrit: i % 3 === 0 });
+    j.onSlash({ x: 380, y: 260, angle: 0.3, weapon: 'sword', isPlayer: true });
+    j.onDash({ x: 360 + i, y: 260, angle: 0, facing: 1 });
+    if (i % 4 === 0) j.onParry({ x: 380, y: 260, angle: 0, perfect: true, reflect: true, isPlayer: true });
+    if (i % 6 === 0) j.onRiposte({ x: 380, y: 260, angle: 0, isPlayer: true });
+    j.step(1 / 60, false);
+  }
+  const st = j.getState();
+  assert.equal(st.styleRank.id, 'SSS');
+  assert.ok(ranks.includes('S') && ranks.includes('SSS'), `missing rankUps: ${ranks}`);
+  assert.ok(overdrives >= 1, 'onOverdrive should fire');
+  assert.ok(st.particles.length <= 260 && st.shockwaves.length <= 24 && st.decals.length <= 20 && st.afterimages.length <= 28 && st.slashes.length <= 18 && st.callouts.length <= 12 && st.soulOrbs.length <= 24);
+
+  // Online kill MUST NOT trigger hitstop/slowmo
+  j.reset();
+  j.onKill({ x: 400, y: 300, killerX: 300, killerY: 300, label: 'J3', isPlayerKill: true, isFinal: true, online: true });
+  const onlineStep = j.step(1 / 60, false);
+  assert.equal(onlineStep.hitstopActive, false);
+  assert.equal(onlineStep.timeScale, 1);
+
+  // Quiet mode zeroes shake/flash/chroma/speedLines/letterbox
+  j.onHit({ x: 400, y: 300, value: 30, isPlayer: true, isCrit: true });
+  j.onKill({ x: 400, y: 300, isPlayerKill: true, isFinal: true, online: false });
+  const qStep = j.step(1 / 60, true);
+  assert.equal(qStep.timeScale, 1);
+  assert.equal(qStep.hitstopActive, false);
+  assert.equal(j.getState().shakeX, 0);
+  assert.equal(j.getState().impactFlash, 0);
+  assert.equal(j.getState().chroma, 0);
+
+  // Adaptive sound intensity + new dopamine events + haptics
+  const vibs = [];
+  const snd = createSoundEngine({ isHidden: () => false, audioCtxFactory: () => null, vibrateFn: (p) => vibs.push(p) });
+  snd.setIntensity(0.85);
+  assert.equal(snd.getState().intensity, 0.85);
+  for (const ev of ['kill', 'streak', 'rankUp', 'overdrive', 'reflect']) {
+    snd.play(ev, { combo: 6, rankIndex: 5 });
+    assert.ok(duelVibration(ev, null, 'squad'), `missing haptic for ${ev}`);
+  }
+  snd.close();
 });

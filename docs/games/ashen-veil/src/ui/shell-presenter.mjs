@@ -205,6 +205,24 @@ export function createShellPresenter({ doc = globalThis.document, portal = null,
       }
     }
     setView('results');
+    const raf = globalThis.requestAnimationFrame;
+    const calm = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || $('calmEffects')?.checked);
+    if (raf && !calm) {
+      const start = globalThis.performance?.now?.() ?? Date.now();
+      const targets = [
+        ['resDeflections', Number(info.deflections ?? 0), ''],
+        ['resIntercepts', Number(info.intercepts ?? 0), ''],
+        ['resGp', Number(info.gp ?? 0), '+'],
+      ];
+      const tick = (now) => {
+        if (doc?.body?.dataset.view !== 'results') return;
+        const p = Math.min(1, Math.max(0, (now - start) / 450));
+        const e = 1 - (1 - p) ** 3;
+        for (const [id, val, pre] of targets) updateText(id, `${pre}${Math.round(val * e)}`);
+        if (p < 1) raf(tick);
+      };
+      raf(tick);
+    }
   }
 
   function bindModalsAndArmory({ onOpenOptions, onOpenOnline } = {}) {

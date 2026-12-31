@@ -1,5 +1,5 @@
 /* Ashen Veil Service Worker — safe offline shell cache (HTTP/HTTPS only). */
-const CACHE_NAME = 'ashen-veil-shell-v2';
+const CACHE_NAME = 'ashen-veil-shell-v3';
 
 const APP_SHELL = [
   './Ashen_Veil_Arene_4v4.html',
@@ -19,6 +19,7 @@ const APP_SHELL = [
   './src/render/arena-renderer.mjs',
   './src/input/input-controller.mjs',
   './src/ui/shell-presenter.mjs',
+  './src/juice/combat-juice.mjs',
   './assets/basalte.webp',
   './assets/mur.webp',
   './assets/pilier.webp',

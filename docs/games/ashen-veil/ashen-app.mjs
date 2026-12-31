@@ -16,6 +16,7 @@ import { createReplayController, createFrameMetrics } from './src/replay/replay-
 import { createArenaRenderer } from './src/render/arena-renderer.mjs';
 import { createInputController } from './src/input/input-controller.mjs';
 import { createShellPresenter } from './src/ui/shell-presenter.mjs';
+import { createCombatJuice } from './src/juice/combat-juice.mjs';
 
 const portal = mountPortalReturnButton({ gameId: 'ashen-veil', defaultReturn: '../../arcade.html', label: '← Arcade' });
 window.__ASHEN_PORTAL__ = portal;
@@ -52,6 +53,68 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigat
 
 const saveProfile = () => { vault.save(profile); vaultTampered = false; shell.renderProfile(profile, false); };
 const sound = createSoundEngine({ lang: currentLang, ...profile.audio, isHidden: () => document.hidden });
+const isQuiet = () => Boolean(motionQ?.matches || $('calmEffects')?.checked);
+const juice = createCombatJuice({
+  seed: 1337,
+  onRankUp: (r) => { if (document.body.dataset.view === 'match') sound.play('rankUp', { rankIndex: r?.index ?? 0 }); },
+  onOverdrive: () => { if (document.body.dataset.view === 'match') sound.play('overdrive'); },
+});
+const lastSquadHp = new Map();
+const prevShotIds = new WeakSet();
+const syncHpMap = (sq) => { lastSquadHp.clear(); for (const u of sq?.fighters ?? []) lastSquadHp.set(u.label, u.hp); };
+const feedSquadJuice = (sq, cues, { attract = false, online = false } = {}) => {
+  if (!sq) return;
+  const view = sq.view ?? 'J1';
+  const vf = sq.fighters.find((u) => u.label === view) ?? sq.fighters[0];
+  const byLbl = (l) => sq.fighters.find((u) => u.label === l);
+  const qc = attract;
+  for (const c of cues ?? []) {
+    const src = byLbl(c.unit), tgt = byLbl(c.target);
+    const isP = c.unit === view || c.target === view;
+    if (c.kind === 'hit' && tgt) {
+      const ang = src ? angleBetween(src, tgt) : (tgt.angle ?? 0);
+      if (c.target === view && !attract) { juice.onHurt({ x: tgt.x, y: tgt.y, value: 14, hpRatio: tgt.hp / (tgt.maxHp || 100) }); sound.play('hurt'); }
+      else juice.onHit({ x: tgt.x, y: tgt.y, angle: ang, value: c.source === 'magic' ? 24 : 16, source: c.source ?? 'sword', isPlayer: c.unit === view, isCrit: c.source === 'magic', team: src?.team ?? 0, quietCallouts: qc });
+      if (!attract && isP) sound.play('hit', { combo: juice.getState().combo });
+    } else if ((c.kind === 'reflect' || c.kind === 'block') && src) {
+      juice.onParry({ x: src.x, y: src.y, angle: src.angle ?? 0, perfect: c.kind === 'reflect', reflect: c.kind === 'reflect', isPlayer: c.unit === view, quietCallouts: qc });
+      if (!attract) sound.play(c.kind === 'reflect' ? 'reflect' : 'block');
+    } else if (c.kind === 'dash' && src) {
+      juice.onDash({ x: src.x, y: src.y, angle: src.angle ?? 0, facing: Math.cos(src.angle ?? 0) < 0 ? -1 : 1, weapon: src.weapon, team: src.team, color: src.team === 0 ? '#7ce8db' : '#ff9482' });
+      if (!attract && isP) sound.play('dash');
+    } else if (c.kind === 'cast' && src) {
+      juice.onCast({ x: src.x, y: src.y, angle: src.angle ?? 0, spell: src.castKind ?? 'arcane' });
+    } else if ((c.kind === 'windSword' || c.kind === 'drawBow') && src) {
+      juice.onSlash({ x: src.x, y: src.y, angle: src.angle ?? 0, weapon: c.kind === 'drawBow' ? 'bow' : 'sword', color: src.team === 0 ? '#ffd285' : '#ff9c8a', isPlayer: c.unit === view });
+    } else if (c.kind === 'cover' && src) {
+      juice.onParry({ x: src.x, y: src.y, angle: src.angle ?? 0, perfect: false, reflect: false, isPlayer: c.unit === view, quietCallouts: qc });
+    }
+  }
+  for (const s of sq.shots ?? []) if (s && typeof s === 'object' && !prevShotIds.has(s)) { prevShotIds.add(s); if (s.kind) juice.onSpellBlast({ x: s.x, y: s.y, spell: s.kind, radius: 34 }); }
+  for (const u of sq.fighters) {
+    const prev = lastSquadHp.get(u.label);
+    lastSquadHp.set(u.label, u.hp);
+    if (prev !== undefined && prev > 0 && u.hp <= 0) {
+      const aliveSame = sq.fighters.filter((f) => f.team === u.team && f.hp > 0).length;
+      const isPlayerKill = Boolean(vf && u.team !== vf.team);
+      juice.onKill({ x: u.x, y: u.y, killerX: vf?.x ?? 384, killerY: vf?.y ?? 256, label: u.label, isPlayerKill, isFinal: aliveSame === 0, online, quietCallouts: qc });
+      if (!attract) { sound.play('kill'); sound.vibrate('kill', null, 'squad'); }
+    }
+  }
+};
+const feedDuelJuice = (ev, g) => {
+  const h = g.hero, b = g.boss;
+  if (ev === 'hit') juice.onHit({ x: b.x, y: b.y, angle: angleBetween(h, b), value: 18, source: h.weapon, isPlayer: true, isCrit: h.riposte > 0, team: 0 });
+  else if (ev === 'hurt') juice.onHurt({ x: h.x, y: h.y, value: 14, hpRatio: h.hp / 100 });
+  else if (ev === 'perfect') juice.onParry({ x: h.x, y: h.y, angle: h.angle, perfect: true, reflect: false, isPlayer: true });
+  else if (ev === 'reflect' || ev === 'block') juice.onParry({ x: h.x, y: h.y, angle: h.angle, perfect: ev === 'reflect', reflect: ev === 'reflect', isPlayer: true });
+  else if (ev === 'riposte') juice.onRiposte({ x: b.x, y: b.y, angle: h.angle, isPlayer: true });
+  else if (ev === 'dash') juice.onDash({ x: h.x, y: h.y, angle: h.angle, facing: Math.cos(h.angle) < 0 ? -1 : 1, weapon: h.weapon, team: 0, color: '#7ce8db' });
+  else if (ev === 'cast') juice.onCast({ x: h.x, y: h.y, angle: h.angle, spell: $('spell').value });
+  else if (ev === 'magic') juice.onSpellBlast({ x: b.x, y: b.y, spell: $('spell').value, radius: 52 });
+  else if (ev === 'sword' || ev === 'bow') juice.onSlash({ x: h.x, y: h.y, angle: h.angle, weapon: ev, color: '#ffd98a', isPlayer: true });
+  else if (ev === 'win') { juice.onKill({ x: b.x, y: b.y, killerX: h.x, killerY: h.y, label: 'BOSS', isPlayerKill: true, isFinal: true, online: false }); sound.play('kill'); }
+};
 const skins = createSkinManager({ skinStore, legacyStorage: globalThis.localStorage, tr, onStatus: (m) => updateText('skinStatus', m) });
 const motionQ = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
 const coarseQ = globalThis.matchMedia?.('(pointer: coarse)') ?? null;
@@ -108,6 +171,7 @@ const net = createAshenNetClient({
     const match = createSquadMatch({ mode, variant: msg.variant || 'standard', view: viewLabel, practice: false, insignia: selectedTrophy() });
     game = makeGame('duel'); game.started = true; game.hero = match.fighters.find((f) => f.label === viewLabel) ?? match.fighters[0];
     arenaMatch = { main: game, squad: match, online: true, format: mode, done: false };
+    juice.reset(); syncHpMap(match);
     setView('match'); $('hudPing').hidden = false; updateText('matchSubbar', tr('loadout.locked'));
   },
   onSnapshot(d) {
@@ -115,7 +179,7 @@ const net = createAshenNetClient({
     const sq = arenaMatch.squad;
     Object.assign(sq, { time: d.time, result: d.result, deflections: d.deflections, intercepts: d.intercepts, combos: d.combos, shots: d.shots });
     if (Array.isArray(d.fighters)) sq.fighters = d.fighters;
-    if (Array.isArray(d.cues)) for (const c of d.cues) sound.playSquadCue(c, sq.view);
+    feedSquadJuice(sq, d.cues, { online: true });
     if (d.result !== null && !sq.bonusRecorded) { arenaMatch.done = true; recordSquadOutcome(sq); }
   },
   onEvent(ev) { if (ev.event === 'loadout_locked') updateText('matchSubbar', tr('net.loadoutLocked')); if (ev.event === 'afk_bot') updateText('matchSubbar', tr('net.afkBot')); },
@@ -124,7 +188,7 @@ const net = createAshenNetClient({
 
 const renderer = createArenaRenderer({
   canvas: $('gameCanvas'), torchSpriteCanvas: $('torchSprite'), torchPreviewCanvas: $('torchPreview'),
-  getSkinImage: skins.getImage, tr, coarseQuery: coarseQ,
+  getSkinImage: skins.getImage, getJuice: () => juice.getState(), tr, coarseQuery: coarseQ,
   getOpts: () => ({
     scenery: $('scenery').value, relief: $('relief').value, squadDepth: $('squadDepth').value, optics: $('optics').value, cameraMode,
     quiet: Boolean(motionQ?.matches || $('calmEffects').checked), minimal: $('minimalOn').checked, ghostOn: $('ghostOn').checked,
@@ -189,7 +253,8 @@ const applyLanguage = (lang) => {
 };
 
 function feedback(ev) {
-  sound.play(ev);
+  feedDuelJuice(ev, game);
+  sound.play(ev, { combo: juice.getState().combo });
   if ((ev === 'win' || ev === 'defeat') && game.tournamentRound === undefined && !game.cryptWon && !game._portalOutcomeEmitted && !arenaMatch?.squad) {
     game._portalOutcomeEmitted = true;
     const won = ev === 'win', boss = Boolean(won && game.mode === 'crypt'), gp = won ? (boss ? 45 : 25) : 5;
@@ -216,7 +281,7 @@ function leaveArena() {
 function restart(mode) {
   const prev = game.mode; game = makeGame(mode === 'hub' ? 'duel' : mode); game.hub = mode === 'hub'; $('arenaMode').value = mode;
   if (game.hub) Object.assign(game.hero, { x: 384, y: 376 });
-  replay.resetRun(prev, game); ghostSamples = []; companionCmd = targetCmd = null;
+  replay.resetRun(prev, game); juice.reset(); lastSquadHp.clear(); ghostSamples = []; companionCmd = targetCmd = null;
   game.difficulty = $('difficulty').value; game.drill = tournament?.running ? '' : $('drill').value;
   agentWait = castBuffer = attack = dash = impactFreeze = recoil = stepTravel = 0; casting = false;
   Object.assign(game.hero, { swordXP: profile.swordXP, bowXP: profile.bowXP });
@@ -238,6 +303,7 @@ function startLocalMatch(mode = '4v4') {
     const sq = createSquadMatch({ mode: '4v4', practice: $('squadPractice').checked, variant: $('arenaVariant').value, seed: Math.floor(Date.now() % 100000) || 1, view: 'J1', insignia: selectedTrophy(), loadouts: { J1: getLoadout() } });
     Object.assign(sq.fighters[0], { swordXP: profile.swordXP, bowXP: profile.bowXP });
     game.hero = sq.fighters[0]; game.started = true; arenaMatch = { main: game, partner: null, squad: sq, format: 'squad', done: false };
+    juice.reset(); syncHpMap(sq);
     $('queueJoin').disabled = true; $('queueLeave').disabled = false;
   }
   setView('match');
@@ -293,7 +359,9 @@ function recordSquadOutcome(sq) {
   portal.emit({ type: out.won ? (out.bossDefeated ? 'boss_defeated' : 'win') : out.draw ? 'draw' : 'loss', won: out.won, bossDefeated: out.bossDefeated, score: (out.won ? 400 : out.draw ? 200 : 100) + (sq.deflections || 0) * 30 + (sq.intercepts || 0) * 20, gp, label: sq.weekly ? 'Défi hebdo 4v4' : sq.ghost ? 'Fantôme 4v4' : 'Arène 4v4' });
   const mvp = sq.fighters.slice().sort((a, b) => (b.hp + (b.personalDeflections ?? 0) * 25) - (a.hp + (a.personalDeflections ?? 0) * 25))[0];
   lastResultsMode = sq.weekly ? 'weekly' : sq.ghost ? 'ghost' : '4v4';
-  shell.showResults({ won: out.won, draw: out.draw, subtitle: tr('post.stats', { deflections: sq.deflections || 0, combos: sq.combos || 0, intercepts: sq.intercepts || 0 }), time: sq.time, deflections: pf?.personalDeflections ?? sq.deflections ?? 0, intercepts: sq.intercepts ?? 0, gp, mvp: mvp?.label || 'J1', badges: profile.badges }, fmtClock);
+  const js = juice.getSummary();
+  const rankTag = js.peakCombo >= 2 ? ` · ${js.peakRankId} ${js.peakCombo}×` : '';
+  shell.showResults({ won: out.won, draw: out.draw, subtitle: `${tr('post.stats', { deflections: sq.deflections || 0, combos: sq.combos || 0, intercepts: sq.intercepts || 0 })}${rankTag}`, time: sq.time, deflections: pf?.personalDeflections ?? sq.deflections ?? 0, intercepts: sq.intercepts ?? 0, gp, mvp: mvp?.label || 'J1', badges: profile.badges }, fmtClock);
 }
 function recordCryptVictory() {
   if (game.secretCrypt && game.boss.hp <= 0 && !game.cryptWon) {
@@ -468,21 +536,25 @@ let attractSeed = 77, attractGame = makeGame('duel'), attractSquad = createSquad
 function frame(now) {
   if (document.hidden) { last = now; requestAnimationFrame(frame); return; }
   const delta = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
+  const quiet = isQuiet();
   if (document.body.dataset.view === 'lobby') {
-    if (!motionQ?.matches && !$('calmEffects').checked) {
-      attractElapsed += delta; attractGame.clock += delta;
+    sound.setIntensity(0);
+    if (!quiet) {
+      attractElapsed += delta; attractGame.clock += delta; juice.step(delta, false);
       while (attractElapsed >= TICK_DT) {
-        if (attractSquad.result === null) stepSquad(attractSquad, {}, [], 'arcane', TICK_DT, {});
-        else if ((attractReset += TICK_DT) >= 1.8) { attractReset = 0; attractSquad = createSquadMatch({ mode: '4v4', variant: ATTRACT_VARS[++attractSeed % 3], seed: attractSeed, practice: true, randomizePositions: true }); }
+        if (attractSquad.result === null) { stepSquad(attractSquad, {}, [], 'arcane', TICK_DT, {}); feedSquadJuice(attractSquad, attractSquad.cues, { attract: true }); }
+        else if ((attractReset += TICK_DT) >= 1.8) { attractReset = 0; attractSquad = createSquadMatch({ mode: '4v4', variant: ATTRACT_VARS[++attractSeed % 3], seed: attractSeed, practice: true, randomizePositions: true }); juice.reset(); syncHpMap(attractSquad); }
         attractElapsed -= TICK_DT;
       }
     }
     attractGame.hero = attractSquad.fighters[0] ?? attractGame.hero; renderer.render(attractGame, attractSquad, { attract: true }); requestAnimationFrame(frame); return;
   }
   if (replay.stepPlayback(now, delta, (g, sq) => syncHud(renderer.render(g, sq), sq))) { requestAnimationFrame(frame); return; }
-  if (impactFreeze > 0) { impactFreeze = Math.max(0, impactFreeze - delta); renderer.render(game, arenaMatch?.squad ?? null); requestAnimationFrame(frame); return; }
+  const jStep = juice.step(delta, quiet);
+  sound.setIntensity(document.body.dataset.view === 'match' ? juice.getState().intensity : 0);
+  if (!arenaMatch?.online && (impactFreeze > 0 || jStep.hitstopActive)) { impactFreeze = Math.max(0, impactFreeze - delta); renderer.render(game, arenaMatch?.squad ?? null); requestAnimationFrame(frame); return; }
 
-  elapsed += delta * practiceSpeed;
+  elapsed += delta * practiceSpeed * (arenaMatch?.online ? 1 : jStep.timeScale);
   if ($('frameStats').checked) { metrics.note(now); if (now >= nextMetrics) { updateText('performanceLabel', metrics.label()); nextMetrics = now + 600; } }
   while (elapsed >= TICK_DT) {
     const mv = input.getMoveVector();
@@ -505,7 +577,7 @@ function frame(now) {
           const u = sq.fighters[0], tgt = sq.fighters.filter((e) => e.hp > 0 && e.team !== u.team).sort((a, b) => distance(u, a) - distance(u, b))[0];
           if (tgt && u.hp > 0) { const ang = angleBetween(u, tgt), dx = Math.cos(ang), dy = Math.sin(ang); ghostSamples.push({ ...ghostObservation(u, tgt, sq), forward: cmd.x * dx + cmd.y * dy, side: cmd.y * dx - cmd.x * dy, attack: cmd.attack, dash: cmd.dash, cast: cmd.cast, parry: cmd.parry }); }
         }
-        replay.recordSquad(sq); for (const c of sq.cues) sound.playSquadCue(c, sq.view); if (sq.result !== null) recordSquadOutcome(sq);
+        replay.recordSquad(sq); feedSquadJuice(sq, sq.cues, { online: false }); if (sq.result !== null) recordSquadOutcome(sq);
       }
       companionCmd = targetCmd = null; recoil = Math.max(0, recoil - 0.75); game.clock = sq.time; pressParry = pressCover = casting = false;
       castBuffer = hero.spellCooldown > spellBefore ? 0 : Math.max(0, castBuffer - TICK_DT); attack = canAtk && hero.attack > TICK_DT ? 0 : Math.max(0, attack - TICK_DT); dash = canDash && hero.dash > TICK_DT ? 0 : Math.max(0, dash - TICK_DT);
@@ -526,7 +598,7 @@ function frame(now) {
 }
 
 // --- Bootstrap ---
-syncPveStyles(); syncTrophyOptions(); applyLanguage(currentLang); skins.hydrate($('skinPlayer').value); renderer.drawTorchComparison(); net.probeHealth(false).catch(() => {});
+syncPveStyles(); syncTrophyOptions(); applyLanguage(currentLang); skins.hydrate($('skinPlayer').value); renderer.drawTorchComparison(); syncHpMap(attractSquad); net.probeHealth(false).catch(() => {});
 try {
   const rp = parseReplayParam(location.search);
   if (rp) replay.decodeVkp1(rp);
