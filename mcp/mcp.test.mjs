@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { createPresetImage } from '../engine/img-to-vaektor.mjs';
+import { encodePNG } from '../scripts/image-io.mjs';
 
 const execFileAsync = promisify(execFile);
 const SERVER_PATH = fileURLToPath(new URL('./vaektor-mcp.mjs', import.meta.url));
@@ -103,7 +105,7 @@ function createMcpClient({ framed = false, extraHeaders = [] } = {}) {
   return { request, batchRequest, notify, close };
 }
 
-test('vaektor-mcp 2025-06-18 NDJSON: 39 tools, 13 resources, 7 prompts, batch, structured errors', async () => {
+test('vaektor-mcp 2025-06-18 NDJSON: 40 tools, 13 resources, 7 prompts, batch, structured errors', async () => {
   const client = createMcpClient({ framed: false });
   try {
     const init = await client.request('initialize', {
@@ -139,9 +141,9 @@ test('vaektor-mcp 2025-06-18 NDJSON: 39 tools, 13 resources, 7 prompts, batch, s
     assert.deepEqual(batchResp[0].result, {});
     assert.deepEqual(batchResp[1].result, { resourceTemplates: [] });
 
-    // 39 tools with annotations + outputSchema
+    // 40 tools with annotations + outputSchema
     const toolsList = await client.request('tools/list');
-    assert.equal(toolsList.result.tools.length, 39);
+    assert.equal(toolsList.result.tools.length, 40);
     for (const t of toolsList.result.tools) {
       assert.equal(typeof t.title, 'string');
       assert.equal(t.annotations?.readOnlyHint, true);
@@ -573,6 +575,160 @@ test('vaektor-mcp 2025-06-18 NDJSON: 39 tools, 13 resources, 7 prompts, batch, s
     assert.equal(mb.structuredContent.antipodalMatch, true);
     assert.ok(mb.structuredContent.prunedPct > 50);
 
+    // 40. vaektor_img_to_scene (preset -> GLB + base64 PNG -> standalone HTML)
+    const i2vPreset = await call('vaektor_img_to_scene', {
+      preset: 'neon-crest',
+      mode: 'extrude',
+      resolution: 20,
+      includeCode: true,
+      includeGlbBase64: true,
+    });
+    assert.equal(i2vPreset.structuredContent.mode, 'extrude');
+    assert.ok(i2vPreset.structuredContent.vertices > 0 && i2vPreset.structuredContent.triangles > 0);
+    assert.ok(i2vPreset.structuredContent.glbBytes > 100 && typeof i2vPreset.structuredContent.glbBase64 === 'string');
+    assert.ok(i2vPreset.structuredContent.esmCode.includes('imgToVaektor'));
+
+    const sampleImg = createPresetImage('orbital-relic', 24);
+    const pngDataUrl = `data:image/png;base64,${Buffer.from(encodePNG(sampleImg.width, sampleImg.height, sampleImg.data)).toString('base64')}`;
+    const i2vPng = await call('vaektor_img_to_scene', {
+      imageBase64: pngDataUrl,
+      mode: 'relief',
+      resolution: 16,
+      includeCode: false,
+      includeHtml: true,
+    });
+    assert.equal(i2vPng.structuredContent.source, 'base64');
+    assert.ok(i2vPng.structuredContent.html.includes('<!doctype html>') && i2vPng.structuredContent.html.includes('webgl2'));
+
+    const i2vPareto = await call('vaektor_img_to_scene', {
+      preset: 'neon-crest',
+      pareto: 'knee',
+      includeCode: false,
+    });
+    assert.equal(i2vPareto.structuredContent.pareto.profile, 'knee');
+    assert.ok(i2vPareto.structuredContent.pareto.frontier.length >= 2);
+    assert.ok(i2vPareto.structuredContent.pareto.picks.knee);
+
+    const i2vHi = await call('vaektor_img_to_scene', {
+      preset: 'neon-crest',
+      pareto: 'high-fidelity',
+      includeCode: false,
+    });
+    assert.equal(i2vHi.structuredContent.pareto.profile, 'high-fidelity');
+
+    const i2vUnknown = await call('vaektor_img_to_scene', { preset: 'neon-crest', bogusKey: 1 });
+    assert.equal(i2vUnknown.isError, true);
+    assert.equal(i2vUnknown.structuredContent.code, 'INVALID_ARGUMENT');
+
+    const i2vConflict = await call('vaektor_img_to_scene', { imagePath: 'README.md', imageBase64: pngDataUrl });
+    assert.equal(i2vConflict.isError, true);
+    assert.equal(i2vConflict.structuredContent.code, 'INVALID_ARGUMENT');
+
+    const i2vB64Path = await call('vaektor_img_to_scene', { imageBase64: fileURLToPath(new URL('../package.json', import.meta.url)) });
+    assert.equal(i2vB64Path.isError, true);
+    assert.equal(i2vB64Path.structuredContent.code, 'IMAGE_DECODE_ERROR');
+
+    const i2vMissing = await call('vaektor_img_to_scene', { imagePath: '/nonexistent/path/vaektor_missing.png' });
+    assert.equal(i2vMissing.isError, true);
+    assert.equal(i2vMissing.structuredContent.code, 'IMAGE_IO_ERROR');
+
+    // RigMesh-3D dual-view articulated mode + GLB round-trip + conflict validation
+    const rigImgW = 48;
+    const rigImgH = 64;
+    const mkRigPng = (front) => {
+      const rgba = new Uint8ClampedArray(rigImgW * rigImgH * 4);
+      const cx = rigImgW * 0.5;
+      const dot = (x, y, rx, ry, r, g, b) => {
+        for (let yy = Math.floor(y - ry); yy <= Math.ceil(y + ry); yy++) {
+          for (let xx = Math.floor(x - rx); xx <= Math.ceil(x + rx); xx++) {
+            if (xx < 0 || yy < 0 || xx >= rigImgW || yy >= rigImgH) continue;
+            if (((xx - x) / rx) ** 2 + ((yy - y) / ry) ** 2 <= 1) {
+              const o = (yy * rigImgW + xx) * 4;
+              rgba[o] = r; rgba[o + 1] = g; rgba[o + 2] = b; rgba[o + 3] = 255;
+            }
+          }
+        }
+      };
+      const seg = (x0, y0, x1, y1, rad, r, g, b) => {
+        const s = Math.max(2, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2));
+        for (let i = 0; i <= s; i++) dot(x0 + (x1 - x0) * (i / s), y0 + (y1 - y0) * (i / s), rad, rad, r, g, b);
+      };
+      const br = front ? 78 : 58;
+      dot(cx, rigImgH * 0.11, rigImgW * 0.085, rigImgH * 0.085, br + 10, 82, 92);
+      seg(cx, rigImgH * 0.17, cx, rigImgH * 0.22, rigImgW * 0.045, 50, 56, 66);
+      dot(cx, rigImgH * 0.31, rigImgW * 0.14, rigImgH * 0.11, br + 6, 78, 88);
+      dot(cx, rigImgH * 0.44, rigImgW * 0.115, rigImgH * 0.09, br, 72, 82);
+      seg(cx - rigImgW * 0.16, rigImgH * 0.25, cx - rigImgW * 0.38, rigImgH * 0.54, rigImgW * 0.045, br + 4, 80, 90);
+      seg(cx + rigImgW * 0.16, rigImgH * 0.25, cx + rigImgW * 0.38, rigImgH * 0.54, rigImgW * 0.045, br + 4, 80, 90);
+      seg(cx - rigImgW * 0.095, rigImgH * 0.52, cx - rigImgW * 0.12, rigImgH * 0.94, rigImgW * 0.052, br - 4, 68, 80);
+      seg(cx + rigImgW * 0.095, rigImgH * 0.52, cx + rigImgW * 0.12, rigImgH * 0.94, rigImgW * 0.052, br - 4, 68, 80);
+      return `data:image/png;base64,${Buffer.from(encodePNG(rigImgW, rigImgH, rgba)).toString('base64')}`;
+    };
+    const rigFrontUrl = mkRigPng(true);
+    const rigBackUrl = mkRigPng(false);
+    const i2vRig = await call('vaektor_img_to_scene', {
+      imageBase64: rigFrontUrl,
+      backImageBase64: rigBackUrl,
+      mode: 'articulated',
+      resolution: 32,
+      includeCode: false,
+      includeGlbBase64: true,
+    });
+    assert.equal(i2vRig.isError, undefined, JSON.stringify(i2vRig.structuredContent));
+    assert.equal(i2vRig.structuredContent.mode, 'articulated');
+    assert.equal(i2vRig.structuredContent.rigMeta.boneCount, 20);
+    assert.equal(i2vRig.structuredContent.rigMeta.submeshCount, 6);
+    assert.equal(i2vRig.structuredContent.rigMeta.jointCapCount, 5);
+    assert.equal(i2vRig.structuredContent.rigMeta.hasBackView, true);
+    assert.equal(i2vRig.structuredContent.rigMeta.preservedSourceSkin, false);
+    assert.ok(typeof i2vRig.structuredContent.rigMeta.technique === 'string' && i2vRig.structuredContent.rigMeta.technique.length > 0);
+    assert.ok(i2vRig.structuredContent.glbBytes > 10000);
+
+    const i2vGlb = await call('vaektor_img_to_scene', {
+      glbBase64: i2vRig.structuredContent.glbBase64,
+      name: 'mcp-glb-roundtrip',
+      includeCode: false,
+    });
+    assert.equal(i2vGlb.isError, undefined, JSON.stringify(i2vGlb.structuredContent));
+    assert.equal(i2vGlb.structuredContent.source, 'glb-base64');
+    assert.equal(i2vGlb.structuredContent.rigMeta.preservedSourceSkin, true);
+    assert.equal(i2vGlb.structuredContent.rigMeta.boneCount, 20);
+
+    const i2vBackConflict = await call('vaektor_img_to_scene', {
+      imageBase64: rigFrontUrl,
+      backImagePath: 'README.md',
+      backImageBase64: rigBackUrl,
+    });
+    assert.equal(i2vBackConflict.isError, true);
+    assert.equal(i2vBackConflict.structuredContent.code, 'INVALID_ARGUMENT');
+
+    const i2vGlbConflict = await call('vaektor_img_to_scene', {
+      glbBase64: i2vRig.structuredContent.glbBase64,
+      preset: 'neon-crest',
+    });
+    assert.equal(i2vGlbConflict.isError, true);
+    assert.equal(i2vGlbConflict.structuredContent.code, 'INVALID_ARGUMENT');
+
+    // Multi-archetype skeletonType checks (winged 26b, mech 22b, quadruped 20b)
+    for (const [skel, expectedBones, expectedParts, expectedCaps] of [
+      ['winged', 26, 8, 7],
+      ['mech', 22, 8, 7],
+      ['quadruped', 20, 7, 6],
+    ]) {
+      const rArch = await call('vaektor_img_to_scene', {
+        imageBase64: rigFrontUrl,
+        mode: 'articulated',
+        skeletonType: skel,
+        resolution: 32,
+        includeCode: false,
+      });
+      assert.equal(rArch.isError, undefined, `${skel}: ${JSON.stringify(rArch.structuredContent)}`);
+      assert.equal(rArch.structuredContent.rigMeta.skeletonType, skel);
+      assert.equal(rArch.structuredContent.rigMeta.boneCount, expectedBones);
+      assert.equal(rArch.structuredContent.rigMeta.submeshCount, expectedParts);
+      assert.equal(rArch.structuredContent.rigMeta.jointCapCount, expectedCaps);
+    }
+
     // Resource #13: vaektor://algebraic-jewels
     const ajRes = await client.request('resources/read', { uri: 'vaektor://algebraic-jewels' });
     assert.ok(ajRes.result.contents[0].text.includes('xeno-algebraic-jewels'));
@@ -603,7 +759,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   assert.ok(v.stdout.includes('3.12.0') && v.stdout.includes('2025-06-18'));
 
   const h = await execFileAsync(process.execPath, [SERVER_PATH, '--help']);
-  assert.ok(h.stdout.includes('Tools (39)'));
+  assert.ok(h.stdout.includes('Tools (40)'));
 
   const sc = await execFileAsync(process.execPath, [SERVER_PATH, '--selfcheck']);
   assert.equal(JSON.parse(sc.stdout).pass, true);
@@ -614,7 +770,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   const doc = await execFileAsync(process.execPath, [SETUP_PATH, '--doctor', '--json']);
   const report = JSON.parse(doc.stdout);
   assert.equal(report.pass, true);
-  assert.equal(report.counts.tools, 39);
+  assert.equal(report.counts.tools, 40);
   assert.equal(report.counts.resources, 13);
   assert.equal(report.counts.prompts, 7);
   assert.equal(report.framing.multiHeaderContentLength, true);

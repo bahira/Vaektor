@@ -1777,7 +1777,7 @@ return ndv / max(ndv * (1.0 - k) + k, 1e-5);
 }
 
 void main() {
-vec3 N = normalize(vWorldNrm);
+vec3 N = normalize(gl_FrontFacing ? vWorldNrm : -vWorldNrm);
 vec3 V = normalize(uCamPos - vWorldPos);
 vec3 L = normalize(uSunDir);
 vec3 H = normalize(L + V);
@@ -2025,8 +2025,8 @@ function createGLBCharacter(gl, parsed, imageObj, opts) {
 
   const matInfo = parsed.material || {};
   const defaultFactor = matInfo.baseColorFactor || [1, 1, 1, 1];
-  const defaultMetal = options.metallic !== undefined ? options.metallic : 0.12;
-  const defaultRough = options.roughness !== undefined ? options.roughness : 0.58;
+  const defaultMetal = options.metallic !== undefined ? options.metallic : (matInfo.metallicFactor ?? 0.12);
+  const defaultRough = options.roughness !== undefined ? options.roughness : (matInfo.roughnessFactor ?? 0.58);
   const identityMat = mat4Identity();
 
   let animTime = 0;

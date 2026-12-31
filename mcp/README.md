@@ -29,7 +29,7 @@ node mcp/setup.mjs --install cursor --write  # merge cleanly
 
 Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./mcp/vaektor-mcp.mjs`).
 
-## Tools (`39`)
+## Tools (`40`)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -72,6 +72,7 @@ Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./
 | `vaektor_freivalds_verify` | Zero-trust Freivalds verification over `F_{2^61-1}` (`matvec`, `matmul`, `conv1d`, `linear_system`) |
 | `vaektor_valuation_rbf_filter` | 0-mul IEEE-754 bit-order / dyadic valuation-window RBF & Gaussian pre-filter (`0 FN`) |
 | `vaektor_se3_mitm_benchmark` | Benchmarks greedy `SE(3)` MITM vs brute force w/ `θ=π` antipodal flip check & entropy cert |
+| `vaektor_img_to_scene` | ImgToVÆKTOR: image path/base64/preset → 3D PBR mesh (`5` modes), Pareto frontier, turntable poses, GLB/OBJ/HTML/ESM |
 
 ## Resources (`13`)
 

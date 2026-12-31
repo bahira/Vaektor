@@ -7,18 +7,22 @@
   "exports": {
     ".": "./engine/index.mjs",
     "./engine": "./engine/index.mjs",
+    "./img-to-vaektor": "./engine/img-to-vaektor.mjs",
     "./mcp": "./mcp/vaektor-mcp.mjs",
     "./mcp/setup": "./mcp/setup.mjs",
     "./release": "./release/index.mjs"
   },
   "bin": {
-    "vaektor-mcp": "./mcp/vaektor-mcp.mjs"
+    "vaektor-mcp": "./mcp/vaektor-mcp.mjs",
+    "imgtovaektor": "./scripts/img-to-vaektor.mjs"
   },
   "scripts": {
     "test": "node --test \"examples/*.test.mjs\" \"engine/*.test.mjs\" \"mcp/*.test.mjs\"",
     "test:examples": "node --test \"examples/*.test.mjs\"",
     "test:engine": "node --test \"engine/*.test.mjs\"",
     "test:mcp": "node --test \"mcp/*.test.mjs\"",
+    "imgtovaektor": "node scripts/img-to-vaektor.mjs",
+    "build:xl:holostack": "bash xl/build_holostack_xl.sh",
     "mcp": "node mcp/vaektor-mcp.mjs",
     "mcp:doctor": "node mcp/setup.mjs --doctor",
     "mcp:config": "node mcp/setup.mjs --config",

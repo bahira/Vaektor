@@ -2467,6 +2467,7 @@ export function geoSphere(r = 1, latSegs = 20, lonSegs = 32) {
 export function uploadTextureRGBA(gl, width, height, data, opts = {}) {
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   gl.texImage2D(gl.TEXTURE_2D, 0, opts.srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
   const wrap = opts.clamp ? gl.CLAMP_TO_EDGE : gl.REPEAT;
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
@@ -2680,6 +2681,23 @@ export function createTexturedMesh(gl, mesh, opts = {}) {
 
   const idxType = mesh.indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
   const idxCount = mesh.indices.length;
+  let wireBuf = null;
+  let wireCount = 0;
+  function ensureWire() {
+    if (wireBuf) return;
+    const src = mesh.indices;
+    const edges = idxType === gl.UNSIGNED_INT ? new Uint32Array(src.length * 2) : new Uint16Array(src.length * 2);
+    for (let i = 0, w = 0; i < src.length; i += 3) {
+      const a = src[i], b = src[i + 1], c = src[i + 2];
+      edges[w++] = a; edges[w++] = b;
+      edges[w++] = b; edges[w++] = c;
+      edges[w++] = c; edges[w++] = a;
+    }
+    wireBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wireBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, edges, gl.STATIC_DRAW);
+    wireCount = edges.length;
+  }
   const U = (n) => gl.getUniformLocation(prog, n);
   const uVP = U('uViewProj'), uPoseQ = U('uPoseQ'), uPoseT = U('uPoseT'), uScale = U('uScale');
   const uAlb = U('uAlbedoMap'), uNrm = U('uNormalMap'), uOrm = U('uOrmMap');
@@ -2726,11 +2744,19 @@ export function createTexturedMesh(gl, mesh, opts = {}) {
       gl.uniform1f(uSss, state.sss ?? 0.0);
       gl.uniform3fv(uSssCol, state.sssCol ?? [1.0, 0.28, 0.14]);
       gl.uniform1f(uSssDist, state.sssDistort ?? 0.45);
-      gl.drawElements(gl.TRIANGLES, idxCount, idxType, 0);
+      if (state.wireframe) {
+        ensureWire();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wireBuf);
+        gl.drawElements(gl.LINES, wireCount, idxType, 0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+      } else {
+        gl.drawElements(gl.TRIANGLES, idxCount, idxType, 0);
+      }
       if (ds) gl.enable(gl.CULL_FACE);
     },
     dispose() {
       gl.deleteBuffer(posBuf); gl.deleteBuffer(normBuf); gl.deleteBuffer(uvBuf); gl.deleteBuffer(tanBuf); gl.deleteBuffer(idxBuf);
+      if (wireBuf) gl.deleteBuffer(wireBuf);
       gl.deleteVertexArray(vao); gl.deleteProgram(prog);
     },
   };
@@ -2738,6 +2764,7 @@ export function createTexturedMesh(gl, mesh, opts = {}) {
 
 // GPU Dual-Quaternion Skinning (DQS) renderer — 1 draw call per articulated rigged character!
 export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
+  const resolvedMaxBones = typeof maxBones === 'object' && maxBones ? (maxBones.maxBones ?? 32) : (Number(maxBones) || 32);
   const prog = compileProgram(gl, `#version 300 es
     layout(location = 0) in vec3 aPos;
     layout(location = 1) in vec3 aNorm;
@@ -2745,10 +2772,15 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
     layout(location = 3) in vec4 aTan;
     layout(location = 4) in vec4 aJoints;
     layout(location = 5) in vec4 aWeights;
+    layout(location = 6) in float aPartGroup;
 
     uniform mat4 uViewProj;
-    uniform vec4 uBoneReal[${maxBones}];
-    uniform vec4 uBoneDual[${maxBones}];
+    uniform vec4 uBoneReal[${resolvedMaxBones}];
+    uniform vec4 uBoneDual[${resolvedMaxBones}];
+    uniform vec4 uRootQuat;
+    uniform vec3 uRootPos;
+    uniform vec3 uRootScale;
+    uniform float uPartExplode;
 
     out vec3 vWorldPos;
     out vec3 vNormal;
@@ -2758,6 +2790,19 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
     vec3 qrot(vec4 q, vec3 v) {
       vec3 t = 2.0 * cross(q.yzw, v);
       return v + q.x * t + cross(q.yzw, t);
+    }
+
+    vec3 explodeOffset(float pg, float amt) {
+      if (amt <= 0.0001) return vec3(0.0);
+      int p = int(pg + 0.5);
+      if (p == 1) return vec3(0.0, amt * 0.62, 0.0);           // head (framed at 0.45)
+      if (p == 3) return vec3(amt * 1.15, amt * 0.14, 0.0);    // lArm (+X)
+      if (p == 4) return vec3(-amt * 1.15, amt * 0.14, 0.0);   // rArm (-X)
+      if (p == 5) return vec3(amt * 0.58, -amt * 0.66, 0.0);   // lLeg (+X)
+      if (p == 6) return vec3(-amt * 0.58, -amt * 0.66, 0.0);  // rLeg (-X)
+      if (p == 7) return vec3(amt * 1.35, amt * 0.52, -amt * 0.35);  // lWing / lPod (+X)
+      if (p == 8) return vec3(-amt * 1.35, amt * 0.52, -amt * 0.35); // rWing / rPod (-X)
+      return vec3(0.0);                                        // torso & caps
     }
 
     void main() {
@@ -2783,11 +2828,12 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
       br *= invL;
       bd *= invL;
 
-      vec3 t = 2.0 * (br.x * bd.yzw - bd.x * br.yzw + cross(bd.yzw, br.yzw));
-      vec3 wp = qrot(br, aPos) + t;
+      vec3 t = 2.0 * (br.x * bd.yzw - bd.x * br.yzw + cross(br.yzw, bd.yzw));
+      vec3 lp = qrot(br, aPos) + t + explodeOffset(aPartGroup, uPartExplode);
+      vec3 wp = qrot(uRootQuat, lp * uRootScale) + uRootPos;
       vWorldPos = wp;
-      vNormal = normalize(qrot(br, aNorm));
-      vTangent = vec4(normalize(qrot(br, aTan.xyz)), aTan.w);
+      vNormal = normalize(qrot(uRootQuat, qrot(br, aNorm)));
+      vTangent = vec4(normalize(qrot(uRootQuat, qrot(br, aTan.xyz))), aTan.w);
       vUv = aUv;
       gl_Position = uViewProj * vec4(wp, 1.0);
     }
@@ -2803,6 +2849,10 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
     gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
     return b;
   };
+  const vCount = (mesh.positions.length / 3) | 0;
+  const partArr = mesh.partLabels && mesh.partLabels.length === vCount
+    ? Float32Array.from(mesh.partLabels)
+    : new Float32Array(vCount);
   const bufs = [
     attach(0, mesh.positions, 3),
     attach(1, mesh.normals, 3),
@@ -2810,19 +2860,40 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
     attach(3, mesh.tangents, 4),
     attach(4, mesh.joints instanceof Float32Array ? mesh.joints : Float32Array.from(mesh.joints), 4),
     attach(5, mesh.weights instanceof Float32Array ? mesh.weights : Float32Array.from(mesh.weights), 4),
+    attach(6, partArr, 1),
   ];
   const idxBuf = gl.createBuffer();
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
 
-  const boneRealArr = new Float32Array(maxBones * 4);
-  const boneDualArr = new Float32Array(maxBones * 4);
-  for (let i = 0; i < maxBones; i++) boneRealArr[i * 4] = 1;
+  let wireBuf = null;
+  let wireCount = 0;
+  const ensureWireBuf = () => {
+    if (wireBuf) return;
+    const src = mesh.indices;
+    const useU32 = src instanceof Uint32Array;
+    const wireIdx = useU32 ? new Uint32Array(src.length * 2) : new Uint16Array(src.length * 2);
+    for (let i = 0, w = 0; i < src.length; i += 3) {
+      const a = src[i], b = src[i + 1], c = src[i + 2];
+      wireIdx[w++] = a; wireIdx[w++] = b;
+      wireIdx[w++] = b; wireIdx[w++] = c;
+      wireIdx[w++] = c; wireIdx[w++] = a;
+    }
+    wireCount = wireIdx.length;
+    wireBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wireBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, wireIdx, gl.STATIC_DRAW);
+  };
+
+  const boneRealArr = new Float32Array(resolvedMaxBones * 4);
+  const boneDualArr = new Float32Array(resolvedMaxBones * 4);
+  for (let i = 0; i < resolvedMaxBones; i++) boneRealArr[i * 4] = 1;
 
   const idxType = mesh.indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
   const U = (n) => gl.getUniformLocation(prog, n);
   const uVP = U('uViewProj'), uBR = U('uBoneReal'), uBD = U('uBoneDual');
+  const uRQ = U('uRootQuat'), uRP = U('uRootPos'), uRS = U('uRootScale'), uPE = U('uPartExplode');
   const uAlb = U('uAlbedoMap'), uNrm = U('uNormalMap'), uOrm = U('uOrmMap');
   const uCam = U('uCamPos'), uTint = U('uTint'), uKPos = U('uKeyPos'), uKCol = U('uKeyCol');
   const uFPos = U('uFillPos'), uFCol = U('uFillCol'), uRim = U('uRimCol');
@@ -2831,7 +2902,7 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
 
   return {
     draw(cam, skinDualQuats, texBundle, state = {}) {
-      const boneCount = Math.min(maxBones, (skinDualQuats.length / 8) | 0);
+      const boneCount = Math.min(resolvedMaxBones, (skinDualQuats.length / 8) | 0);
       for (let i = 0; i < boneCount; i++) {
         const s = i * 8, d = i * 4;
         boneRealArr[d] = skinDualQuats[s]; boneRealArr[d + 1] = skinDualQuats[s + 1];
@@ -2839,12 +2910,27 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
         boneDualArr[d] = skinDualQuats[s + 4]; boneDualArr[d + 1] = skinDualQuats[s + 5];
         boneDualArr[d + 2] = skinDualQuats[s + 6]; boneDualArr[d + 3] = skinDualQuats[s + 7];
       }
-      gl.enable(gl.CULL_FACE);
+      const doubleSided = Boolean(state.doubleSided);
+      if (doubleSided) gl.disable(gl.CULL_FACE);
+      else gl.enable(gl.CULL_FACE);
       gl.useProgram(prog);
       gl.bindVertexArray(vao);
       gl.uniformMatrix4fv(uVP, false, cam.viewProj);
       gl.uniform4fv(uBR, boneRealArr);
       gl.uniform4fv(uBD, boneDualArr);
+      const pose = state.pose;
+      if (pose && pose.length >= 7) {
+        gl.uniform4f(uRQ, pose[0], pose[1], pose[2], pose[3]);
+        gl.uniform3f(uRP, pose[4], pose[5], pose[6]);
+      } else {
+        gl.uniform4f(uRQ, 1, 0, 0, 0);
+        gl.uniform3f(uRP, 0, 0, 0);
+      }
+      const sc = state.scale;
+      if (Array.isArray(sc)) gl.uniform3f(uRS, sc[0], sc[1], sc[2]);
+      else if (Number.isFinite(sc)) gl.uniform3f(uRS, sc, sc, sc);
+      else gl.uniform3f(uRS, 1, 1, 1);
+      gl.uniform1f(uPE, state.partExplode ?? 0.0);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texBundle.albedo); gl.uniform1i(uAlb, 0);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texBundle.normal); gl.uniform1i(uNrm, 1);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texBundle.orm); gl.uniform1i(uOrm, 2);
@@ -2858,16 +2944,27 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
       gl.uniform1f(uUvS, state.uvScale ?? 1.0);
       gl.uniform1f(uNrmS, state.normalScale ?? 1.0);
       gl.uniform1f(uSheen, state.sheen ?? 0.0);
-      gl.uniform1f(uDS, 0.0);
+      gl.uniform1f(uDS, doubleSided ? 1.0 : 0.0);
       gl.uniform3fv(uEm, state.emissive ?? [0, 0, 0]);
       gl.uniform1f(uSss, state.sss ?? 0.0);
       gl.uniform3fv(uSssCol, state.sssCol ?? [1.0, 0.28, 0.14]);
       gl.uniform1f(uSssDist, state.sssDistort ?? 0.45);
-      gl.drawElements(gl.TRIANGLES, mesh.indices.length, idxType, 0);
+      if (state.wireframe) {
+        ensureWireBuf();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wireBuf);
+        gl.drawElements(gl.LINES, wireCount, idxType, 0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+      } else {
+        gl.drawElements(gl.TRIANGLES, mesh.indices.length, idxType, 0);
+      }
+      if (doubleSided) gl.enable(gl.CULL_FACE);
     },
     dispose() {
       bufs.forEach((b) => gl.deleteBuffer(b));
-      gl.deleteBuffer(idxBuf); gl.deleteVertexArray(vao); gl.deleteProgram(prog);
+      gl.deleteBuffer(idxBuf);
+      if (wireBuf) gl.deleteBuffer(wireBuf);
+      gl.deleteVertexArray(vao);
+      gl.deleteProgram(prog);
     },
   };
 }

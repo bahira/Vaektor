@@ -10,32 +10,32 @@ Complete audit, architecture upgrade, empirical benchmarks, and multi-client int
 | :--- | :--- | :--- | :--- |
 | **MCP Protocol** | `2025-03-26`, `2024-11-05` | **`2025-06-18`**, `2025-03-26`, `2024-11-05` | Full compatibility across latest & legacy hosts |
 | **`initialize.instructions`** | Missing | Concise layout, converter, pipeline, `θ=π`, `2πk` guide | Zero-shot correct conventions without reading docs |
-| **Tool Metadata** | `inputSchema` only | `title`, `annotations` (`readOnlyHint`, `idempotentHint`, `destructiveHint: false`, `openWorldHint: false`), `outputSchema` on **14/14** tools | Auto-approval safe in strict IDEs + strict schema typing |
-| **Tool Surface** | 11 tools | **14 tools** (`+vaektor_s3_filter`, `+vaektor_convert_pose`, `+vaektor_pipeline`, batch `compose` + `geodesic_distance`) | Covers full `engine/` API + single-round-trip chaining |
-| **Resources & Prompts** | 4 resources · 0 prompts | **9 resources** · **5 prompts** · `resources/templates/list` · `logging/setLevel` | Instant cheat-sheets, TS types, WebGL2 engine & workflow macros |
+| **Tool Metadata** | `inputSchema` only | `title`, `annotations` (`readOnlyHint`, `idempotentHint`, `destructiveHint: false`, `openWorldHint: false`), `outputSchema` on **40/40** tools | Auto-approval safe in strict IDEs + strict schema typing |
+| **Tool Surface** | 11 tools | **40 tools** (Core 14 · Top 10 & Native Subsystems 13 · Game/Scene Builders 7 · Algebraic Jewels 5 · ImgToVÆKTOR `vaektor_img_to_scene` 1) | Full `engine/` + `imgToVaektor` + single-round-trip chaining |
+| **Resources & Prompts** | 4 resources · 0 prompts | **13 resources** · **7 prompts** · `resources/templates/list` · `logging/setLevel` | Instant cheat-sheets, TS types, WebGL2/GLB engines & workflow macros |
 | **Framing & Batching** | NDJSON + `Content-Length`-first only | NDJSON + **arbitrary-order multi-header `Content-Length`** + **JSON-RPC 2.0 batch arrays** | Never breaks on `Content-Type` header prefix or batch clients |
 | **Output Token Efficiency** | Pretty-printed `JSON.stringify(result, null, 2)` | **Compact JSON** (`JSON.stringify(result)`) + `omitSeries` + `includeIntermediate: false` | **`-29.7%`** bytes on `1,000`-pose batch (`-59,016 B` measured) |
-| **Error Recovery** | Plain `{ error: message }` | Structured `{ error, code, hint, example }` (`SINGULARITY_2PI`, `INVALID_VECTOR_LENGTH`, `NON_FINITE_NUMBER`, `INVALID_ROTATION_MATRIX`, `PIPELINE_REF_ERROR`, `INVALID_ARGUMENT`) | Agents self-correct on first retry |
+| **Error Recovery** | Plain `{ error: message }` | Structured `{ error, code, hint, example }` (`SINGULARITY_2PI`, `INVALID_VECTOR_LENGTH`, `NON_FINITE_NUMBER`, `INVALID_ROTATION_MATRIX`, `PIPELINE_REF_ERROR`, `IMAGE_IO_ERROR`, `IMAGE_DECODE_ERROR`, `INVALID_ARGUMENT`) | Agents self-correct on first retry |
 | **Discovery & Setup** | Manual JSON edit | Root [`.mcp.json`](../.mcp.json) + CLI flags (`--help`, `--version`, `--selfcheck`, `--print-config`) + [`mcp/setup.mjs`](../mcp/setup.mjs) (`--config`, `--install`, `--doctor`) | Zero-friction onboarding across 8 MCP clients |
 
 ---
 
 ## 2. Empirical Measurements (`npm run mcp:doctor`)
 
-Measured on Node **`v22.23.5`**, Linux x86-64, against freestanding zero-import `release/vaektor.wasm` (`11 054 B`, `0` imports, SHA-256 `fe6926ee3388eb345d635df5a716a58036afcefaadbe12788993cd5a0d6c556c`):
+Baseline protocol/latency measurements on Node **`v22.23.5`**, Linux x86-64, against freestanding zero-import `release/vaektor.wasm` (`11 054 B`, `0` imports, SHA-256 `fe6926ee3388eb345d635df5a716a58036afcefaadbe12788993cd5a0d6c556c`):
 
 | Metric | Measured Value |
 | :--- | ---: |
 | Protocol Negotiated | **`2025-06-18`** (`instructions=true`) |
 | Framing Probes | `NDJSON=true` · `MultiHeader+ContentLength=true` |
-| Cold Start (process spawn → `initialize` response) | **`56.85 ms`** |
-| Tools / Resources / Prompts | **`14` / `9` / `5`** (`allToolsAnnotated=true`, `allToolsOutputSchema=true`) |
-| `1,000`-Twist Batch (`vaektor_se3_exp`) stdio round-trip | **`9.38 ms`** (**`106 586 poses/sec`**) |
+| Cold Start (process spawn → `initialize` response) | **`~57–81 ms`** |
+| Tools / Resources / Prompts | **`40` / `13` / `7`** (`allToolsAnnotated=true`, `allToolsOutputSchema=true`) |
+| `1,000`-Twist Batch (`vaektor_se3_exp`) stdio round-trip | **`~9.4 ms`** (**`~105k–107k poses/sec`**) |
 | Compact vs Pretty JSON (`1,000`-pose payload) | **`139 808 B`** vs `198 824 B` (**`-59 016 B`, `-29.7%`**) |
 | `VKP1` Codec (`2` poses base64) | **`39 B`** |
 | Doctor Result | **`PASS`** (`errors=0`, `stderr=""`) |
 
-### Per-Tool Stdio Round-Trip Latency
+### Per-Tool Stdio Round-Trip Latency (Baseline Core 14)
 
 | Tool | Latency (`ms`) | Notes |
 | :--- | ---: | :--- |
@@ -56,32 +56,23 @@ Measured on Node **`v22.23.5`**, Linux x86-64, against freestanding zero-import 
 
 ---
 
-## 3. Complete Tool Surface (`14` Tools)
+## 3. Complete Tool Surface (`40` Tools)
 
-All 14 tools are strictly read-only, side-effect-free, idempotent, and offline (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`) with explicit `outputSchema`:
+All `40` tools are strictly read-only, side-effect-free, idempotent, and offline (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`) with explicit `outputSchema` (see [`mcp/README.md`](../mcp/README.md) for the full per-tool table):
 
-1. **`vaektor_info`** — Version, WASM size/SHA-256/exports, conventions, backends, receipt, claims.
-2. **`vaektor_se3_exp`** — Scalar `twist[6]` or batch `twists[N][6]` (max `10 000`) on `vaektor.wasm`.
-3. **`vaektor_se3_log`** — Scalar `pose[7]` or batch `poses[N][7]` (max `10 000`) on `vaektor.wasm`.
-4. **`vaektor_se3_jacobian`** — `6×6` left Jacobian `J_l(twist)` or `J_l⁻¹(twist)` with `SINGULARITY_2PI` guard.
-5. **`vaektor_se3_compose`** — `compose`, `invert`, `relative` (`a⁻¹·b`), `transform_point`, `geodesic_distance`, plus batch arrays (`poses`, `pairs`, `points`).
-6. **`vaektor_se3_interpolate`** — Geodesic interpolation `a · exp(t · log(a⁻¹·b))` for scalar or array `t`.
-7. **`vaektor_ik_2bone`** — Analytic 3D two-bone IK returning quaternions, twists, elbow/end points, clamped flag, and error.
-8. **`vaektor_fk_chain`** — Batched `SE(3)` forward kinematics across named/indexed bone hierarchies (cycle-checked).
-9. **`vaektor_pose_codec`** — `VKP1` twist-delta zigzag varint codec encode/decode (base64 transport).
-10. **`vaektor_s2_nearest_pose`** — Exact `S2` branch-and-bound nearest-pose search with `XPv4-ADAPTIVE` fallback.
-11. **`vaektor_s3_filter`** *(new)* — Geodesic `S³` quaternion filter on supplied IMU measurements or deterministic synthetic stream (`omitSeries` for token economy).
-12. **`vaektor_convert_pose`** *(new)* — Lossless converter between `vaektor` (`[qw,qx,qy,qz,tx,ty,tz]`), `xyzw` (Three.js/glTF/ROS), `matrix4` (col/row-major with `SO(3)` validation), `euler` (`XYZ`/`ZYX`, rad/deg, gimbal-lock safe), and `axis_angle`.
-13. **`vaektor_pipeline`** *(new)* — Chains up to `32` sequential tool calls in one MCP round-trip using `$prev`, `$prev.field[0]`, or `$step[i].field` references (recursion blocked).
-14. **`vaektor_verify_selfcheck`** — Live 6-point WASM/JS/IK integrity self-check.
+- **Core (`14`)**: `vaektor_info`, `vaektor_se3_exp`, `vaektor_se3_log`, `vaektor_se3_jacobian`, `vaektor_se3_compose`, `vaektor_se3_interpolate`, `vaektor_ik_2bone`, `vaektor_fk_chain`, `vaektor_pose_codec`, `vaektor_s2_nearest_pose`, `vaektor_s3_filter`, `vaektor_convert_pose`, `vaektor_pipeline`, `vaektor_verify_selfcheck`.
+- **Top 10 & Native Subsystems (`13`)**: `vaektor_se3_spline`, `vaektor_frechet_mean`, `vaektor_register_points`, `vaektor_chain_ik`, `vaektor_pose_graph`, `vaektor_screw_decompose`, `vaektor_dual_quat`, `vaektor_trajectory_diff`, `vaektor_rigid_fracture`, `vaektor_crowd_step`, `vaektor_rig_evaluate`, `vaektor_hitbox_check`, `vaektor_cloth_step`.
+- **Reusable Game & Scene Builders (`7`)**: `vaektor_camera_director`, `vaektor_world_layout`, `vaektor_rpg_simulate`, `vaektor_glb_inspect`, `vaektor_mesh_generate`, `vaektor_particle_sim`, `vaektor_scene_scaffold`.
+- **Algebraic Jewels & Exact Search (`5`)**: `vaektor_se3_mitm_search`, `vaektor_exact_numerics`, `vaektor_freivalds_verify`, `vaektor_valuation_rbf_filter`, `vaektor_se3_mitm_benchmark`.
+- **ImgToVÆKTOR (`1`)**: **`vaektor_img_to_scene`** — strict runtime-validated Image-to-3D PBR builder (`imagePath` via `loadImageFileRGBA`, memory-only `imageBase64` via `decodeBase64ImageRGBA`, or `preset`), `5` reconstruction modes, Pareto frontier auto-picker (`lightweight` / `knee` / `high-fidelity`), `SE(3)` turntable poses, and lossless textured `.glb` / `.html` / `.obj` / ESM exports.
 
 ---
 
-## 4. Resources (`9`) & Prompts (`5`)
+## 4. Resources (`13`) & Prompts (`7`)
 
-**Resources:** `vaektor://receipt`, `vaektor://claims`, `vaektor://abi`, `vaektor://skill`, `vaektor://conventions`, `vaektor://engine-types`, `vaektor://readme`, `vaektor://gl2-engine`, `vaektor://examples`.
+**Resources:** `vaektor://receipt`, `vaektor://claims`, `vaektor://abi`, `vaektor://skill`, `vaektor://conventions`, `vaektor://engine-types`, `vaektor://readme`, `vaektor://gl2-engine`, `vaektor://glb-engine`, `vaektor://game-systems`, `vaektor://examples`, `vaektor://top10`, `vaektor://algebraic-jewels`.
 
-**Prompts:** `se3_gauss_newton_docking`, `ik_fk_rig_pipeline`, `s3_imu_outlier_healing`, `s2_pose_memory_search`, `vaektor_audit_verify`.
+**Prompts:** `se3_gauss_newton_docking`, `ik_fk_rig_pipeline`, `s3_imu_outlier_healing`, `s2_pose_memory_search`, `vaektor_audit_verify`, `build_vaektor_game_scene`, `expand_vaektor_world`.
 
 ---
 

@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="ImgToVÆKTOR — Turn any image or character sprite into a zero-Three.js Raw WebGL2 HDR PBR 3D asset, playable arena hero, standalone HTML, GLB, OBJ, or ESM code.">
+  <title>ImgToVÆKTOR — Image to 3D Studio &amp; Arena</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2307070a'/%3E%3Crect x='7' y='7' width='18' height='18' fill='%23ff4d00'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #07070a;
+      --panel: rgba(11, 12, 17, 0.86);
+      --panel-solid: #0d0e14;
+      --line: rgba(255, 255, 255, 0.10);
+      --line-hi: rgba(255, 255, 255, 0.24);
+      --text: #f5f5f2;
+      --muted: #8e909b;
+      --accent: #ff4d00;
+      --accent-hi: #ff7b3a;
+      --ok: #00e599;
+      --cyan: #22d3ee;
+      --gold: #f59e0b;
+      --panel-w: 316px;
+      --font: ui-sans-serif, "Helvetica Neue", Inter, system-ui, -apple-system, sans-serif;
+      --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      -webkit-font-smoothing: antialiased;
+    }
+    #glCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      cursor: grab;
+    }
+    #glCanvas:active { cursor: grabbing; }
+    body.play-mode #glCanvas { cursor: crosshair; }
+
+    /* WebGL fallback banner */
+    .gl-error {
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: var(--bg);
+      text-align: center;
+    }
+    .gl-error.show { display: flex; }
+    .gl-error-card {
+      max-width: 420px;
+      padding: 24px;
+      border: 1px solid rgba(255, 77, 0, 0.5);
+      background: var(--panel-solid);
+      border-radius: 10px;
+    }
+    .gl-error-card h1 { margin: 0 0 8px; font-size: 18px; letter-spacing: 0.04em; }
+    .gl-error-card p { margin: 0; color: var(--muted); font-family: var(--mono); font-size: 12px; line-height: 1.5; }
+
+    /* Top architectural bar */
+    .topbar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 46px;
+      padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      z-index: 30;
+      background: rgba(7, 7, 10, 0.74);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--line);
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 13px;
+      letter-spacing: 0.14em;
+      white-space: nowrap;
+      text-decoration: none;
+      color: var(--text);
+    }
+    .brand-sq { width: 9px; height: 9px; background: var(--accent); display: inline-block; }
+    .brand-sub {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      border-left: 1px solid var(--line);
+      padding-left: 10px;
+      font-weight: 500;
+    }
+    .top-actions { display: flex; align-items: center; gap: 5px; }
+    .tbtn {
+      height: 29px;
+      padding: 0 9px;
+      border: 1px solid var(--line);
+      background: rgba(20, 22, 30, 0.74);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.05em;
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .tbtn:hover { border-color: var(--accent); background: rgba(255, 77, 0, 0.12); }
+    .tbtn.active { border-color: var(--cyan); color: var(--cyan); background: rgba(34, 211, 238, 0.12); }
+    .tbtn.primary { background: var(--accent); border-color: var(--accent); color: #07070a; font-weight: 800; }
+    .tbtn.primary:hover { background: var(--accent-hi); }
+    .tbtn.play-active { background: var(--ok); border-color: var(--ok); color: #06120e; font-weight: 800; }
+    .tbtn:focus-visible, .pill:focus-visible, .exp-btn:focus-visible, .drop-zone:focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 2px;
+    }
+
+    /* Telemetry chip (bottom-left) */
+    .stats-bar {
+      position: fixed;
+      left: max(12px, env(safe-area-inset-left));
+      bottom: max(12px, env(safe-area-inset-bottom));
+      max-width: calc(100vw - var(--panel-w) - 38px);
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 11px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      pointer-events: auto;
+    }
+    .stat-pill { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); white-space: nowrap; }
+    .stat-pill b { color: var(--text); font-weight: 600; }
+    .stat-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex-shrink: 0; }
+    .palette-row { display: inline-flex; gap: 4px; align-items: center; }
+    .swatch { width: 12px; height: 12px; border-radius: 2px; border: 1px solid rgba(255,255,255,0.22); }
+
+    /* Arena Play Mode HUD */
+    .arena-hud {
+      display: none;
+      position: fixed;
+      inset: 46px 0 0 0;
+      pointer-events: none;
+      z-index: 24;
+    }
+    body.play-mode .arena-hud { display: block; }
+    body.play-mode .panel,
+    body.play-mode .stats-bar { display: none; }
+
+    .arena-top {
+      position: absolute;
+      top: 12px;
+      left: max(14px, env(safe-area-inset-left));
+      right: max(14px, env(safe-area-inset-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .arena-card {
+      background: rgba(8, 10, 16, 0.78);
+      border: 1px solid var(--line-hi);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-family: var(--mono);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    .arena-kv { display: flex; flex-direction: column; line-height: 1.15; }
+    .arena-kv span { font-size: 9px; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; }
+    .arena-kv b { font-size: 16px; color: #fff; font-weight: 800; }
+    .style-badge {
+      min-width: 48px;
+      height: 44px;
+      padding: 0 10px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      background: linear-gradient(135deg, rgba(255,77,0,0.3), rgba(34,211,238,0.22));
+      border: 1px solid var(--accent);
+      color: #fff;
+      text-shadow: 0 0 12px rgba(255,77,0,0.75);
+    }
+    .arena-hints {
+      position: absolute;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 6px 12px;
+      background: rgba(8, 10, 16, 0.72);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: #d6dae3;
+      white-space: nowrap;
+      backdrop-filter: blur(8px);
+    }
+    .arena-hints b { color: var(--accent-hi); }
+
+    /* Mobile / Touch Arena Controls */
+    .arena-touch {
+      display: none;
+      position: absolute;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      left: max(12px, env(safe-area-inset-left));
+      right: max(12px, env(safe-area-inset-right));
+      justify-content: space-between;
+      align-items: flex-end;
+      pointer-events: none;
+    }
+    .touch-pad {
+      display: grid;
+      grid-template-columns: repeat(3, 44px);
+      grid-template-rows: repeat(3, 44px);
+      gap: 4px;
+      pointer-events: auto;
+    }
+    .touch-actions {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+      pointer-events: auto;
+    }
+    .pad-btn, .act-btn {
+      border: 1px solid rgba(255,255,255,0.28);
+      background: rgba(12, 14, 22, 0.68);
+      color: #fff;
+      font-family: var(--mono);
+      font-weight: 800;
+      border-radius: 8px;
+      user-select: none;
+      touch-action: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(8px);
+    }
+    .pad-btn { width: 44px; height: 44px; font-size: 14px; }
+    .act-btn { width: 58px; height: 58px; border-radius: 50%; font-size: 10px; letter-spacing: 0.04em; }
+    .act-btn.slash { background: rgba(255, 77, 0, 0.42); border-color: var(--accent); width: 66px; height: 66px; font-size: 11px; }
+    .act-btn.dash { background: rgba(34, 211, 238, 0.28); border-color: var(--cyan); }
+    .pad-btn:active, .act-btn:active { transform: scale(0.94); filter: brightness(1.3); }
+
+    /* Studio control panel (right sidebar desktop, bottom drawer mobile) */
+    .panel {
+      position: fixed;
+      top: 54px;
+      right: max(12px, env(safe-area-inset-right));
+      bottom: max(12px, env(safe-area-inset-bottom));
+      width: var(--panel-w);
+      z-index: 25;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: transform 0.22s ease, opacity 0.22s ease;
+    }
+    .panel.hidden { transform: translateX(calc(100% + 24px)); opacity: 0; pointer-events: none; }
+    .panel-scroll {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1 1 auto;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255,255,255,0.18) transparent;
+    }
+    .sec-title {
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 0 0 3px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .drop-zone {
+      display: block;
+      border: 1px dashed rgba(255, 77, 0, 0.55);
+      background: rgba(255, 77, 0, 0.07);
+      border-radius: 6px;
+      padding: 6px 8px;
+      text-align: center;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .drop-zone:hover { background: rgba(255, 77, 0, 0.14); border-color: var(--accent-hi); }
+    .drop-zone strong { display: block; font-size: 11px; margin-bottom: 1px; }
+    .drop-zone span { display: block; font-size: 9.5px; color: var(--muted); font-family: var(--mono); }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+    .grid-5 { display: flex; flex-wrap: wrap; gap: 3px; }
+    .grid-5 .pill { flex: 1 1 22%; min-width: 54px; }
+    .grid-5 .pill[data-mode="holostack"],
+    .grid-5 .pill[data-mode="voxel-tomo"] { flex: 1 1 32%; }
+    .pill {
+      padding: 3px 3px;
+      min-height: 22px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.03em;
+      border-radius: 4px;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.14s;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pill.featured {
+      grid-column: 1 / -1;
+      border-color: rgba(255, 123, 58, 0.5);
+      color: #ffd7c2;
+      background: linear-gradient(90deg, rgba(255, 77, 0, 0.14), rgba(34, 211, 238, 0.10));
+      font-weight: 700;
+    }
+    .pill:hover { color: var(--text); border-color: var(--line-hi); }
+    .pill.active {
+      background: rgba(255, 77, 0, 0.24);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .sliders-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 3px 8px;
+    }
+    .ctrl-row { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .ctrl-row.full { grid-column: 1 / -1; }
+    .ctrl-head {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 9.5px;
+      color: var(--muted);
+      gap: 4px;
+    }
+    .ctrl-head b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+    input[type="range"] {
+      width: 100%;
+      height: 14px;
+      accent-color: var(--accent);
+      cursor: pointer;
+      margin: 0;
+    }
+    .toggles { display: flex; flex-wrap: wrap; gap: 3px; }
+    .chk {
+      flex: 1 1 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      padding: 3px 5px;
+      min-height: 24px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      font-family: var(--mono);
+      font-size: 9.5px;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+      background: rgba(255, 255, 255, 0.02);
+      white-space: nowrap;
+    }
+    .chk input { accent-color: var(--accent); margin: 0; width: 11px; height: 11px; }
+    .chk.on { border-color: rgba(0, 229, 153, 0.45); color: var(--ok); }
+
+    /* PBR preview strip */
+    .maps-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+    .map-cell { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .map-cell canvas {
+      width: 100%;
+      aspect-ratio: 1;
+      max-height: 58px;
+      border-radius: 4px;
+      border: 1px solid var(--line);
+      background: #000;
+      image-rendering: pixelated;
+    }
+    .map-cell span { font-family: var(--mono); font-size: 8.5px; color: var(--muted); letter-spacing: 0.05em; }
+
+    .exports {
+      padding: 8px 10px;
+      border-top: 1px solid var(--line);
+      background: rgba(7, 8, 12, 0.92);
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 5px;
+      flex-shrink: 0;
+    }
+    .exp-btn {
+      min-height: 29px;
+      border: 1px solid var(--line-hi);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .exp-btn:hover { border-color: var(--accent); background: rgba(255, 77, 0, 0.16); }
+    .exp-btn.primary { background: var(--accent); border-color: var(--accent); color: #07070a; }
+    .exp-btn.primary:hover { background: var(--accent-hi); }
+
+    /* Fullscreen Drag-and-Drop Overlay */
+    .drag-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(7, 7, 10, 0.84);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .drag-overlay.show { display: flex; }
+    .drag-box {
+      padding: 36px 48px;
+      border: 2px dashed var(--accent);
+      border-radius: 14px;
+      background: rgba(255, 77, 0, 0.08);
+      text-align: center;
+    }
+    .drag-box h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: 0.06em; }
+    .drag-box p { margin: 0; color: var(--muted); font-family: var(--mono); font-size: 12px; }
+
+    /* Code modal */
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      width: min(760px, 100%);
+      max-height: 82dvh;
+      background: var(--panel-solid);
+      border: 1px solid var(--line-hi);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-head {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+    .modal pre {
+      margin: 0;
+      padding: 14px 16px;
+      overflow: auto;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: #d8e2f0;
+      background: #07080c;
+      user-select: text;
+    }
+
+    .toast {
+      position: fixed;
+      top: 56px;
+      left: calc((100vw - var(--panel-w) - 24px) / 2);
+      transform: translateX(-50%) translateY(-10px);
+      z-index: 100;
+      padding: 7px 13px;
+      border-radius: 6px;
+      background: rgba(7, 22, 17, 0.92);
+      border: 1px solid rgba(0, 229, 153, 0.55);
+      color: var(--ok);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      opacity: 0;
+      pointer-events: none;
+      max-width: calc(100vw - 32px);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: opacity 0.2s, transform 0.2s;
+    }
+    body.play-mode .toast { left: 50%; top: 112px; }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    body.hud-hidden .topbar,
+    body.hud-hidden .panel,
+    body.hud-hidden .stats-bar,
+    body.hud-hidden .arena-hud { opacity: 0; pointer-events: none; }
+    .eye-restore {
+      position: fixed;
+      top: 10px;
+      right: 10px;
+      z-index: 40;
+      display: none;
+    }
+    body.hud-hidden .eye-restore { display: inline-flex; }
+
+    /* Mobile portrait & short landscape */
+    @media (max-width: 820px), (max-height: 500px) {
+      .brand-sub { display: none; }
+      .panel {
+        top: auto;
+        left: max(8px, env(safe-area-inset-left));
+        right: max(8px, env(safe-area-inset-right));
+        bottom: max(8px, env(safe-area-inset-bottom));
+        width: auto;
+        max-height: 46dvh;
+      }
+      .panel.hidden { transform: translateY(calc(100% + 24px)); }
+      .stats-bar {
+        top: 52px;
+        bottom: auto;
+        left: max(8px, env(safe-area-inset-left));
+        right: max(8px, env(safe-area-inset-right));
+        max-width: none;
+        padding: 4px 8px;
+        font-size: 10px;
+        gap: 6px;
+      }
+      .palette-row { display: none; }
+      .toast { top: 86px; left: 50%; }
+      body.play-mode .arena-hints { display: none; }
+      body.play-mode .arena-touch { display: flex; }
+      .arena-card { padding: 6px 9px; gap: 9px; }
+      .arena-kv b { font-size: 13px; }
+      .style-badge { height: 36px; min-width: 40px; font-size: 18px; }
+    }
+    @media (max-height: 500px) {
+      .topbar { height: 40px; }
+      .tbtn { height: 26px; font-size: 10px; padding: 0 7px; }
+      .stats-bar { top: 44px; padding: 3px 8px; font-size: 9.5px; }
+      .panel { max-height: 56dvh; }
+      .toast { top: 74px; }
+      .arena-hud { inset: 40px 0 0 0; }
+    }
+    @media (max-width: 460px) {
+      .brand { font-size: 11px; letter-spacing: 0.08em; gap: 5px; }
+      .tbtn { padding: 0 6px; font-size: 10px; }
+      .top-actions { gap: 3px; }
+      .hide-xs { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="glCanvas" aria-label="ImgToVÆKTOR 3D viewport. Drag to orbit, scroll to zoom, double-click to reset view."></canvas>
+
+  <div class="gl-error" id="glError" role="alert">
+    <div class="gl-error-card">
+      <h1>WebGL2 Unavailable</h1>
+      <p id="glErrorMsg">This browser or GPU context could not initialize WebGL2. Enable hardware acceleration or try a modern browser.</p>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div style="display:flex;align-items:center;gap:10px;min-width:0">
+      <a class="brand" href="index.html"><span class="brand-sq"></span>VÆKTOR</a>
+      <span class="brand-sub">IMG → 3D STUDIO</span>
+    </div>
+    <div class="top-actions">
+      <a class="tbtn hide-xs" href="index.html">← Hub</a>
+      <button class="tbtn primary" id="playModeBtn" type="button" aria-pressed="false" title="Play as this character in 3D Arena (P)">▶ Play Arena</button>
+      <button class="tbtn hide-xs" id="wireBtn" type="button" aria-pressed="false" title="Toggle wireframe (W)">Wire</button>
+      <button class="tbtn hide-xs" id="resetBtn" type="button" title="Reset camera (R)">Reset</button>
+      <button class="tbtn" id="codeModalBtn" type="button" title="Inspect ESM code (C)">&lt;/&gt; Code</button>
+      <button class="tbtn" id="panelToggleBtn" type="button" aria-expanded="true" aria-controls="studioPanel">Controls</button>
+      <button class="tbtn" id="eyeBtn" type="button" aria-label="Hide HUD" title="Toggle HUD (H)">👁</button>
+    </div>
+  </header>
+
+  <button class="tbtn eye-restore" id="eyeRestoreBtn" type="button" aria-label="Show HUD" title="Show HUD (H)">👁</button>
+
+  <div class="stats-bar" id="statsBar" aria-live="off">
+    <span class="stat-pill"><span class="stat-dot"></span><b id="stName">Astral Ronin</b></span>
+    <span class="stat-pill">VERTS <b id="stVerts">0</b></span>
+    <span class="stat-pill">TRIS <b id="stTris">0</b></span>
+    <span class="stat-pill">BUILD <b id="stMs">0ms</b></span>
+    <span class="stat-pill">FPS <b id="stFps">60</b></span>
+    <span class="palette-row" id="paletteRow"></span>
+  </div>
+
+  <!-- Live Playable 3D Arena HUD -->
+  <div class="arena-hud" id="arenaHud" aria-live="polite">
+    <div class="arena-top">
+      <div class="arena-card">
+        <div class="arena-kv"><span>HERO</span><b id="arHero" style="font-size:13px;color:var(--cyan)">Astral Ronin</b></div>
+        <div class="arena-kv"><span>WAVE</span><b id="arWave">1</b></div>
+        <div class="arena-kv"><span>KILLS</span><b id="arKills">0</b></div>
+        <div class="arena-kv"><span>SCORE</span><b id="arScore">0</b></div>
+      </div>
+      <div class="arena-card" style="gap:10px">
+        <div class="arena-kv" style="align-items:flex-end"><span>COMBO</span><b id="arCombo">0×</b></div>
+        <div class="style-badge" id="arStyle">D</div>
+      </div>
+    </div>
+    <div class="arena-hints">
+      <b>WASD</b> Move · <b>Space</b> Jump · <b>J / Click</b> 3-Hit Slash · <b>Shift</b> Dash · <b>Drop / Paste</b> any image to hot-swap hero · <b>P</b> Studio
+    </div>
+    <div class="arena-touch" id="arenaTouch">
+      <div class="touch-pad">
+        <div></div>
+        <button class="pad-btn" data-dir="up" type="button" aria-label="Move forward">▲</button>
+        <div></div>
+        <button class="pad-btn" data-dir="left" type="button" aria-label="Move left">◀</button>
+        <div></div>
+        <button class="pad-btn" data-dir="right" type="button" aria-label="Move right">▶</button>
+        <div></div>
+        <button class="pad-btn" data-dir="down" type="button" aria-label="Move back">▼</button>
+        <div></div>
+      </div>
+      <div class="touch-actions">
+        <button class="act-btn" id="touchJump" type="button">JUMP</button>
+        <button class="act-btn dash" id="touchDash" type="button">DASH</button>
+        <button class="act-btn slash" id="touchSlash" type="button">SLASH</button>
+      </div>
+    </div>
+  </div>
+
+  <aside class="panel" id="studioPanel" aria-label="Studio controls">
+    <div class="panel-scroll">
+      <div>
+        <div class="sec-title"><span>Source Image / .GLB</span><span id="stSrcDim">—</span></div>
+        <label class="drop-zone" id="dropZone" for="fileInput" tabindex="0" role="button" aria-label="Upload, drop, or paste an image or .glb model">
+          <strong>Drop Image or .GLB (Ctrl+V)</strong>
+          <span>PNG · JPG · WebP · .GLB → Instant 3D / RigMesh</span>
+          <input id="fileInput" type="file" accept="image/*,.glb" hidden>
+        </label>
+        <div style="margin-top:6px;display:flex;gap:6px;align-items:center">
+          <label class="tbtn" for="backFileInput" style="flex:1;justify-content:center;height:26px;font-size:10px;cursor:pointer" id="backUploadLbl">+ Back View (optional)</label>
+          <input id="backFileInput" type="file" accept="image/*" hidden>
+          <button class="tbtn" id="clearBackBtn" type="button" style="height:26px;font-size:10px;display:none" title="Clear back view">×</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title"><span>Instant Presets</span></div>
+        <div class="grid-2" id="presetBtns">
+          <button class="pill featured active" data-preset="astral-ronin" type="button">★ Astral Ronin (AI Hero Sprite)</button>
+          <button class="pill featured" data-preset="vanguard-sentinel" type="button">★ Vanguard (Humanoid · 20b)</button>
+          <button class="pill featured" data-preset="aurelia-seraph" type="button">★ Aurelia Seraph (Winged · 26b)</button>
+          <button class="pill featured" data-preset="titan-ix" type="button">★ TITAN-IX (Mech · 22b)</button>
+          <button class="pill featured" data-preset="fenrir-07" type="button">★ FENRIR-07 (Quadruped · 20b)</button>
+          <button class="pill" data-preset="neon-crest" type="button">Neon Crest</button>
+          <button class="pill" data-preset="volcanic-island" type="button">Volcanic Island</button>
+          <button class="pill" data-preset="cyber-emblem" type="button">Cyber Shrine</button>
+          <button class="pill" data-preset="orbital-relic" type="button">Orbital Relic</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title"><span>3D Mode (1–8)</span></div>
+        <div class="grid-5" id="modeBtns">
+          <button class="pill" data-mode="relief" type="button" title="Relief (1)">Relief</button>
+          <button class="pill active" data-mode="extrude" type="button" title="Extrude (2)">Extrude</button>
+          <button class="pill" data-mode="depth-layers" type="button" title="Depth Layers (3)">Layers</button>
+          <button class="pill" data-mode="voxel" type="button" title="Voxel (4)">Voxel</button>
+          <button class="pill" data-mode="pbr-card" type="button" title="PBR Card (5)">Card</button>
+          <button class="pill" data-mode="holostack" type="button" title="HoloStack 360° (6)">Holo 360°</button>
+          <button class="pill" data-mode="voxel-tomo" type="button" title="Voxel-Tomo 3D (7)">Voxel 3D</button>
+          <button class="pill" data-mode="articulated" type="button" title="RigMesh-3D Articulated (8)">RigMesh 3D</button>
+        </div>
+      </div>
+
+      <div id="rigControls" style="display:none">
+        <div class="sec-title"><span>RigMesh-3D Animation &amp; Debug</span><span id="rigMetaTag">20 bones · 6 parts</span></div>
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
+          <label for="selSkeleton" style="font-size:10px;opacity:.72;white-space:nowrap">Skeleton</label>
+          <select id="selSkeleton" style="flex:1;height:26px;background:rgba(12,18,28,.9);color:#e2e8f0;border:1px solid rgba(56,189,248,.28);border-radius:6px;font-size:11px;padding:0 6px">
+            <option value="auto">auto (aspect detect)</option>
+            <option value="humanoid">humanoid (20b · 6p · 5c)</option>
+            <option value="winged">winged (26b · 8p · 7c)</option>
+            <option value="mech">mech (22b · 8p · 7c)</option>
+            <option value="quadruped">quadruped (20b · 7p · 6c)</option>
+          </select>
+        </div>
+        <div class="grid-5" id="rigClipBtns" style="margin-bottom:6px">
+          <button class="pill active" data-clip="idle" type="button">Idle</button>
+          <button class="pill" data-clip="walk" type="button">Walk</button>
+          <button class="pill" data-clip="combat" type="button">Slash</button>
+          <button class="pill" data-clip="wave" type="button">Wave</button>
+          <button class="pill" data-clip="a_pose" type="button">A-Pose</button>
+        </div>
+        <div class="sliders-grid" style="margin-bottom:6px">
+          <div class="ctrl-row full">
+            <div class="ctrl-head"><label for="rngExplode">Explode Parts</label><b id="valExplode">0.00</b></div>
+            <input id="rngExplode" type="range" min="0" max="0.45" step="0.01" value="0">
+          </div>
+        </div>
+        <div class="toggles">
+          <label class="chk" id="lblXray"><input id="chkXray" type="checkbox">X-Ray Rig</label>
+          <a href="./rigmesh-arena.html" class="tbtn" style="font-size:10px;padding:0 8px;height:24px;text-decoration:none;display:inline-flex;align-items:center">Obsidian Citadel 3D →</a>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title"><span>Pareto Frontier Auto-Pick</span><span id="paretoInfo">—</span></div>
+        <div class="grid-3" id="paretoBtns">
+          <button class="pill" data-pareto="lightweight" type="button">Light</button>
+          <button class="pill" data-pareto="knee" type="button">Pareto Knee</button>
+          <button class="pill" data-pareto="highFidelity" type="button">Ultra</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title"><span>Sculpt &amp; PBR Parameters</span></div>
+        <div class="sliders-grid">
+          <div class="ctrl-row">
+            <div class="ctrl-head"><label for="rngRes">Res</label><b id="valRes">72</b></div>
+            <input id="rngRes" type="range" min="24" max="144" step="8" value="72">
+          </div>
+          <div class="ctrl-row">
+            <div class="ctrl-head"><label for="rngDepth">Depth</label><b id="valDepth">0.36</b></div>
+            <input id="rngDepth" type="range" min="0.06" max="0.95" step="0.02" value="0.36">
+          </div>
+          <div class="ctrl-row">
+            <div class="ctrl-head"><label for="rngThick">Thick</label><b id="valThick">0.12</b></div>
+            <input id="rngThick" type="range" min="0.02" max="0.32" step="0.01" value="0.12">
+          </div>
+          <div class="ctrl-row">
+            <div class="ctrl-head"><label for="rngNrm">Normal</label><b id="valNrm">2.6</b></div>
+            <input id="rngNrm" type="range" min="0.0" max="5.0" step="0.1" value="2.6">
+          </div>
+          <div class="ctrl-row">
+            <div class="ctrl-head"><label for="rngRough">Rough</label><b id="valRough">0.42</b></div>
+            <input id="rngRough" type="range" min="0.12" max="0.94" step="0.02" value="0.42">
+          </div>
+          <div class="ctrl-row">
+            <div class="ctrl-head"><label for="rngMetal">Metal</label><b id="valMetal">0.24</b></div>
+            <input id="rngMetal" type="range" min="0.0" max="0.95" step="0.02" value="0.24">
+          </div>
+          <div class="ctrl-row full">
+            <div class="ctrl-head"><label for="rngBg">BG Cutout Threshold</label><b id="valBg">28</b></div>
+            <input id="rngBg" type="range" min="10" max="90" step="2" value="28">
+          </div>
+        </div>
+      </div>
+
+      <div class="toggles">
+        <label class="chk on" id="lblBg"><input id="chkBg" type="checkbox" checked>BG Cut</label>
+        <label class="chk" id="lblInv"><input id="chkInv" type="checkbox">Invert</label>
+        <label class="chk on" id="lblSpin"><input id="chkSpin" type="checkbox" checked>Spin</label>
+        <label class="chk" id="lblWire"><input id="chkWire" type="checkbox">Wire</label>
+        <label class="chk" id="lblXl" title="WASM32 SIMD128 XL accelerator (6.3 KB, 0-import)"><input id="chkXl" type="checkbox">XL SIMD</label>
+      </div>
+
+      <div>
+        <div class="sec-title"><span>Color Grade</span></div>
+        <div class="grid-3" id="gradeBtns">
+          <button class="pill active" data-grade="neutral" type="button">Neutral</button>
+          <button class="pill" data-grade="cyber-tokyo" type="button">Cyber</button>
+          <button class="pill" data-grade="kodak-2383" type="button">Kodak</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title"><span>Generated PBR Maps</span></div>
+        <div class="maps-grid">
+          <div class="map-cell"><canvas id="mapAlbedo" width="64" height="64"></canvas><span>ALBEDO</span></div>
+          <div class="map-cell"><canvas id="mapDepth" width="64" height="64"></canvas><span>DEPTH</span></div>
+          <div class="map-cell"><canvas id="mapNormal" width="64" height="64"></canvas><span>NORMAL</span></div>
+          <div class="map-cell"><canvas id="mapOrm" width="64" height="64"></canvas><span>ORM</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="exports">
+      <button class="exp-btn primary" id="btnDlHtml" type="button">Download .HTML</button>
+      <button class="exp-btn" id="btnDlGlb" type="button">Download .GLB</button>
+      <button class="exp-btn" id="btnCopyCode" type="button">Copy ESM Code</button>
+      <button class="exp-btn" id="btnDlObj" type="button">Download .OBJ</button>
+      <button class="exp-btn" id="btnCopyThree" type="button" style="grid-column: 1 / -1;">Copy Three.js Snippet</button>
+    </div>
+  </aside>
+
+  <div class="drag-overlay" id="dragOverlay" aria-hidden="true">
+    <div class="drag-box">
+      <h2>DROP IMAGE / .GLB → 3D RIGGED HERO</h2>
+      <p>Instant zero-Three.js VÆKTOR PBR mesh, RigMesh-3D DQS, GLB &amp; live arena swap</p>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="codeModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <span id="modalTitle">VÆKTOR ESM SNIPPET · imgToVaektor()</span>
+        <div style="display:flex;gap:6px">
+          <button class="tbtn primary" id="modalCopyBtn" type="button">Copy</button>
+          <button class="tbtn" id="modalCloseBtn" type="button">Close</button>
+        </div>
+      </div>
+      <pre id="modalCode" tabindex="0"></pre>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">Ready!</div>
+
+  <script type="module" src="./img-to-vaektor.mjs"></script>
+</body>
+</html>

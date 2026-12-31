@@ -560,3 +560,257 @@ export function encodeVkp1Replay(
   opts?: { stepRotation?: number; stepTranslation?: number; delta?: boolean },
 ): Vkp1EncodeResult;
 export function decodeVkp1Replay(input: string | Uint8Array | ArrayBuffer | ArrayBufferView): Vkp1DecodeResult;
+
+// --- ImgToVÆKTOR: Zero-Dependency Image-to-3D Reconstruction ---
+export type ImgToVaektorMode = 'relief' | 'extrude' | 'depth-layers' | 'voxel' | 'pbr-card' | 'holostack' | 'voxel-tomo' | 'articulated';
+export type ImgToVaektorPreset = 'neon-crest' | 'volcanic-island' | 'cyber-emblem' | 'orbital-relic';
+export const IMG_TO_VAEKTOR_MODES: ReadonlyArray<ImgToVaektorMode>;
+export const IMG_TO_VAEKTOR_PRESETS: ReadonlyArray<ImgToVaektorPreset>;
+
+export interface RGBAImage {
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+  name?: string;
+  suggestedMode?: ImgToVaektorMode;
+}
+
+export interface ImgToVaektorOptions {
+  mode?: ImgToVaektorMode;
+  resolution?: number;
+  depthScale?: number;
+  thickness?: number;
+  normalStrength?: number;
+  roughness?: number;
+  metallic?: number;
+  alphaThreshold?: number;
+  bgThreshold?: number;
+  segmentBackground?: boolean;
+  invertDepth?: boolean;
+  smoothPasses?: number;
+  layers?: number;
+  name?: string;
+  xlAccelerator?: HoloStackXlAccelerator | null;
+}
+
+export interface ImgToVaektorAnalysis {
+  width: number;
+  height: number;
+  aspect: number;
+  hasAlpha: boolean;
+  bgColor: [number, number, number] | null;
+  foregroundRatio: number;
+  avgLuminance: number;
+  contrast: number;
+  palette: string[];
+  mask?: Uint8Array;
+  heightMap?: Float32Array;
+}
+
+export interface ImgToVaektorTextureSet {
+  width: number;
+  height: number;
+  albedo: Uint8ClampedArray;
+  normal: Uint8ClampedArray;
+  orm: Uint8ClampedArray;
+  depthRGBA: Uint8ClampedArray;
+}
+
+export interface ImgToVaektorMesh {
+  positions: Float32Array;
+  normals: Float32Array;
+  uvs: Float32Array;
+  tangents: Float32Array;
+  indices: Uint16Array | Uint32Array;
+  colors?: Float32Array;
+}
+
+export interface ImgToVaektorAsset {
+  name: string;
+  slug: string;
+  mode: ImgToVaektorMode;
+  width: number;
+  height: number;
+  analysis: ImgToVaektorAnalysis;
+  textures: ImgToVaektorTextureSet;
+  mesh: ImgToVaektorMesh;
+  bounds: { min: number[]; max: number[]; center: number[]; radius: number };
+  stats: { vertices: number; triangles: number; bytes: number };
+  turntablePoses: number[][];
+  options: ImgToVaektorOptions;
+}
+
+export function createPresetImage(preset?: ImgToVaektorPreset, size?: number): RGBAImage;
+export function imageSourceToRGBA(source: RGBAImage | ImageData | HTMLImageElement | HTMLCanvasElement | ImageBitmap, maxDim?: number): RGBAImage;
+export function resampleRGBA(image: RGBAImage, targetW: number, targetH: number): RGBAImage;
+export function analyzeImage(image: RGBAImage, opts?: ImgToVaektorOptions): ImgToVaektorAnalysis & { mask: Uint8Array; heightMap: Float32Array };
+export function generatePBRMapsFromImage(image: RGBAImage, heightMap: Float32Array, opts?: ImgToVaektorOptions): ImgToVaektorTextureSet;
+export function buildImageMesh(image: RGBAImage, analysis: ImgToVaektorAnalysis & { mask: Uint8Array; heightMap: Float32Array }, opts?: ImgToVaektorOptions): ImgToVaektorMesh;
+export function imgToVaektor(image: RGBAImage | ImageData | HTMLImageElement | HTMLCanvasElement | ImageBitmap, opts?: ImgToVaektorOptions): ImgToVaektorAsset;
+export function encodePNGIsomorphic(width: number, height: number, rgba: Uint8ClampedArray | Uint8Array): Uint8Array;
+export function exportGLB(mesh: ImgToVaektorMesh, opts?: { name?: string; metallic?: number; roughness?: number; doubleSided?: boolean; textures?: ImgToVaektorTextureSet | null; albedo?: RGBAImage; pngBytes?: Uint8Array; includeVertexColors?: boolean }): Uint8Array;
+export function exportOBJFromAsset(asset: ImgToVaektorAsset): string;
+export function generateVaektorCode(asset: Partial<ImgToVaektorAsset>, opts?: ImgToVaektorOptions): string;
+export function generateVaektorHTML(asset: ImgToVaektorAsset): string;
+
+// --- ImgToVÆKTOR SOLID Registries, DIP Pipeline & Pareto Frontier ---
+export interface ContractRegistry<T extends { id: string }> {
+  readonly kind: string;
+  register(item: T): ContractRegistry<T>;
+  unregister(id: string): boolean;
+  get(id: string): T | null;
+  has(id: string): boolean;
+  list(): ReadonlyArray<T>;
+  ids(): ReadonlyArray<string>;
+  entries(): Array<[string, T]>;
+  clone(): ContractRegistry<T>;
+}
+
+export interface PresetDefinition {
+  id: string;
+  name: string;
+  suggestedMode: string;
+  defaultSegmentBackground?: boolean;
+  generate(size: number): RGBAImage;
+}
+
+export interface MeshStrategyDefinition {
+  id: string;
+  label: string;
+  defaultSegmentBackground?: boolean;
+  build(image: RGBAImage, analysis: ImgToVaektorAnalysis & { mask: Uint8Array; heightMap: Float32Array }, opts?: ImgToVaektorOptions): ImgToVaektorMesh;
+}
+
+export interface ExporterDefinition {
+  id: string;
+  extension: string;
+  mimeType: string;
+  export(asset: ImgToVaektorAsset, opts?: Record<string, unknown>): Uint8Array | string;
+}
+
+export interface ParetoObjective {
+  key: string;
+  goal: 'max' | 'min';
+}
+
+export interface ParetoCandidate {
+  id: string;
+  mode: string;
+  resolution: number;
+  vertices: number;
+  triangles: number;
+  bytes: number;
+  fidelity: number;
+  foregroundRatio: number;
+  dominatedBy?: string | number;
+}
+
+export interface ParetoFrontierResult {
+  frontier: ParetoCandidate[];
+  dominated: ParetoCandidate[];
+  picks: {
+    lightweight: ParetoCandidate | null;
+    knee: ParetoCandidate | null;
+    highFidelity: ParetoCandidate | null;
+  };
+  evaluatedCount: number;
+  elapsedMs: number;
+  objectives: ParetoObjective[];
+}
+
+export interface ImgToVaektorPipeline {
+  convert(image: RGBAImage | ImageData | HTMLImageElement | HTMLCanvasElement | ImageBitmap, opts?: ImgToVaektorOptions & { skipTextures?: boolean; skipTurntable?: boolean }): ImgToVaektorAsset;
+  export(asset: ImgToVaektorAsset, format?: string, opts?: Record<string, unknown>): Uint8Array | string;
+  createPreset(preset?: string, size?: number): RGBAImage;
+  strategies: ContractRegistry<MeshStrategyDefinition>;
+  exporters: ContractRegistry<ExporterDefinition>;
+  presets: ContractRegistry<PresetDefinition>;
+}
+
+export function createRegistry<T extends { id: string }>(kind: string, validateItem?: ((item: T) => void) | null): ContractRegistry<T>;
+export function createImgToVaektorPipeline(deps?: Record<string, unknown>): ImgToVaektorPipeline;
+export const presetRegistry: ContractRegistry<PresetDefinition>;
+export const meshStrategyRegistry: ContractRegistry<MeshStrategyDefinition>;
+export const exporterRegistry: ContractRegistry<ExporterDefinition>;
+export function registerPreset(preset: PresetDefinition): ContractRegistry<PresetDefinition>;
+export function listPresets(): ReadonlyArray<PresetDefinition>;
+export function registerMeshStrategy(strategy: MeshStrategyDefinition): ContractRegistry<MeshStrategyDefinition>;
+export function listMeshStrategies(): ReadonlyArray<MeshStrategyDefinition>;
+export function registerExporter(exporter: ExporterDefinition): ContractRegistry<ExporterDefinition>;
+export function listExporters(): ReadonlyArray<ExporterDefinition>;
+export function exportAsset(asset: ImgToVaektorAsset, format?: string, opts?: Record<string, unknown>, registry?: ContractRegistry<ExporterDefinition>): Uint8Array | string;
+export function emitGreedyRects(w: number, h: number, keyFn: (x: number, y: number) => number, emitRect: (x0: number, y0: number, x1: number, y1: number, key: number) => void): void;
+export function isParetoDominated(candidate: Record<string, unknown>, other: Record<string, unknown>, objectives?: ReadonlyArray<ParetoObjective>): boolean;
+export function filterParetoFrontier<T extends Record<string, unknown>>(candidates: T[], objectives?: ReadonlyArray<ParetoObjective>): { frontier: T[]; dominated: Array<T & { dominatedBy: string | number }> };
+export function scoreReconstructionFidelity(analysis: ImgToVaektorAnalysis, stats: { vertices: number; triangles: number; bytes: number }, mode: string, resolution: number, srcMaxDim?: number): number;
+export function computeParetoFrontier(image: RGBAImage | ImageData | HTMLImageElement | HTMLCanvasElement | ImageBitmap, opts?: ImgToVaektorOptions & { modes?: string[]; resolutions?: number[]; candidates?: Array<{ mode: string; resolution: number }>; objectives?: ParetoObjective[]; pipeline?: ImgToVaektorPipeline }): ParetoFrontierResult;
+export function selectParetoOptimal(image: RGBAImage | ImageData | HTMLImageElement | HTMLCanvasElement | ImageBitmap, profile?: 'lightweight' | 'knee' | 'high-fidelity' | 'highFidelity', opts?: ImgToVaektorOptions & { modes?: string[]; resolutions?: number[]; candidates?: Array<{ mode: string; resolution: number }>; objectives?: ParetoObjective[]; pipeline?: ImgToVaektorPipeline }): ParetoFrontierResult & { profile: string; chosen: ParetoCandidate; asset: ImgToVaektorAsset };
+
+export interface SpriteActorInput {
+  moveX?: number;
+  moveZ?: number;
+  jump?: boolean;
+  dash?: boolean;
+  slash?: boolean;
+}
+export function createSpriteActor(asset: ImgToVaektorAsset, opts?: { floorY?: number; arenaRadius?: number; moveSpeed?: number; jumpSpeed?: number; gravity?: number; dashSpeed?: number; targetHeight?: number; baseScale?: number }): Record<string, unknown>;
+export function createArenaSession(asset: ImgToVaektorAsset, opts?: { floorY?: number; arenaRadius?: number; droneCount?: number; targetHeight?: number; baseScale?: number }): Record<string, unknown>;
+
+// --- VÆKTOR HoloStack-3D (Chord-Tomography, Sealed Slice-Stack, Voxel-Tomo & DIP Three.js Adapter) ---
+export interface TomographyField {
+  zHalf: Float32Array;
+  runWidth: Float32Array;
+  maxZ: number;
+  halfW: number;
+  halfH: number;
+}
+export function computeTomographyField(mask: Uint8Array, heightMap: Float32Array, w: number, h: number, opts?: { depthRatio?: number; maxChordRatio?: number; superellipseP?: number; smoothPasses?: number; srcAspect?: number | null }): TomographyField;
+export function buildHoloStackMesh(image: RGBAImage, analysis: ImgToVaektorAnalysis & { mask: Uint8Array; heightMap: Float32Array }, opts?: ImgToVaektorOptions & { slices?: number; depthRatio?: number; maxChordRatio?: number; superellipseP?: number; backImage?: RGBAImage; minRimZ?: number }): ImgToVaektorMesh & { sliceT: Float32Array; holostackMeta: Record<string, unknown> };
+export function buildVoxelTomoMesh(image: RGBAImage, analysis: ImgToVaektorAnalysis & { mask: Uint8Array; heightMap: Float32Array }, opts?: ImgToVaektorOptions & { zLayers?: number; depthRatio?: number; maxChordRatio?: number; superellipseP?: number; backImage?: RGBAImage }): ImgToVaektorMesh & { voxels: { count: number; rawVolumeVoxels: number; voxelSize: number; positions: Float32Array; colors: Uint8Array; sliceT: Float32Array } };
+export function toThreeBufferGeometry<G = unknown>(asset: ImgToVaektorAsset, THREE: Record<string, unknown>): G;
+export function toThreeMaterial<M = unknown>(asset: ImgToVaektorAsset, THREE: Record<string, unknown>, opts?: { side?: unknown; vertexColors?: boolean; map?: unknown; normalMap?: unknown; roughness?: number; metalness?: number; alphaTest?: number }): M;
+export function toThreeInstancedVoxels<I = unknown>(asset: ImgToVaektorAsset, THREE: Record<string, unknown>, opts?: { material?: unknown; color?: number; roughness?: number; metalness?: number }): I;
+export function toThreeHoloStack(asset: ImgToVaektorAsset, THREE: Record<string, unknown>, opts?: { instanced?: boolean; explode?: number; side?: unknown; roughness?: number; metalness?: number }): { group: unknown; setExplode(amount?: number): void; update(t?: number, cfg?: { spin?: boolean; spinSpeed?: number; breathe?: boolean; explode?: number }): void; dispose(): void };
+export function generateThreeJSCode(asset: Partial<ImgToVaektorAsset>, opts?: ImgToVaektorOptions): string;
+
+export interface HoloStackXlAccelerator {
+  wasmBytes: number;
+  zeroImport: boolean;
+  hasSimd128: boolean;
+  memory: WebAssembly.Memory;
+  exports: Record<string, unknown>;
+  computePBRMaps(albedoRGBA: Uint8ClampedArray | Uint8Array, heightMap: Float32Array | ArrayLike<number>, w: number, h: number, opts?: { normalStrength?: number; roughness?: number; metallic?: number }): { normal: Uint8ClampedArray; orm: Uint8ClampedArray; depthRGBA: Uint8ClampedArray };
+  computeTomography(mask: Uint8Array | ArrayLike<number>, heightMap: Float32Array | ArrayLike<number> | null, w: number, h: number, opts?: { depthRatio?: number; maxChordRatio?: number; smoothPasses?: number; srcAspect?: number | null }): TomographyField;
+  cullVoxels6(mask: Uint8Array | ArrayLike<number>, zHalf: Float32Array | ArrayLike<number>, w: number, h: number, halfLayers: number, voxSize: number): { faceMask: Uint32Array; rawVolumeVoxels: number; surfaceVoxels: number; exposedFaces: number };
+}
+export function loadHoloStackXl(wasmSource?: string | URL | ArrayBuffer | ArrayBufferView): Promise<HoloStackXlAccelerator>;
+export function setHoloStackAccelerator(accelerator: HoloStackXlAccelerator | null): HoloStackXlAccelerator | null;
+export function getHoloStackAccelerator(): HoloStackXlAccelerator | null;
+
+// --- VÆKTOR RigMesh-3D: Universal Articulated Character System ---
+export const HUMANOID_BONE_NAMES: ReadonlyArray<string>;
+export const HUMANOID_PARENTS: ReadonlyArray<number>;
+export const ARTICULATED_PART_NAMES: ReadonlyArray<'head' | 'torso' | 'lArm' | 'rArm' | 'lLeg' | 'rLeg'>;
+export interface ArticulatedSubmesh {
+  id: string;
+  partGroup: number;
+  vertexStart: number;
+  vertexCount: number;
+  indexStart: number;
+  indexCount: number;
+  caps?: ReadonlyArray<string>;
+}
+export function detectHumanoidLandmarks(mask: Uint8Array, w: number, h: number, opts?: { srcAspect?: number }): { rig: Record<string, unknown>; partMap: Uint8Array; landmarks: Record<string, unknown> };
+export function splitTurnaroundRGBA(rgba: RGBAImage): { front: RGBAImage; back: RGBAImage; splitX: number } | null;
+export function buildDualViewPBRAtlas(frontInput: unknown, backInput?: unknown, opts?: Record<string, unknown>): Record<string, unknown>;
+export function computeArticulatedWeights(positions: Float32Array, rig: Record<string, unknown>, partLabels?: Uint8Array | null, bounds?: Record<string, unknown> | null, opts?: { strictPartIsolation?: boolean }): { joints: Uint16Array; weights: Float32Array };
+export function buildArticulatedRigMesh(image: RGBAImage, analysis: Record<string, unknown>, opts?: Record<string, unknown>): ImgToVaektorMesh & { joints: Uint16Array; weights: Float32Array; submeshes: ArticulatedSubmesh[]; rig: Record<string, unknown>; clips: ReadonlyArray<Record<string, unknown>> };
+export function createHumanoidAnimationClips(rig: Record<string, unknown>): ReadonlyArray<{ name: string; label: string; duration: number; loop: boolean }>;
+export function sampleArticulatedPose(rig: Record<string, unknown>, clipName?: string, timeSec?: number, overrides?: Record<string, number>): { worldPoses: Float64Array; skinPoses: Float64Array; skinDualQuats: Float32Array; bonePositions: Float32Array; twists: Float64Array };
+export function bakeClipKeyframes(rig: Record<string, unknown>, clipName?: string, fps?: number): { name: string; duration: number; times: Float32Array; boneRotations: Float32Array[] };
+export function parseMinimalGLB(input: ArrayBuffer | Uint8Array): Record<string, unknown>;
+export function autoRigMesh3D(positions: Float32Array, normals?: Float32Array, bounds?: Record<string, unknown> | null): { rig: Record<string, unknown>; joints: Uint16Array; weights: Float32Array };
+export function adaptModelToVaektorRig(input: unknown, opts?: Record<string, unknown>): Record<string, unknown>;
+export function toThreeSkinnedMesh(asset: Record<string, unknown>, THREE: Record<string, unknown>, opts?: Record<string, unknown>): { group: unknown; skinnedMesh: unknown; skeleton: unknown; bones: unknown[]; boneMap: Map<string, unknown>; playClip(clipName?: string, timeSec?: number, overrides?: Record<string, number>): unknown; setBoneEuler(boneName: string, rx?: number, ry?: number, rz?: number): boolean; resetPose(): void; dispose(): void };
+export function generateThreeJSSkinnedCode(asset: Record<string, unknown>, opts?: Record<string, unknown>): string;
+

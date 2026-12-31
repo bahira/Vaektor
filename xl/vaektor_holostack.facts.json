@@ -1,0 +1,271 @@
+{
+  "schema": "xlc.facts.v1",
+  "xlc_version": "2.2.0",
+  "target": "c",
+  "source": null,
+  "summary": {
+    "total_functions": 5,
+    "exported_functions": 5,
+    "prop_functions": 0,
+    "vectorized_loops": 0,
+    "scalar_loops": 5,
+    "zero_alloc_exports": 5,
+    "zero_io_exports": 5,
+    "pure_exports": 5
+  },
+  "functions": [
+    {
+      "name": "holostack_pbr_maps_u32",
+      "c_symbol": "xl_holostack_pbr_maps_u32",
+      "exported": true,
+      "is_prop": false,
+      "line": 10,
+      "module": null,
+      "attrs": [
+        "export",
+        "no_alloc",
+        "no_io"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [
+        "sqrt"
+      ],
+      "transitive_calls": [
+        "sqrt"
+      ],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 1,
+        "total_for_loops": 1,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [
+        {
+          "line": 23,
+          "var": "idx",
+          "vectorized": false,
+          "lowering": "scalar",
+          "reason": "not_vectorizable_body",
+          "isas": {}
+        }
+      ],
+      "c_lines": 163,
+      "c_bytes": 5248
+    },
+    {
+      "name": "holostack_tomo_scan_f32",
+      "c_symbol": "xl_holostack_tomo_scan_f32",
+      "exported": true,
+      "is_prop": false,
+      "line": 133,
+      "module": null,
+      "attrs": [
+        "export",
+        "no_alloc",
+        "no_io"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [
+        "sqrt"
+      ],
+      "transitive_calls": [
+        "sqrt"
+      ],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 1,
+        "total_for_loops": 1,
+        "while_loops": 8,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [
+        {
+          "line": 146,
+          "var": "idx",
+          "vectorized": false,
+          "lowering": "scalar",
+          "reason": "not_vectorizable_body",
+          "isas": {}
+        }
+      ],
+      "c_lines": 122,
+      "c_bytes": 4098
+    },
+    {
+      "name": "holostack_tomo_smooth_v_f32",
+      "c_symbol": "xl_holostack_tomo_smooth_v_f32",
+      "exported": true,
+      "is_prop": false,
+      "line": 240,
+      "module": null,
+      "attrs": [
+        "export",
+        "no_alloc",
+        "no_io"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [],
+      "transitive_calls": [],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 1,
+        "total_for_loops": 1,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [
+        {
+          "line": 249,
+          "var": "idx",
+          "vectorized": false,
+          "lowering": "scalar",
+          "reason": "not_vectorizable_body",
+          "isas": {}
+        }
+      ],
+      "c_lines": 33,
+      "c_bytes": 1227
+    },
+    {
+      "name": "holostack_voxel_fill_u32",
+      "c_symbol": "xl_holostack_voxel_fill_u32",
+      "exported": true,
+      "is_prop": false,
+      "line": 279,
+      "module": null,
+      "attrs": [
+        "export",
+        "no_alloc",
+        "no_io"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [
+        "floor"
+      ],
+      "transitive_calls": [
+        "floor"
+      ],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 1,
+        "total_for_loops": 1,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [
+        {
+          "line": 288,
+          "var": "idx",
+          "vectorized": false,
+          "lowering": "scalar",
+          "reason": "not_vectorizable_body",
+          "isas": {}
+        }
+      ],
+      "c_lines": 34,
+      "c_bytes": 1169
+    },
+    {
+      "name": "holostack_voxel_cull6_u32",
+      "c_symbol": "xl_holostack_voxel_cull6_u32",
+      "exported": true,
+      "is_prop": false,
+      "line": 315,
+      "module": null,
+      "attrs": [
+        "export",
+        "no_alloc",
+        "no_io"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [],
+      "transitive_calls": [],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 1,
+        "total_for_loops": 1,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [
+        {
+          "line": 324,
+          "var": "idx",
+          "vectorized": false,
+          "lowering": "scalar",
+          "reason": "not_vectorizable_body",
+          "isas": {}
+        }
+      ],
+      "c_lines": 36,
+      "c_bytes": 1260
+    }
+  ],
+  "receipt_sha256": "5f8dcaf3d9219ddd3ea58f860337dfd7325660ea4527e473cde921bd2835ca1b"
+}

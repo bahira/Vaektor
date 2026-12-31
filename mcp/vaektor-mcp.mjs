@@ -99,7 +99,18 @@ import {
   applyQuestEvent,
   claimQuestReward,
   generateSceneBlueprint,
+  IMG_TO_VAEKTOR_MODES,
+  IMG_TO_VAEKTOR_PRESETS,
+  SKELETON_TYPES,
+  createPresetImage,
+  imgToVaektor,
+  adaptModelToVaektorRig,
+  exportAsset,
+  computeParetoFrontier,
+  selectParetoOptimal,
+  loadHoloStackXl,
 } from '../engine/index.mjs';
+import { decodeBase64ImageRGBA, loadImageFileRGBA } from '../scripts/image-io.mjs';
 import { parseGLB, computeAutoSkin } from '../docs/vaektor-glb.mjs';
 
 const SERVER_NAME = 'vaektor-mcp';
@@ -111,6 +122,15 @@ const MAX_PIPELINE_STEPS = 32;
 const REPO_ROOT_URL = new URL('../', import.meta.url);
 const SELF_PATH = fileURLToPath(import.meta.url);
 
+let mcpHoloStackXlPromise = null;
+async function getMcpHoloStackXl() {
+  if (!mcpHoloStackXlPromise) {
+    const wasmPath = fileURLToPath(new URL('docs/vaektor-xl-holostack.wasm', REPO_ROOT_URL));
+    mcpHoloStackXlPromise = fs.readFile(wasmPath).then((bytes) => loadHoloStackXl(bytes));
+  }
+  return mcpHoloStackXlPromise;
+}
+
 const LOG_LEVELS = new Set(['debug', 'info', 'notice', 'warning', 'error', 'critical', 'alert', 'emergency']);
 let currentLogLevel = 'info';
 
@@ -118,8 +138,9 @@ const SERVER_INSTRUCTIONS = [
   'VÆKTOR v3.12.0 — Certified Float64 SE(3) Lie algebra & game-engine MCP server backed by freestanding 0-import vaektor.wasm (11,054 B).',
   'Conventions: twist=[rho_x,rho_y,rho_z,phi_x,phi_y,phi_z] (translation rho first, rotation rad phi second); pose=[qw,qx,qy,qz,tx,ty,tz] (scalar-first unit quat); 6x6 left Jacobian is row-major.',
   'Use vaektor_convert_pose to convert losslessly between vaektor [wxyz,t], xyzw (Three.js/glTF/ROS), Matrix4 (col/row-major), Euler (XYZ/ZYX), and axis-angle.',
+  'Use vaektor_img_to_scene (ImgToVÆKTOR) to turn any image path, base64/data-URL, built-in preset, or external .glb into a 3D PBR mesh (relief/extrude/depth-layers/voxel/pbr-card/holostack/voxel-tomo/articulated RigMesh-3D with optional back-view dual atlas & 20-bone DQS), GLB/OBJ export, SE(3) turntable poses, standalone Raw WebGL2 HTML/ESM, Three.js SkinnedMesh/HoloStack-3D snippet, and optional 0-import XL WASM32 SIMD128 acceleration.',
   'Use vaektor_pipeline to chain up to 32 tool calls in one round-trip with $prev / $step[i].field references.',
-  'Game/scene builders: vaektor_camera_director, vaektor_world_layout, vaektor_rpg_simulate, vaektor_glb_inspect, vaektor_mesh_generate, vaektor_particle_sim, and vaektor_scene_scaffold mirror the 13 browser-verbatim docs/engine/*.mjs modules.',
+  'Game/scene builders: vaektor_camera_director, vaektor_world_layout, vaektor_rpg_simulate, vaektor_glb_inspect, vaektor_mesh_generate, vaektor_particle_sim, vaektor_scene_scaffold, and vaektor_img_to_scene mirror the 18 browser-verbatim docs/engine/*.mjs modules.',
   'Algebraic Jewels (from bahira/xeno-algebraic-jewels): vaektor_exact_numerics (Kulisch92/Welford/Mahler 2-U), vaektor_freivalds_verify (F_{2^61-1}), vaektor_valuation_rbf_filter (0-mul IEEE-754 0 FN), vaektor_se3_mitm_search & vaektor_se3_mitm_benchmark (greedy clustering, Rop bound, entropy auto-tuner).',
   'Canonical half-turn sign is enforced at theta=pi (q == -q). Left Jacobian inverse guards theta=2*pi*k singularities (code: SINGULARITY_2PI).',
 ].join(' ');
@@ -147,6 +168,8 @@ const EXAMPLES_CATALOG_JSON = JSON.stringify({
   ],
   liveDemos: [
     { name: 'AETHER DRIFT (Playable 3D Zero-Three.js SE(3) Action Game + XL SIMD128 + VKP1 Replay)', url: 'https://bahira.github.io/Vaektor/aether-drift.html' },
+    { name: 'Gold Saucer Arcade (10 Mini-Game Attractions Hub)', url: 'https://bahira.github.io/Vaektor/arcade.html' },
+    { name: 'ImgToVÆKTOR Studio (Image-to-3D Raw WebGL2 PBR + Pareto Frontier)', url: 'https://bahira.github.io/Vaektor/img-to-vaektor.html' },
     { name: 'SE(3) & 6x6 Jacobian Workbench', url: 'https://bahira.github.io/Vaektor/' },
     { name: 'HELIOS-IX Autonomous Orbital Foundry (Raw WebGL2 + XL SIMD128 8,192 Swarm)', url: 'https://bahira.github.io/Vaektor/helios-showcase.html' },
     { name: '16K Hyper-Swarm Arena (Raw WebGL2 PBR/HDR)', url: 'https://bahira.github.io/Vaektor/raw-webgl2-arena.html' },
@@ -209,6 +232,11 @@ const GAME_SYSTEMS_JSON = JSON.stringify({
     { file: 'docs/engine/exact-numerics.mjs', mcpTools: ['vaektor_exact_numerics', 'vaektor_freivalds_verify'], summary: 'Kulisch92 0-ULP FP64 accumulator, compensated Sum2/Dot2, Welford stats, Freivalds F_{2^61-1}, Mahler (2-U) FFT & SHA-256 receipts' },
     { file: 'docs/engine/valuation-filter.mjs', mcpTools: ['vaektor_valuation_rbf_filter'], summary: '0-mul IEEE-754 bit-order & dyadic valuation RBF/Gaussian pre-filter (0 FN) + 64-bit BITBUCKET Dual-Bound & MSD entropy auto-tuner' },
     { file: 'docs/engine/se3-mitm.mjs', mcpTools: ['vaektor_se3_mitm_search', 'vaektor_se3_mitm_benchmark'], summary: 'Greedy-clustered zero-alloc SE(3) Z₂ MITM with exact SO(3) operator-norm bound, entropy auto-tuner & optional 0-import WASM loader' },
+    { file: 'docs/engine/audio-mixer.mjs', mcpTools: [], summary: 'Procedural Web Audio synthesizer, combat foley, music beds & dynamic SFX mixer' },
+    { file: 'docs/engine/img-to-vaektor.mjs', mcpTools: ['vaektor_img_to_scene'], summary: 'SOLID Image-to-3D PBR & RigMesh-3D pipeline (8 modes incl. articulated 20-bone DQS & .glb adaptation, greedy quad merge, Pareto frontier, GLB/OBJ/HTML/ESM/Three.js exporters)' },
+    { file: 'docs/engine/portal-bridge.mjs', mcpTools: [], summary: 'Cross-demo portal state bridge & deep-link serialization' },
+    { file: 'docs/engine/vkp1-codec.mjs', mcpTools: ['vaektor_vkp1_codec'], summary: 'Browser-verbatim VKP1 SE(3) twist-delta zigzag varint replay codec' },
+    { file: 'docs/engine/xl-simd.mjs', mcpTools: [], summary: 'Xeno-lang SIMD128 WebAssembly kernel loader & JS fallback dispatch' },
   ],
   standaloneWebGL2Modules: [
     { file: 'docs/vaektor-gl2.mjs', resource: 'vaektor://gl2-engine', summary: 'Raw WebGL2 Cook-Torrance PBR, HDR Bloom, Volumetric Fog, SSAO, Bokeh DoF, SSS & ACES Color Grading' },
@@ -283,14 +311,14 @@ const RESOURCES = [
   {
     uri: 'vaektor://game-systems',
     name: 'Reusable Browser Game & Scene Modules',
-    description: 'Catalog mapping all 17 verbatim docs/engine/*.mjs modules plus WebGL2/GLB engines to MCP tools',
+    description: 'Catalog mapping all 18 verbatim docs/engine/*.mjs modules plus WebGL2/GLB engines to MCP tools',
     mimeType: 'application/json',
     inlineText: GAME_SYSTEMS_JSON,
   },
   {
     uri: 'vaektor://examples',
     name: 'Examples & Live Demos Catalog',
-    description: 'Catalog of runnable CLI examples and all 9 live GitHub Pages demos',
+    description: 'Catalog of runnable CLI examples and all 10 live GitHub Pages demos',
     mimeType: 'application/json',
     inlineText: EXAMPLES_CATALOG_JSON,
   },
@@ -405,7 +433,7 @@ const PROMPTS = [
       const climates = args.climates || 'temperate,desert,tundra,volcano';
       return [
         `Design and build "${nm}" using VÆKTOR template "${tpl}" (climates: ${climates}).`,
-        '1. Read vaektor://game-systems to reuse all 10 verbatim docs/engine/*.mjs modules plus vaektor-gl2.mjs and vaektor-glb.mjs.',
+        '1. Read vaektor://game-systems to reuse all 18 verbatim docs/engine/*.mjs modules plus vaektor-gl2.mjs and vaektor-glb.mjs.',
         `2. Call vaektor_scene_scaffold with template="${tpl}", name="${nm}", climates=${JSON.stringify(climates.split(',').map((s) => s.trim()).filter(Boolean))}.`,
         '3. Validate world connectivity via vaektor_world_layout, cutscenes via vaektor_camera_director, combat/quests via vaektor_rpg_simulate, and GLB assets via vaektor_glb_inspect.',
         '4. Preserve zero external CDNs, release/* untouched, mobile viewport-fit=cover, and ?scene=/?hud=0 QA hooks.',
@@ -1709,11 +1737,159 @@ const TOOLS = [
         blocksTotal: { type: 'integer' },
         prunedPct: { type: 'number' },
         usedFlatFallback: { type: 'boolean' },
+        entropyCert: {
+          type: 'object',
+          properties: {
+            rotRadiusRatio: { type: 'number' },
+            transRadiusRatio: { type: 'number' },
+            blockSpreadRatio: { type: 'number' },
+            recommendBB: { type: 'boolean' },
+          },
+          required: ['rotRadiusRatio', 'transRadiusRatio', 'blockSpreadRatio', 'recommendBB'],
+          additionalProperties: false,
+        },
         mitmMs: { type: 'number' },
         bfMs: { type: 'number' },
         speedup: { type: 'number' },
       },
-      required: ['exactMatch', 'antipodalMatch', 'blocksOpened', 'blocksTotal', 'prunedPct', 'usedFlatFallback', 'mitmMs', 'bfMs', 'speedup'],
+      required: ['exactMatch', 'antipodalMatch', 'blocksOpened', 'blocksTotal', 'prunedPct', 'usedFlatFallback', 'entropyCert', 'mitmMs', 'bfMs', 'speedup'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_img_to_scene',
+    title: 'ImgToVÆKTOR Image-to-3D Scene Builder',
+    description: 'Converts any image path (PNG/BMP/PPM natively, JPG/WebP via PIL), base64/data-URL, built-in preset, or binary glTF 2.0 (.glb) into a VÆKTOR PBR 3D mesh (relief/extrude/depth-layers/voxel/pbr-card/holostack/voxel-tomo/articulated RigMesh-3D with optional back-view dual atlas & 20-bone DQS), dominant palette, SE(3) turntable poses, and optional standalone Raw WebGL2 HTML, ESM snippet, Three.js SkinnedMesh/HoloStack-3D snippet, Wavefront OBJ, or binary glTF 2.0 (.glb) with optional 0-import XL WASM32 SIMD128 acceleration.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        imagePath: { type: 'string', description: 'Local path to image file (PNG/BMP/PPM/JPG/WebP). Mutually exclusive with imageBase64 and glbPath/glbBase64.' },
+        imageBase64: { type: 'string', description: 'Raw base64 or data:image/...;base64,... string (memory-only, never reads disk). Mutually exclusive with imagePath and glbPath/glbBase64.' },
+        backImagePath: { type: 'string', description: 'Optional local path to back-view image for dual-view RigMesh-3D atlas (articulated mode). Mutually exclusive with backImageBase64 and glbPath/glbBase64.' },
+        backImageBase64: { type: 'string', description: 'Optional raw base64 or data:image/...;base64,... back-view image for dual-view RigMesh-3D atlas. Mutually exclusive with backImagePath and glbPath/glbBase64.' },
+        glbPath: { type: 'string', description: 'Optional local path to binary glTF 2.0 (.glb, max 10 MiB) to adapt into a VÆKTOR rig/mesh. Mutually exclusive with glbBase64 and image/preset inputs.' },
+        glbBase64: { type: 'string', description: 'Optional raw base64 or data:...;base64,... binary glTF 2.0 (.glb, max 10 MiB). Mutually exclusive with glbPath and image/preset inputs.' },
+        forceAutoSkin: { type: 'boolean', description: 'When adapting a .glb model, force VÆKTOR humanoid auto-skinning even if the GLB contains a source skin (default: false).' },
+        includeAnimations: { type: 'boolean', description: 'Include skeletal animation clips when exporting GLB (default: true).' },
+        preset: { type: 'string', enum: [...IMG_TO_VAEKTOR_PRESETS], description: 'Built-in procedural preset (used if no imagePath/imageBase64/glbPath/glbBase64 provided)' },
+        mode: { type: 'string', enum: [...IMG_TO_VAEKTOR_MODES] },
+        skeletonType: { type: 'string', enum: ['auto', ...SKELETON_TYPES], description: 'RigMesh-3D skeleton archetype (auto/humanoid/winged/mech/quadruped, default: auto)' },
+        resolution: { type: 'integer', minimum: 12, maximum: 160 },
+        depthScale: { type: 'number', minimum: 0.02, maximum: 2.0 },
+        thickness: { type: 'number', minimum: 0.01, maximum: 1.0 },
+        normalStrength: { type: 'number', minimum: 0, maximum: 8 },
+        roughness: { type: 'number', minimum: 0.05, maximum: 0.99 },
+        metallic: { type: 'number', minimum: 0, maximum: 1 },
+        segmentBackground: { type: 'boolean' },
+        bgThreshold: { type: 'number', minimum: 4, maximum: 180 },
+        invertDepth: { type: 'boolean' },
+        layers: { type: 'integer', minimum: 2, maximum: 8 },
+        slices: { type: 'integer', minimum: 4, maximum: 48, description: 'Volumetric slices for holostack mode (default: 16)' },
+        name: { type: 'string' },
+        includeCode: { type: 'boolean', description: 'Include copy-pasteable VÆKTOR ESM code (default: true)' },
+        includeThreeJs: { type: 'boolean', description: 'Include copy-pasteable Three.js SkinnedMesh/HoloStack-3D snippet (default: false)' },
+        includeHtml: { type: 'boolean', description: 'Include standalone zero-CDN Raw WebGL2 HTML (default: false)' },
+        includeObj: { type: 'boolean', description: 'Include Wavefront OBJ text (default: false)' },
+        includeGlbBase64: { type: 'boolean', description: 'Include base64 binary glTF 2.0 .glb (default: false)' },
+        useXl: { type: 'boolean', description: 'Accelerate PBR/tomography/voxel culling via 0-import XL WASM32 SIMD128 (default: false)' },
+        pareto: { type: 'string', enum: ['lightweight', 'knee', 'high-fidelity'], description: 'Auto-select optimal (mode, resolution) on the multi-objective Pareto frontier (always includes pareto summary)' },
+        includeParetoFrontier: { type: 'boolean', description: 'Include Pareto frontier candidates, dominance counts, and canonical picks when pareto is not set (default: false; always included when pareto is provided)' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        mode: { type: 'string', enum: [...IMG_TO_VAEKTOR_MODES] },
+        source: { type: 'string' },
+        width: { type: 'integer' },
+        height: { type: 'integer' },
+        vertices: { type: 'integer' },
+        triangles: { type: 'integer' },
+        bytes: { type: 'integer' },
+        foregroundRatio: { type: 'number' },
+        palette: { type: 'array', items: { type: 'string' } },
+        bounds: {
+          type: 'object',
+          properties: {
+            min: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+            max: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+            center: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+            radius: { type: 'number' },
+          },
+          required: ['min', 'max', 'center', 'radius'],
+          additionalProperties: false,
+        },
+        turntablePoses: {
+          type: 'array',
+          items: { type: 'array', items: { type: 'number' }, minItems: 7, maxItems: 7 },
+        },
+        rigMeta: {
+          type: 'object',
+          properties: {
+            skeletonType: { type: 'string' },
+            boneCount: { type: 'integer' },
+            submeshCount: { type: 'integer' },
+            jointCapCount: { type: 'integer' },
+            hasBackView: { type: 'boolean' },
+            preservedSourceSkin: { type: 'boolean' },
+            technique: { type: 'string' },
+          },
+          required: ['boneCount', 'submeshCount', 'jointCapCount', 'hasBackView', 'preservedSourceSkin', 'technique'],
+          additionalProperties: false,
+        },
+        pareto: {
+          type: 'object',
+          properties: {
+            profile: { type: ['string', 'null'], enum: ['lightweight', 'knee', 'high-fidelity', null] },
+            chosen: { type: ['object', 'null'] },
+            frontierCount: { type: 'integer' },
+            dominatedCount: { type: 'integer' },
+            evaluatedCount: { type: 'integer' },
+            elapsedMs: { type: 'number' },
+            picks: {
+              type: 'object',
+              properties: {
+                lightweight: { type: ['object', 'null'] },
+                knee: { type: ['object', 'null'] },
+                highFidelity: { type: ['object', 'null'] },
+              },
+              additionalProperties: false,
+            },
+            frontier: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string' },
+                  mode: { type: 'string', enum: [...IMG_TO_VAEKTOR_MODES] },
+                  resolution: { type: 'integer' },
+                  vertices: { type: 'integer' },
+                  triangles: { type: 'integer' },
+                  bytes: { type: 'integer' },
+                  fidelity: { type: 'number' },
+                  foregroundRatio: { type: 'number' },
+                },
+                required: ['id', 'mode', 'resolution', 'vertices', 'triangles', 'bytes', 'fidelity', 'foregroundRatio'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ['profile', 'chosen', 'frontierCount', 'dominatedCount', 'evaluatedCount', 'elapsedMs', 'picks', 'frontier'],
+          additionalProperties: false,
+        },
+        esmCode: { type: 'string' },
+        threeJsCode: { type: 'string' },
+        xlSimd: { type: 'boolean' },
+        html: { type: 'string' },
+        obj: { type: 'string' },
+        glbBase64: { type: 'string' },
+        glbBytes: { type: 'integer' },
+      },
+      required: ['name', 'mode', 'source', 'width', 'height', 'vertices', 'triangles', 'bytes', 'foregroundRatio', 'palette', 'bounds', 'turntablePoses'],
+      additionalProperties: false,
     },
   },
 ];
@@ -1863,6 +2039,22 @@ function formatToolError(err, toolName) {
       code: 'INVALID_VECTOR_LENGTH',
       hint: 'Check VÆKTOR layouts: twist=[6] [rho(3),phi(3)], pose=[7] [qw,qx,qy,qz,tx,ty,tz], point=[3], quat=[4], matrix4=[16].',
       example: { twist: [0, 0, 0, 0, 0, 0], pose: [1, 0, 0, 0, 0, 0, 0] },
+    };
+  }
+  if (err?.code === 'ENOENT' || err?.code === 'EACCES' || err?.code === 'EISDIR' || err?.code === 'ENOTDIR' || (toolName === 'vaektor_img_to_scene' && /no such file|permission denied|not found|directory/i.test(msg))) {
+    return {
+      error: msg,
+      code: 'IMAGE_IO_ERROR',
+      hint: 'Verify imagePath exists and is readable, or pass imageBase64 (memory-only) or preset.',
+      example: { preset: 'neon-crest', pareto: 'knee' },
+    };
+  }
+  if (toolName === 'vaektor_img_to_scene' && !/mutually exclusive|not both/i.test(msg) && /\b(PNG|BMP|PPM|GLB|glTF|Draco|Meshopt|base64|decode|IHDR|PLTE|tRNS|PIL|dimensions?|pixels?|signature|truncated|inflate|corrupt)\b/i.test(msg)) {
+    return {
+      error: msg,
+      code: 'IMAGE_DECODE_ERROR',
+      hint: 'Supply a valid PNG/BMP/PPM (or JPG/WebP when Pillow is installed) within dimension and size limits.',
+      example: { preset: 'neon-crest', mode: 'extrude' },
     };
   }
   return {
@@ -2915,6 +3107,245 @@ async function callTool(name, args, runtime) {
         bfMs: Number(bfMs.toFixed(3)),
         speedup: Number((bfMs / Math.max(0.001, mitmMs)).toFixed(2)),
       };
+    }
+
+    case 'vaektor_img_to_scene': {
+      const ALLOWED_KEYS = new Set([
+        'imagePath', 'imageBase64', 'backImagePath', 'backImageBase64',
+        'glbPath', 'glbBase64', 'forceAutoSkin', 'includeAnimations',
+        'preset', 'mode', 'skeletonType', 'resolution',
+        'depthScale', 'thickness', 'normalStrength', 'roughness', 'metallic',
+        'segmentBackground', 'bgThreshold', 'invertDepth', 'layers', 'slices', 'name',
+        'includeCode', 'includeThreeJs', 'includeHtml', 'includeObj', 'includeGlbBase64',
+        'useXl', 'pareto', 'includeParetoFrontier',
+      ]);
+      for (const k of Object.keys(a)) {
+        if (!ALLOWED_KEYS.has(k)) throw new Error(`Unknown argument "${k}"`);
+      }
+
+      const checkStr = (k) => {
+        if (a[k] === undefined) return undefined;
+        if (typeof a[k] !== 'string' || !a[k].trim()) throw new Error(`${k} must be a non-empty string`);
+        return a[k].trim();
+      };
+      const checkBool = (k, def) => {
+        if (a[k] === undefined) return def;
+        if (typeof a[k] !== 'boolean') throw new Error(`${k} must be a boolean`);
+        return a[k];
+      };
+      const checkNum = (k, min, max, def, isInt = false) => {
+        if (a[k] === undefined) return def;
+        if (typeof a[k] !== 'number' || !Number.isFinite(a[k])) throw new Error(`${k} must be a finite number`);
+        if (isInt && !Number.isInteger(a[k])) throw new Error(`${k} must be an integer`);
+        if (a[k] < min || a[k] > max) throw new RangeError(`${k} must be between ${min} and ${max}`);
+        return a[k];
+      };
+      const checkEnum = (k, allowed) => {
+        if (a[k] === undefined) return undefined;
+        if (typeof a[k] !== 'string' || !allowed.includes(a[k])) {
+          throw new Error(`${k} must be one of: ${allowed.join(', ')}`);
+        }
+        return a[k];
+      };
+
+      const imagePath = checkStr('imagePath');
+      const imageBase64 = checkStr('imageBase64');
+      const backImagePath = checkStr('backImagePath');
+      const backImageBase64 = checkStr('backImageBase64');
+      const glbPath = checkStr('glbPath');
+      const glbBase64 = checkStr('glbBase64');
+      const forceAutoSkin = checkBool('forceAutoSkin', false);
+      const includeAnimations = checkBool('includeAnimations', true);
+      const preset = checkEnum('preset', IMG_TO_VAEKTOR_PRESETS);
+      const modeArg = checkEnum('mode', IMG_TO_VAEKTOR_MODES);
+      const skeletonTypeArg = checkEnum('skeletonType', ['auto', ...SKELETON_TYPES]) ?? 'auto';
+      const paretoArg = checkEnum('pareto', ['lightweight', 'knee', 'high-fidelity']);
+      const nameArg = checkStr('name');
+
+      if (imagePath && imageBase64) {
+        throw new Error('Provide either imagePath or imageBase64, not both');
+      }
+      if (backImagePath && backImageBase64) {
+        throw new Error('Provide either backImagePath or backImageBase64, not both');
+      }
+      if (glbPath && glbBase64) {
+        throw new Error('Provide either glbPath or glbBase64, not both');
+      }
+      if ((glbPath || glbBase64) && (imagePath || imageBase64 || backImagePath || backImageBase64 || preset)) {
+        throw new Error('GLB inputs (glbPath/glbBase64) are mutually exclusive with image inputs and preset');
+      }
+
+      const resolution = checkNum('resolution', 12, 160, 64, true);
+      const depthScale = checkNum('depthScale', 0.02, 2.0, 0.42);
+      const thickness = checkNum('thickness', 0.01, 1.0, 0.08);
+      const normalStrength = checkNum('normalStrength', 0, 8, 2.4);
+      const roughness = checkNum('roughness', 0.05, 0.99, 0.48);
+      const metallic = checkNum('metallic', 0, 1, 0.16);
+      const bgThreshold = checkNum('bgThreshold', 4, 180, 34);
+      const layers = checkNum('layers', 2, 8, 4, true);
+      const slices = checkNum('slices', 4, 48, 16, true);
+      const segmentBackgroundOpt = a.segmentBackground === undefined ? undefined : checkBool('segmentBackground', true);
+      const invertDepth = checkBool('invertDepth', false);
+      const includeCode = checkBool('includeCode', true);
+      const includeThreeJs = checkBool('includeThreeJs', false);
+      const includeHtml = checkBool('includeHtml', false);
+      const includeObj = checkBool('includeObj', false);
+      const includeGlbBase64 = checkBool('includeGlbBase64', false);
+      const useXl = checkBool('useXl', false);
+      const includeParetoFrontier = checkBool('includeParetoFrontier', false);
+
+      const xlAccelerator = useXl ? await getMcpHoloStackXl() : null;
+      const MAX_GLB_BYTES = 10 * 1024 * 1024;
+
+      let sourceLabel;
+      let asset;
+      let paretoOut = null;
+      let backImage = null;
+
+      if (glbPath || glbBase64) {
+        let glbBytes;
+        let fallbackName = 'GLB Rig Asset';
+        if (glbPath) {
+          const stat = await fs.stat(glbPath);
+          if (stat.size > MAX_GLB_BYTES) {
+            throw new RangeError(`GLB file exceeds 10 MiB limit (${stat.size} bytes)`);
+          }
+          const buf = await fs.readFile(glbPath);
+          if (buf.byteLength > MAX_GLB_BYTES) {
+            throw new RangeError(`GLB file exceeds 10 MiB limit (${buf.byteLength} bytes)`);
+          }
+          glbBytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+          sourceLabel = glbPath;
+          fallbackName = glbPath.split(/[/\\]/).pop()?.replace(/\.glb$/i, '') || fallbackName;
+        } else {
+          const b64Clean = glbBase64.replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
+          if (!b64Clean || b64Clean.length > Math.ceil(MAX_GLB_BYTES * 4 / 3) + 16) {
+            throw new RangeError('GLB base64 payload is empty or exceeds 10 MiB limit');
+          }
+          const buf = Buffer.from(b64Clean, 'base64');
+          if (!buf.byteLength || buf.byteLength > MAX_GLB_BYTES) {
+            throw new RangeError(`Decoded GLB exceeds 10 MiB limit (${buf.byteLength} bytes)`);
+          }
+          glbBytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+          sourceLabel = 'glb-base64';
+        }
+        asset = adaptModelToVaektorRig(glbBytes, {
+          name: nameArg || fallbackName,
+          forceAutoSkin,
+          xlAccelerator,
+        });
+      } else {
+        let img;
+        if (imagePath) {
+          img = await loadImageFileRGBA(imagePath);
+          sourceLabel = imagePath;
+        } else if (imageBase64) {
+          img = await decodeBase64ImageRGBA(imageBase64);
+          sourceLabel = 'base64';
+        } else {
+          const presetId = preset ?? 'neon-crest';
+          img = createPresetImage(presetId, Math.max(96, resolution));
+          sourceLabel = `preset:${presetId}`;
+        }
+
+        if (backImagePath) {
+          backImage = await loadImageFileRGBA(backImagePath);
+        } else if (backImageBase64) {
+          backImage = await decodeBase64ImageRGBA(backImageBase64);
+        }
+
+        const baseOpts = {
+          name: nameArg ?? img.name ?? 'ImgToVÆKTOR Asset',
+          depthScale,
+          thickness,
+          normalStrength,
+          roughness,
+          metallic,
+          segmentBackground: segmentBackgroundOpt ?? (img.defaultSegmentBackground !== false),
+          bgThreshold,
+          invertDepth,
+          layers,
+          slices,
+          skeletonType: skeletonTypeArg,
+          xlAccelerator,
+          ...(backImage ? { backImage } : {}),
+        };
+
+        if (paretoArg !== undefined) {
+          const pRes = selectParetoOptimal(img, paretoArg, baseOpts);
+          asset = pRes.asset;
+          paretoOut = {
+            profile: pRes.profile,
+            chosen: pRes.chosen,
+            frontierCount: pRes.frontier.length,
+            dominatedCount: pRes.dominated.length,
+            evaluatedCount: pRes.evaluatedCount,
+            elapsedMs: pRes.elapsedMs,
+            picks: pRes.picks,
+            frontier: pRes.frontier,
+          };
+        } else {
+          const mode = modeArg ?? (backImage ? 'articulated' : (img.suggestedMode ?? 'relief'));
+          asset = imgToVaektor(img, { ...baseOpts, mode, resolution });
+          if (includeParetoFrontier) {
+            const pRes = computeParetoFrontier(img, baseOpts);
+            paretoOut = {
+              profile: null,
+              chosen: null,
+              frontierCount: pRes.frontier.length,
+              dominatedCount: pRes.dominated.length,
+              evaluatedCount: pRes.evaluatedCount,
+              elapsedMs: pRes.elapsedMs,
+              picks: pRes.picks,
+              frontier: pRes.frontier,
+            };
+          }
+        }
+      }
+
+      const out = {
+        name: asset.name,
+        mode: asset.mode,
+        source: sourceLabel,
+        width: asset.width,
+        height: asset.height,
+        vertices: asset.stats.vertices,
+        triangles: asset.stats.triangles,
+        bytes: asset.stats.bytes ?? 0,
+        foregroundRatio: Number((asset.analysis?.foregroundRatio ?? 1).toFixed(4)),
+        palette: asset.analysis?.palette ?? [],
+        bounds: asset.bounds,
+        turntablePoses: asset.turntablePoses,
+      };
+      if (asset.mesh?.rigMeta || asset.rig) {
+        const rm = asset.mesh?.rigMeta || {};
+        out.rigMeta = {
+          ...(rm.skeletonType || asset.rig?.skeletonType ? { skeletonType: String(rm.skeletonType ?? asset.rig?.skeletonType) } : {}),
+          boneCount: Number(rm.boneCount ?? asset.rig?.skeleton?.count ?? 0) | 0,
+          submeshCount: Number(rm.submeshCount ?? 1) | 0,
+          jointCapCount: Number(rm.jointCapCount ?? 0) | 0,
+          hasBackView: Boolean(rm.hasBackView ?? Boolean(backImage)),
+          preservedSourceSkin: Boolean(rm.preservedSourceSkin ?? false),
+          technique: String(rm.technique ?? (asset.mode === 'articulated' ? 'rigmesh-3d' : asset.mode)),
+        };
+      }
+      if (paretoOut) out.pareto = paretoOut;
+      if (useXl) out.xlSimd = Boolean(xlAccelerator);
+      if (includeCode) out.esmCode = exportAsset(asset, 'esm');
+      if (includeThreeJs) out.threeJsCode = exportAsset(asset, 'three-js');
+      if (includeHtml) out.html = exportAsset(asset, 'html');
+      if (includeObj) out.obj = exportAsset(asset, 'obj');
+      if (includeGlbBase64) {
+        const glb = exportAsset(asset, 'glb', {
+          name: asset.name,
+          metallic: asset.options?.metallic ?? metallic,
+          roughness: asset.options?.roughness ?? roughness,
+          includeAnimations,
+        });
+        out.glbBase64 = Buffer.from(glb.buffer, glb.byteOffset, glb.byteLength).toString('base64');
+        out.glbBytes = glb.byteLength;
+      }
+      return out;
     }
 
     case 'vaektor_verify_selfcheck':

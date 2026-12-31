@@ -1,0 +1,343 @@
+// VÆKTOR HoloStack-3D XL multi-target kernels (zero external deps, zero heap alloc, zero libm imports).
+// Single source compiles to:
+//   - Freestanding 0-import WASM32 SIMD128 (docs/vaektor-xl-holostack.wasm)
+//   - Parallel WebGPU WGSL compute @workgroup_size(64) (xl/vaektor_holostack.wgsl, docs/vaektor-holostack.wgsl)
+//   - Zero-warning Native C99 (AVX2 / NEON / OpenMP SIMD)
+//
+// All 5 kernels use 1D `for idx in 0..len` loops for guaranteed parallel WGSL lowering.
+
+@export @no_alloc @no_io
+fn holostack_pbr_maps_u32(
+  rgba: u32[n],
+  hmap: f32[n],
+  out_norm: u32[n],
+  out_orm: u32[n],
+  out_depth: u32[n],
+  w: usize,
+  h: usize,
+  n: usize,
+  normal_strength: f32,
+  base_rough: f32,
+  base_metal: f32
+) -> void {
+  for idx in 0..n {
+    let x: usize = idx % w
+    let y: usize = idx / w
+    let xm: usize = x
+    if x > 0 { xm = x - 1 }
+    let xp: usize = x
+    if x + 1 < w { xp = x + 1 }
+    let ym: usize = y
+    if y > 0 { ym = y - 1 }
+    let yp: usize = y
+    if y + 1 < h { yp = y + 1 }
+
+    let rm: usize = ym * w
+    let rc: usize = y * w
+    let rp: usize = yp * w
+
+    let tl: f32 = hmap[rm + xm]
+    let tc: f32 = hmap[rm + x]
+    let tr: f32 = hmap[rm + xp]
+    let ml: f32 = hmap[rc + xm]
+    let mc: f32 = hmap[rc + x]
+    let mr: f32 = hmap[rc + xp]
+    let bl: f32 = hmap[rp + xm]
+    let bc: f32 = hmap[rp + x]
+    let br: f32 = hmap[rp + xp]
+
+    let dx: f32 = ((tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl)) * 0.125 * normal_strength
+    let dy: f32 = ((bl + 2.0 * bc + br) - (tl + 2.0 * tc + tr)) * 0.125 * normal_strength
+
+    // Top-down UV convention (v=0 top -> +Y, B=(0,-1,0)): ny = -dY
+    let nx: f32 = -dx
+    let ny: f32 = -dy
+    let inv_len: f32 = 1.0 / sqrt(nx * nx + ny * ny + 1.0)
+    let n_xn: f32 = nx * inv_len
+    let n_yn: f32 = ny * inv_len
+    let n_zn: f32 = inv_len
+    if n_zn < 0.05 { n_zn = 0.05 }
+
+    let nr_f: f32 = (n_xn * 0.5 + 0.5) * 255.0 + 0.5
+    if nr_f < 0.0 { nr_f = 0.0 }
+    if nr_f > 255.0 { nr_f = 255.0 }
+    let ng_f: f32 = (n_yn * 0.5 + 0.5) * 255.0 + 0.5
+    if ng_f < 0.0 { ng_f = 0.0 }
+    if ng_f > 255.0 { ng_f = 255.0 }
+    let nb_f: f32 = (n_zn * 0.5 + 0.5) * 255.0 + 0.5
+    if nb_f < 0.0 { nb_f = 0.0 }
+    if nb_f > 255.0 { nb_f = 255.0 }
+
+    let nr: u32 = u32(nr_f)
+    let ng: u32 = u32(ng_f)
+    let nb: u32 = u32(nb_f)
+    out_norm[idx] = nr | (ng << 8) | (nb << 16) | 4278190080
+
+    let mean_h: f32 = (tl + tc + tr + ml + mc + mr + bl + bc + br) * 0.111111112
+    let cavity: f32 = 0.86 + (mc - mean_h) * 1.4
+    if cavity < 0.38 { cavity = 0.38 }
+    if cavity > 1.0 { cavity = 1.0 }
+
+    let px: u32 = rgba[idx]
+    let rf: f32 = f32(px & 255)
+    let gf: f32 = f32((px >> 8) & 255)
+    let bf: f32 = f32((px >> 16) & 255)
+    let lv: f32 = (0.2126 * rf + 0.7152 * gf + 0.0722 * bf) * 0.0039215689
+
+    let mxc: f32 = rf
+    if gf > mxc { mxc = gf }
+    if bf > mxc { mxc = bf }
+    let mnc: f32 = rf
+    if gf < mnc { mnc = gf }
+    if bf < mnc { mnc = bf }
+    let sv: f32 = 0.0
+    if mxc > 0.0 { sv = (mxc - mnc) / mxc }
+
+    let edge_mag: f32 = sqrt(dx * dx + dy * dy)
+    if edge_mag > 1.0 { edge_mag = 1.0 }
+
+    let rough: f32 = base_rough - lv * 0.18 + edge_mag * 0.24 - sv * 0.08
+    if rough < 0.12 { rough = 0.12 }
+    if rough > 0.94 { rough = 0.94 }
+
+    let metal: f32 = base_metal
+    if sv > 0.35 && lv > 0.45 { metal = metal + 0.25 }
+    if lv > 0.72 && sv < 0.2 { metal = metal + 0.28 }
+    if metal < 0.0 { metal = 0.0 }
+    if metal > 0.95 { metal = 0.95 }
+
+    let oa_f: f32 = cavity * 255.0 + 0.5
+    if oa_f < 0.0 { oa_f = 0.0 }
+    if oa_f > 255.0 { oa_f = 255.0 }
+    let rg_f: f32 = rough * 255.0 + 0.5
+    if rg_f < 0.0 { rg_f = 0.0 }
+    if rg_f > 255.0 { rg_f = 255.0 }
+    let mt_f: f32 = metal * 255.0 + 0.5
+    if mt_f < 0.0 { mt_f = 0.0 }
+    if mt_f > 255.0 { mt_f = 255.0 }
+
+    let oa: u32 = u32(oa_f)
+    let rg: u32 = u32(rg_f)
+    let mt: u32 = u32(mt_f)
+    out_orm[idx] = oa | (rg << 8) | (mt << 16) | 4278190080
+
+    let hc: f32 = mc
+    if hc < 0.0 { hc = 0.0 }
+    if hc > 1.0 { hc = 1.0 }
+    let dv: u32 = u32(hc * 255.0 + 0.5)
+    out_depth[idx] = dv | (dv << 8) | (dv << 16) | 4278190080
+  }
+}
+
+@export @no_alloc @no_io
+fn holostack_tomo_scan_f32(
+  mask: u32[n],
+  hmap: f32[n],
+  out_zhalf: f32[n],
+  out_runw: f32[n],
+  w: usize,
+  n: usize,
+  depth_ratio: f32,
+  rmax: f32,
+  wpp: f32
+) -> void {
+  let h: usize = n / w
+  let max_r: usize = usize(rmax) + 2
+  for idx in 0..n {
+    if mask[idx] == 0 {
+      out_zhalf[idx] = 0.0
+      out_runw[idx] = 0.0
+    } else {
+      let y: usize = idx / w
+      let x: usize = idx - y * w
+
+      // 8-ray bounded foreground distance rays (prevents horizontal staircase shelves)
+      let dl: usize = 0
+      while dl < max_r && x > dl && mask[idx - dl - 1] != 0 {
+        dl = dl + 1
+      }
+      let dr: usize = 0
+      while dr < max_r && x + dr + 1 < w && mask[idx + dr + 1] != 0 {
+        dr = dr + 1
+      }
+      let du: usize = 0
+      while du < max_r && y > du && mask[idx - (du + 1) * w] != 0 {
+        du = du + 1
+      }
+      let dd: usize = 0
+      while dd < max_r && y + dd + 1 < h && mask[idx + (dd + 1) * w] != 0 {
+        dd = dd + 1
+      }
+      let dul: usize = 0
+      while dul < max_r && x > dul && y > dul && mask[idx - (dul + 1) * w - (dul + 1)] != 0 {
+        dul = dul + 1
+      }
+      let ddr: usize = 0
+      while ddr < max_r && x + ddr + 1 < w && y + ddr + 1 < h && mask[idx + (ddr + 1) * w + (ddr + 1)] != 0 {
+        ddr = ddr + 1
+      }
+      let dur: usize = 0
+      while dur < max_r && x + dur + 1 < w && y > dur && mask[idx - (dur + 1) * w + (dur + 1)] != 0 {
+        dur = dur + 1
+      }
+      let ddl: usize = 0
+      while ddl < max_r && x > ddl && y + ddl + 1 < h && mask[idx + (ddl + 1) * w - (ddl + 1)] != 0 {
+        ddl = ddl + 1
+      }
+
+      // Isotropic boundary distance (0 at every silhouette edge pixel)
+      let dh: usize = dl
+      if dr < dh { dh = dr }
+      let dv: usize = du
+      if dd < dv { dv = dd }
+      let d1: usize = dul
+      if ddr < d1 { d1 = ddr }
+      let d2: usize = dur
+      if ddl < d2 { d2 = ddl }
+
+      let d_iso: f32 = f32(dh)
+      if f32(dv) < d_iso { d_iso = f32(dv) }
+      let d1f: f32 = f32(d1) * 1.41421356
+      if d1f < d_iso { d_iso = d1f }
+      let d2f: f32 = f32(d2) * 1.41421356
+      if d2f < d_iso { d_iso = d2f }
+
+      // Isotropic local half-width across 4 axes
+      let rh: f32 = 0.5 * f32(dl + dr + 1)
+      let rv: f32 = 0.5 * f32(du + dd + 1)
+      let r1: f32 = 0.70710678 * f32(dul + ddr + 1)
+      let r2: f32 = 0.70710678 * f32(dur + ddl + 1)
+      let r_chord: f32 = rh
+      if rv < r_chord { r_chord = rv }
+      if r1 < r_chord { r_chord = r1 }
+      if r2 < r_chord { r_chord = r2 }
+
+      let r_eff: f32 = r_chord
+      if r_eff > rmax { r_eff = rmax }
+      let r_denom: f32 = r_eff
+      if r_denom < 1.0 { r_denom = 1.0 }
+
+      // Smooth elliptical dome pinching to 0 at silhouette rim
+      let t: f32 = (d_iso + 0.35) / r_denom
+      if t < 0.0 { t = 0.0 }
+      if t > 1.0 { t = 1.0 }
+      let one_m_t: f32 = 1.0 - t
+      let dome_sq: f32 = 1.0 - one_m_t * one_m_t
+      if dome_sq < 0.0 { dome_sq = 0.0 }
+      let dome: f32 = sqrt(dome_sq)
+
+      let hm: f32 = hmap[idx]
+      if hm < 0.0 { hm = 0.0 }
+      if hm > 1.0 { hm = 1.0 }
+      let h_mod: f32 = 0.92 + 0.16 * hm * t
+      out_zhalf[idx] = depth_ratio * r_eff * dome * h_mod * wpp
+      out_runw[idx] = 2.0 * r_chord * wpp
+    }
+  }
+}
+
+@export @no_alloc @no_io
+fn holostack_tomo_smooth_v_f32(
+  mask: u32[n],
+  src_z: f32[n],
+  dst_z: f32[n],
+  w: usize,
+  h: usize,
+  n: usize
+) -> void {
+  // 5-tap foreground-masked isotropic cross smoothing (4*center + L + R + U + D)
+  for idx in 0..n {
+    if mask[idx] == 0 {
+      dst_z[idx] = 0.0
+    } else {
+      let y: usize = idx / w
+      let x: usize = idx - y * w
+      let sum: f32 = src_z[idx] * 4.0
+      let wt: f32 = 4.0
+      if x > 0 && mask[idx - 1] != 0 {
+        sum = sum + src_z[idx - 1]
+        wt = wt + 1.0
+      }
+      if x + 1 < w && mask[idx + 1] != 0 {
+        sum = sum + src_z[idx + 1]
+        wt = wt + 1.0
+      }
+      if y > 0 && mask[idx - w] != 0 {
+        sum = sum + src_z[idx - w]
+        wt = wt + 1.0
+      }
+      if y + 1 < h && mask[idx + w] != 0 {
+        sum = sum + src_z[idx + w]
+        wt = wt + 1.0
+      }
+      dst_z[idx] = sum / wt
+    }
+  }
+}
+
+@export @no_alloc @no_io
+fn holostack_voxel_fill_u32(
+  mask: u32[n],
+  zhalf: f32[n],
+  out_occ: u32[vol_n],
+  n: usize,
+  half_layers: usize,
+  vol_n: usize,
+  vox_size: f32
+) -> void {
+  for idx in 0..vol_n {
+    let zi: usize = idx / n
+    let xy: usize = idx - zi * n
+    if mask[xy] == 0 {
+      out_occ[idx] = 0
+    } else {
+      let zh: f32 = zhalf[xy]
+      let min_z: f32 = vox_size * 0.45
+      if zh < min_z { zh = min_z }
+      let l_span: usize = usize(floor(zh / vox_size + 0.5))
+      if l_span > half_layers { l_span = half_layers }
+      let dz_abs: usize = 0
+      if zi >= half_layers {
+        dz_abs = zi - half_layers
+      } else {
+        dz_abs = half_layers - zi
+      }
+      if dz_abs <= l_span {
+        out_occ[idx] = 1
+      } else {
+        out_occ[idx] = 0
+      }
+    }
+  }
+}
+
+@export @no_alloc @no_io
+fn holostack_voxel_cull6_u32(
+  occ: u32[vol_n],
+  out_faces: u32[vol_n],
+  w: usize,
+  h: usize,
+  n: usize,
+  d_layers: usize,
+  vol_n: usize
+) -> void {
+  for idx in 0..vol_n {
+    if occ[idx] == 0 {
+      out_faces[idx] = 0
+    } else {
+      let zi: usize = idx / n
+      let xy: usize = idx - zi * n
+      let y: usize = xy / w
+      let x: usize = xy - y * w
+      let fm: u32 = 0
+      if zi + 1 >= d_layers || occ[idx + n] == 0 { fm = fm | 1 }
+      if zi == 0 || occ[idx - n] == 0 { fm = fm | 2 }
+      if x + 1 >= w || occ[idx + 1] == 0 { fm = fm | 4 }
+      if x == 0 || occ[idx - 1] == 0 { fm = fm | 8 }
+      // Image y increases downward; world +Y is (y - 1), world -Y is (y + 1)
+      if y == 0 || occ[idx - w] == 0 { fm = fm | 16 }
+      if y + 1 >= h || occ[idx + w] == 0 { fm = fm | 32 }
+      out_faces[idx] = fm
+    }
+  }
+}

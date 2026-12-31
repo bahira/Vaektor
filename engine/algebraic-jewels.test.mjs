@@ -361,7 +361,7 @@ test('upgraded linalg (Cholesky, SVD spectral norm), registration (1e7 offset), 
   assert.equal(uAuto.index, 0);
 });
 
-test('docs/engine mirror parity (17/17 incl. algebraic-jewels) & docs local link integrity', () => {
+test('docs/engine mirror parity (18/18 incl. algebraic-jewels) & docs local link integrity', () => {
   for (const name of ['exact-numerics.mjs', 'valuation-filter.mjs', 'se3-mitm.mjs']) {
     const src = fs.readFileSync(path.join(ROOT, 'engine', name));
     const dst = fs.readFileSync(path.join(ROOT, 'docs', 'engine', name));

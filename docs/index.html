@@ -131,7 +131,7 @@ code {
 }
 .top-btn:hover { border-color: var(--accent); }
 
-/* === ECOSYSTEM OVERLAY DRAWER (20 SITES) === */
+/* === ECOSYSTEM OVERLAY DRAWER (21 SITES) === */
 .eco-drawer {
   position: fixed;
   top: 48px; left: 0; right: 0;
@@ -680,6 +680,7 @@ footer a:hover { color: var(--accent); }
             <a class="act-btn" href="helios-showcase.html" style="border-color:rgba(0,229,153,0.65);color:#00e599">HELIOS-IX ↗</a>
             <a class="act-btn" href="raw-webgl2-arena.html">16K Raw WebGL2 ↗</a>
             <a class="act-btn" href="vaektor-engine-lab.html">Engine Lab ↗</a>
+            <a class="act-btn" href="img-to-vaektor.html" style="border-color:rgba(255,77,0,0.85);color:#ff7b3a">ImgToVÆKTOR ↗</a>
             <a class="act-btn" href="se3-mitm-demo.html">SE(3) MITM &amp; Jewels ↗</a>
             <a class="act-btn" href="https://github.com/bahira/Vaektor">GitHub ↗</a>
           </div>
@@ -849,18 +850,46 @@ footer a:hover { color: var(--accent); }
       </div>
     </section>
 
-    <!-- ACT V: FLAGSHIP 3D SHOWCASE (11 LIVE DEMOS) -->
+    <!-- ACT V: FLAGSHIP 3D SHOWCASE (8 LIVE DEMOS) -->
     <section id="showcase" class="section">
       <div class="sec-meta">
-        <span>04 · Flagship Engine Labs (7 Live)</span>
-        <span class="right">6× Zero-Three.js Photoreal PBR/HDR/Game + Exact Algebra Lab</span>
+        <span>04 · Flagship Engine Labs (8 Live)</span>
+        <span class="right">7× Zero-Three.js Photoreal PBR/HDR/Game + Exact Algebra Lab</span>
       </div>
-      <h2 class="sec-title">Seven Real-Time Engines.<br>One 11 KB WASM Core.</h2>
+      <h2 class="sec-title">Eight Real-Time Engines.<br>One 11 KB WASM Core.</h2>
       <p class="sec-lead">
-        Six zero-dependency Raw WebGL2 experiences led by <strong>AETHER DRIFT</strong> (first playable 3D action game with <code>VKP1</code> replay &amp; SHA-256 receipts) and <strong>HELIOS-IX</strong> (photoreal orbital foundry), alongside <code>vaektor-gl2.mjs</code> and the exact algebra lab. Explore all <strong>10 original attractions</strong>, shared GP / <code>D→SSS</code> quests, <code>17/17</code> verbatim <code>docs/engine/*.mjs</code> mirrors, <strong>11 GDDs</strong>, and <code>XL v2.0.0</code> receipt <code>17c555e5…</code> inside the <a href="arcade.html" style="color:var(--accent-hi);text-decoration:underline">Gold Saucer Arcade ↗</a> &amp; <a href="gdd/README.md" style="color:var(--accent-hi);text-decoration:underline">GDD Index ↗</a>.
+        Seven zero-dependency Raw WebGL2 experiences led by <strong>ImgToVÆKTOR Studio</strong> (drop any image → instant 3D PBR mesh, standalone HTML, GLB &amp; OBJ), <strong>AETHER DRIFT</strong> (first playable 3D action game with <code>VKP1</code> replay &amp; SHA-256 receipts), and <strong>HELIOS-IX</strong> (photoreal orbital foundry), alongside <code>vaektor-gl2.mjs</code> and the exact algebra lab. Explore all <strong>10 original attractions</strong>, shared GP / <code>D→SSS</code> quests, <code>18/18</code> verbatim <code>docs/engine/*.mjs</code> mirrors, <strong>11 GDDs</strong>, and <code>XL v2.0.0</code> receipt <code>17c555e5…</code> inside the <a href="arcade.html" style="color:var(--accent-hi);text-decoration:underline">Gold Saucer Arcade ↗</a> &amp; <a href="gdd/README.md" style="color:var(--accent-hi);text-decoration:underline">GDD Index ↗</a>.
       </p>
 
       <div class="showcase-grid">
+        <a class="showcase-frame" href="rigmesh-arena.html">
+          <div class="showcase-media">
+            <img src="assets/demo-obsidian-citadel.png" alt="VÆKTOR CHRONICLES Obsidian Citadel live multi-skeleton 3D arena with 4 simultaneous RigMesh-3D archetypes (humanoid, winged, mech, quadruped) totaling 88 bones, 29 submeshes, and 25 ball-joint caps on zero-Three.js Raw WebGL2 HDR with XL WASM32 SIMD128">
+            <span class="showcase-tag raw">0-THREE.JS · 4 SKELETONS · 88 BONES · XL SIMD128</span>
+          </div>
+          <div class="showcase-bar">
+            <div>
+              <div class="showcase-title">Obsidian Citadel · Multi-Skeleton Arena</div>
+              <div class="showcase-meta">Vanguard + Aurelia (26b) + TITAN-IX (22b) + FENRIR-07 (20b) · 88b / 29p / 25c · X-Ray &amp; Explode</div>
+            </div>
+            <span class="act-btn primary">Enter ↗</span>
+          </div>
+        </a>
+
+        <a class="showcase-frame" href="img-to-vaektor.html">
+          <div class="showcase-media">
+            <img src="assets/demo-img-to-vaektor.png" alt="ImgToVÆKTOR Studio converting any image or GLB into a zero-Three.js Raw WebGL2 HDR PBR 3D mesh with relief, extrude, depth-layers, voxel, pbr-card, holostack 360°, voxel-tomo 3D, and articulated RigMesh-3D (humanoid/winged/mech/quadruped) modes plus Three.js DIP, GLB/OBJ/HTML export, and 6.3 KB 0-import XL WASM32 SIMD128 acceleration">
+            <span class="showcase-tag raw">0-THREE.JS · 8 MODES · 4 ARCHETYPES · XL SIMD128</span>
+          </div>
+          <div class="showcase-bar">
+            <div>
+              <div class="showcase-title">ImgToVÆKTOR · RigMesh-3D &amp; HoloStack Studio</div>
+              <div class="showcase-meta">Drop / .glb → 4 Skeleton Archetypes (20b–26b) · 9 Presets · 6.3 KB XL WASM · GLB</div>
+            </div>
+            <span class="act-btn primary">Launch ↗</span>
+          </div>
+        </a>
+
         <a class="showcase-frame" href="aether-drift.html">
           <div class="showcase-media">
             <img src="assets/demo-aether-drift.png" alt="AETHER DRIFT playable 3D zero-Three.js SE(3) orbital interceptor game with XL SIMD128 shards, AEGIS-ZERO boss, and VKP1 replay">
@@ -1009,14 +1038,14 @@ footer a:hover { color: var(--accent); }
         <div class="ledger-row">
           <span class="ledger-idx">07</span>
           <span class="ledger-name">Native Engine Subsystems &amp; MCP <code>2025-06-18</code></span>
-          <span class="ledger-desc">Unified <code>engine/index.mjs</code> (Top 10 + <code>17/17</code> browser-verbatim <code>docs/engine/*.mjs</code> incl. <code>xl-simd</code>, <code>portal-bridge</code>, <code>audio-mixer</code>, <code>vkp1-codec</code>, <code>exact-numerics</code>, <code>valuation-filter</code>, <code>se3-mitm</code>, <code>camera-director</code>, <code>world-graph</code>, <code>rpg-systems</code>, <code>scene-blueprint</code> + standalone <code>vaektor-glb.mjs</code>) &amp; zero-dep stdio MCP server.</span>
-          <span class="ledger-stat">39 TOOLS · 13 RES · 509 FUZZ</span>
+          <span class="ledger-desc">Unified <code>engine/index.mjs</code> (Top 10 + <code>18/18</code> browser-verbatim <code>docs/engine/*.mjs</code> incl. <code>img-to-vaektor</code>, <code>xl-simd</code>, <code>portal-bridge</code>, <code>audio-mixer</code>, <code>vkp1-codec</code>, <code>exact-numerics</code>, <code>valuation-filter</code>, <code>se3-mitm</code>, <code>camera-director</code>, <code>world-graph</code>, <code>rpg-systems</code>, <code>scene-blueprint</code> + standalone <code>vaektor-glb.mjs</code>) &amp; zero-dep stdio MCP server.</span>
+          <span class="ledger-stat">40 TOOLS · 13 RES · 509 FUZZ</span>
         </div>
         <div class="ledger-row">
           <span class="ledger-idx">08</span>
           <span class="ledger-name">Depth PostFX, SSS &amp; Original Arcade Games</span>
           <span class="ledger-desc">Volumetric fog, SSAO, bokeh DoF, SSS &amp; ACES color grading in <code>vaektor-gl2.mjs</code>; Gold Saucer portal linking <code>Ashen Veil</code> (VKP1 replays), <code>Neon Coven</code> (<code>402.9 KiB</code>) &amp; <code>Amber Vigil</code> (4-lang audio ducking).</span>
-          <span class="ledger-stat">91/91 PASS · 8/8 GAMES</span>
+          <span class="ledger-stat">143/143 PASS · 10 ATTRACTIONS</span>
         </div>
       </div>
 
@@ -1039,7 +1068,7 @@ const J = jacobian(xi);         // 6x6 row-major Float64Array(36)
 const Ji = jacobianInverse(xi); // throws RangeError at 2*pi*k</code></pre>
           </div>
           <div class="code-pane" data-cpane="mcp">
-            <pre><code># Zero-dep MCP 2025-06-18 (39 tools, 13 resources, 7 prompts)
+            <pre><code># Zero-dep MCP 2025-06-18 (40 tools, 13 resources, 7 prompts)
 npm run mcp &amp;&amp; npm run mcp:doctor
 npm run cert:fuzz  # 509 cases, 0 failures (~42 ms)
 

@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>VÆKTOR CHRONICLES — Obsidian Citadel (Multi-Skeleton RigMesh-3D)</title>
+  <style>
+    :root {
+      --bg: #05070c;
+      --panel: rgba(8, 12, 20, 0.72);
+      --border: rgba(94, 234, 212, 0.22);
+      --cyan: #38bdf8;
+      --amber: #f59e0b;
+      --emerald: #34d399;
+      --text: #eef2ff;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    canvas#view {
+      position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+      touch-action: none;
+    }
+    .badge-tl {
+      position: fixed; top: 18px; left: 20px; z-index: 10;
+      padding: 10px 14px; border-radius: 12px;
+      background: var(--panel); border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      pointer-events: none;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+    }
+    .badge-tl h1 {
+      font-size: 13px; letter-spacing: 0.14em; font-weight: 800;
+      text-transform: uppercase;
+      background: linear-gradient(90deg, #e0f2fe, #38bdf8 55%, #f59e0b);
+      -webkit-background-clip: text; color: transparent;
+    }
+    .badge-tl .sub {
+      margin-top: 3px; font-size: 10.5px; color: var(--muted);
+      letter-spacing: 0.08em; text-transform: uppercase;
+    }
+    .badge-br {
+      position: fixed; bottom: 18px; right: 20px; z-index: 10;
+      padding: 8px 13px; border-radius: 10px;
+      background: var(--panel); border: 1px solid rgba(148,163,184,0.2);
+      backdrop-filter: blur(10px);
+      font-size: 10.5px; letter-spacing: 0.07em; color: #cbd5e1;
+      text-transform: uppercase; pointer-events: none;
+      font-variant-numeric: tabular-nums;
+    }
+    .badge-br b { color: var(--cyan); }
+    .badge-br .sep { margin: 0 7px; opacity: 0.35; }
+    .shot-pill {
+      position: fixed; bottom: 18px; left: 20px; z-index: 10;
+      padding: 7px 12px; border-radius: 10px;
+      background: rgba(8,12,20,0.68); border: 1px solid rgba(245,158,11,0.3);
+      font-size: 11px; letter-spacing: 0.09em; text-transform: uppercase;
+      color: #fde68a; pointer-events: none; backdrop-filter: blur(10px);
+    }
+    .panel {
+      position: fixed; top: 18px; right: 20px; z-index: 12;
+      width: 268px; padding: 14px; border-radius: 14px;
+      background: var(--panel); border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      box-shadow: 0 18px 48px rgba(0,0,0,0.55);
+      display: flex; flex-direction: column; gap: 11px;
+    }
+    body.cinema .panel, body.cinema .top-links { display: none !important; }
+    .sec {
+      font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.12em;
+      color: var(--muted); display: flex; justify-content: space-between;
+      margin-bottom: 5px;
+    }
+    .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    .row-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+    .row-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+    button.btn {
+      height: 28px; border-radius: 7px; border: 1px solid rgba(148,163,184,0.22);
+      background: rgba(15, 23, 42, 0.72); color: #e2e8f0;
+      font-size: 10.5px; font-weight: 600; cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    button.btn:hover { border-color: rgba(56,189,248,0.55); }
+    button.btn.active {
+      background: rgba(56,189,248,0.2); border-color: var(--cyan); color: #fff;
+    }
+    label.sld {
+      display: flex; flex-direction: column; gap: 4px;
+      font-size: 10.5px; color: #cbd5e1;
+    }
+    label.sld span { display: flex; justify-content: space-between; }
+    input[type=range] { width: 100%; accent-color: var(--cyan); }
+    .chk-row { display: flex; align-items: center; gap: 8px; font-size: 11px; }
+    .chk-row input { accent-color: var(--cyan); }
+    .top-links {
+      position: fixed; bottom: 18px; left: 20px; z-index: 12;
+      display: flex; gap: 8px;
+    }
+    .top-links a {
+      padding: 7px 12px; border-radius: 9px; font-size: 11px; font-weight: 600;
+      text-decoration: none; color: #e2e8f0;
+      background: var(--panel); border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+    }
+    .loading {
+      position: fixed; inset: 0; z-index: 30;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 10px; background: radial-gradient(circle at 50% 45%, #0f172a, #03050a);
+      transition: opacity 0.35s ease;
+    }
+    .loading.done { opacity: 0; pointer-events: none; }
+    .spinner {
+      width: 40px; height: 40px; border-radius: 50%;
+      border: 3px solid rgba(56,189,248,0.2); border-top-color: var(--cyan);
+      animation: spin 0.85s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (max-width: 720px) {
+      .panel { top: auto; bottom: 60px; right: 10px; left: 10px; width: auto; }
+      .badge-tl { top: 10px; left: 10px; padding: 7px 10px; }
+      .badge-br { bottom: 10px; right: 10px; font-size: 9px; }
+      .shot-pill { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <div class="badge-tl">
+    <h1>VÆKTOR CHRONICLES · OBSIDIAN CITADEL</h1>
+    <div class="sub" id="subLine">4 Skeleton Archetypes · 88 Bones · 29 Submeshes · Zero-Three.js WebGL2</div>
+  </div>
+
+  <div class="shot-pill" id="shotLabel" style="display:none">Initializing Citadel…</div>
+
+  <div class="badge-br" id="telemetry">
+    <b id="tEngine">XL SIMD</b><span class="sep">|</span>
+    <span id="tStats">88b · 29p · 25c</span><span class="sep">|</span>
+    <span id="tTris">— tris</span><span class="sep">|</span>
+    <span id="tFps">— fps</span>
+  </div>
+
+  <div class="panel" id="panel">
+    <div>
+      <div class="sec"><span>Director Mode</span></div>
+      <div class="row">
+        <button class="btn active" data-mode="free">Orbit</button>
+        <button class="btn" data-mode="cinema">Cinema 16s</button>
+        <button class="btn" data-mode="turntable">Showcase</button>
+      </div>
+    </div>
+    <div>
+      <div class="sec"><span>Focus Archetype</span></div>
+      <div class="row-4">
+        <button class="btn active" data-focus="all">All</button>
+        <button class="btn" data-focus="aurelia">Wing</button>
+        <button class="btn" data-focus="titan">Mech</button>
+        <button class="btn" data-focus="fenrir">Quad</button>
+      </div>
+    </div>
+    <div>
+      <div class="sec"><span>Animation Clip</span></div>
+      <div class="row-4">
+        <button class="btn active" data-clip="auto">Auto</button>
+        <button class="btn" data-clip="idle">Idle</button>
+        <button class="btn" data-clip="walk">Walk</button>
+        <button class="btn" data-clip="combat">Combat</button>
+      </div>
+    </div>
+    <label class="sld">
+      <span><span>Explode 29 Parts</span><b id="valExp">0.00</b></span>
+      <input id="rngExplode" type="range" min="0" max="0.45" step="0.01" value="0">
+    </label>
+    <div class="row-2">
+      <label class="chk-row"><input id="chkXray" type="checkbox"> 88-Bone X-Ray</label>
+      <label class="chk-row"><input id="chkPause" type="checkbox"> Pause</label>
+    </div>
+  </div>
+
+  <div class="top-links">
+    <a href="./img-to-vaektor.html">← RigMesh-3D Studio</a>
+    <a href="./index.html">Showcase Index</a>
+  </div>
+
+  <div class="loading" id="loading">
+    <div class="spinner"></div>
+    <div style="font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#38bdf8" id="loadMsg">Forging Obsidian Citadel…</div>
+    <div style="font-size:10.5px;color:#64748b">Synthesizing 4 multi-archetype PBR rigs via XL WASM32 SIMD128</div>
+  </div>
+
+  <script type="module" src="./rigmesh-arena/main.mjs"></script>
+</body>
+</html>
