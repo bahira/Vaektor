@@ -124,3 +124,23 @@ test('house-always-wins: browser modules have zero node:/three imports and zero 
     assert.equal(m, null, `${f} matched forbidden import/trademark token: ${m?.[0]}`);
   }
 });
+
+test('house-always-wins: all 7 stylized character voice MP3s exist and are non-empty', () => {
+  const voDir = path.resolve(HERE, '../docs/assets/haw-vo');
+  const expected = [
+    '01-gorrak-blackout.mp3',
+    '02-vexis-entry.mp3',
+    '03-kaelen-core.mp3',
+    '04-vexis-lock.mp3',
+    '05-kaelen-enough.mp3',
+    '06-gorrak-barcrash.mp3',
+    '07-kaelen-epilogue.mp3',
+  ];
+  for (const name of expected) {
+    const full = path.join(voDir, name);
+    assert.ok(fs.existsSync(full), `missing voice asset: ${name}`);
+    const stat = fs.statSync(full);
+    assert.ok(stat.size > 1000, `voice asset too small (${stat.size}B): ${name}`);
+  }
+});
+

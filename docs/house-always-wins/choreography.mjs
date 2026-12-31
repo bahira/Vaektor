@@ -264,11 +264,11 @@ function adaptForPortrait(eye, target, fovRad, aspect) {
   const dx = eye[0] - target[0];
   const dy = eye[1] - target[1];
   const dz = eye[2] - target[2];
-  const pull = 1.0 + portraitFactor * 0.78;
+  const pull = 1.0 + portraitFactor * 0.94;
   return {
-    eye: [target[0] + dx * pull, target[1] + dy * (1.0 + portraitFactor * 0.22), target[2] + dz * pull],
+    eye: [target[0] + dx * pull, target[1] + dy * (1.0 + portraitFactor * 0.24), target[2] + dz * pull],
     target: [target[0], target[1] - portraitFactor * 0.14, target[2]],
-    fovRad: clamp(fovRad + portraitFactor * 0.34, 0.58, 1.22),
+    fovRad: clamp(fovRad + portraitFactor * 0.38, 0.58, 1.24),
   };
 }
 
@@ -280,20 +280,20 @@ export function evaluateTimeline(rawT, aspect = 16 / 9) {
   // Default character positions (Kaelen left-front, Vexis right-mid, Gorrak center-right throne)
   let kaelen = {
     pos: [-1.18, 0.0, 0.92],
-    yaw: 0.72,
+    yaw: 0.42,
     clip: 'idle',
     clipTime: t,
-    overrides: { headYaw: 0.12, torsoTwist: 0.08, rArmRaise: -0.06, lArmRaise: -0.24, legStride: 0.14 },
+    overrides: { headYaw: 0.06, torsoTwist: 0.08, rArmRaise: -0.06, lArmRaise: -0.24, legStride: 0.14 },
     bladeIgnited: 0.0,
     aimAtClash: 0.0,
     visible: true,
   };
   let vexis = {
     pos: [4.35, 0.0, -1.78],
-    yaw: -0.78,
+    yaw: -0.48,
     clip: 'idle',
     clipTime: t + 0.7,
-    overrides: { headYaw: -0.05, torsoTwist: -0.04, rArmRaise: -0.04, lArmRaise: -0.22, legStride: 0.10 },
+    overrides: { headYaw: -0.06, torsoTwist: -0.06, rArmRaise: -0.04, lArmRaise: -0.22, legStride: 0.10 },
     bladeAIgnited: 0.0,
     bladeBIgnited: 0.0,
     staffSpin: 0.0,
@@ -301,15 +301,15 @@ export function evaluateTimeline(rawT, aspect = 16 / 9) {
     visible: true,
   };
   let gorrak = {
-    pos: [LAYOUT.throneX, LAYOUT.throneY - 0.12, LAYOUT.throneZ + 0.08],
-    yaw: -0.22,
+    pos: [LAYOUT.throneX, LAYOUT.throneY - 0.19, LAYOUT.throneZ + 0.06],
+    yaw: -0.20,
     clip: 'idle',
     clipTime: t * 0.65,
     overrides: { headYaw: 0.0, torsoTwist: 0.0, rArmRaise: -0.42, lArmRaise: -0.42, legStride: 0.0 },
     visible: true,
   };
 
-  let clashPos = [0.0, 1.38, 0.25];
+  let clashPos = [0.0, 1.48, 0.30];
   let clashIntensity = 0.0;
   let lightningIntensity = 0.0;
   let anamorphicIntensity = 0.0;
@@ -330,14 +330,14 @@ export function evaluateTimeline(rawT, aspect = 16 / 9) {
   if (beat.id === 'blackout') {
     const k = smoothstep(0, 1, beat.progress);
     gorrak.overrides = {
-      headYaw: Math.sin(t * 1.1) * 0.10,
-      torsoTwist: Math.sin(t * 0.7) * 0.04,
+      headYaw: Math.sin(t * 1.1) * 0.08,
+      torsoTwist: Math.sin(t * 0.7) * 0.03,
       rArmRaise: -0.42 + Math.sin(t * 1.6) * 0.04,
       lArmRaise: -0.42 + Math.cos(t * 1.5) * 0.04,
       legStride: 0.0,
     };
     kaelen.pos = [-1.95, 0.0, 2.25];
-    kaelen.yaw = 0.52;
+    kaelen.yaw = 0.42;
     vexis.visible = false;
     vexis.pos = [4.95, 0.0, -2.25];
     eye = lerp3([-0.25, 2.15, 3.85], [0.55, 1.85, 2.65], k);
@@ -349,10 +349,10 @@ export function evaluateTimeline(rawT, aspect = 16 / 9) {
     const k = smoothstep(0, 1, beat.progress);
     const stepIn = smoothstep(0.05, 0.75, beat.progress);
     vexis.pos = lerp3([4.45, 0.0, -1.98], [2.25, 0.0, -0.52], stepIn);
-    vexis.yaw = -0.68;
+    vexis.yaw = -0.46;
     vexis.clip = stepIn < 0.96 ? 'walk' : 'idle';
     vexis.clipTime = t * 1.1;
-    vexis.overrides = { headYaw: -0.06, torsoTwist: -0.10, rArmRaise: lerp(-0.14, 0.16, smoothstep(0.55, 0.85, beat.progress)), lArmRaise: -0.26, legStride: 0.12 };
+    vexis.overrides = { headYaw: -0.05, torsoTwist: -0.08, rArmRaise: lerp(-0.14, 0.16, smoothstep(0.55, 0.85, beat.progress)), lArmRaise: -0.26, legStride: 0.12 };
     vexis.bladeAIgnited = smoothstep(8.7, 9.25, t);
     vexis.bladeBIgnited = smoothstep(9.5, 10.05, t);
     anamorphicIntensity = Math.max(
@@ -360,7 +360,7 @@ export function evaluateTimeline(rawT, aspect = 16 / 9) {
       Math.sin(smoothstep(9.5, 10.1, t) * Math.PI) * 0.85
     );
     kaelen.pos = [-1.55, 0.0, 1.25];
-    kaelen.yaw = 0.65;
+    kaelen.yaw = 0.44;
     eye = lerp3([1.45, 1.56, 2.35], [0.75, 1.48, 2.85], k);
     target = lerp3([3.45, 1.42, -1.85], [2.25, 1.28, -0.68], k);
     fovRad = 0.70;
@@ -370,20 +370,20 @@ export function evaluateTimeline(rawT, aspect = 16 / 9) {
   } else if (beat.id === 'azure-ignition') {
     const k = smoothstep(0, 1, beat.progress);
     kaelen.pos = lerp3([-1.55, 0.0, 1.18], [-0.95, 0.0, 0.68], k);
-    kaelen.yaw = 0.64;
+    kaelen.yaw = 0.40;
     kaelen.overrides = {
-      headYaw: 0.12, torsoTwist: 0.16,
-      rArmRaise: lerp(-0.16, 0.22, smoothstep(11.3, 12.1, t)),
+      headYaw: 0.0, torsoTwist: 0.10,
+      rArmRaise: lerp(-0.12, 0.24, smoothstep(11.3, 12.1, t)),
       lArmRaise: -0.22, legStride: 0.18,
     };
     kaelen.bladeIgnited = smoothstep(11.5, 12.05, t);
     vexis.pos = lerp3([2.25, 0.0, -0.52], [1.22, 0.0, -0.18], k * 0.75);
-    vexis.yaw = -0.78;
+    vexis.yaw = -0.48;
     vexis.bladeAIgnited = 1.0;
     vexis.bladeBIgnited = 1.0;
-    vexis.overrides = { headYaw: -0.10, torsoTwist: -0.16, rArmRaise: 0.16, lArmRaise: -0.22, legStride: 0.20 };
+    vexis.overrides = { headYaw: -0.06, torsoTwist: -0.10, rArmRaise: 0.18, lArmRaise: -0.22, legStride: 0.20 };
     anamorphicIntensity = Math.sin(smoothstep(11.5, 12.25, t) * Math.PI) * 0.78;
-    gorrak.overrides = { headYaw: -0.18, torsoTwist: -0.05, rArmRaise: -0.40, lArmRaise: -0.40, legStride: 0.0 };
+    gorrak.overrides = { headYaw: -0.10, torsoTwist: -0.04, rArmRaise: -0.40, lArmRaise: -0.40, legStride: 0.0 };
     eye = lerp3([-2.15, 1.60, 3.55], [-0.15, 1.56, 4.45], k);
     target = lerp3([-0.55, 1.38, 0.35], [0.22, 1.30, -0.35], k);
     fovRad = 0.72;
@@ -395,30 +395,30 @@ export function evaluateTimeline(rawT, aspect = 16 / 9) {
     const hitPulse = Math.max(0, Math.sin(clamp((t - 16.0) / 1.4, 0, 1) * Math.PI));
     const hit2 = Math.max(0, Math.sin(clamp((t - 18.8) / 1.2, 0, 1) * Math.PI));
     const swing = Math.sin((t - 15.5) * 2.5);
-    kaelen.pos = [-0.72 + hitPulse * 0.10, 0.0, 0.36];
-    kaelen.yaw = 0.72;
+    kaelen.pos = [-0.78 + hitPulse * 0.08, 0.0, 0.34];
+    kaelen.yaw = 0.44;
     kaelen.clip = 'combat';
     kaelen.clipTime = t * 1.15;
     kaelen.bladeIgnited = 1.0;
     kaelen.aimAtClash = smoothstep(15.7, 16.3, t);
-    kaelen.overrides = { headYaw: 0.18, torsoTwist: 0.26 + swing * 0.12, rArmRaise: 0.72, lArmRaise: -0.08, legStride: 0.42 };
+    kaelen.overrides = { headYaw: 0.0, torsoTwist: 0.12 + swing * 0.06, rArmRaise: 0.06, lArmRaise: -0.10, legStride: 0.36 };
 
-    vexis.pos = [0.76 - hitPulse * 0.08, 0.0, -0.04];
-    vexis.yaw = -0.78;
+    vexis.pos = [0.76 - hitPulse * 0.06, 0.0, 0.02];
+    vexis.yaw = -0.48;
     vexis.clip = 'combat';
     vexis.clipTime = t * 1.22;
     vexis.bladeAIgnited = 1.0;
     vexis.bladeBIgnited = 1.0;
     vexis.aimAtClash = smoothstep(15.7, 16.3, t);
-    vexis.overrides = { headYaw: -0.18, torsoTwist: -0.26 - swing * 0.14, rArmRaise: 0.66, lArmRaise: -0.12, legStride: 0.38 };
+    vexis.overrides = { headYaw: -0.08, torsoTwist: -0.12 - swing * 0.06, rArmRaise: 0.24, lArmRaise: -0.14, legStride: 0.34 };
 
-    clashPos = [0.04 + swing * 0.08, 1.58 + Math.cos(t * 4.1) * 0.08, 0.32];
-    clashIntensity = Math.max(0.40, hitPulse * 0.88 + hit2 * 0.72);
+    clashPos = [0.06 + swing * 0.06, 1.34 + Math.cos(t * 4.1) * 0.05, 0.42];
+    clashIntensity = Math.max(0.42, hitPulse * 0.88 + hit2 * 0.72);
     lightningIntensity = clamp(clashIntensity * 0.90, 0, 1);
-    anamorphicIntensity = clamp(0.35 + hitPulse * 0.45, 0, 0.82);
+    anamorphicIntensity = clamp(0.35 + hitPulse * 0.42, 0, 0.78);
     motionBlurAmt = 0.80;
-    traumaShake = clamp(hitPulse * 0.48 + hit2 * 0.38, 0, 0.65);
-    gorrak.overrides = { headYaw: -0.24, torsoTwist: -0.06, rArmRaise: -0.34, lArmRaise: -0.36, legStride: 0.0 };
+    traumaShake = clamp(hitPulse * 0.44 + hit2 * 0.34, 0, 0.60);
+    gorrak.overrides = { headYaw: -0.12, torsoTwist: -0.04, rArmRaise: -0.34, lArmRaise: -0.36, legStride: 0.0 };
 
     eye = lerp3([-0.35, 1.58, 4.65], [0.22, 1.54, 4.05], smoothstep(0, 1, k));
     target = [0.08, 1.32, -0.35];
@@ -429,67 +429,67 @@ export function evaluateTimeline(rawT, aspect = 16 / 9) {
     const k = beat.progress;
     const sweep = Math.sin((t - 21.5) * 3.1);
     const shift = Math.sin((t - 21.5) * 1.15);
-    kaelen.pos = [-0.74 + shift * 0.38, 0.0, 0.28 + Math.cos(t * 1.2) * 0.22];
-    kaelen.yaw = 0.68 + shift * 0.14;
+    kaelen.pos = [-0.82 + shift * 0.30, 0.0, 0.28 + Math.cos(t * 1.2) * 0.18];
+    kaelen.yaw = 0.42 + shift * 0.06;
     kaelen.clip = 'combat';
     kaelen.clipTime = t * 1.55;
     kaelen.bladeIgnited = 1.0;
     kaelen.aimAtClash = 0.90;
-    kaelen.overrides = { headYaw: 0.14, torsoTwist: 0.34 * sweep, rArmRaise: 0.64 + sweep * 0.18, lArmRaise: -0.08, legStride: 0.50 };
+    kaelen.overrides = { headYaw: 0.0, torsoTwist: 0.16 * sweep, rArmRaise: 0.04 + sweep * 0.08, lArmRaise: -0.10, legStride: 0.44 };
 
-    vexis.pos = [0.78 + shift * 0.38, 0.0, -0.10 + Math.cos(t * 1.2) * 0.22];
-    vexis.yaw = -0.74 + shift * 0.12;
+    vexis.pos = [0.78 + shift * 0.32, 0.0, -0.04 + Math.cos(t * 1.2) * 0.18];
+    vexis.yaw = -0.48 + shift * 0.06;
     vexis.clip = 'combat';
     vexis.clipTime = t * 1.65;
     vexis.bladeAIgnited = 1.0;
     vexis.bladeBIgnited = 1.0;
     vexis.staffSpin = (t - 21.5) * 5.2;
     vexis.aimAtClash = 0.84;
-    vexis.overrides = { headYaw: -0.14, torsoTwist: -0.34 * sweep, rArmRaise: 0.62 - sweep * 0.18, lArmRaise: -0.14, legStride: 0.48 };
+    vexis.overrides = { headYaw: -0.07, torsoTwist: -0.16 * sweep, rArmRaise: 0.22 - sweep * 0.08, lArmRaise: -0.16, legStride: 0.42 };
 
-    clashPos = [0.02 + shift * 0.38, 1.56 + sweep * 0.14, 0.22 + Math.cos(t * 1.2) * 0.22];
+    clashPos = [0.06 + shift * 0.30, 1.32 + sweep * 0.08, 0.38 + Math.cos(t * 1.2) * 0.18];
     clashIntensity = 0.58 + Math.abs(sweep) * 0.28;
     lightningIntensity = 0.52 + Math.abs(sweep) * 0.32;
-    anamorphicIntensity = 0.46;
-    motionBlurAmt = 0.95;
-    traumaShake = 0.28 + Math.abs(sweep) * 0.18;
+    anamorphicIntensity = 0.44;
+    motionBlurAmt = 0.92;
+    traumaShake = 0.26 + Math.abs(sweep) * 0.16;
 
-    const camAng = lerp(-0.48, 0.54, smoothstep(0, 1, k));
-    eye = [Math.sin(camAng) * 4.25, 1.66 + Math.sin(k * Math.PI) * 0.24, Math.cos(camAng) * 4.25];
-    target = [shift * 0.30, 1.32, -0.25];
+    const camAng = lerp(-0.42, 0.48, smoothstep(0, 1, k));
+    eye = [Math.sin(camAng) * 4.25, 1.66 + Math.sin(k * Math.PI) * 0.22, Math.cos(camAng) * 4.25];
+    target = [shift * 0.26, 1.32, -0.25];
     fovRad = 0.72;
     focusDist = 4.2;
     aperture = 1.8;
   } else if (beat.id === 'saber-lock') {
     const k = beat.progress;
-    const tremble = Math.sin(t * 28.0) * 0.012;
-    kaelen.pos = [-0.66, 0.0, 0.22];
-    kaelen.yaw = 0.58;
+    const tremble = Math.sin(t * 28.0) * 0.010;
+    kaelen.pos = [-0.52, 0.0, 0.24];
+    kaelen.yaw = 0.28;
     kaelen.clip = 'idle';
     kaelen.bladeIgnited = 1.0;
     kaelen.aimAtClash = 1.0;
-    kaelen.overrides = { headYaw: 0.22, torsoTwist: 0.24, rArmRaise: 0.48 + tremble, lArmRaise: -0.14, legStride: 0.22 };
+    kaelen.overrides = { headYaw: 0.0, torsoTwist: 0.06, rArmRaise: 0.38 + tremble, lArmRaise: -0.14, legStride: 0.22 };
 
-    vexis.pos = [0.66, 0.0, 0.16];
-    vexis.yaw = -0.58;
+    vexis.pos = [0.80, 0.0, 0.14];
+    vexis.yaw = -0.46;
     vexis.clip = 'idle';
     vexis.bladeAIgnited = 1.0;
     vexis.bladeBIgnited = 1.0;
     vexis.aimAtClash = 1.0;
-    vexis.overrides = { headYaw: -0.22, torsoTwist: -0.24, rArmRaise: 0.46 - tremble, lArmRaise: -0.16, legStride: 0.22 };
+    vexis.overrides = { headYaw: -0.08, torsoTwist: -0.12, rArmRaise: 0.36 - tremble, lArmRaise: -0.16, legStride: 0.22 };
 
-    clashPos = [0.0 + tremble * 0.5, 1.56 + Math.sin(t * 17.0) * 0.02, 0.40];
-    clashIntensity = 0.72 + Math.sin(t * 22.0) * 0.08;
-    lightningIntensity = 0.92;
-    anamorphicIntensity = 0.48;
-    traumaShake = 0.10;
-    gorrak.overrides = { headYaw: -0.16, torsoTwist: -0.04, rArmRaise: -0.36, lArmRaise: -0.38, legStride: 0.0 };
+    clashPos = [-0.04 + tremble * 0.5, 1.58 + Math.sin(t * 17.0) * 0.02, 0.38];
+    clashIntensity = 0.74 + Math.sin(t * 22.0) * 0.08;
+    lightningIntensity = 0.90;
+    anamorphicIntensity = 0.46;
+    traumaShake = 0.09;
+    gorrak.overrides = { headYaw: -0.10, torsoTwist: -0.04, rArmRaise: -0.36, lArmRaise: -0.38, legStride: 0.0 };
 
-    const drift = (k - 0.5) * 0.42;
-    eye = [drift, 1.62, 3.45 - Math.sin(k * Math.PI) * 0.18];
-    target = [0.0, 1.44, 0.10];
-    fovRad = 0.62;
-    focusDist = 3.35;
+    const drift = (k - 0.5) * 0.38;
+    eye = [drift * 0.65, 1.62, 3.55 - Math.sin(k * Math.PI) * 0.18];
+    target = [0.06, 1.44, 0.12];
+    fovRad = 0.64;
+    focusDist = 3.45;
     aperture = 1.9;
   } else if (beat.id === 'force-clash') {
     const k = beat.progress;
@@ -497,24 +497,24 @@ export function evaluateTimeline(rawT, aspect = 16 / 9) {
     const waveAge = t - 33.85;
     shockwave = waveAge >= 0 ? clamp(waveAge / 1.85, 0, 1) : 0;
     const recoil = smoothstep(33.9, 36.2, t);
-    kaelen.pos = lerp3([-0.66, 0.0, 0.22], [-2.18, 0.0, 1.25], recoil);
-    kaelen.yaw = 0.68;
+    kaelen.pos = lerp3([-0.52, 0.0, 0.24], [-2.12, 0.0, 1.25], recoil);
+    kaelen.yaw = 0.46;
     kaelen.bladeIgnited = 1.0;
-    kaelen.overrides = { headYaw: 0.12, torsoTwist: 0.32, rArmRaise: 0.10, lArmRaise: lerp(-0.12, 0.85, pushK * (1 - smoothstep(36.2, 39.5, t))), legStride: 0.36 };
+    kaelen.overrides = { headYaw: 0.0, torsoTwist: 0.18, rArmRaise: 0.14, lArmRaise: lerp(-0.12, 0.85, pushK * (1 - smoothstep(36.2, 39.5, t))), legStride: 0.34 };
 
-    vexis.pos = lerp3([0.66, 0.0, 0.16], [2.75, 0.0, -0.72], recoil);
-    vexis.yaw = -0.72;
+    vexis.pos = lerp3([0.80, 0.0, 0.14], [2.75, 0.0, -0.72], recoil);
+    vexis.yaw = -0.50;
     vexis.bladeAIgnited = 1.0;
     vexis.bladeBIgnited = 1.0;
-    vexis.overrides = { headYaw: -0.10, torsoTwist: -0.28, rArmRaise: 0.08, lArmRaise: lerp(-0.20, 0.18, pushK), legStride: 0.30 };
+    vexis.overrides = { headYaw: -0.08, torsoTwist: -0.16, rArmRaise: 0.10, lArmRaise: lerp(-0.20, 0.18, pushK), legStride: 0.28 };
 
-    clashPos = [-0.15, 1.34, 0.25];
+    clashPos = [-0.15, 1.38, 0.25];
     forceGlowPos = [-1.45, 1.35, 0.92];
     clashIntensity = Math.max(0.0, 1.0 - smoothstep(33.7, 34.8, t)) * 0.75;
     lightningIntensity = clamp(Math.max(0, 1 - waveAge * 0.7), 0, 1) * 0.62;
-    anamorphicIntensity = shockwave > 0 && shockwave < 0.75 ? (1 - shockwave) * 0.65 : 0.18;
-    caBoost = shockwave > 0 && shockwave < 0.7 ? Math.sin(shockwave * Math.PI) * 0.0085 : 0.0;
-    traumaShake = waveAge >= 0 && waveAge < 1.8 ? Math.exp(-waveAge * 1.45) * 0.75 : 0.06;
+    anamorphicIntensity = shockwave > 0 && shockwave < 0.75 ? (1 - shockwave) * 0.62 : 0.16;
+    caBoost = shockwave > 0 && shockwave < 0.7 ? Math.sin(shockwave * Math.PI) * 0.0080 : 0.0;
+    traumaShake = waveAge >= 0 && waveAge < 1.8 ? Math.exp(-waveAge * 1.45) * 0.70 : 0.05;
     motionBlurAmt = shockwave > 0 && shockwave < 0.8 ? 0.55 : 0.0;
     gorrak.overrides = { headYaw: 0.0, torsoTwist: 0.0, rArmRaise: -0.22, lArmRaise: -0.22, legStride: 0.0 };
 
@@ -527,9 +527,9 @@ export function evaluateTimeline(rawT, aspect = 16 / 9) {
     const k = beat.progress;
     barStoolFire = smoothstep(43.2, 44.4, t);
     kaelen.pos = [-1.75, 0.0, 1.02];
-    kaelen.yaw = 0.52;
+    kaelen.yaw = 0.42;
     kaelen.bladeIgnited = 1.0;
-    kaelen.overrides = { headYaw: 0.12, torsoTwist: 0.10, rArmRaise: 0.04, lArmRaise: -0.26, legStride: 0.18 };
+    kaelen.overrides = { headYaw: 0.0, torsoTwist: 0.08, rArmRaise: 0.06, lArmRaise: -0.26, legStride: 0.18 };
     const exitK = smoothstep(42.8, 46.8, t);
     vexis.pos = lerp3([2.75, 0.0, -0.72], [4.95, 0.0, -2.25], exitK);
     vexis.yaw = 1.65;
@@ -537,7 +537,7 @@ export function evaluateTimeline(rawT, aspect = 16 / 9) {
     vexis.bladeAIgnited = 1.0 - smoothstep(45.5, 46.6, t);
     vexis.bladeBIgnited = 1.0 - smoothstep(45.5, 46.6, t);
     vexis.visible = t < 47.2;
-    gorrak.overrides = { headYaw: -0.32, torsoTwist: -0.08, rArmRaise: -0.28, lArmRaise: -0.30, legStride: 0.0 };
+    gorrak.overrides = { headYaw: -0.14, torsoTwist: -0.05, rArmRaise: -0.28, lArmRaise: -0.30, legStride: 0.0 };
 
     eye = lerp3([1.85, 1.70, 4.95], [0.65, 1.74, 5.15], smoothstep(0, 1, k));
     target = [-1.95, 1.28, -1.45];
@@ -553,9 +553,9 @@ export function evaluateTimeline(rawT, aspect = 16 / 9) {
     kaelen.yaw = 2.05;
     kaelen.clip = k < 0.72 ? 'walk' : 'idle';
     kaelen.bladeIgnited = 1.0 - smoothstep(49.8, 51.3, t);
-    kaelen.overrides = { headYaw: -0.10, torsoTwist: 0.0, rArmRaise: -0.08, lArmRaise: -0.28, legStride: 0.10 };
+    kaelen.overrides = { headYaw: -0.08, torsoTwist: 0.0, rArmRaise: -0.08, lArmRaise: -0.28, legStride: 0.10 };
     vexis.visible = false;
-    gorrak.overrides = { headYaw: -0.22, torsoTwist: -0.06, rArmRaise: -0.40, lArmRaise: -0.40, legStride: 0.0 };
+    gorrak.overrides = { headYaw: -0.12, torsoTwist: -0.04, rArmRaise: -0.40, lArmRaise: -0.40, legStride: 0.0 };
 
     eye = lerp3([-2.15, 1.66, 2.55], [-1.25, 1.58, 1.95], smoothstep(0, 1, k));
     target = [0.95, 1.38, -2.55];

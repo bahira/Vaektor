@@ -310,6 +310,76 @@ export function createCantinaTextures(gl) {
     ctx.fillRect(0, h - 28, w, 28);
   }, { wrap: 'repeat', flipY: true });
 
+  // Dark veined honed obsidian-slate bar top w/ subtle mineral veins, glass rings & brass edge trim
+  const barTopTex = makeCanvasTex(gl, 512, 512, (ctx, w, h) => {
+    const bg = ctx.createLinearGradient(0, 0, w, 0);
+    bg.addColorStop(0, '#121318');
+    bg.addColorStop(0.5, '#1d1f26');
+    bg.addColorStop(1, '#101216');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle stone grain & slate mottling
+    for (let i = 0; i < 420; i++) {
+      const gx = hashDet(i * 3.7) * w;
+      const gy = hashDet(i * 7.3) * h;
+      const gw = 10 + hashDet(i * 11.1) * 44;
+      const gh = 6 + hashDet(i * 13.7) * 24;
+      const lum = 20 + Math.floor(hashDet(i * 17.3) * 28);
+      ctx.fillStyle = `rgba(${lum},${lum + 2},${lum + 7},0.16)`;
+      ctx.fillRect(gx, gy, gw, gh);
+    }
+
+    // Subtle pale mineral veins
+    for (let i = 0; i < 16; i++) {
+      ctx.strokeStyle = `rgba(182,190,204,${(0.05 + hashDet(i * 5.9) * 0.11).toFixed(3)})`;
+      ctx.lineWidth = 0.8 + hashDet(i * 9.3) * 1.4;
+      ctx.beginPath();
+      let vx = hashDet(i * 19.1) * w;
+      let vy = hashDet(i * 23.7) * h;
+      ctx.moveTo(vx, vy);
+      for (let s = 0; s < 6; s++) {
+        vx += (hashDet(i * 31 + s * 7) - 0.5) * 90;
+        vy += (hashDet(i * 37 + s * 11) - 0.18) * 75;
+        ctx.lineTo(vx, vy);
+      }
+      ctx.stroke();
+    }
+
+    // Faint glass condensation rings along the counter
+    for (let i = 0; i < 14; i++) {
+      const rx = 110 + hashDet(i * 41.3) * (w - 220);
+      const ry = hashDet(i * 43.7) * h;
+      const rr = 14 + hashDet(i * 47.9) * 12;
+      ctx.strokeStyle = `rgba(210,224,240,${(0.04 + hashDet(i * 53.1) * 0.08).toFixed(3)})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(rx, ry, rr, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Fine bartender scratch lines
+    for (let i = 0; i < 90; i++) {
+      ctx.strokeStyle = `rgba(255,255,255,${(0.02 + hashDet(i * 61.1) * 0.04).toFixed(3)})`;
+      ctx.lineWidth = 0.6;
+      const sx = hashDet(i * 67.3) * w;
+      const sy = hashDet(i * 71.7) * h;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + (hashDet(i * 73.1) - 0.5) * 38, sy + (hashDet(i * 79.3) - 0.5) * 38);
+      ctx.stroke();
+    }
+
+    // Tarnished brass edge trim strips along both long counter edges
+    const edge = ctx.createLinearGradient(0, 0, 20, 0);
+    edge.addColorStop(0, '#5c4218');
+    edge.addColorStop(0.5, '#cfa04e');
+    edge.addColorStop(1, '#3d2a0d');
+    ctx.fillStyle = edge;
+    ctx.fillRect(0, 0, 18, h);
+    ctx.fillRect(w - 18, 0, 18, h);
+  }, { wrap: 'repeat', flipY: true });
+
   return {
     signTex,
     hazardTex,
@@ -317,6 +387,7 @@ export function createCantinaTextures(gl) {
     bulkheadTex,
     blastDoorTex,
     barWoodTex,
+    barTopTex,
     dispose() {
       gl.deleteTexture(signTex);
       gl.deleteTexture(hazardTex);
@@ -324,6 +395,7 @@ export function createCantinaTextures(gl) {
       gl.deleteTexture(bulkheadTex);
       gl.deleteTexture(blastDoorTex);
       gl.deleteTexture(barWoodTex);
+      gl.deleteTexture(barTopTex);
     },
   };
 }
@@ -661,23 +733,91 @@ export function createTexturedQuad(gl, mode = 'textured') {
     uniform float uTime;
     uniform float uIntensity;
     out vec4 fragColor;
-    float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float h21(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
     float n2(vec2 p) {
       vec2 i = floor(p), f = fract(p);
       f = f * f * (3.0 - 2.0 * f);
       return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
     }
+    float fbm(vec2 p) {
+      return n2(p) * 0.56 + n2(p * 2.17 + 4.3) * 0.29 + n2(p * 4.53 - 2.1) * 0.15;
+    }
+    float rainLayer(vec2 uv, float cols, float rows, float speed, float slant) {
+      vec2 suv = vec2(uv.x + uv.y * slant, uv.y);
+      float colId = floor(suv.x * cols);
+      float colSeed = h21(vec2(colId, 17.3));
+      float colSpeed = speed * (0.72 + colSeed * 0.62);
+      float yShift = colSeed * 19.7 + uTime * colSpeed;
+      vec2 st = vec2(suv.x * cols, suv.y * rows + yShift);
+      vec2 id = floor(st);
+      vec2 f = fract(st);
+      float cellSeed = h21(id + colId * 3.1);
+      float xOff = 0.22 + h21(id + vec2(5.7, 1.9)) * 0.56;
+      float streak = smoothstep(0.055, 0.0, abs(f.x - xOff)) * smoothstep(0.0, 0.18, f.y) * smoothstep(0.92, 0.22, f.y);
+      return streak * step(0.62, cellSeed);
+    }
     void main() {
-      float smoke = n2(vec2(vUv.x * 3.5 + uTime * 0.22, vUv.y * 2.8 - uTime * 0.14)) * 0.65
-                  + n2(vec2(vUv.x * 7.2 - uTime * 0.18, vUv.y * 6.0 + uTime * 0.10)) * 0.35;
-      vec3 topCol = vec3(0.14, 0.68, 0.96);
-      vec3 botCol = vec3(0.92, 0.12, 0.10);
-      vec3 midCol = mix(botCol, topCol, smoothstep(0.08, 0.86, vUv.y));
-      float core = exp(-pow((vUv.x - 0.5) * 2.3, 2.0));
-      float vGlow = 0.52 + 0.48 * sin(vUv.y * 3.14159);
-      vec3 col = midCol * (0.52 + core * 0.78) * vGlow * (0.72 + smoke * 0.46) * uIntensity;
-      col += vec3(0.55, 0.78, 1.0) * smoothstep(0.50, 0.92, smoke) * core * 0.24;
-      fragColor = vec4(col, 1.0);
+      vec2 p = vUv - 0.5;
+      // 3D receding exterior alley perspective coordinates
+      float horizon = -0.10;
+      vec2 ap = vec2(p.x, p.y - horizon);
+      float depth = max(0.18, max(abs(ap.x) * 2.15, abs(ap.y) * 1.45));
+
+      // Dark rainy night alley backdrop with smooth foggy horizon transition (zero hard seam!)
+      vec3 skyCol = mix(vec3(0.008, 0.014, 0.028), vec3(0.026, 0.062, 0.115), smoothstep(0.18, 0.90, vUv.y));
+      vec3 groundCol = mix(vec3(0.010, 0.006, 0.014), vec3(0.036, 0.012, 0.018), smoothstep(0.45, 0.0, vUv.y));
+      vec3 col = mix(groundCol, skyCol, smoothstep(0.24, 0.50, vUv.y));
+
+      // Receding dark steel doorway pilasters & perspective corridor ribs
+      float ribBand = smoothstep(0.76, 0.90, abs(fract(depth * 5.2) - 0.5) * 2.0);
+      float isWall = smoothstep(0.28, 0.54, abs(ap.x) * 1.85);
+      float ceilMask = smoothstep(0.32, 0.56, ap.y);
+      float structMask = clamp(isWall + ceilMask * 0.85, 0.0, 1.0);
+      vec3 steelCol = vec3(0.022, 0.028, 0.042) * (0.45 + 0.55 * ribBand) * (1.0 - depth * 0.52);
+      col = mix(col, steelCol, structMask * (0.76 + ribBand * 0.20));
+
+      // Crisp distant cyber-alley neon signage (core + soft colored halo)
+      float dA = length(max(abs(vUv - vec2(0.34, 0.62)) - vec2(0.010, 0.068), 0.0));
+      float dB = length(max(abs(vUv - vec2(0.68, 0.56)) - vec2(0.008, 0.092), 0.0));
+      float dC = length(max(abs(vUv - vec2(0.50, 0.80)) - vec2(0.105, 0.006), 0.0));
+      col += vec3(0.14, 0.72, 1.0) * (exp(-dA * 95.0) * 1.15 + exp(-dA * 18.0) * 0.24);
+      col += vec3(1.0, 0.18, 0.16) * (exp(-dB * 98.0) * 1.12 + exp(-dB * 18.0) * 0.22);
+      col += vec3(0.95, 0.62, 0.26) * (exp(-dC * 105.0) * 0.90 + exp(-dC * 20.0) * 0.18);
+
+      // Wet street neon reflection streaks below horizon
+      if (vUv.y < 0.42) {
+        float wRipple = n2(vec2(vUv.x * 18.0, vUv.y * 46.0 - uTime * 2.4)) * 0.55 + 0.45;
+        float rBlue = exp(-pow((vUv.x - 0.34) * 6.8, 2.0)) * smoothstep(0.0, 0.34, vUv.y) * smoothstep(0.42, 0.28, vUv.y);
+        float rRed  = exp(-pow((vUv.x - 0.68) * 6.4, 2.0)) * smoothstep(0.0, 0.34, vUv.y) * smoothstep(0.42, 0.28, vUv.y);
+        col += (vec3(0.14, 0.64, 0.96) * rBlue + vec3(0.98, 0.16, 0.14) * rRed) * wRipple * 0.56;
+      }
+
+      // Layered drifting volumetric street mist lit cyan/crimson
+      float mist1 = fbm(vec2(vUv.x * 3.1 + uTime * 0.14, vUv.y * 2.4 - uTime * 0.06));
+      float mist2 = fbm(vec2(vUv.x * 5.8 - uTime * 0.11, vUv.y * 3.8 + uTime * 0.05));
+      float mistMask = smoothstep(0.0, 0.44, 1.0 - abs(vUv.y - 0.32) * 1.40);
+      vec3 mistTint = mix(vec3(0.72, 0.15, 0.15), vec3(0.15, 0.58, 0.92), smoothstep(0.18, 0.72, vUv.y));
+      col += mistTint * (mist1 * 0.58 + mist2 * 0.42) * mistMask * 0.22;
+
+      // Organic randomized diagonal rain streaks catching exterior neon
+      float r1 = rainLayer(vUv, 34.0, 3.8, 3.4, -0.22);
+      float r2 = rainLayer(vUv + vec2(0.43, 0.17), 56.0, 5.2, 5.1, -0.19);
+      vec3 rainCol = mix(vec3(1.0, 0.42, 0.36), vec3(0.48, 0.84, 1.0), smoothstep(0.18, 0.82, vUv.y));
+      col += rainCol * (r1 * 0.26 + r2 * 0.18);
+
+      // 4-edge metallic doorway AO frame vignette
+      float aoX = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
+      float aoY = smoothstep(0.0, 0.09, vUv.y) * smoothstep(1.0, 0.85, vUv.y);
+      float frameAo = mix(0.20, 1.0, aoX * aoY);
+      col *= frameAo * uIntensity;
+      // Subtle center atmospheric glow spill
+      float centerGlow = exp(-dot(p * vec2(2.1, 1.9), p * vec2(2.1, 1.9)));
+      col += mix(vec3(0.26, 0.06, 0.06), vec3(0.06, 0.20, 0.32), smoothstep(-0.3, 0.3, p.y)) * centerGlow * 0.10 * uIntensity;
+      fragColor = vec4(clamp(col, vec3(0.0), vec3(4.0)), 1.0);
     }
   ` : mode === 'flare' ? `#version 300 es
     precision highp float;

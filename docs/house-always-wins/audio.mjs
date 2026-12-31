@@ -1,22 +1,87 @@
-// Zero-dependency procedural Web Audio cinema score & real-time duel SFX for THE HOUSE ALWAYS WINS.
+// Zero-dependency procedural Web Audio cinema score, SFX & stylized character voice lines for THE HOUSE ALWAYS WINS.
 // Strictly user-gesture gated; never throws in headless or audio-less environments.
+
+const VOICE_CUES = [
+  { id: 'v01', t: 0.5,  url: './assets/haw-vo/01-gorrak-blackout.mp3', pan:  0.15, gain: 0.92 },
+  { id: 'v02', t: 5.4,  url: './assets/haw-vo/02-vexis-entry.mp3',     pan:  0.38, gain: 0.88 },
+  { id: 'v03', t: 11.0, url: './assets/haw-vo/03-kaelen-core.mp3',     pan: -0.35, gain: 0.92 },
+  { id: 'v04', t: 27.0, url: './assets/haw-vo/04-vexis-lock.mp3',      pan:  0.38, gain: 0.90 },
+  { id: 'v05', t: 33.8, url: './assets/haw-vo/05-kaelen-enough.mp3',   pan: -0.35, gain: 0.98 },
+  { id: 'v06', t: 43.2, url: './assets/haw-vo/06-gorrak-barcrash.mp3', pan:  0.15, gain: 0.94 },
+  { id: 'v07', t: 48.5, url: './assets/haw-vo/07-kaelen-epilogue.mp3', pan: -0.35, gain: 0.92 },
+];
 
 export function createDuelAudio() {
   let ctx = null;
   let master = null;
   let scoreGain = null;
   let scoreFilter = null;
+  let voiceBus = null;
   let humOscA = null;
   let humOscB = null;
   let humGain = null;
   let muted = true;
   let unlocked = false;
 
+  // Lazy-decoded voice buffers & active voice playback node
+  const voiceBuffers = new Map();
+  let voicesRequested = false;
+  let activeVoice = null;
+
   // One-shot trigger tracking across timeline scrubbing
   const fired = new Set();
   let lastT = -1;
   let lastBeatPulse = -1;
   let lastLockCrack = -1;
+
+  function stopActiveVoice() {
+    if (activeVoice) {
+      try { activeVoice.stop(); } catch {}
+      activeVoice = null;
+    }
+    if (ctx && scoreGain) {
+      scoreGain.gain.setTargetAtTime(0.28, ctx.currentTime, 0.14);
+    }
+  }
+
+  function preloadVoices() {
+    if (voicesRequested || !ctx) return;
+    voicesRequested = true;
+    for (const cue of VOICE_CUES) {
+      fetch(cue.url)
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((ab) => (ab && ctx ? ctx.decodeAudioData(ab) : null))
+        .then((buf) => { if (buf) voiceBuffers.set(cue.id, buf); })
+        .catch(() => {});
+    }
+  }
+
+  function playVoice(cue) {
+    if (!ctx || !voiceBus) return;
+    const buf = voiceBuffers.get(cue.id);
+    if (!buf) return;
+    stopActiveVoice();
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.value = cue.gain;
+    if (typeof ctx.createStereoPanner === 'function') {
+      const p = ctx.createStereoPanner();
+      p.pan.value = cue.pan;
+      src.connect(g); g.connect(p); p.connect(voiceBus);
+    } else {
+      src.connect(g); g.connect(voiceBus);
+    }
+    scoreGain.gain.setTargetAtTime(0.13, ctx.currentTime, 0.08);
+    activeVoice = src;
+    src.onended = () => {
+      if (activeVoice === src) {
+        activeVoice = null;
+        if (ctx && scoreGain) scoreGain.gain.setTargetAtTime(0.28, ctx.currentTime, 0.22);
+      }
+    };
+    try { src.start(ctx.currentTime); } catch { activeVoice = null; }
+  }
 
   function ensureInit() {
     if (ctx) return true;
@@ -27,6 +92,10 @@ export function createDuelAudio() {
       master = ctx.createGain();
       master.gain.value = 0.0;
       master.connect(ctx.destination);
+
+      voiceBus = ctx.createGain();
+      voiceBus.gain.value = 1.0;
+      voiceBus.connect(master);
 
       // Adaptive cinema drone / minor pad
       scoreFilter = ctx.createBiquadFilter();
@@ -72,6 +141,7 @@ export function createDuelAudio() {
       humOscB.start();
 
       unlocked = true;
+      preloadVoices();
       return true;
     } catch {
       ctx = null;
@@ -104,48 +174,71 @@ export function createDuelAudio() {
   function playIgnition(pitch = 1.0) {
     if (!ctx) return;
     const now = ctx.currentTime;
-    playNoiseBurst(0.32, 2400 * pitch, 1.4, 0.36, 420 * pitch);
+    playNoiseBurst(0.34, 2600 * pitch, 1.3, 0.36, 400 * pitch);
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(65 * pitch, now);
-    osc.frequency.exponentialRampToValueAtTime(210 * pitch, now + 0.14);
-    osc.frequency.exponentialRampToValueAtTime(98 * pitch, now + 0.42);
+    osc.frequency.setValueAtTime(62 * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(220 * pitch, now + 0.13);
+    osc.frequency.exponentialRampToValueAtTime(96 * pitch, now + 0.44);
     g.gain.setValueAtTime(0.001, now);
     g.gain.linearRampToValueAtTime(0.24, now + 0.04);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.50);
     osc.connect(g); g.connect(master);
-    osc.start(now); osc.stop(now + 0.50);
+    osc.start(now); osc.stop(now + 0.52);
   }
 
   function playClash(power = 1.0) {
     if (!ctx) return;
-    playNoiseBurst(0.22, 3200, 1.8, 0.42 * power, 680);
+    playNoiseBurst(0.24, 3400, 1.7, 0.44 * power, 640);
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(160, now);
-    osc.frequency.exponentialRampToValueAtTime(42, now + 0.24);
-    g.gain.setValueAtTime(0.28 * power, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
-    osc.connect(g); g.connect(master);
-    osc.start(now); osc.stop(now + 0.28);
+    // Sub punch + metallic plasma ring overtone
+    const sub = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sub.type = 'square';
+    sub.frequency.setValueAtTime(175, now);
+    sub.frequency.exponentialRampToValueAtTime(38, now + 0.28);
+    sg.gain.setValueAtTime(0.28 * power, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+    sub.connect(sg); sg.connect(master);
+    sub.start(now); sub.stop(now + 0.32);
+
+    const ring = ctx.createOscillator();
+    const rg = ctx.createGain();
+    ring.type = 'triangle';
+    ring.frequency.setValueAtTime(1180, now);
+    ring.frequency.exponentialRampToValueAtTime(680, now + 0.22);
+    rg.gain.setValueAtTime(0.11 * power, now);
+    rg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    ring.connect(rg); rg.connect(master);
+    ring.start(now); ring.stop(now + 0.26);
   }
 
   function playForceBoom() {
     if (!ctx) return;
     const now = ctx.currentTime;
+    // Dual-layer sub-bass drop + resonant shockwave sweep
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(135, now);
-    osc.frequency.exponentialRampToValueAtTime(28, now + 0.95);
-    g.gain.setValueAtTime(0.55, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
+    osc.frequency.setValueAtTime(155, now);
+    osc.frequency.exponentialRampToValueAtTime(26, now + 1.15);
+    g.gain.setValueAtTime(0.58, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
     osc.connect(g); g.connect(master);
-    osc.start(now); osc.stop(now + 1.08);
-    playNoiseBurst(0.65, 920, 0.8, 0.35, 160);
+    osc.start(now); osc.stop(now + 1.28);
+
+    const harmonic = ctx.createOscillator();
+    const hg = ctx.createGain();
+    harmonic.type = 'triangle';
+    harmonic.frequency.setValueAtTime(78, now);
+    harmonic.frequency.exponentialRampToValueAtTime(22, now + 0.90);
+    hg.gain.setValueAtTime(0.24, now);
+    hg.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+    harmonic.connect(hg); hg.connect(master);
+    harmonic.start(now); harmonic.stop(now + 0.98);
+
+    playNoiseBurst(0.75, 980, 0.75, 0.38, 140);
   }
 
   function playGlassBurst() {
@@ -179,23 +272,30 @@ export function createDuelAudio() {
     },
     setMuted(nextMuted) {
       muted = Boolean(nextMuted);
-      if (!muted) {
+      if (muted) {
+        stopActiveVoice();
+      } else {
         if (!ensureInit()) return true;
         if (ctx.state === 'suspended') ctx.resume().catch(() => {});
       }
       if (ctx && master) {
-        master.gain.setTargetAtTime(muted ? 0.0 : 0.42, ctx.currentTime, 0.06);
+        master.gain.setTargetAtTime(muted ? 0.0 : 0.44, ctx.currentTime, 0.06);
       }
       return muted;
     },
     isMuted: () => muted,
     isUnlocked: () => unlocked,
     tick(t, paused, state) {
-      if (!ctx || muted || paused || ctx.state !== 'running') return;
+      if (paused) {
+        stopActiveVoice();
+        return;
+      }
+      if (!ctx || muted || ctx.state !== 'running') return;
       if (t < lastT - 0.5 || t > lastT + 1.0) {
         fired.clear();
         lastBeatPulse = -1;
         lastLockCrack = -1;
+        stopActiveVoice();
       }
       lastT = t;
 
@@ -216,6 +316,16 @@ export function createDuelAudio() {
           lastBeatPulse = beatIdx;
           const notes = [73.42, 73.42, 87.31, 65.41, 73.42, 73.42, 98.0, 82.41];
           playBrassHit(notes[beatIdx % notes.length], 0.14, 0.24);
+        }
+      }
+
+      // Stylized character voice cues (triggered once per window)
+      for (const cue of VOICE_CUES) {
+        if (t >= cue.t && t < cue.t + 0.8 && !fired.has(cue.id)) {
+          if (voiceBuffers.has(cue.id)) {
+            fired.add(cue.id);
+            playVoice(cue);
+          }
         }
       }
 

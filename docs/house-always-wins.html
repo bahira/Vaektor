@@ -284,10 +284,18 @@
       .subtitle-text { font-size: 13px; padding: 5px 12px; }
       .title-card { top: 13%; }
     }
+    /* Subtle 35mm organic film grain overlay (zero GPU shader cost) */
+    .film-grain {
+      position: fixed; inset: 0; pointer-events: none; z-index: 3;
+      opacity: 0.038; mix-blend-mode: overlay;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+      background-size: 180px 180px;
+    }
   </style>
 </head>
 <body>
   <canvas id="hawCanvas" aria-label="The House Always Wins — VÆKTOR Raw WebGL2 HDR Duel"></canvas>
+  <div class="film-grain" aria-hidden="true"></div>
   <div class="scrim-top"></div>
   <div class="scrim-bot"></div>
 
@@ -362,6 +370,7 @@
       <span>11 KB SE(3) WASM</span>
       <span>6.3 KB XL SIMD128</span>
       <span>RigMesh-3D 20b GPU-DQS</span>
+      <span>3 Stylized Voices</span>
       <span>Wet SSR + ACES HDR</span>
     </div>
   </div>

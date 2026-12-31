@@ -197,11 +197,11 @@ const bottleCap = mk(geoCylinderY(0.014, 0.030, 0.095, 12, true, 0.12), 36, { de
 const cardMesh = mk(geoBox(0.088, 0.004, 0.128), 36, { detailMode: 3, metalness: 0.78, roughness: 0.18, fogDensity: 0.022 });
 const hiltMesh = mk(geoCylinder(0.017, 0.021, 0.24, 18, true, 0.02), 4, { detailMode: 0, metalness: 0.95, roughness: 0.14, fogDensity: 0.018 });
 
-// Pure linear HDR emissive strips, Edison bulbs & repulsor rings (detailMode: 5)
-const neonBar = mk(geoBox(0.05, 0.045, 5.7), 4, { detailMode: 5, metalness: 0.0, roughness: 0.1, fogDensity: 0.010 });
-const sconceStrip = mk(geoBox(0.055, 3.6, 0.055), 6, { detailMode: 5, metalness: 0.0, roughness: 0.1, fogDensity: 0.010 });
-const lampBulb = mk(geoSphere(0.068, 10, 14), 2, { detailMode: 5, metalness: 0.0, roughness: 0.1, fogDensity: 0.008 });
-const repulsorMesh = mk(geoTorusRing(1.75, 0.038, 48, 10), 4, { detailMode: 5, metalness: 0.0, roughness: 0.1, fogDensity: 0.014 });
+// Pure linear HDR emissive strips, Edison bulbs & slim repulsor rings (detailMode: 5)
+const neonBar = mk(geoBox(0.032, 0.030, 5.7), 4, { detailMode: 5, metalness: 0.0, roughness: 0.1, fogDensity: 0.010 });
+const sconceStrip = mk(geoBox(0.034, 3.6, 0.034), 6, { detailMode: 5, metalness: 0.0, roughness: 0.1, fogDensity: 0.010 });
+const lampBulb = mk(geoSphere(0.064, 10, 14), 2, { detailMode: 5, metalness: 0.0, roughness: 0.1, fogDensity: 0.008 });
+const repulsorMesh = mk(geoTorusRing(1.75, 0.020, 48, 10), 4, { detailMode: 5, metalness: 0.0, roughness: 0.1, fogDensity: 0.014 });
 
 // Populate static cantina architecture
 const IDQ = [0, 0, 0, 1];
@@ -226,26 +226,26 @@ packInst(pillarMesh, 2, IDQ, [4.65, 3.0, -5.15], 1.0, [0.32, 0.34, 0.40]);
 packInst(pillarMesh, 3, IDQ, [4.65, 3.0, 0.95], 1.0, [0.32, 0.34, 0.40]);
 pillarMesh.upload(4);
 
-// Bar counter & 3 shelves (smoked walnut + brushed dark stone slab top)
+// Bar counter & 3 shelves (smoked walnut + dark obsidian slab top w/ slate pbrWall overlay)
 packInst(barCounter, 0, IDQ, [LAYOUT.barX + 0.55, 0.52, LAYOUT.barZ], 1.0, [0.28, 0.17, 0.11]); barCounter.upload(1);
-packInst(barTop, 0, IDQ, [LAYOUT.barX + 0.55, 1.06, LAYOUT.barZ], 1.0, [0.14, 0.11, 0.09]); barTop.upload(1);
+packInst(barTop, 0, IDQ, [LAYOUT.barX + 0.55, 1.06, LAYOUT.barZ], 1.0, [0.10, 0.09, 0.08]); barTop.upload(1);
 packInst(shelfPlank, 0, IDQ, [LAYOUT.shelfX + 0.22, 1.52, LAYOUT.barZ], 1.0, [0.32, 0.19, 0.12]);
 packInst(shelfPlank, 1, IDQ, [LAYOUT.shelfX + 0.22, 2.14, LAYOUT.barZ], 1.0, [0.32, 0.19, 0.12]);
 packInst(shelfPlank, 2, IDQ, [LAYOUT.shelfX + 0.22, 2.76, LAYOUT.barZ], 1.0, [0.32, 0.19, 0.12]);
 shelfPlank.upload(3);
 
-// Subtle filmic linear HDR neon accents
-packInst(neonBar, 0, IDQ, [LAYOUT.shelfX + 0.02, 1.58, LAYOUT.barZ], 1.0, [0.22, 0.72, 0.92], 0.92);
-packInst(neonBar, 1, IDQ, [LAYOUT.shelfX + 0.02, 2.20, LAYOUT.barZ], 1.0, [0.88, 0.34, 0.42], 0.88);
-packInst(neonBar, 2, IDQ, [LAYOUT.shelfX + 0.02, 2.82, LAYOUT.barZ], 1.0, [0.95, 0.62, 0.24], 0.90);
-packInst(neonBar, 3, IDQ, [LAYOUT.barX + 1.06, 0.90, LAYOUT.barZ], 1.0, [0.96, 0.34, 0.14], 0.88);
+// Subtle slim filmic linear HDR neon accents
+packInst(neonBar, 0, IDQ, [LAYOUT.shelfX + 0.02, 1.58, LAYOUT.barZ], 1.0, [0.22, 0.72, 0.92], 0.78);
+packInst(neonBar, 1, IDQ, [LAYOUT.shelfX + 0.02, 2.20, LAYOUT.barZ], 1.0, [0.88, 0.34, 0.42], 0.74);
+packInst(neonBar, 2, IDQ, [LAYOUT.shelfX + 0.02, 2.82, LAYOUT.barZ], 1.0, [0.95, 0.62, 0.24], 0.76);
+packInst(neonBar, 3, IDQ, [LAYOUT.barX + 1.06, 0.90, LAYOUT.barZ], 1.0, [0.96, 0.34, 0.14], 0.76);
 neonBar.upload(4);
 
-// Vertical sconces + blast-door amber hydraulic seam + lock beacon
-packInst(sconceStrip, 0, IDQ, [LAYOUT.blastDoorX, 2.1, LAYOUT.blastDoorZ + 0.23], 1.0, [1.0, 0.56, 0.18], 1.15);
-packInst(sconceStrip, 1, IDQ, [-3.65, 2.4, -5.52], 1.0, [1.0, 0.48, 0.18], 0.78);
-packInst(sconceStrip, 2, IDQ, [0.85, 2.4, -4.88], 1.0, [0.26, 0.72, 0.92], 0.74);
-packInst(sconceStrip, 3, IDQ, [LAYOUT.blastDoorX - 1.15, 1.45, LAYOUT.blastDoorZ + 0.24], 0.24, [1.0, 0.18, 0.10], 1.25);
+// Slim vertical sconces + blast-door amber hydraulic seam + lock beacon
+packInst(sconceStrip, 0, IDQ, [LAYOUT.blastDoorX, 2.1, LAYOUT.blastDoorZ + 0.23], 1.0, [1.0, 0.56, 0.18], 0.78);
+packInst(sconceStrip, 1, IDQ, [-3.65, 2.4, -5.52], 1.0, [1.0, 0.48, 0.18], 0.64);
+packInst(sconceStrip, 2, IDQ, [0.85, 2.4, -4.88], 1.0, [0.26, 0.72, 0.92], 0.62);
+packInst(sconceStrip, 3, IDQ, [LAYOUT.blastDoorX - 1.15, 1.45, LAYOUT.blastDoorZ + 0.24], 0.24, [1.0, 0.18, 0.10], 1.05);
 sconceStrip.upload(4);
 
 // Entrance alcove frame (right wall around volumetric portal)
@@ -259,7 +259,7 @@ const LAMP_POS = [[-3.35, -2.55], [-3.35, -0.55]];
 for (let i = 0; i < 2; i++) {
   packInst(lampRod, i, IDQ, [LAMP_POS[i][0], 4.44, LAMP_POS[i][1]], 1.0, [0.34, 0.36, 0.40]);
   packInst(lampShade, i, IDQ, [LAMP_POS[i][0], 3.15, LAMP_POS[i][1]], 1.0, [0.38, 0.34, 0.30]);
-  packInst(lampBulb, i, IDQ, [LAMP_POS[i][0], 3.00, LAMP_POS[i][1]], 1.0, [1.0, 0.78, 0.44], 1.55);
+  packInst(lampBulb, i, IDQ, [LAMP_POS[i][0], 3.00, LAMP_POS[i][1]], 1.0, [1.0, 0.78, 0.44], 1.45);
 }
 lampRod.upload(2); lampShade.upload(2); lampBulb.upload(2);
 
@@ -271,11 +271,11 @@ for (let i = 0; i < 4; i++) {
 }
 stoolSeat.upload(4); stoolLeg.upload(4);
 
-// Gorrak's octagonal throne dais + subdued glowing cyan repulsor rings + deep oxblood leather booth
+// Gorrak's octagonal throne dais + slim cyan repulsor rings + deep oxblood leather booth
 const qFlat = qXYZWFromEuler(-Math.PI * 0.5, 0, 0);
 packInst(daisMesh, 0, qFlat, [LAYOUT.throneX, 0.19, LAYOUT.throneZ], 1.0, [0.32, 0.30, 0.35]); daisMesh.upload(1);
-packInst(repulsorMesh, 0, qFlat, [LAYOUT.throneX, 0.04, LAYOUT.throneZ], 1.02, [0.18, 0.80, 0.96], 0.86);
-packInst(repulsorMesh, 1, qFlat, [LAYOUT.throneX, 0.26, LAYOUT.throneZ], 0.98, [0.18, 0.80, 0.96], 0.48);
+packInst(repulsorMesh, 0, qFlat, [LAYOUT.throneX, 0.04, LAYOUT.throneZ], 1.02, [0.18, 0.80, 0.96], 0.48);
+packInst(repulsorMesh, 1, qFlat, [LAYOUT.throneX, 0.26, LAYOUT.throneZ], 0.98, [0.18, 0.80, 0.96], 0.24);
 repulsorMesh.upload(2);
 packInst(seatPad, 0, IDQ, [LAYOUT.throneX, 0.54, LAYOUT.throneZ], 1.0, [0.42, 0.08, 0.10]); seatPad.upload(1);
 packInst(throneBack, 0, IDQ, [LAYOUT.throneX, 1.32, LAYOUT.throneZ - 0.72], 1.0, [0.36, 0.07, 0.09]); throneBack.upload(1);
@@ -329,23 +329,23 @@ const CHAR_DEFS = [
   {
     id: 'kaelen', name: 'Kaelen Vance',
     front: './assets/haw-kaelen-front.png', back: './assets/haw-kaelen-back.png',
-    targetH: 1.88, res: 72, roughness: 0.62, metallic: 0.08, normalStrength: 1.70,
-    depthScale: 0.40, thickness: 0.15, rimCol: [0.16, 0.46, 0.72],
-    sss: 0.0, sssCol: [0.92, 0.36, 0.22], sheen: 0.10,
+    targetH: 1.88, res: 108, roughness: 0.62, metallic: 0.08, normalStrength: 1.30,
+    depthScale: 0.36, thickness: 0.14, rimCol: [0.05, 0.14, 0.22],
+    sss: 0.0, sssCol: [0.92, 0.36, 0.22], sheen: 0.06,
   },
   {
     id: 'vexis', name: 'Vexis Khor',
     front: './assets/haw-vexis-front.png', back: './assets/haw-vexis-back.png',
-    targetH: 1.90, res: 72, roughness: 0.34, metallic: 0.52, normalStrength: 1.90,
-    depthScale: 0.42, thickness: 0.15, rimCol: [0.68, 0.18, 0.16],
-    sss: 0.0, sssCol: [0.8, 0.2, 0.15], sheen: 0.20,
+    targetH: 1.90, res: 92, roughness: 0.34, metallic: 0.52, normalStrength: 1.70,
+    depthScale: 0.42, thickness: 0.16, rimCol: [0.16, 0.04, 0.04],
+    sss: 0.0, sssCol: [0.8, 0.2, 0.15], sheen: 0.14,
   },
   {
     id: 'gorrak', name: 'Overlord Gorrak',
     front: './assets/haw-gorrak-front.png', back: './assets/haw-gorrak-back.png',
-    targetH: 1.98, res: 68, roughness: 0.60, metallic: 0.12, normalStrength: 1.85,
-    depthScale: 0.44, thickness: 0.16, rimCol: [0.34, 0.22, 0.10],
-    sss: 0.0, sssCol: [0.76, 0.52, 0.22], sheen: 0.08,
+    targetH: 1.98, res: 80, roughness: 0.60, metallic: 0.12, normalStrength: 1.55,
+    depthScale: 0.40, thickness: 0.15, rimCol: [0.12, 0.08, 0.04],
+    sss: 0.0, sssCol: [0.76, 0.52, 0.22], sheen: 0.05,
   },
 ];
 
@@ -407,12 +407,12 @@ function addLightningBolt(a, b, seed, rgb, intensity, segments = 7) {
   for (let i = 1; i <= segments; i++) {
     const f = i / segments;
     const mid = lerp3(a, b, f);
-    const amp = (i < segments ? Math.sin(f * Math.PI) * 0.22 : 0) * intensity;
+    const amp = (i < segments ? Math.sin(f * Math.PI) * 0.12 : 0) * intensity;
     const nx = mid[0] + (hash01(seed + i * 7.1) - 0.5) * amp;
     const ny = mid[1] + (hash01(seed + i * 11.3) - 0.5) * amp;
     const nz = mid[2] + (hash01(seed + i * 13.7) - 0.5) * amp;
     const cur = [nx, ny, nz];
-    lines.seg(prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], rgb[0], rgb[1], rgb[2], intensity * 0.96);
+    lines.seg(prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], rgb[0], rgb[1], rgb[2], intensity * 0.72);
     prev = cur;
   }
 }
@@ -605,16 +605,26 @@ function renderFrame(t, dt = 0.016) {
   pbrWall.draw(cam, [LAYOUT.barX + 1.055, 0.52, LAYOUT.barZ], [6.15, 1.02], Math.PI * 0.5, {
     tex: texLib.barWoodTex, repeat: [3.0, 1.0], lights, roughness: 0.44, metalness: 0.24, ambient: 0.80,
   }); countDraw(2);
+  // Horizontal dark veined obsidian-slate bar top overlay (-90° around X => normal points +Y)
+  const barTopModel = new Float32Array([
+    1.19, 0,    0,     0,
+    0,    0,   -6.41,  0,
+    0,    1,    0,     0,
+    LAYOUT.barX + 0.55, 1.108, LAYOUT.barZ, 1,
+  ]);
+  pbrWall.draw(cam, [LAYOUT.barX + 0.55, 1.108, LAYOUT.barZ], [1, 1], 0, {
+    model: barTopModel, tex: texLib.barTopTex, repeat: [1.0, 4.5], lights, roughness: 0.30, metalness: 0.16, ambient: 0.68,
+  }); countDraw(2);
   pbrWall.draw(cam, [LAYOUT.throneX, 1.32, LAYOUT.throneZ - 0.50], [2.28, 1.36], 0, {
     tex: texLib.velvetTex, repeat: [2.0, 1.2], lights, roughness: 0.62, metalness: 0.08, ambient: 0.90,
   }); countDraw(2);
 
-  // Illuminated neon cantina sign, chipped hazard lintel & volumetric doorway portal
+  // Illuminated neon cantina sign, chipped hazard lintel & 3D rain-alley doorway portal
   signQuad.draw(cam, [LAYOUT.doorX - 0.16, 4.08, LAYOUT.doorZ], [3.55, 1.12], -Math.PI * 0.5, { tex: texLib.signTex, emissive: 1.25 });
   countDraw(2);
   hazardQuad.draw(cam, [LAYOUT.doorX - 0.25, 3.22, LAYOUT.doorZ], [3.08, 0.34], -Math.PI * 0.5, { tex: texLib.hazardTex, emissive: 0.58 });
   countDraw(2);
-  portalQuad.draw(cam, [LAYOUT.doorX + 0.04, 1.55, LAYOUT.doorZ], [2.42, 3.08], -Math.PI * 0.5, { time: t, intensity: 0.85 });
+  portalQuad.draw(cam, [LAYOUT.doorX + 0.04, 1.55, LAYOUT.doorZ], [2.42, 3.08], -Math.PI * 0.5, { time: t, intensity: 1.05 });
   countDraw(2);
 
   // Draw RigMesh-3D 20-bone GPU-DQS characters calibrated against PBR_TEX_FS 18/d^2 (balanced filmic key/fill, zero wax washout!)
@@ -682,7 +692,7 @@ function renderFrame(t, dt = 0.016) {
       sabers.drawTrail(cam, kBladeStart, kBladeEnd, prevKaelenTip.start, prevKaelenTip.end, [0.16, 0.78, 1.0], ev.cam.motionBlurAmt * 0.85);
       countDraw(2);
     }
-    sabers.drawBlade(cam, kBladeStart, kBladeEnd, [0.16, 0.78, 1.0], 0.122, 0.94, [0.92, 0.98, 1.0]);
+    sabers.drawBlade(cam, kBladeStart, kBladeEnd, [0.16, 0.78, 1.0], 0.118, 0.92, [0.94, 0.99, 1.0]);
     countDraw(2);
     prevKaelenTip.start = kBladeStart.slice();
     prevKaelenTip.end = kBladeEnd.slice();
@@ -695,7 +705,7 @@ function renderFrame(t, dt = 0.016) {
       sabers.drawTrail(cam, vBladeAStart, vBladeAEnd, prevVexisA.start, prevVexisA.end, [1.0, 0.14, 0.10], ev.cam.motionBlurAmt * 0.82);
       countDraw(2);
     }
-    sabers.drawBlade(cam, vBladeAStart, vBladeAEnd, [1.0, 0.12, 0.09], 0.122, 0.94, [1.0, 0.92, 0.88]);
+    sabers.drawBlade(cam, vBladeAStart, vBladeAEnd, [1.0, 0.12, 0.09], 0.118, 0.92, [1.0, 0.94, 0.90]);
     countDraw(2);
     prevVexisA.start = vBladeAStart.slice();
     prevVexisA.end = vBladeAEnd.slice();
@@ -707,7 +717,7 @@ function renderFrame(t, dt = 0.016) {
       sabers.drawTrail(cam, vBladeBStart, vBladeBEnd, prevVexisB.start, prevVexisB.end, [1.0, 0.14, 0.10], ev.cam.motionBlurAmt * 0.78);
       countDraw(2);
     }
-    sabers.drawBlade(cam, vBladeBStart, vBladeBEnd, [1.0, 0.12, 0.09], 0.118, 0.90, [1.0, 0.92, 0.88]);
+    sabers.drawBlade(cam, vBladeBStart, vBladeBEnd, [1.0, 0.12, 0.09], 0.114, 0.88, [1.0, 0.94, 0.90]);
     countDraw(2);
     prevVexisB.start = vBladeBStart.slice();
     prevVexisB.end = vBladeBEnd.slice();
@@ -727,16 +737,50 @@ function renderFrame(t, dt = 0.016) {
     countDraw(48);
   }
 
-  // Forked electric clash lightning & radial shockwave ring lines
+  // Tight plasma micro-arcs, velocity-stretched welding spark streaks & shockwave ring (1 draw call!)
   lines.clear();
   if (ev.clash.lightning > 0.08) {
-    const seed = Math.floor(t * 26.0) * 19.3;
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + seed * 0.3;
-      const rad = 0.42 + hash01(seed + i * 5) * 0.55;
-      const tgt = [ev.clash.pos[0] + Math.cos(a) * rad, ev.clash.pos[1] + Math.sin(a) * rad * 0.85, ev.clash.pos[2] + (hash01(seed + i * 9) - 0.5) * 0.32];
-      const col = (i % 2 === 0) ? [0.68, 0.92, 1.0] : [1.0, 0.72, 0.78];
-      addLightningBolt(ev.clash.pos, tgt, seed + i * 29.0, col, ev.clash.lightning, 6);
+    const seed = Math.floor(t * 28.0) * 19.3;
+    // 5 tight white-hot core arcs hugging the blade lock
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + seed * 0.4;
+      const rad = 0.22 + hash01(seed + i * 5.7) * 0.26;
+      const tgt = [ev.clash.pos[0] + Math.cos(a) * rad, ev.clash.pos[1] + Math.sin(a) * rad * 0.85, ev.clash.pos[2] + (hash01(seed + i * 9.3) - 0.5) * 0.18];
+      addLightningBolt(ev.clash.pos, tgt, seed + i * 29.0, [0.96, 0.98, 1.0], ev.clash.lightning * 0.68, 5);
+    }
+    // 4 cyan/crimson secondary plasma forks
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + seed * 0.25 + 0.45;
+      const rad = 0.26 + hash01(seed + 71 + i * 7.1) * 0.30;
+      const tgt = [ev.clash.pos[0] + Math.cos(a) * rad, ev.clash.pos[1] + Math.sin(a) * rad * 0.9, ev.clash.pos[2] + (hash01(seed + 37 + i * 11.1) - 0.5) * 0.24];
+      const col = (i % 2 === 0) ? [0.42, 0.86, 1.0] : [1.0, 0.44, 0.40];
+      addLightningBolt(ev.clash.pos, tgt, seed + 100 + i * 31.0, col, ev.clash.lightning * 0.58, 5);
+    }
+  }
+  if (ev.clash.intensity > 0.15) {
+    // 64 * intensity velocity-aligned ballistic incandescent welding spark streaks bouncing off y=0.02
+    const nStreaks = Math.floor(64 * ev.clash.intensity);
+    const dtStreak = 0.022;
+    for (let i = 0; i < nStreaks; i++) {
+      const cyc = ((t * (1.7 + hash01(i * 13.7) * 1.3)) + hash01(i * 17.3)) % 1.0;
+      const cycPrev = Math.max(0.0, cyc - dtStreak);
+      const a = hash01(i * 19.1) * Math.PI * 2;
+      const elv = (hash01(i * 23.3) - 0.22) * 2.1;
+      const spd = 2.6 + hash01(i * 29.7) * 5.8;
+      const vx = Math.cos(a) * Math.cos(elv) * spd;
+      const vz = Math.sin(a) * Math.cos(elv) * spd;
+      const vy = Math.sin(elv) * spd;
+      const px = ev.clash.pos[0] + vx * cyc;
+      const pz = ev.clash.pos[2] + vz * cyc;
+      let py = ev.clash.pos[1] + vy * cyc - 4.9 * cyc * cyc;
+      if (py < 0.02) py = Math.abs(py - 0.02) * 0.40 + 0.02;
+      const qx = ev.clash.pos[0] + vx * cycPrev;
+      const qz = ev.clash.pos[2] + vz * cycPrev;
+      let qy = ev.clash.pos[1] + vy * cycPrev - 4.9 * cycPrev * cycPrev;
+      if (qy < 0.02) qy = Math.abs(qy - 0.02) * 0.40 + 0.02;
+      const hot = (i % 3 === 0);
+      const alpha = (1.0 - cyc * 0.85) * Math.min(1.0, ev.clash.intensity * 1.15);
+      lines.seg(qx, qy, qz, px, py, pz, 1.0, hot ? 0.94 : 0.64, hot ? 0.72 : 0.18, alpha);
     }
   }
   if (ev.clash.shockwave > 0.02 && ev.clash.shockwave < 0.96) {
@@ -757,11 +801,10 @@ function renderFrame(t, dt = 0.016) {
   lines.draw(cam, true);
   countDraw(1);
 
-  // Fine cinema dust motes & crisp incandescent welding clash sparks (1 draw call!)
+  // Fine cinema dust motes & 70 pinpoint incandescent embers (1 draw call!)
   let pCount = 0;
   for (let i = 0; i < 160; i++) {
     const life = (hash01(i * 11) + t * 0.07) % 1.0;
-    // Concentrate half the motes near the warm pendant light cones
     let x, z, y;
     if (i < 80) {
       const lx = -3.35, lz = (i % 2 === 0) ? -2.55 : -0.55;
@@ -775,12 +818,12 @@ function renderFrame(t, dt = 0.016) {
     }
     const warm = (i % 3) !== 0;
     const o = pCount++ * 8;
-    particleBuf[o] = x; particleBuf[o + 1] = y; particleBuf[o + 2] = z; particleBuf[o + 3] = 0.007 + hash01(i * 7) * 0.007;
+    particleBuf[o] = x; particleBuf[o + 1] = y; particleBuf[o + 2] = z; particleBuf[o + 3] = 0.006 + hash01(i * 7) * 0.006;
     particleBuf[o + 4] = warm ? 1.0 : 0.45; particleBuf[o + 5] = warm ? 0.72 : 0.82; particleBuf[o + 6] = warm ? 0.34 : 1.0;
-    particleBuf[o + 7] = Math.sin(life * Math.PI) * 0.16;
+    particleBuf[o + 7] = Math.sin(life * Math.PI) * 0.14;
   }
   if (ev.clash.intensity > 0.15) {
-    const nSp = Math.floor(240 * ev.clash.intensity);
+    const nSp = Math.floor(70 * ev.clash.intensity);
     for (let i = 0; i < nSp; i++) {
       const cyc = ((t * (1.8 + hash01(i * 13) * 1.4)) + hash01(i * 17)) % 1.0;
       const a = hash01(i * 19) * Math.PI * 2;
@@ -792,7 +835,7 @@ function renderFrame(t, dt = 0.016) {
       if (py < 0.04) py = Math.abs(py - 0.04) * 0.42 + 0.04;
       const isHot = (i % 3) === 0;
       const o = pCount++ * 8;
-      particleBuf[o] = px; particleBuf[o + 1] = py; particleBuf[o + 2] = pz; particleBuf[o + 3] = (0.011 + hash01(i * 31) * 0.012) * (1 - cyc * 0.45);
+      particleBuf[o] = px; particleBuf[o + 1] = py; particleBuf[o + 2] = pz; particleBuf[o + 3] = (0.006 + hash01(i * 31) * 0.005) * (1 - cyc * 0.35);
       particleBuf[o + 4] = 1.0;
       particleBuf[o + 5] = isHot ? 0.94 : 0.62;
       particleBuf[o + 6] = isHot ? 0.72 : 0.20;
@@ -845,12 +888,12 @@ function renderFrame(t, dt = 0.016) {
     flareQuad.draw(cam, fPos, [1, 1], 0, {
       model: fModel,
       tint: [0.68, 0.84, 1.0],
-      intensity: ev.clash.anamorphic * 0.48,
+      intensity: ev.clash.anamorphic * 0.44,
     });
     countDraw(2);
   }
 
-  // Filmic ACES PostFX Resolve
+  // 35mm Filmic ACES PostFX Resolve
   post.end({
     cam,
     ao: { enabled: state.fx.gtao, radius: 0.62, bias: 0.03, intensity: 1.45 },
@@ -872,11 +915,11 @@ function renderFrame(t, dt = 0.016) {
       aperture: ev.cam.aperture,
       maxBlur: 2.4,
     },
-    exposure: 1.18,
-    bloomTight: 0.24,
-    bloomWide: 0.15,
-    ca: 0.0012 + ev.cam.caBoost,
-    grade: { preset: 'neutral', contrast: 1.08, saturation: 1.08, vignette: 0.34 },
+    exposure: 1.14,
+    bloomTight: 0.22,
+    bloomWide: 0.14,
+    ca: 0.0010 + ev.cam.caBoost,
+    grade: { preset: 'neutral', contrast: 1.09, saturation: 1.04, vignette: 0.36 },
   });
 
   updateHud(ev);
@@ -1029,6 +1072,13 @@ async function boot() {
     const [fEl, bEl] = await Promise.all([decodeImg(def.front), decodeImg(def.back)]);
     const fImg = imageSourceToRGBA(fEl, 512);
     const bImg = imageSourceToRGBA(bEl, 512);
+    if (def.id === 'kaelen' && fImg.width === 512 && fImg.height === 512) {
+      for (let y = 81; y <= 85; y++) {
+        for (let x = 0; x < 512; x++) {
+          if (x < 242 || x > 270) fImg.data[(y * 512 + x) * 4 + 3] = 0;
+        }
+      }
+    }
     const asset = imgToVaektor(fImg, {
       name: def.name,
       mode: 'articulated',
@@ -1049,6 +1099,26 @@ async function boot() {
     const hRaw = Math.max(0.1, asset.bounds.max[1] - asset.bounds.min[1]);
     const scale = def.targetH / hRaw;
     const groundY = -asset.bounds.min[1] * scale;
+    if (def.id === 'kaelen' && m.submeshes) {
+      const jc = m.submeshes.find((s) => s.id === 'jointCaps');
+      if (jc && jc.caps && jc.caps[0] === 'neck' && jc.vertexCount % jc.caps.length === 0) {
+        const perCap = jc.vertexCount / jc.caps.length;
+        const v0 = jc.vertexStart;
+        let cx = 0, cy = 0, cz = 0;
+        for (let i = 0; i < perCap; i++) {
+          const o = (v0 + i) * 3;
+          cx += m.positions[o]; cy += m.positions[o + 1]; cz += m.positions[o + 2];
+        }
+        cx /= perCap; cy /= perCap; cz /= perCap;
+        const dropY = 0.032 * hRaw;
+        for (let i = 0; i < perCap; i++) {
+          const o = (v0 + i) * 3;
+          m.positions[o]     = cx + (m.positions[o] - cx) * 0.55;
+          m.positions[o + 1] = (cy - dropY) + (m.positions[o + 1] - cy) * 0.50;
+          m.positions[o + 2] = cz + (m.positions[o + 2] - cz) * 0.50;
+        }
+      }
+    }
     const nBones = m.rig.boneCount;
     chars[def.id] = {
       def,
