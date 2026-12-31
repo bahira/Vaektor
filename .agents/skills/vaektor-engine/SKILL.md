@@ -1,30 +1,28 @@
 ---
 name: vaektor-engine
-description: Operate the VÆKTOR SE(3) Lie algebra engine across Node/Browser ESM (engine/, incl. Top 10 spline/Fréchet/registration/N-link IK/SE3-EKF/pose-graph/screw/DQS/fuzzer/seekable-VKP1 plus img-to-vaektor, portal-bridge, audio-mixer, vkp1-codec, exact-numerics, valuation-filter, se3-mitm, rigid-fracture, crowd-traffic, mesh-ops, procedural-textures, skeletal-rig, hitboxes, cloth, particles, camera-director, world-graph, rpg-systems, scene-blueprint), Raw WebGL2 depth/PBR/SSS/DQS/PostFX renderer (docs/vaektor-gl2.mjs) and standalone GLB 2.0 + DQS loader (docs/vaektor-glb.mjs), zero-dependency stdio MCP 2025-06-18 server (mcp/vaektor-mcp.mjs, 40 tools / 13 resources / 7 prompts), setup/doctor CLI (mcp/setup.mjs), freestanding zero-import FP64 WASM (release/vaektor.wasm), C99 ABI/FP32/S2 headers, CUDA, and Xeno-lang XL v2.0.0. Use when converting images to 3D PBR/GLB/HTML (ImgToVÆKTOR), computing SE(3) exp/log/6x6 Jacobians, rigid-body composition, camera cutscenes, multi-biome worlds/dungeons, RPG combat/quests, arcade portal integration/audio ducking, GLB inspection, fracture/crowd/cloth/particle sims, meshes, PBR textures, skeletal DQS rigs, hitboxes, splines, sensor fusion, pose-graph SLAM, registration, IK/FK, screw decomposition, VKP1 compression, exact Kulisch/Freivalds/Mahler numerics, 0-mul valuation RBF filtering, greedy SE(3) MITM search, or S2 search.
+description: Operate the VÆKTOR SE(3) Lie algebra engine (v3.13.0) across Node/Browser ESM (20/20 byte-identical docs/engine/*.mjs mirrors incl. Top 10, img-to-vaektor/RigMesh-3D w/ Unity C# & Godot 4 GDScript exporters, pure-JS RFC 8032 Ed25519 receipts w/ xeno-lang v2.6.1 xl.mind.se3.receipt.v1 parity, INT8 BVH frustum culling, portal-bridge, audio-mixer, vkp1-codec, exact-numerics, valuation-filter, se3-mitm), Raw WebGL2 HDR renderer (docs/vaektor-gl2.mjs) and standalone GLB 2.0 + DQS loader (docs/vaektor-glb.mjs), zero-dependency stdio MCP 2025-06-18 server (mcp/vaektor-mcp.mjs, 42 tools / 13 resources / 7 prompts), setup/doctor CLI (mcp/setup.mjs), freestanding zero-import FP64 WASM (release/vaektor.wasm), XL WASM32 SIMD128, C99 ABI/FP32/S2 headers, and CUDA. Use when converting images/.glb to 3D PBR/GLB/HTML/Unity/Godot, computing SE(3) exp/log/6x6 Jacobians, signing/verifying Ed25519 receipts, running INT8 BVH frustum culling, or operating VÆKTOR MCP tools.
 ---
 
 # VÆKTOR SE(3) Engine Skill
 
-Certified zero-dependency Float64 `SE(3)` toolkit (`v3.12.0`).
+Certified zero-dependency Float64 `SE(3)` toolkit (`v3.13.0`).
 
 ## Backend Selection
 
 | Target | Entry Point | Use When |
 | :--- | :--- | :--- |
-| **ESM Toolkit (Node + Browser)** | `engine/index.mjs` (`engine/index.d.ts`, `18/18` mirror `docs/engine/*.mjs`) | Reusable JS/TS apps, **`img-to-vaektor.mjs`** (SOLID Image-to-3D PBR pipeline + Pareto frontier + lossless PNG-textured GLB/HTML/OBJ/ESM), IK/FK rigs, pose converters, codec (`vkp1-codec.mjs`), **`portal-bridge.mjs` & `audio-mixer.mjs`** (Gold Saucer `arcade.html`, GP/`D→SSS`/quests, SHA-256 receipts, music↔voice ducking), **`xl-simd.mjs`** (zero-copy WASM32 SIMD128 swarm), `S^3` filter, `S2` search (+ auto-tuner), zero-alloc WASM batches, **`exact-numerics.mjs`, `valuation-filter.mjs`, `se3-mitm.mjs`**, **`rigid-fracture.mjs`, `crowd-traffic.mjs`, `mesh-ops.mjs`, `procedural-textures.mjs`, `skeletal-rig.mjs`, `hitboxes.mjs`, `cloth.mjs`, `particles.mjs`, `camera-director.mjs`, `world-graph.mjs`, `rpg-systems.mjs`, `scene-blueprint.mjs`**, plus **Top 10 Must-Haves** (`docs/TOP10_MUST_HAVES.md`) |
-| **ImgToVÆKTOR Studio, Arena & CLI** | `docs/img-to-vaektor.html` · `docs/rigmesh-arena.html` · `scripts/img-to-vaektor.mjs` | Zero-Three.js Image/`.glb`→3D PBR Studio (**8 modes** incl. **`articulated`** RigMesh-3D w/ **4 skeleton archetypes**: `humanoid` 20b/6p/5c, `winged` 26b/8p/7c, `mech` 22b/8p/7c, `quadruped` 20b/7p/6c, **`holostack`** 360° chord-tomography & **`voxel-tomo`** 3D culled, Back-View dual atlas, **9 presets** incl. `vanguard-sentinel`, `aurelia-seraph`, `titan-ix`, `fenrir-07`, **`XL SIMD`** toggle, Three.js DIP copy, Pareto auto-pick, hotkeys `1–8`), live **Obsidian Citadel** multi-skeleton arena (`docs/rigmesh-arena.html`, 4 rigs / 88b / 29p / 25c), & CLI (`--skeleton`, `--back`, `--force-auto-skin`, `--no-animations`, `--mode`, `--slices`, `--xl`, `--three`, `--pareto`, `--out`, `--glb`, `--obj`, `--json`) |
-| **Gold Saucer Arcade & GDDs** | `docs/arcade.html` · `docs/games/**` · `docs/gdd/README.md` | 10-attraction zero-CDN hub across 3 wings (incl. **AETHER DRIFT** & **HELIOS-IX**), 4 original games (**AETHER DRIFT**, **Ashen Veil**, **Neon Coven**, **Amber Vigil**), shared GP / `D→SSS` / 8 quests, **11 French GDDs** |
-| **AETHER DRIFT 3D Action Game** | `docs/aether-drift.html` · `docs/aether-drift/*.mjs` | Playable 0-Three.js Raw WebGL2 HDR 6-DOF orbital interceptor (`vaektor.wasm` FP64, `2,048` XL SIMD128 drones/shards, `AEGIS-ZERO` boss w/ 4 breakable pylons, `VKP1` ghost replay, `SHA-256` receipt) |
-| **HELIOS-IX Photoreal Showcase** | `docs/helios-showcase.html` · `docs/helios-showcase/*.mjs` | Bespoke 0-Three.js Raw WebGL2 cathedral orbital foundry (2048px PCF, planar wet reflections, GGX+clearcoat, blackbody core, god-rays, Dual-Kawase HDR bloom, Bokeh DoF, `8,192` XL SIMD128 drones, `3.44%` desktop / `5.5%` mobile HUD) |
-| **Raw WebGL2 + GLB 2.0 Renderer** | `docs/vaektor-gl2.mjs`, `docs/vaektor-glb.mjs` (`docs/vaektor-engine-lab.html`) | Zero-Three.js PBR/HDR scenes: half-res SSAO + bilateral blur, volumetric fog + light shafts, jittered bokeh DoF, ACES color grading presets, **Subsurface Scattering (`uSss`, `uSssCol`, `uSssDistort`)**, standalone GLB 2.0 loader + auto-rigger (`battle_pose`/`a_pose`) + GPU DQS cel/PBR/ink renderer, instanced particles, wireframe hitbox debugger |
-| **Original Arcade Games** | `docs/arcade.html`, `docs/games/ashen-veil/`, `docs/games/neon-coven/`, `docs/games/amber-vigil/` | Zero-CDN Gold Saucer hub (`portal-bridge.mjs`, `audio-mixer.mjs`, `vkp1-codec.mjs`), 4v4 arena + VKP1 replays, de-monolithized deckbuilder (`402.9 KiB`), and 4-lang narrative tavern RPG |
-| **Stdio MCP `2025-06-18` Server** | `mcp/vaektor-mcp.mjs` (`.mcp.json`, `mcp/setup.mjs`) | AI agents calling **40 read-only tools**, **13 `vaektor://` resources**, or **7 workflow prompts** |
+| **ESM Toolkit (Node + Browser)** | `engine/index.mjs` (`engine/index.d.ts`, `20/20` mirror `docs/engine/*.mjs`) | Reusable JS/TS apps, **`img-to-vaektor.mjs`** (SOLID Image-to-3D PBR pipeline + Pareto frontier + GLB/HTML/OBJ/ESM/Three.js/**Unity C#**/**Godot 4 GDScript**), **`ed25519-receipt.mjs`** (pure-JS FIPS 180-4 SHA-256/SHA-512 & RFC 8032 Ed25519, `vaektor.se3.receipt.v1` + `xeno-lang v2.6.1` `xl.mind.se3.receipt.v1`), **`frustum-cull.mjs`** (Gribb-Hartmann + conservative INT8 signed-interval BVH, `0` FN), IK/FK rigs, pose converters, `vkp1-codec.mjs`, `portal-bridge.mjs`, `audio-mixer.mjs`, `xl-simd.mjs`, `S^3` filter, `S2` search (+ auto-tuner), `exact-numerics.mjs`, `valuation-filter.mjs`, `se3-mitm.mjs`, `rigid-fracture.mjs`, `crowd-traffic.mjs`, `mesh-ops.mjs`, `procedural-textures.mjs`, `skeletal-rig.mjs`, `hitboxes.mjs`, `cloth.mjs`, `particles.mjs`, `camera-director.mjs`, `world-graph.mjs`, `rpg-systems.mjs`, `scene-blueprint.mjs`, plus **Top 10 Must-Haves** (`docs/TOP10_MUST_HAVES.md`) |
+| **The House Always Wins (Cinema + Play Duel)** | `docs/house-always-wins.html` · `docs/house-always-wins/*.mjs` · `scripts/export-house-always-wins-bundle.mjs` | 78s 13-beat Director's Cut + interactive `PLAY DUEL` (`combat-sim.mjs`, 3-phase AI, Perfect Parry/Saber Lock, Kinetic Push blasting 36/6/32 props, `D→SSS`, mobile touch HUD), live `Cast` PNG/JPG/WebP/`.glb` hot-swap, `Export` modal (`GLB`/`HTML`/`Unity .cs`/`Godot .gd`/Web Launcher), portable web bundle CLI (`--check` / `--out`) |
+| **ImgToVÆKTOR Studio, Arena & CLI** | `docs/img-to-vaektor.html` · `docs/rigmesh-arena.html` · `scripts/img-to-vaektor.mjs` | Zero-Three.js Image/`.glb`→3D PBR Studio (**8 modes** incl. `articulated` RigMesh-3D w/ 4 skeleton archetypes: `humanoid`/`winged`/`mech`/`quadruped`, `holostack`, `voxel-tomo`, Back-View dual atlas, **9 presets**, `XL SIMD`, Three.js DIP, Pareto auto-pick), live **Obsidian Citadel** multi-skeleton arena, & CLI |
+| **Gold Saucer Arcade & GDDs** | `docs/arcade.html` · `docs/games/**` · `docs/gdd/README.md` | 10-attraction zero-CDN hub across 3 wings (incl. **AETHER DRIFT**, **HELIOS-IX**, **Ashen Veil**, **Neon Coven**, **Amber Vigil**), shared GP / `D→SSS` / 8 quests, **11 French GDDs** |
+| **Raw WebGL2 + GLB 2.0 Renderer** | `docs/vaektor-gl2.mjs`, `docs/vaektor-glb.mjs` (`docs/vaektor-engine-lab.html`) | Zero-Three.js PBR/HDR scenes: half-res SSAO, volumetric fog + light shafts, jittered bokeh DoF, ACES color grading, Subsurface Scattering (`uSss`, `uSssCol`, `uSssDistort`), GLB 2.0 loader + auto-rigger + GPU DQS, instanced particles, wireframe hitbox debugger |
+| **Stdio MCP `2025-06-18` Server** | `mcp/vaektor-mcp.mjs` (`.mcp.json`, `mcp/setup.mjs`) | AI agents calling **42 read-only tools**, **13 `vaektor://` resources**, or **7 workflow prompts** |
 | **Zero-Import WASM** | `release/vaektor.wasm` (`11 054 B`, `0` imports) | Sandboxed freestanding FP64 kernels (Node, Browser, Python `wasmtime`) |
 | **Certified C99 Core** | `release/vaektor.c` + `release/vaektor.h` | Frozen 6-function FP64 ABI, zero heap, `kernel-forge` S1 certified polynomials |
 | **Opt-in C99 FP32 Fast** | `release/vaektor_fast_f32.h` | Lossy FP32 CSE fast path (`|θ| ≤ 1 rad`, `< 1e-4` err); never replace FP64 ABI |
 | **C99 S2 Exact Search** | `release/vaektor_s2_bnb.h` | Header-only AABB + `S^3` cone branch-and-bound with `XPv4-ADAPTIVE` guard |
 | **CUDA (`DGX Spark GB10`)** | `cuda/vaektor_se3_cuda.cu` | GPU batch `SE(3)` + `S2` B&B (`nvcc` CI green; physical `GB10 sm_121` pending receipt) |
-| **Xeno-lang (`XL v2.0.0 / v2.1.0`)** | `xl/vaektor_se3_batch.xl` · `xl/vaektor_swarm_f32.xl` · `xl/vaektor_holostack.xl` · `docs/vaektor-xl-simd.wasm` · `docs/vaektor-xl-holostack.wasm` · `docs/vaektor-holostack.wgsl` | FP64 `@no_alloc`/`@no_io` receipt `17c555e5...` + `2 879 B` swarm SIMD128 & `6 494 B` (`6.3 KB`) HoloStack-3D SIMD128 (`0` imports, `3.88×–5.09×` PBR, `3.16×` tomo, `@workgroup_size(64)` WGSL, C99 0-warning) |
+| **Xeno-lang (`XL v2.6.1` sync / CI `v2.0.0`)** | `xl/vaektor_se3_batch.xl` · `xl/vaektor_swarm_f32.xl` · `xl/vaektor_holostack.xl` · `docs/vaektor-xl-simd.wasm` · `docs/vaektor-xl-holostack.wasm` · `docs/vaektor-holostack.wgsl` | `xl.mind.se3.receipt.v1` Ed25519 parity + CI FP64 `@no_alloc`/`@no_io` receipt `17c555e5...` + `2 879 B` swarm SIMD128 & `6 494 B` HoloStack-3D SIMD128 (`0` imports, `@workgroup_size(64)` WGSL) |
 
 ## Conventions (Verbatim)
 
@@ -37,12 +35,12 @@ Certified zero-dependency Float64 `SE(3)` toolkit (`v3.12.0`).
 
 - **Auto-discovery**: root `.mcp.json` uses portable `./mcp/vaektor-mcp.mjs`.
 - **Setup & Doctor**: `npm run mcp:doctor` · `node mcp/setup.mjs --config <client>` · `node mcp/setup.mjs --install <client> [--write]` (`antigravity`, `claude-code`, `claude-desktop`, `cursor`, `windsurf`, `vscode`, `codex`, `generic`).
-- **40 Tools** (all annotated `readOnlyHint: true`, `outputSchema`, compact JSON):
+- **42 Tools** (all annotated `readOnlyHint: true`, `outputSchema`, compact JSON):
   - Core (14): `vaektor_info`, `vaektor_se3_exp`, `vaektor_se3_log`, `vaektor_se3_jacobian`, `vaektor_se3_compose`, `vaektor_se3_interpolate`, `vaektor_ik_2bone`, `vaektor_fk_chain`, `vaektor_pose_codec`, `vaektor_s2_nearest_pose`, `vaektor_s3_filter`, `vaektor_convert_pose`, `vaektor_pipeline` (up to 32 steps via `$prev` / `$step[i].field`), `vaektor_verify_selfcheck`.
   - Top 10 & Native Subsystems (13): `vaektor_se3_spline`, `vaektor_frechet_mean`, `vaektor_register_points`, `vaektor_chain_ik`, `vaektor_pose_graph`, `vaektor_screw_decompose`, `vaektor_dual_quat`, `vaektor_trajectory_diff`, `vaektor_rigid_fracture`, `vaektor_crowd_step`, `vaektor_rig_evaluate`, `vaektor_hitbox_check`, `vaektor_cloth_step`.
-  - Reusable Game & Scene Builders (7): `vaektor_camera_director`, `vaektor_world_layout`, `vaektor_rpg_simulate`, `vaektor_glb_inspect`, `vaektor_mesh_generate`, `vaektor_particle_sim`, `vaektor_scene_scaffold`.
-  - Algebraic Jewels & Exact Search (5): `vaektor_se3_mitm_search`, `vaektor_exact_numerics`, `vaektor_freivalds_verify`, `vaektor_valuation_rbf_filter`, `vaektor_se3_mitm_benchmark`.
-  - ImgToVÆKTOR (1): `vaektor_img_to_scene`.
+  - Reusable Game & Scene Builders (8): `vaektor_camera_director`, `vaektor_world_layout`, `vaektor_rpg_simulate`, `vaektor_glb_inspect`, `vaektor_mesh_generate`, `vaektor_particle_sim`, `vaektor_scene_scaffold`, `vaektor_frustum_cull`.
+  - Algebraic Jewels, Receipts & Exact Search (6): `vaektor_se3_mitm_search`, `vaektor_exact_numerics`, `vaektor_freivalds_verify`, `vaektor_valuation_rbf_filter`, `vaektor_se3_mitm_benchmark`, `vaektor_receipt_verify`.
+  - ImgToVÆKTOR (1): `vaektor_img_to_scene` (supports `includeCode`, `includeThreeJs`, `includeHtml`, `includeObj`, `includeUnity`, `includeGodot`, `includeGlbBase64`).
 - **13 Resources**: `vaektor://receipt`, `vaektor://claims`, `vaektor://abi`, `vaektor://skill`, `vaektor://conventions`, `vaektor://engine-types`, `vaektor://readme`, `vaektor://gl2-engine`, `vaektor://glb-engine`, `vaektor://game-systems`, `vaektor://examples`, `vaektor://top10`, `vaektor://algebraic-jewels`.
 - **7 Prompts**: `se3_gauss_newton_docking`, `ik_fk_rig_pipeline`, `s3_imu_outlier_healing`, `s2_pose_memory_search`, `vaektor_audit_verify`, `build_vaektor_game_scene`, `expand_vaektor_world`.
 - Supports NDJSON, multi-header `Content-Length` framing, and JSON-RPC 2.0 batch arrays.
@@ -50,19 +48,22 @@ Certified zero-dependency Float64 `SE(3)` toolkit (`v3.12.0`).
 
 ## Mandatory Invariants & Pitfalls
 
-1. **Freeze `release/` & `SHA256SUMS`**: Never modify `release/*` or `SHA256SUMS` for engine/app/tooling work (`301/301 OK`).
+1. **Freeze `release/`, `xl/` CI receipt & tags**: Never modify `release/*`, `SHA256SUMS`, `xl/vaektor_se3_batch.xl`, `xl/vaektor_se3_batch.facts.json` (CI `xl-v2-facts` pins `xeno-lang v2.0.0`), or frozen release tags (e.g. `v3.13.0`).
 2. **Zero-Import WASM**: `release/vaektor.wasm` must stay `0` external imports (`11 054 B`).
-3. **`Float64Array` in `release/index.mjs`**: Direct calls to `release/index.mjs` require `Float64Array`; `loadVaektorWasm()` and `engine/*.mjs` accept any `ArrayLike<number>`.
-4. **Singularity at `θ = 2πk`**: `jacobianInverse` throws `RangeError` (`rc=-2`) when `|sin(θ/2)| < 1e-12`; MCP returns `isError: true` with `code: "SINGULARITY_2PI"`.
-5. **Canonical `θ = π` Sign**: `q` and `-q` are pose-equivalent; `w == 0` → first nonzero vector component `>= 0`.
-6. **FP32 Isolation**: Never substitute `vaektor_fast_f32.h` for the certified FP64 ABI (`vaektor.h`).
+3. **Mirror Parity (`20/20`)**: Every `docs/engine/*.mjs` file must be byte-identical to `engine/<file>` (`diff -u` empty), zero `node:` or `../release/` imports; update `engine/game-systems.test.mjs` count when adding mirrors, and avoid duplicate re-exports in `engine/index.mjs` (`sha256Hex` is already exported by `exact-numerics.mjs`).
+4. **MCP Tool Count Sync**: When adding a tool, update BOTH `mcp/setup.mjs` (`report.counts.tools`) AND `mcp/mcp.test.mjs` (`tools/list`, `--help`, `--doctor`).
+5. **BVH Conservative Leaf Size**: `cullBVHFrustum` defaults to `leafSize = 4`; pass `leafSize: 1` when unit-testing small item counts (`<= 4`) for exact culling.
+6. **Per-Character Rig Calibration**: Never edit `engine/img-to-vaektor/articulated-rig.mjs` for single-character neck/face seams — bump `resolution`, apply a collar alpha notch, and tuck the `neck` `jointCaps` submesh in the scene loader.
+7. **Strict IP Hygiene**: Zero third-party trademarks inside `bahira/Vaektor`.
+8. **Math Safety**: `Float64Array` in `release/index.mjs`; guard `θ = 2πk` (`SINGULARITY_2PI`); canonical `θ = π` sign; never replace FP64 ABI with `vaektor_fast_f32.h`.
 
 ## Verification Commands
 
 ```bash
 node --check engine/*.mjs mcp/*.mjs
-npm test
-npm run cert:fuzz
+npm --prefix release test
+node --test "examples/*.test.mjs" "engine/*.test.mjs" "mcp/*.test.mjs"
+node scripts/export-house-always-wins-bundle.mjs --check
 npm run mcp:doctor
 sha256sum -c SHA256SUMS --quiet
 node release/verify_production_cert.mjs
