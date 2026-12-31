@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="description" content="THE HOUSE ALWAYS WINS — 52s Zero-Three.js Raw WebGL2 HDR cinematic duel powered by VÆKTOR SE(3) WASM, XL SIMD128, and RigMesh-3D 20-bone GPU-DQS.">
+  <title>VÆKTOR · The House Always Wins — Duel of the Obsidian Krayt</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23030306'/%3E%3Cpath d='M5 27L27 5' stroke='%232ec8ff' stroke-width='4'/%3E%3Cpath d='M5 5L27 27' stroke='%23ff1e18' stroke-width='4'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #030306;
+      --glass: rgba(8, 8, 14, 0.78);
+      --glass-strong: rgba(5, 5, 10, 0.90);
+      --border: rgba(255, 255, 255, 0.14);
+      --border-hi: rgba(255, 255, 255, 0.30);
+      --text: #f5f4f0;
+      --muted: rgba(232, 232, 238, 0.66);
+      --blue: #2ec8ff;
+      --crimson: #ff1e18;
+      --gold: #ffe2a6;
+      --emerald: #34e8a2;
+      --font: "Avenir Next", "Segoe UI", "Helvetica Neue", system-ui, -apple-system, sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100dvh; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: var(--font);
+      -webkit-font-smoothing: antialiased;
+    }
+    canvas#hawCanvas {
+      position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+      touch-action: none; cursor: default;
+    }
+    body.orbit-mode canvas#hawCanvas { cursor: grab; }
+    body.orbit-mode canvas#hawCanvas:active { cursor: grabbing; }
+
+    /* Atmospheric top & bottom readability scrims */
+    .scrim-top, .scrim-bot { position: fixed; left: 0; right: 0; pointer-events: none; z-index: 4; }
+    .scrim-top { top: 0; height: 112px; background: linear-gradient(180deg, rgba(2,2,5,0.78) 0%, transparent 100%); }
+    .scrim-bot { bottom: 0; height: 175px; background: linear-gradient(0deg, rgba(2,2,5,0.88) 0%, transparent 100%); }
+
+    /* HUD Root */
+    .hud {
+      position: fixed; inset: 0; z-index: 10; pointer-events: none;
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    }
+
+    /* Top bar */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      pointer-events: none;
+    }
+    .top-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; pointer-events: auto; }
+    .pill-link, .beat-badge, .stats-badge {
+      display: inline-flex; align-items: center; gap: 7px;
+      height: 30px; padding: 0 12px; border-radius: 999px;
+      background: var(--glass); border: 1px solid var(--border);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+      color: var(--text); text-decoration: none; white-space: nowrap;
+      transition: border-color 0.18s, background 0.18s;
+    }
+    .pill-link:hover { border-color: var(--border-hi); background: rgba(20, 22, 34, 0.9); }
+    .beat-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--blue); box-shadow: 0 0 10px var(--blue);
+      animation: pulse 1.6s ease-in-out infinite;
+    }
+    .beat-badge[data-accent="crimson"] .beat-dot { background: var(--crimson); box-shadow: 0 0 10px var(--crimson); }
+    .beat-badge[data-accent="gold"] .beat-dot { background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+    .beat-badge[data-accent="dual"] .beat-dot {
+      background: linear-gradient(135deg, var(--blue), var(--crimson));
+      box-shadow: 0 0 10px var(--blue), 0 0 12px var(--crimson);
+    }
+    @keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.28); opacity: 0.72; } }
+
+    .stats-badge {
+      font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.06em;
+      font-variant-numeric: tabular-nums; color: rgba(245, 244, 240, 0.88);
+      pointer-events: auto;
+    }
+    .stats-badge b { color: var(--emerald); font-weight: 700; }
+    .stats-sep { opacity: 0.35; }
+
+    /* Title card beat overlay */
+    .title-card {
+      position: fixed; left: 50%; top: 10%; transform: translateX(-50%);
+      text-align: center; pointer-events: none; z-index: 9;
+      opacity: 0; transition: opacity 0.25s ease;
+      padding: 6px 20px; width: min(94vw, 980px);
+    }
+    .title-card .eyebrow {
+      font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.34em;
+      text-transform: uppercase; color: var(--gold); margin-bottom: 6px;
+      text-shadow: 0 2px 14px rgba(0,0,0,0.95);
+    }
+    .title-card h2 {
+      font-size: clamp(20px, 3.2vw, 38px); font-weight: 800; letter-spacing: 0.16em;
+      text-transform: uppercase; color: #fffdf9;
+      text-shadow: 0 4px 28px rgba(0,0,0,0.95), 0 0 24px rgba(255,30,24,0.35), 0 0 26px rgba(46,200,255,0.28);
+    }
+    .title-card .sub {
+      margin-top: 5px; font-size: clamp(10px, 1.4vw, 13px); letter-spacing: 0.26em;
+      color: rgba(245,244,240,0.86); text-transform: uppercase;
+      text-shadow: 0 2px 16px rgba(0,0,0,0.95);
+    }
+
+    /* Speaker-tinted subtitles */
+    .subtitle-wrap {
+      position: fixed; left: 50%; bottom: 112px; transform: translateX(-50%);
+      z-index: 11; pointer-events: none; text-align: center;
+      width: min(92vw, 780px); opacity: 0; transition: opacity 0.18s ease;
+    }
+    .subtitle-speaker {
+      font-family: var(--mono); font-size: 10.5px; font-weight: 800;
+      letter-spacing: 0.24em; text-transform: uppercase; margin-bottom: 4px;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.95);
+    }
+    .subtitle-text {
+      display: inline-block; padding: 6px 16px; border-radius: 10px;
+      background: rgba(4, 4, 8, 0.78); border: 1px solid rgba(255,255,255,0.14);
+      backdrop-filter: blur(8px);
+      font-size: clamp(13.5px, 2vw, 19px); font-weight: 700; letter-spacing: 0.015em;
+      color: #fffdf9; text-shadow: 0 2px 12px rgba(0,0,0,0.95);
+    }
+
+    /* Bottom Glass Control Dock */
+    .dock-wrap { display: flex; justify-content: center; width: 100%; pointer-events: none; }
+    .dock {
+      width: min(100%, 1060px); pointer-events: auto;
+      background: var(--glass); border: 1px solid var(--border);
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+      border-radius: 16px; padding: 10px 14px;
+      box-shadow: 0 18px 48px rgba(0,0,0,0.62);
+      display: flex; flex-direction: column; gap: 8px;
+      transition: opacity 0.25s ease;
+    }
+    .dock-row {
+      display: flex; align-items: center; gap: 10px; flex-wrap: nowrap;
+    }
+    .dock-row.fx-row { justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .icon-btn {
+      width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+      border: 1px solid var(--border); background: rgba(16, 18, 28, 0.78);
+      color: var(--text); font-size: 13px; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+      transition: border-color 0.15s, background 0.15s, transform 0.12s;
+    }
+    .icon-btn:hover { border-color: var(--border-hi); background: rgba(34, 38, 56, 0.9); }
+    .icon-btn:active { transform: scale(0.94); }
+    .timecode {
+      font-family: var(--mono); font-size: 11px; color: rgba(245,244,240,0.84);
+      font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0;
+    }
+    .scrub-wrap {
+      position: relative; flex: 1 1 auto; height: 26px; display: flex; align-items: center; min-width: 120px;
+    }
+    input[type="range"].scrub {
+      -webkit-appearance: none; appearance: none;
+      width: 100%; height: 5px; border-radius: 999px; cursor: pointer;
+      background: linear-gradient(90deg, var(--blue) 0%, var(--crimson) var(--pct, 0%), rgba(255,255,255,0.18) var(--pct, 0%));
+      outline: none; position: relative; z-index: 2;
+    }
+    input[type="range"].scrub::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+      background: #fff; border: 2px solid var(--blue);
+      box-shadow: 0 0 12px rgba(46,200,255,0.85);
+    }
+    input[type="range"].scrub::-moz-range-thumb {
+      width: 14px; height: 14px; border-radius: 50%;
+      background: #fff; border: 2px solid var(--blue);
+      box-shadow: 0 0 12px rgba(46,200,255,0.85);
+    }
+    .ticks { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+    .tick {
+      position: absolute; top: 50%; transform: translate(-50%, -50%);
+      width: 1.5px; height: 12px; background: rgba(255,255,255,0.38); border-radius: 1px;
+    }
+    .cam-btn {
+      height: 32px; padding: 0 13px; border-radius: 999px; flex-shrink: 0;
+      border: 1px solid var(--border); background: rgba(16, 18, 28, 0.8);
+      color: var(--text); font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em;
+      text-transform: uppercase; cursor: pointer; white-space: nowrap;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .cam-btn:hover { border-color: rgba(46,200,255,0.65); }
+    .cam-btn.orbit { border-color: var(--blue); color: #9ce6ff; background: rgba(46,200,255,0.14); }
+
+    .fx-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .fx-lbl { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: 0.1em; }
+    .fx-pill {
+      height: 24px; padding: 0 10px; border-radius: 999px; cursor: pointer; flex-shrink: 0;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.04);
+      color: var(--muted); font-size: 10.5px; font-weight: 600; white-space: nowrap;
+      display: inline-flex; align-items: center; gap: 5px;
+      transition: all 0.15s ease;
+    }
+    .fx-pill::before {
+      content: ""; width: 5px; height: 5px; border-radius: 50%; background: rgba(255,255,255,0.28);
+    }
+    .fx-pill.on {
+      border-color: rgba(46,200,255,0.58); color: #dff6ff; background: rgba(46,200,255,0.14);
+    }
+    .fx-pill.on::before { background: var(--blue); box-shadow: 0 0 6px var(--blue); }
+    .fx-pill.preset-ultra {
+      border-color: rgba(255,204,102,0.55); color: #ffe8ba; background: rgba(255,180,62,0.14);
+    }
+    .fx-pill.preset-ultra::before { background: #ffcc66; box-shadow: 0 0 6px #ffcc66; }
+    .fx-pill.preset-fast {
+      border-color: rgba(52,232,162,0.58); color: #c8ffe9; background: rgba(34,200,138,0.16);
+    }
+    .fx-pill.preset-fast::before { background: var(--emerald); box-shadow: 0 0 6px var(--emerald); }
+    .keys-hint {
+      font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: 0.04em; white-space: nowrap;
+    }
+
+    /* Centered Landing Start Overlay */
+    .start-overlay {
+      position: fixed; inset: 0; z-index: 30;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 24px;
+      background: radial-gradient(circle at 50% 48%, rgba(4,4,8,0.38) 0%, rgba(2,2,5,0.86) 72%);
+      transition: opacity 0.45s ease;
+    }
+    .start-overlay.hidden { opacity: 0; pointer-events: none; }
+    .start-eyebrow {
+      font-family: var(--mono); font-size: 11px; letter-spacing: 0.34em;
+      text-transform: uppercase; color: var(--gold); margin-bottom: 10px;
+    }
+    .start-title {
+      font-size: clamp(28px, 5vw, 56px); font-weight: 800; letter-spacing: 0.14em;
+      text-transform: uppercase; color: #fffdf9; line-height: 1.08;
+      text-shadow: 0 6px 34px rgba(0,0,0,0.95), 0 0 28px rgba(46,200,255,0.32), 0 0 32px rgba(255,30,24,0.34);
+    }
+    .start-sub {
+      margin-top: 12px; font-size: clamp(12px, 1.8vw, 16px); letter-spacing: 0.24em;
+      text-transform: uppercase; color: rgba(245,244,240,0.80);
+    }
+    .start-actions {
+      margin-top: 26px; display: flex; flex-wrap: wrap; gap: 12px; justify-content: center;
+    }
+    .btn-start {
+      height: 44px; padding: 0 24px; border-radius: 999px; cursor: pointer;
+      font-size: 12.5px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase;
+      border: 1px solid rgba(145,226,255,0.62); color: #fff;
+      background: linear-gradient(95deg, rgba(46,200,255,0.28), rgba(255,30,24,0.28));
+      backdrop-filter: blur(12px);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5), 0 0 22px rgba(46,200,255,0.24);
+      transition: transform 0.14s, box-shadow 0.18s;
+    }
+    .btn-start:hover { transform: translateY(-1px); box-shadow: 0 14px 34px rgba(0,0,0,0.6), 0 0 28px rgba(255,30,24,0.35); }
+    .btn-start.ghost {
+      border-color: var(--border-hi); background: rgba(12,14,22,0.72); box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+    .start-badges {
+      margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;
+      font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: 0.08em;
+    }
+    .start-badges span {
+      padding: 4px 10px; border-radius: 999px; background: rgba(8,10,18,0.68); border: 1px solid var(--border);
+    }
+    #bootStatus {
+      margin-top: 16px; font-family: var(--mono); font-size: 11px; color: #9ce6ff; letter-spacing: 0.08em;
+    }
+
+    @media (max-width: 680px) {
+      .topbar { flex-direction: column; align-items: stretch; gap: 6px; }
+      .top-left { justify-content: space-between; }
+      .stats-badge { align-self: flex-start; font-size: 9.5px; height: 26px; padding: 0 10px; }
+      .dock { padding: 8px 10px; border-radius: 13px; gap: 6px; }
+      .dock-row:first-child { flex-wrap: wrap; gap: 6px; }
+      .scrub-wrap { order: 3; flex: 1 1 100%; height: 22px; margin-top: 0; }
+      .cam-btn { margin-left: auto; height: 28px; padding: 0 10px; font-size: 9.5px; }
+      .icon-btn { width: 30px; height: 30px; font-size: 12px; }
+      .dock-row.fx-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 1px; }
+      .dock-row.fx-row::-webkit-scrollbar { display: none; }
+      .fx-group { flex-wrap: nowrap; }
+      .keys-hint, .start-badges { display: none; }
+      .subtitle-wrap { bottom: calc(138px + env(safe-area-inset-bottom)); }
+      .subtitle-text { font-size: 13px; padding: 5px 12px; }
+      .title-card { top: 13%; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="hawCanvas" aria-label="The House Always Wins — VÆKTOR Raw WebGL2 HDR Duel"></canvas>
+  <div class="scrim-top"></div>
+  <div class="scrim-bot"></div>
+
+  <div class="hud">
+    <header class="topbar">
+      <div class="top-left">
+        <a class="pill-link" href="./index.html">← VÆKTOR Hub</a>
+        <div class="beat-badge" id="beatBadge" data-accent="gold">
+          <span class="beat-dot"></span>
+          <span id="beatLabel">BLACKOUT</span>
+        </div>
+      </div>
+      <div class="stats-badge" id="statsBadge">
+        <b id="stFps">— FPS</b><span class="stats-sep">·</span>
+        <span id="stTris">— TRIS</span><span class="stats-sep">·</span>
+        <span id="stDraws">— DRAWS</span><span class="stats-sep">·</span>
+        <span id="stXl">XL SIMD</span>
+      </div>
+    </header>
+
+    <div class="dock-wrap">
+      <div class="dock" id="dock">
+        <div class="dock-row">
+          <button class="icon-btn" id="btnPlay" type="button" title="Play / Pause (Space)" aria-label="Play or pause">❚❚</button>
+          <button class="icon-btn" id="btnMute" type="button" title="Mute / Unmute (M)" aria-label="Toggle audio">🔇</button>
+          <span class="timecode" id="timecode">00:00.0 / 00:52.0</span>
+          <div class="scrub-wrap">
+            <div class="ticks" id="scrubTicks"></div>
+            <input class="scrub" id="scrubber" type="range" min="0" max="52" step="0.02" value="0" aria-label="Duel timeline">
+          </div>
+          <button class="cam-btn" id="btnCam" type="button" title="Toggle Director Cam / Free Orbit (F)">🎥 DIRECTOR CAM</button>
+        </div>
+        <div class="dock-row fx-row">
+          <div class="fx-group">
+            <span class="fx-lbl">FX</span>
+            <button class="fx-pill preset-ultra" id="btnPreset" type="button">✦ ULTRA</button>
+            <button class="fx-pill on" data-fx="motionBlur" type="button">Motion Blur</button>
+            <button class="fx-pill on" data-fx="gtao" type="button">GTAO</button>
+            <button class="fx-pill on" data-fx="wetSsr" type="button">Wet SSR</button>
+            <button class="fx-pill on" data-fx="volSmoke" type="button">Vol. Smoke</button>
+            <button class="fx-pill on" data-fx="anamorphic" type="button">Anamorphic</button>
+            <button class="fx-pill on" data-fx="dof" type="button">Rack DoF</button>
+          </div>
+          <span class="keys-hint">Space · ←/→ · F Orbit · M Mute</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="title-card" id="titleCard">
+    <div class="eyebrow">VÆKTOR CHRONICLES · RAW WEBGL2 HDR</div>
+    <h2>THE HOUSE ALWAYS WINS</h2>
+    <div class="sub">DUEL OF THE OBSIDIAN KRAYT</div>
+  </div>
+
+  <div class="subtitle-wrap" id="subWrap">
+    <div class="subtitle-speaker" id="subSpeaker">GORRAK</div>
+    <div class="subtitle-text" id="subText">Cut the lights… lock the vault doors!</div>
+  </div>
+
+  <div class="start-overlay" id="startOverlay">
+    <div class="start-eyebrow">VÆKTOR CHRONICLES · ZERO-THREE.JS WEBGL2 HDR</div>
+    <h1 class="start-title">THE HOUSE ALWAYS WINS</h1>
+    <div class="start-sub">Kaelen Vance vs Vexis Khor · Duel of the Obsidian Krayt</div>
+    <div id="bootStatus">Forging Obsidian Krayt cantina &amp; RigMesh-3D cast…</div>
+    <div class="start-actions" id="startActions" style="display:none">
+      <button class="btn-start" id="btnStartSound" type="button">▶ Start Duel (Sound)</button>
+      <button class="btn-start ghost" id="btnStartOrbit" type="button">◎ Free Orbit</button>
+    </div>
+    <div class="start-badges">
+      <span>0-Three.js Raw WebGL2</span>
+      <span>11 KB SE(3) WASM</span>
+      <span>6.3 KB XL SIMD128</span>
+      <span>RigMesh-3D 20b GPU-DQS</span>
+      <span>Wet SSR + ACES HDR</span>
+    </div>
+  </div>
+
+  <script type="module" src="./house-always-wins/main.mjs"></script>
+</body>
+</html>
