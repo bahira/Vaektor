@@ -7,6 +7,7 @@
 import { createMesh, computeSmoothNormals, computeTangents, computeMeshBounds } from '../mesh-ops.mjs';
 import { createSkeleton, evaluateRig } from '../skeletal-rig.mjs';
 import { clamp, imageSourceToRGBA, resampleRGBA, analyzeImage, generatePBRMapsFromImage } from './analyzer.mjs';
+import { getHoloStackAccelerator } from './xl-holostack.mjs';
 import { computeTomographyField } from './holostack.mjs';
 
 // Supported articulated skeleton archetypes
@@ -1196,27 +1197,130 @@ function synthesizeBackFromFront(front) {
   return { width: w, height: h, data: out };
 }
 
+// Reusable zero-GC BFS scratch buffers (single-threaded JS / Web Worker safe)
+let _dilateState = new Uint8Array(0);
+let _dilateQueue = new Int32Array(0);
+let _dilateQueued = new Uint8Array(0);
+function ensureDilateScratch(n) {
+  if (_dilateState.length < n) {
+    _dilateState = new Uint8Array(n);
+    _dilateQueue = new Int32Array(n);
+    _dilateQueued = new Uint8Array(n);
+  }
+}
+
+// Growable typed-array mesh builder (eliminates JS array .push() GC pauses in buildArticulatedRigMesh)
+function createMeshBuilder(initV = 8192, initI = 24576) {
+  let vCap = Math.max(64, initV | 0);
+  let iCap = Math.max(192, initI | 0);
+  const b = {
+    vCount: 0,
+    iCount: 0,
+    pos: new Float32Array(vCap * 3),
+    nrm: new Float32Array(vCap * 3),
+    uv: new Float32Array(vCap * 2),
+    col: new Float32Array(vCap * 3),
+    part: new Uint8Array(vCap),
+    idx: new Uint32Array(iCap),
+    capCount: 0,
+    capVId: new Int32Array(512),
+    capJ0: new Uint16Array(512),
+    capJ1: new Uint16Array(512),
+    capW0: new Float32Array(512),
+    capW1: new Float32Array(512),
+    growV() {
+      const next = vCap * 2;
+      const np = new Float32Array(next * 3); np.set(b.pos); b.pos = np;
+      const nn = new Float32Array(next * 3); nn.set(b.nrm); b.nrm = nn;
+      const nu = new Float32Array(next * 2); nu.set(b.uv); b.uv = nu;
+      const nc = new Float32Array(next * 3); nc.set(b.col); b.col = nc;
+      const ng = new Uint8Array(next); ng.set(b.part); b.part = ng;
+      vCap = next;
+    },
+    growI() {
+      const next = iCap * 2;
+      const ni = new Uint32Array(next); ni.set(b.idx); b.idx = ni;
+      iCap = next;
+    },
+    pushV(x, y, z, nx, ny, nz, u, v, r, g, bl, pg) {
+      if (b.vCount >= vCap) b.growV();
+      const id = b.vCount++;
+      const o3 = id * 3, o2 = id * 2;
+      b.pos[o3] = x; b.pos[o3 + 1] = y; b.pos[o3 + 2] = z;
+      b.nrm[o3] = nx; b.nrm[o3 + 1] = ny; b.nrm[o3 + 2] = nz;
+      b.uv[o2] = u; b.uv[o2 + 1] = v;
+      b.col[o3] = r; b.col[o3 + 1] = g; b.col[o3 + 2] = bl;
+      b.part[id] = pg;
+      return id;
+    },
+    pushCapWeight(vid, j0, j1, w0, w1) {
+      if (b.capCount >= b.capVId.length) {
+        const next = b.capVId.length * 2;
+        const nv = new Int32Array(next); nv.set(b.capVId); b.capVId = nv;
+        const nj0 = new Uint16Array(next); nj0.set(b.capJ0); b.capJ0 = nj0;
+        const nj1 = new Uint16Array(next); nj1.set(b.capJ1); b.capJ1 = nj1;
+        const nw0 = new Float32Array(next); nw0.set(b.capW0); b.capW0 = nw0;
+        const nw1 = new Float32Array(next); nw1.set(b.capW1); b.capW1 = nw1;
+      }
+      const c = b.capCount++;
+      b.capVId[c] = vid; b.capJ0[c] = j0; b.capJ1[c] = j1; b.capW0[c] = w0; b.capW1[c] = w1;
+    },
+    emitTri(a, bIdx, c) {
+      if (b.iCount + 3 > iCap) b.growI();
+      const o = b.iCount;
+      b.idx[o] = a; b.idx[o + 1] = bIdx; b.idx[o + 2] = c;
+      b.iCount = o + 3;
+    },
+    finalize() {
+      const vc = b.vCount, ic = b.iCount;
+      return {
+        positions: b.pos.slice(0, vc * 3),
+        normals: b.nrm.slice(0, vc * 3),
+        uvs: b.uv.slice(0, vc * 2),
+        colors: b.col.slice(0, vc * 3),
+        partLabels: b.part.slice(0, vc),
+        indices: vc > 65535 ? b.idx.slice(0, ic) : Uint16Array.from(b.idx.subarray(0, ic)),
+        vCount: vc,
+      };
+    },
+  };
+  return b;
+}
+
 function extractEmissiveMap(albedo, w, h, alphaSrc = null) {
   const n = w * h;
   const emissive = new Uint8ClampedArray(n * 4);
+  const em32 = new Uint32Array(emissive.buffer);
+  const inv255 = 1 / 255;
+  const cR = 0.299 * inv255, cG = 0.587 * inv255, cB = 0.114 * inv255;
+  const hasAlpha = alphaSrc !== null;
   for (let i = 0; i < n; i++) {
-    const o = i * 4;
-    if (alphaSrc && alphaSrc[o + 3] < 40) { emissive[o + 3] = 255; continue; }
+    const o = i << 2;
+    if (hasAlpha && alphaSrc[o + 3] < 40) { em32[i] = 0xff000000; continue; }
     const r = albedo[o], g = albedo[o + 1], b = albedo[o + 2];
-    const maxC = Math.max(r, g, b);
-    const minC = Math.min(r, g, b);
+    const maxC = r >= g ? (r >= b ? r : b) : (g >= b ? g : b);
+    const minC = r <= g ? (r <= b ? r : b) : (g <= b ? g : b);
     const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
-    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    // Detect glowing visors, cores, runes, LEDs (high saturation + bright chromaticity)
-    const energy = clamp((sat - 0.34) * 2.8, 0, 1) * clamp((maxC / 255 - 0.50) * 2.6, 0, 1);
-    const hot = lum > 0.88 && sat > 0.18 ? (lum - 0.88) * 5.0 : 0;
-    const k = clamp(energy + hot, 0, 1);
+    const lum = r * cR + g * cG + b * cB;
+    let eSat = (sat - 0.34) * 2.8;
+    eSat = eSat <= 0 ? 0 : (eSat >= 1 ? 1 : eSat);
+    let eMax = (maxC * inv255 - 0.50) * 2.6;
+    eMax = eMax <= 0 ? 0 : (eMax >= 1 ? 1 : eMax);
+    let k = eSat * eMax;
+    if (lum > 0.88 && sat > 0.18) k += (lum - 0.88) * 5.0;
     if (k > 0.02) {
-      emissive[o] = clamp(Math.round(r * k * 1.15), 0, 255);
-      emissive[o + 1] = clamp(Math.round(g * k * 1.15), 0, 255);
-      emissive[o + 2] = clamp(Math.round(b * k * 1.15), 0, 255);
+      if (k > 1) k = 1;
+      const ks = k * 1.15;
+      const er = Math.round(r * ks);
+      const eg = Math.round(g * ks);
+      const eb = Math.round(b * ks);
+      em32[i] = 0xff000000
+        | ((eb >= 255 ? 255 : eb) << 16)
+        | ((eg >= 255 ? 255 : eg) << 8)
+        | (er >= 255 ? 255 : er);
+    } else {
+      em32[i] = 0xff000000;
     }
-    emissive[o + 3] = 255;
   }
   return emissive;
 }
@@ -1233,32 +1337,197 @@ function computeFastHeightMap(data, w, h) {
   const n = w * h;
   const lum = new Float32Array(n);
   const inv255 = 1 / 255;
+  const cR = 0.299 * inv255, cG = 0.587 * inv255, cB = 0.114 * inv255;
   for (let i = 0; i < n; i++) {
-    const o = i * 4;
+    const o = i << 2;
     if (data[o + 3] < 24) continue;
-    lum[i] = (0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2]) * inv255;
+    lum[i] = data[o] * cR + data[o + 1] * cG + data[o + 2] * cB;
   }
   const tmp = new Float32Array(n);
+  const inv3 = 1 / 3;
+  const w1 = w - 1;
   for (let y = 0; y < h; y++) {
     const row = y * w;
-    for (let x = 0; x < w; x++) {
-      const i = row + x;
-      const l = x > 0 ? lum[i - 1] : lum[i];
-      const r = x + 1 < w ? lum[i + 1] : lum[i];
-      tmp[i] = (l + lum[i] + r) * (1 / 3);
+    if (w1 === 0) {
+      tmp[row] = lum[row];
+      continue;
     }
+    tmp[row] = (lum[row] + lum[row] + lum[row + 1]) * inv3;
+    const end = row + w1;
+    for (let i = row + 1; i < end; i++) {
+      tmp[i] = (lum[i - 1] + lum[i] + lum[i + 1]) * inv3;
+    }
+    tmp[end] = (lum[end - 1] + lum[end] + lum[end]) * inv3;
   }
   const out = new Float32Array(n);
+  const h1 = h - 1;
   for (let y = 0; y < h; y++) {
     const row = y * w;
-    const upOff = y > 0 ? -w : 0;
-    const dnOff = y + 1 < h ? w : 0;
+    const up = y > 0 ? row - w : row;
+    const dn = y < h1 ? row + w : row;
     for (let x = 0; x < w; x++) {
-      const i = row + x;
-      out[i] = (tmp[i + upOff] + tmp[i] + tmp[i + dnOff]) * (1 / 3);
+      out[row + x] = (tmp[up + x] + tmp[row + x] + tmp[dn + x]) * inv3;
     }
   }
   return out;
+}
+
+/**
+ * High-speed flat-index PBR map synthesis matching analyzer.mjs generatePBRMapsFromImage
+ * without per-pixel closures or clamp() overhead. Delegates to xlAccelerator when active.
+ */
+function generateFastPBRMaps(image, heightMap, opts = {}) {
+  const xl = opts.xlAccelerator !== undefined ? opts.xlAccelerator : getHoloStackAccelerator();
+  if (xl && typeof xl.computePBRMaps === 'function') {
+    return generatePBRMapsFromImage(image, heightMap, opts);
+  }
+  const w = image.width;
+  const h = image.height;
+  const src = image.data;
+  const n = w * h;
+  const normalStrength = clamp(opts.normalStrength ?? 2.4, 0, 12);
+  const baseRough = clamp(opts.roughness ?? 0.48, 0.05, 0.99);
+  const baseMetal = clamp(opts.metallic ?? 0.16, 0, 1);
+  const alphaThreshold = clamp(opts.alphaThreshold ?? 32, 0, 255);
+
+  const colWork = new Uint8ClampedArray(n * 4);
+  const hWork = new Float32Array(heightMap);
+  ensureDilateScratch(n);
+  const valid = _dilateState;
+  const queue = _dilateQueue;
+  const queued = _dilateQueued;
+  valid.fill(0, 0, n);
+  queued.fill(0, 0, n);
+
+  let hasTransparent = false;
+  for (let i = 0; i < n; i++) {
+    const o = i << 2;
+    colWork[o] = src[o];
+    colWork[o + 1] = src[o + 1];
+    colWork[o + 2] = src[o + 2];
+    colWork[o + 3] = 255;
+    if (src[o + 3] >= alphaThreshold) valid[i] = 1;
+    else hasTransparent = true;
+  }
+
+  // Single-pass level-bounded BFS dilation (max 3 passes, matches analyzer.mjs exactly)
+  if (hasTransparent) {
+    let qTail = 0;
+    const w1 = w - 1, h1 = h - 1;
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const i = row + x;
+        if (valid[i]) continue;
+        if ((x > 0 && valid[i - 1]) || (x < w1 && valid[i + 1])
+          || (y > 0 && valid[i - w]) || (y < h1 && valid[i + w])) {
+          queued[i] = 1;
+          queue[qTail++] = i;
+        }
+      }
+    }
+    let qHead = 0;
+    for (let pass = 0; pass < 3 && qHead < qTail; pass++) {
+      const levelEnd = qTail;
+      for (let k = qHead; k < levelEnd; k++) {
+        const i = queue[k];
+        const y = (i / w) | 0;
+        const x = i - y * w;
+        let sr = 0, sg = 0, sb = 0, sh = 0, cnt = 0;
+        if (x > 0 && valid[i - 1]) { const o = (i - 1) << 2; sr += colWork[o]; sg += colWork[o + 1]; sb += colWork[o + 2]; sh += hWork[i - 1]; cnt++; }
+        if (x < w1 && valid[i + 1]) { const o = (i + 1) << 2; sr += colWork[o]; sg += colWork[o + 1]; sb += colWork[o + 2]; sh += hWork[i + 1]; cnt++; }
+        if (y > 0 && valid[i - w]) { const o = (i - w) << 2; sr += colWork[o]; sg += colWork[o + 1]; sb += colWork[o + 2]; sh += hWork[i - w]; cnt++; }
+        if (y < h1 && valid[i + w]) { const o = (i + w) << 2; sr += colWork[o]; sg += colWork[o + 1]; sb += colWork[o + 2]; sh += hWork[i + w]; cnt++; }
+        if (cnt > 0) {
+          const inv = 1 / cnt;
+          const o = i << 2;
+          colWork[o] = (sr * inv + 0.5) | 0;
+          colWork[o + 1] = (sg * inv + 0.5) | 0;
+          colWork[o + 2] = (sb * inv + 0.5) | 0;
+          hWork[i] = sh * inv;
+        }
+      }
+      for (let k = qHead; k < levelEnd; k++) valid[queue[k]] = 1;
+      if (pass < 2) {
+        for (let k = qHead; k < levelEnd; k++) {
+          const i = queue[k];
+          const y = (i / w) | 0;
+          const x = i - y * w;
+          if (x > 0 && !valid[i - 1] && !queued[i - 1]) { queued[i - 1] = 1; queue[qTail++] = i - 1; }
+          if (x < w1 && !valid[i + 1] && !queued[i + 1]) { queued[i + 1] = 1; queue[qTail++] = i + 1; }
+          if (y > 0 && !valid[i - w] && !queued[i - w]) { queued[i - w] = 1; queue[qTail++] = i - w; }
+          if (y < h1 && !valid[i + w] && !queued[i + w]) { queued[i + w] = 1; queue[qTail++] = i + w; }
+        }
+      }
+      qHead = levelEnd;
+    }
+  }
+
+  const albedo = colWork;
+  const normal = new Uint8ClampedArray(n * 4);
+  const orm = new Uint8ClampedArray(n * 4);
+  const depthRGBA = new Uint8ClampedArray(n * 4);
+  const nrm32 = new Uint32Array(normal.buffer);
+  const orm32 = new Uint32Array(orm.buffer);
+  const dep32 = new Uint32Array(depthRGBA.buffer);
+
+  const gradScale = 0.125 * normalStrength;
+  const inv9 = 1 / 9;
+  const inv255 = 1 / 255;
+  const lR = 0.2126 * inv255, lG = 0.7152 * inv255, lB = 0.0722 * inv255;
+  const w1 = w - 1, h1 = h - 1;
+
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    const up = y > 0 ? row - w : row;
+    const dn = y < h1 ? row + w : row;
+    for (let x = 0; x < w; x++) {
+      const i = row + x;
+      const o = i << 2;
+      const r = albedo[o], g = albedo[o + 1], b = albedo[o + 2];
+      const xm = x > 0 ? x - 1 : 0;
+      const xp = x < w1 ? x + 1 : w1;
+
+      const tl = hWork[up + xm], tc = hWork[up + x], tr = hWork[up + xp];
+      const ml = hWork[row + xm], mc = hWork[i], mr = hWork[row + xp];
+      const bl = hWork[dn + xm], bc = hWork[dn + x], br = hWork[dn + xp];
+
+      const dX = ((tr + 2 * mr + br) - (tl + 2 * ml + bl)) * gradScale;
+      const dY = ((bl + 2 * bc + br) - (tl + 2 * tc + tr)) * gradScale;
+      const invLen = 1 / Math.sqrt(dX * dX + dY * dY + 1.0);
+      const nx = -dX * invLen, ny = -dY * invLen;
+      const nz = invLen > 0.05 ? invLen : 0.05;
+      const nR = (nx * 127.5 + 128) | 0;
+      const nG = (ny * 127.5 + 128) | 0;
+      const nB = (nz * 127.5 + 128) | 0;
+      nrm32[i] = 0xff000000
+        | ((nB < 0 ? 0 : (nB > 255 ? 255 : nB)) << 16)
+        | ((nG < 0 ? 0 : (nG > 255 ? 255 : nG)) << 8)
+        | (nR < 0 ? 0 : (nR > 255 ? 255 : nR));
+
+      const meanH = (tl + tc + tr + ml + mc + mr + bl + bc + br) * inv9;
+      let cavity = 0.86 + (mc - meanH) * 1.4;
+      cavity = cavity < 0.38 ? 0.38 : (cavity > 1.0 ? 1.0 : cavity);
+      const lv = r * lR + g * lG + b * lB;
+      const maxC = r >= g ? (r >= b ? r : b) : (g >= b ? g : b);
+      const minC = r <= g ? (r <= b ? r : b) : (g <= b ? g : b);
+      const sv = maxC > 0 ? (maxC - minC) / maxC : 0;
+      const edgeMag = Math.sqrt(dX * dX + dY * dY);
+      let rough = baseRough - lv * 0.18 + (edgeMag > 1.0 ? 1.0 : edgeMag) * 0.24 - sv * 0.08;
+      rough = rough < 0.12 ? 0.12 : (rough > 0.94 ? 0.94 : rough);
+      let metal = baseMetal + (sv > 0.35 && lv > 0.45 ? 0.25 : 0) + (lv > 0.72 && sv < 0.2 ? 0.28 : 0);
+      if (metal > 0.95) metal = 0.95;
+      orm32[i] = 0xff000000
+        | (((metal * 255 + 0.5) | 0) << 16)
+        | (((rough * 255 + 0.5) | 0) << 8)
+        | ((cavity * 255 + 0.5) | 0);
+
+      let dv = (heightMap[i] * 255 + 0.5) | 0;
+      if (dv < 0) dv = 0; else if (dv > 255) dv = 255;
+      dep32[i] = 0xff000000 | (dv << 16) | (dv << 8) | dv;
+    }
+  }
+  return { width: w, height: h, albedo, normal, orm, depthRGBA };
 }
 
 /**
@@ -1312,39 +1581,75 @@ function alignBackImageToFront(frontImg, backImg, alphaThreshold = 24) {
 }
 
 /**
- * Bleeds opaque silhouette RGB outward into transparent pixels to prevent dark/white
- * bilinear or mipmap border fringes on articulated character cutouts.
+ * Single-pass level-bounded BFS RGB dilation into transparent pixels (zero extra full-frame
+ * Uint8ClampedArray copies per pass, exact parity with multi-pass 4-neighbor dilation).
  */
 function alphaDilateRGBA(img, passes = 4, alphaThreshold = 24) {
   const { width: w, height: h } = img;
   const data = new Uint8ClampedArray(img.data);
+  if (passes <= 0) return { width: w, height: h, data };
   const n = w * h;
-  const filled = new Uint8Array(n);
-  for (let i = 0; i < n; i++) filled[i] = data[i * 4 + 3] > alphaThreshold ? 1 : 0;
-  for (let pass = 0; pass < passes; pass++) {
-    const next = new Uint8ClampedArray(data);
-    const nextFilled = new Uint8Array(filled);
-    for (let y = 0; y < h; y++) {
-      const row = y * w;
-      for (let x = 0; x < w; x++) {
-        const i = row + x;
-        if (filled[i]) continue;
-        let rs = 0, gs = 0, bs = 0, c = 0;
-        if (x > 0 && filled[i - 1]) { const o = (i - 1) * 4; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
-        if (x + 1 < w && filled[i + 1]) { const o = (i + 1) * 4; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
-        if (y > 0 && filled[i - w]) { const o = (i - w) * 4; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
-        if (y + 1 < h && filled[i + w]) { const o = (i + w) * 4; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
-        if (c > 0) {
-          const o = i * 4;
-          next[o] = (rs / c) | 0;
-          next[o + 1] = (gs / c) | 0;
-          next[o + 2] = (bs / c) | 0;
-          nextFilled[i] = 1;
-        }
+  ensureDilateScratch(n);
+  const filled = _dilateState;
+  const queue = _dilateQueue;
+  const queued = _dilateQueued;
+  filled.fill(0, 0, n);
+  queued.fill(0, 0, n);
+
+  for (let i = 0; i < n; i++) {
+    if (data[(i << 2) + 3] > alphaThreshold) filled[i] = 1;
+  }
+
+  // Seed frontier with transparent pixels adjacent to opaque pixels
+  const w1 = w - 1, h1 = h - 1;
+  let qTail = 0;
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = row + x;
+      if (filled[i]) continue;
+      if ((x > 0 && filled[i - 1]) || (x < w1 && filled[i + 1])
+        || (y > 0 && filled[i - w]) || (y < h1 && filled[i + w])) {
+        queued[i] = 1;
+        queue[qTail++] = i;
       }
     }
-    data.set(next);
-    filled.set(nextFilled);
+  }
+
+  // Write RGB directly into `data` for currently unfilled frontier pixels while reading only
+  // already-committed `filled === 1` neighbors; commit `filled = 1` after each level ends.
+  let qHead = 0;
+  for (let pass = 0; pass < passes && qHead < qTail; pass++) {
+    const levelEnd = qTail;
+    for (let k = qHead; k < levelEnd; k++) {
+      const i = queue[k];
+      const y = (i / w) | 0;
+      const x = i - y * w;
+      let rs = 0, gs = 0, bs = 0, c = 0;
+      if (x > 0 && filled[i - 1]) { const o = (i - 1) << 2; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
+      if (x < w1 && filled[i + 1]) { const o = (i + 1) << 2; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
+      if (y > 0 && filled[i - w]) { const o = (i - w) << 2; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
+      if (y < h1 && filled[i + w]) { const o = (i + w) << 2; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
+      if (c > 0) {
+        const o = i << 2;
+        data[o] = (rs / c) | 0;
+        data[o + 1] = (gs / c) | 0;
+        data[o + 2] = (bs / c) | 0;
+      }
+    }
+    for (let k = qHead; k < levelEnd; k++) filled[queue[k]] = 1;
+    if (pass + 1 < passes) {
+      for (let k = qHead; k < levelEnd; k++) {
+        const i = queue[k];
+        const y = (i / w) | 0;
+        const x = i - y * w;
+        if (x > 0 && !filled[i - 1] && !queued[i - 1]) { queued[i - 1] = 1; queue[qTail++] = i - 1; }
+        if (x < w1 && !filled[i + 1] && !queued[i + 1]) { queued[i + 1] = 1; queue[qTail++] = i + 1; }
+        if (y > 0 && !filled[i - w] && !queued[i - w]) { queued[i - w] = 1; queue[qTail++] = i - w; }
+        if (y < h1 && !filled[i + w] && !queued[i + w]) { queued[i + w] = 1; queue[qTail++] = i + w; }
+      }
+    }
+    qHead = levelEnd;
   }
   return { width: w, height: h, data };
 }
@@ -1357,25 +1662,30 @@ function harmonizeSideRim(frontTile, backTile, alphaThreshold = 24) {
   const { width: w, height: h } = backTile;
   const fd = frontTile.data, bd = backTile.data;
   const out = new Uint8ClampedArray(bd);
+  const w2 = w * 2, w3 = w * 3;
+  const wLast = w - 1;
+  const xSafeEnd = w - 3;
+  const ySafeEnd = h - 3;
+
   for (let y = 0; y < h; y++) {
     const row = y * w;
+    const rowBytes = row << 2;
+    const yBorder = y < 3 || y >= ySafeEnd;
     for (let x = 0; x < w; x++) {
       const i = row + x;
-      const o = i * 4;
+      const o = i << 2;
       if (bd[o + 3] <= alphaThreshold) continue;
-      // Check distance up to 3px to silhouette edge
-      let isRim = false;
-      for (let d = 1; d <= 3 && !isRim; d++) {
-        if (x - d < 0 || bd[(i - d) * 4 + 3] <= alphaThreshold
-          || x + d >= w || bd[(i + d) * 4 + 3] <= alphaThreshold
-          || y - d < 0 || bd[(i - d * w) * 4 + 3] <= alphaThreshold
-          || y + d >= h || bd[(i + d * w) * 4 + 3] <= alphaThreshold) {
-          isRim = true;
-        }
+      let isRim = yBorder || x < 3 || x >= xSafeEnd;
+      if (!isRim) {
+        isRim = bd[o - 1] <= alphaThreshold || bd[o + 7] <= alphaThreshold
+          || bd[o - (w << 2) + 3] <= alphaThreshold || bd[o + (w << 2) + 3] <= alphaThreshold
+          || bd[o - 5] <= alphaThreshold || bd[o + 11] <= alphaThreshold
+          || bd[o - (w2 << 2) + 3] <= alphaThreshold || bd[o + (w2 << 2) + 3] <= alphaThreshold
+          || bd[o - 9] <= alphaThreshold || bd[o + 15] <= alphaThreshold
+          || bd[o - (w3 << 2) + 3] <= alphaThreshold || bd[o + (w3 << 2) + 3] <= alphaThreshold;
       }
       if (!isRim) continue;
-      const fx = w - 1 - x;
-      const fo = (row + fx) * 4;
+      const fo = rowBytes + ((wLast - x) << 2);
       if (fd[fo + 3] <= alphaThreshold) continue;
       out[o] = (bd[o] * 0.75 + fd[fo] * 0.25) | 0;
       out[o + 1] = (bd[o + 1] * 0.75 + fd[fo + 1] * 0.25) | 0;
@@ -1413,19 +1723,21 @@ export function buildDualViewPBRAtlas(frontInput, backInput = null, opts = {}) {
   const atlasW = texW * 2;
   const atlasH = texH;
   const atlasData = new Uint8ClampedArray(atlasW * atlasH * 4);
+  const rowBytesF = texW * 4;
+  const rowBytesAtlas = atlasW * 4;
   for (let y = 0; y < atlasH; y++) {
-    const rowOffF = y * texW * 4;
-    const rowOffAtlas = y * atlasW * 4;
-    atlasData.set(frontTile.data.subarray(rowOffF, rowOffF + texW * 4), rowOffAtlas);
-    atlasData.set(backTile.data.subarray(rowOffF, rowOffF + texW * 4), rowOffAtlas + texW * 4);
+    const rowOffF = y * rowBytesF;
+    const rowOffAtlas = y * rowBytesAtlas;
+    atlasData.set(frontTile.data.subarray(rowOffF, rowOffF + rowBytesF), rowOffAtlas);
+    atlasData.set(backTile.data.subarray(rowOffF, rowOffF + rowBytesF), rowOffAtlas + rowBytesF);
   }
   const atlasImg = { width: atlasW, height: atlasH, data: atlasData };
   const heightMap = computeFastHeightMap(atlasData, atlasW, atlasH);
-  const pbr = generatePBRMapsFromImage(atlasImg, heightMap, {
+  const pbr = generateFastPBRMaps(atlasImg, heightMap, {
     normalStrength: opts.normalStrength ?? 2.6,
     roughness: opts.roughness ?? 0.44,
     metallic: opts.metallic ?? 0.32,
-    alphaThreshold: opts.alphaThreshold ?? 32,
+    alphaThreshold: alphaThr,
     ...(opts.xlAccelerator !== undefined ? { xlAccelerator: opts.xlAccelerator } : {}),
   });
   const emissive = extractEmissiveMap(pbr.albedo, atlasW, atlasH, atlasData);
@@ -1642,19 +1954,10 @@ function buildQuadrupedRigMesh(image, analysis, mask, hm, opts = {}) {
     }
   }
 
-  const posList = [], nrmList = [], uvList = [], colList = [], partList = [], idxList = [];
-  const capWeightOverride = new Map();
+  const mb = createMeshBuilder(Math.max(1024, w * h * 2 + 2000), Math.max(3072, w * h * 4 + 4000));
   const submeshes = [];
-  const pushV = (x, y, z, nx, ny, nz, u, v, r, g, b, pg) => {
-    const id = (posList.length / 3) | 0;
-    posList.push(x, y, z);
-    nrmList.push(nx, ny, nz);
-    uvList.push(u, v);
-    colList.push(r, g, b);
-    partList.push(pg);
-    return id;
-  };
-  const emitTri = (a, b, c) => { idxList.push(a, b, c); };
+  const pushV = mb.pushV;
+  const emitTri = mb.emitTri;
 
   const cutDistBuf = new Uint8Array(w * h);
   const bfsQueue = new Int32Array(w * h);
@@ -1703,8 +2006,8 @@ function buildQuadrupedRigMesh(image, analysis, mask, hm, opts = {}) {
       if (y + 1 < h && pMask[idx + w] && cutDistBuf[idx + w] === 255) { cutDistBuf[idx + w] = nd; bfsQueue[qT++] = idx + w; }
     }
 
-    const vStart = (posList.length / 3) | 0;
-    const iStart = idxList.length;
+    const vStart = mb.vCount;
+    const iStart = mb.iCount;
     const frontIdx = new Int32Array(w * h).fill(-1);
     const backIdx = new Int32Array(w * h).fill(-1);
     const fStart = vStart;
@@ -1724,7 +2027,7 @@ function buildQuadrupedRigMesh(image, analysis, mask, hm, opts = {}) {
         frontIdx[i] = pushV(xAt(x), py, z, 0, 0, 1, uF, vNorm, data[o] / 255, data[o + 1] / 255, data[o + 2] / 255, partGroup);
       }
     }
-    const fEnd = (posList.length / 3) | 0;
+    const fEnd = mb.vCount;
     const bStart = fEnd;
     for (let y = 0; y < h; y++) {
       const vNorm = h > 1 ? y / (h - 1) : 0.5;
@@ -1742,10 +2045,10 @@ function buildQuadrupedRigMesh(image, analysis, mask, hm, opts = {}) {
         backIdx[i] = pushV(xAt(x), py, z, 0, 0, -1, uB, vNorm, data[o] / 255, data[o + 1] / 255, data[o + 2] / 255, partGroup);
       }
     }
-    const bEnd = (posList.length / 3) | 0;
+    const bEnd = mb.vCount;
 
     const emitGrid = (grid, flip) => {
-      const startI = idxList.length;
+      const startI = mb.iCount;
       for (let y = 0; y < h - 1; y++) {
         for (let x = 0; x < w - 1; x++) {
           const i00 = y * w + x, i10 = i00 + 1, i01 = i00 + w, i11 = i01 + 1;
@@ -1761,7 +2064,7 @@ function buildQuadrupedRigMesh(image, analysis, mask, hm, opts = {}) {
           }
         }
       }
-      return { startI, countI: idxList.length - startI };
+      return { startI, countI: mb.iCount - startI };
     };
     const fInfo = emitGrid(frontIdx, false);
     const bInfo = emitGrid(backIdx, true);
@@ -1769,19 +2072,17 @@ function buildQuadrupedRigMesh(image, analysis, mask, hm, opts = {}) {
     const smoothLocal = (sV, eV, sI, cI) => {
       if (cI <= 0 || eV <= sV) return;
       const lv = eV - sV;
-      const lp = new Float32Array(lv * 3);
-      for (let v = 0; v < lv; v++) {
-        lp[v * 3] = posList[(sV + v) * 3];
-        lp[v * 3 + 1] = posList[(sV + v) * 3 + 1];
-        lp[v * 3 + 2] = posList[(sV + v) * 3 + 2];
-      }
+      const lp = mb.pos.subarray(sV * 3, eV * 3);
       const si = new Uint32Array(cI);
-      for (let k = 0; k < cI; k++) si[k] = idxList[sI + k] - sV;
+      const srcIdx = mb.idx;
+      for (let k = 0; k < cI; k++) si[k] = srcIdx[sI + k] - sV;
       const sm = computeSmoothNormals(lp, si);
+      const dstN = mb.nrm;
       for (let v = 0; v < lv; v++) {
         const o = (sV + v) * 3;
-        const l = Math.hypot(sm[v * 3], sm[v * 3 + 1], sm[v * 3 + 2]) || 1;
-        nrmList[o] = sm[v * 3] / l; nrmList[o + 1] = sm[v * 3 + 1] / l; nrmList[o + 2] = sm[v * 3 + 2] / l;
+        const lo = v * 3;
+        const l = Math.hypot(sm[lo], sm[lo + 1], sm[lo + 2]) || 1;
+        dstN[o] = sm[lo] / l; dstN[o + 1] = sm[lo + 1] / l; dstN[o + 2] = sm[lo + 2] / l;
       }
     };
     smoothLocal(fStart, fEnd, fInfo.startI, fInfo.countI);
@@ -1793,7 +2094,7 @@ function buildQuadrupedRigMesh(image, analysis, mask, hm, opts = {}) {
       vertexStart: vStart,
       vertexCount: bEnd - vStart,
       indexStart: iStart,
-      indexCount: idxList.length - iStart,
+      indexCount: mb.iCount - iStart,
     });
   };
 
@@ -1807,18 +2108,18 @@ function buildQuadrupedRigMesh(image, analysis, mask, hm, opts = {}) {
   emitSidePart('brLeg', 7, 5, -legHalfW, 0.90, 2);
 
   // Rotate geometry +90 deg around Y (x', y', z') = (z, y, -x) so head faces +Z forward!
-  const vCountRaw = (posList.length / 3) | 0;
+  const vCountRaw = mb.vCount;
   for (let v = 0; v < vCountRaw; v++) {
     const o = v * 3;
-    const ox = posList[o], oy = posList[o + 1], oz = posList[o + 2];
-    posList[o] = oz; posList[o + 1] = oy; posList[o + 2] = -ox;
-    const nx = nrmList[o], ny = nrmList[o + 1], nz = nrmList[o + 2];
-    nrmList[o] = nz; nrmList[o + 1] = ny; nrmList[o + 2] = -nx;
+    const ox = mb.pos[o], oy = mb.pos[o + 1], oz = mb.pos[o + 2];
+    mb.pos[o] = oz; mb.pos[o + 1] = oy; mb.pos[o + 2] = -ox;
+    const nx = mb.nrm[o], ny = mb.nrm[o + 1], nz = mb.nrm[o + 2];
+    mb.nrm[o] = nz; mb.nrm[o + 1] = ny; mb.nrm[o + 2] = -nx;
   }
 
   // Emit 6 spherical joint caps directly in final rotated (+Z forward) coordinates
-  const capStartV = (posList.length / 3) | 0;
-  const capStartI = idxList.length;
+  const capStartV = mb.vCount;
+  const capStartI = mb.iCount;
   const rp = rig.restBonePos;
   const emitCap = (cx, cy, cz, rx, ry, rz, pBone, cBone, uRef, vRef) => {
     const segLon = 10, segLat = 3;
@@ -1837,7 +2138,7 @@ function buildQuadrupedRigMesh(image, analysis, mask, hm, opts = {}) {
         const th = (lon / segLon) * Math.PI * 2;
         const lx = Math.cos(th) * cp, ly = sp, lz = Math.sin(th) * cp;
         const id = pushV(cx + lx * rx, cy + ly * ry, cz + lz * rz, lx, ly, lz, uAtlas, vAtlas, cr, cg, cb, 0);
-        capWeightOverride.set(id, { j0: pBone, j1: cBone, w0: 0.5, w1: 0.5 });
+        mb.pushCapWeight(id, pBone, cBone, 0.5, 0.5);
         row.push(id);
       }
       rings.push(row);
@@ -1863,30 +2164,24 @@ function buildQuadrupedRigMesh(image, analysis, mask, hm, opts = {}) {
     const rx = isLegCap ? Math.min(r, legHalfW * 0.82) : r;
     emitCap(rp[qc.i * 3], rp[qc.i * 3 + 1], rp[qc.i * 3 + 2], rx, r, r, qc.p, qc.c, qc.u, qc.v);
   }
-  const capEndV = (posList.length / 3) | 0;
+  const capEndV = mb.vCount;
   submeshes.push({
     id: 'jointCaps',
     partGroup: 0,
     vertexStart: capStartV,
     vertexCount: capEndV - capStartV,
     indexStart: capStartI,
-    indexCount: idxList.length - capStartI,
+    indexCount: mb.iCount - capStartI,
     caps: qCaps.map((q) => q.name),
   });
 
-  const vCount = (posList.length / 3) | 0;
-  const positions = new Float32Array(posList);
-  const normals = new Float32Array(nrmList);
-  const uvs = new Float32Array(uvList);
-  const colors = new Float32Array(colList);
-  const partLabels = new Uint8Array(partList);
-  const indices = vCount > 65535 ? new Uint32Array(idxList) : new Uint16Array(idxList);
+  const { positions, normals, uvs, colors, partLabels, indices } = mb.finalize();
   const bounds = computeMeshBounds({ positions });
   const { joints, weights } = computeArticulatedWeights(positions, rig, partLabels, bounds, { strictPartIsolation: true });
-  for (const [vid, ov] of capWeightOverride.entries()) {
-    const o4 = vid * 4;
-    joints[o4] = ov.j0; joints[o4 + 1] = ov.j1; joints[o4 + 2] = 0; joints[o4 + 3] = 0;
-    weights[o4] = ov.w0; weights[o4 + 1] = ov.w1; weights[o4 + 2] = 0; weights[o4 + 3] = 0;
+  for (let k = 0; k < mb.capCount; k++) {
+    const o4 = mb.capVId[k] * 4;
+    joints[o4] = mb.capJ0[k]; joints[o4 + 1] = mb.capJ1[k]; joints[o4 + 2] = 0; joints[o4 + 3] = 0;
+    weights[o4] = mb.capW0[k]; weights[o4 + 1] = mb.capW1[k]; weights[o4 + 2] = 0; weights[o4 + 3] = 0;
   }
   const tangents = computeTangents(positions, normals, uvs, indices);
   const mesh = createMesh({ positions, normals, uvs, tangents, indices });
@@ -2302,72 +2597,63 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
     return out;
   }
 
-  // Dynamic growable typed buffers -> exact-capacity slices at finalize
-  const posList = [];
-  const nrmList = [];
-  const uvList = [];
-  const colList = [];
-  const partList = [];
-  const capWeightOverride = new Map(); // vertIdx -> { j0, j1, w0, w1 }
-  const idxList = [];
+  // Pre-sized growable typed buffers -> exact-capacity slices at finalize (cuts GC pauses!)
+  const mb = createMeshBuilder(Math.max(1024, w * h * 2 + 2000), Math.max(3072, w * h * 4 + 4000));
   const submeshes = [];
 
-  const pushV = (x, y, z, nx, ny, nz, u, v, r, g, b, pg) => {
-    const id = (posList.length / 3) | 0;
-    posList.push(x, y, z);
-    nrmList.push(nx, ny, nz);
-    uvList.push(u, v);
-    colList.push(r, g, b);
-    partList.push(pg);
-    return id;
-  };
-  const emitTri = (a, b, c) => { idxList.push(a, b, c); };
+  const pushV = mb.pushV;
+  const emitTri = mb.emitTri;
   const data = image.data;
 
   // O(N) local normal smoothing strictly inside [startV, endV) while locking z=0 rims outward
   const smoothRange = (startV, endV, startI, countI, zSign) => {
     if (countI <= 0 || endV <= startV) return;
     const localV = endV - startV;
-    const localPos = new Float32Array(localV * 3);
-    for (let v = 0; v < localV; v++) {
-      const s = (startV + v) * 3;
-      const d = v * 3;
-      localPos[d] = posList[s];
-      localPos[d + 1] = posList[s + 1];
-      localPos[d + 2] = posList[s + 2];
-    }
+    const localPos = mb.pos.subarray(startV * 3, endV * 3);
     const subIdx = new Uint32Array(countI);
-    for (let k = 0; k < countI; k++) subIdx[k] = idxList[startI + k] - startV;
+    const srcIdx = mb.idx;
+    for (let k = 0; k < countI; k++) subIdx[k] = srcIdx[startI + k] - startV;
     const sm = computeSmoothNormals(localPos, subIdx);
+    const dstN = mb.nrm;
     for (let v = 0; v < localV; v++) {
       const o = (startV + v) * 3;
       const lo = v * 3;
       const isSeam = Math.abs(localPos[lo + 2]) < 1e-6;
       if (isSeam) {
-        const nx = nrmList[o], ny = nrmList[o + 1];
+        const nx = dstN[o], ny = dstN[o + 1];
         const l = Math.hypot(nx, ny);
         if (l > 1e-8) {
-          nrmList[o] = nx / l; nrmList[o + 1] = ny / l; nrmList[o + 2] = 0.0;
+          dstN[o] = nx / l; dstN[o + 1] = ny / l; dstN[o + 2] = 0.0;
         } else {
-          nrmList[o] = 0.0; nrmList[o + 1] = 0.0; nrmList[o + 2] = zSign;
+          dstN[o] = 0.0; dstN[o + 1] = 0.0; dstN[o + 2] = zSign;
         }
       } else {
         const nx = sm[lo], ny = sm[lo + 1], nz = sm[lo + 2];
         const l = Math.hypot(nx, ny, nz);
         if (l > 1e-8) {
-          nrmList[o] = nx / l; nrmList[o + 1] = ny / l; nrmList[o + 2] = nz / l;
+          dstN[o] = nx / l; dstN[o + 1] = ny / l; dstN[o + 2] = nz / l;
         } else {
-          nrmList[o] = 0.0; nrmList[o + 1] = 0.0; nrmList[o + 2] = zSign;
+          dstN[o] = 0.0; dstN[o + 1] = 0.0; dstN[o + 2] = zSign;
         }
       }
     }
   };
 
-  // Pre-allocated BFS queue for 4-ring cut-seam & outer silhouette rim bevel distance fields
-  const cutDistBuf = new Uint8Array(w * h);
-  const bridgeDistBuf = new Uint8Array(w * h);
-  const outerDistBuf = new Uint8Array(w * h);
-  const bfsQueue = new Int32Array(w * h);
+  // Pre-allocated BFS queues & reusable part work buffers for zero per-part allocations
+  const totalPx = w * h;
+  const cutDistBuf = new Uint8Array(totalPx);
+  const bridgeDistBuf = new Uint8Array(totalPx);
+  const outerDistBuf = new Uint8Array(totalPx);
+  const bfsQueue = new Int32Array(totalPx);
+  const outerQueue = new Int32Array(totalPx);
+  const bridgeQueue = new Int32Array(totalPx);
+  const pEdge = new Uint8Array(totalPx);
+  const pThick = new Float32Array(totalPx);
+  const pZOff = new Float32Array(totalPx);
+  const pNx = new Float32Array(totalPx);
+  const pNy = new Float32Array(totalPx);
+  const frontIdx = new Int32Array(totalPx);
+  const backIdx = new Int32Array(totalPx);
   const CUT_BEVEL = [0.0, 0.72, 0.88, 0.96, 1.0, 1.0];
   const BRIDGE_BEVEL = [0.0, 0.86, 0.95, 0.99, 1.0];
   const OUTER_BEVEL = [0.0, 0.64, 0.88, 0.97, 1.0];
@@ -2382,10 +2668,10 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
   for (let p = 1; p <= maxParts; p++) {
     const pMask = buildPartMask(p);
     let pCount = 0;
-    for (let i = 0; i < w * h; i++) if (pMask[i]) pCount++;
+    for (let i = 0; i < totalPx; i++) if (pMask[i]) pCount++;
     if (pCount === 0) continue;
 
-    // 4-ring BFS distance from internal cut boundaries & outer silhouette rim; track bridged garment midline separately
+    // 4-ring BFS distance from internal cut boundaries & outer silhouette rim; seed all queues in 1 pass
     cutDistBuf.fill(255);
     bridgeDistBuf.fill(255);
     outerDistBuf.fill(255);
@@ -2419,9 +2705,11 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
           bfsQueue[qTail++] = i;
         } else if (hitBridge) {
           bridgeDistBuf[i] = 0;
+          bridgeQueue[bqTail++] = i;
         }
         if (hitOuter) {
           outerDistBuf[i] = 0;
+          outerQueue[oqTail++] = i;
         }
       }
     }
@@ -2436,38 +2724,36 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
       if (y > 0 && pMask[idx - w] && cutDistBuf[idx - w] === 255) { cutDistBuf[idx - w] = nd; bfsQueue[qTail++] = idx - w; }
       if (y + 1 < h && pMask[idx + w] && cutDistBuf[idx + w] === 255) { cutDistBuf[idx + w] = nd; bfsQueue[qTail++] = idx + w; }
     }
-    for (let i = 0; i < w * h; i++) if (outerDistBuf[i] === 0) bfsQueue[oqTail++] = i;
     while (oqHead < oqTail) {
-      const idx = bfsQueue[oqHead++];
+      const idx = outerQueue[oqHead++];
       const nd = outerDistBuf[idx] + 1;
       if (nd > 3) continue;
       const y = (idx / w) | 0;
       const x = idx - y * w;
-      if (x > 0 && pMask[idx - 1] && outerDistBuf[idx - 1] === 255) { outerDistBuf[idx - 1] = nd; bfsQueue[oqTail++] = idx - 1; }
-      if (x + 1 < w && pMask[idx + 1] && outerDistBuf[idx + 1] === 255) { outerDistBuf[idx + 1] = nd; bfsQueue[oqTail++] = idx + 1; }
-      if (y > 0 && pMask[idx - w] && outerDistBuf[idx - w] === 255) { outerDistBuf[idx - w] = nd; bfsQueue[oqTail++] = idx - w; }
-      if (y + 1 < h && pMask[idx + w] && outerDistBuf[idx + w] === 255) { outerDistBuf[idx + w] = nd; bfsQueue[oqTail++] = idx + w; }
+      if (x > 0 && pMask[idx - 1] && outerDistBuf[idx - 1] === 255) { outerDistBuf[idx - 1] = nd; outerQueue[oqTail++] = idx - 1; }
+      if (x + 1 < w && pMask[idx + 1] && outerDistBuf[idx + 1] === 255) { outerDistBuf[idx + 1] = nd; outerQueue[oqTail++] = idx + 1; }
+      if (y > 0 && pMask[idx - w] && outerDistBuf[idx - w] === 255) { outerDistBuf[idx - w] = nd; outerQueue[oqTail++] = idx - w; }
+      if (y + 1 < h && pMask[idx + w] && outerDistBuf[idx + w] === 255) { outerDistBuf[idx + w] = nd; outerQueue[oqTail++] = idx + w; }
     }
     if (isLegPart) {
-      for (let i = 0; i < w * h; i++) if (bridgeDistBuf[i] === 0) bfsQueue[bqTail++] = i;
       while (bqHead < bqTail) {
-        const idx = bfsQueue[bqHead++];
+        const idx = bridgeQueue[bqHead++];
         const nd = bridgeDistBuf[idx] + 1;
         if (nd > 4) continue;
         const y = (idx / w) | 0;
         const x = idx - y * w;
-        if (x > 0 && pMask[idx - 1] && bridgeDistBuf[idx - 1] === 255) { bridgeDistBuf[idx - 1] = nd; bfsQueue[bqTail++] = idx - 1; }
-        if (x + 1 < w && pMask[idx + 1] && bridgeDistBuf[idx + 1] === 255) { bridgeDistBuf[idx + 1] = nd; bfsQueue[bqTail++] = idx + 1; }
-        if (y > 0 && pMask[idx - w] && bridgeDistBuf[idx - w] === 255) { bridgeDistBuf[idx - w] = nd; bfsQueue[bqTail++] = idx - w; }
-        if (y + 1 < h && pMask[idx + w] && bridgeDistBuf[idx + w] === 255) { bridgeDistBuf[idx + w] = nd; bfsQueue[bqTail++] = idx + w; }
+        if (x > 0 && pMask[idx - 1] && bridgeDistBuf[idx - 1] === 255) { bridgeDistBuf[idx - 1] = nd; bridgeQueue[bqTail++] = idx - 1; }
+        if (x + 1 < w && pMask[idx + 1] && bridgeDistBuf[idx + 1] === 255) { bridgeDistBuf[idx + 1] = nd; bridgeQueue[bqTail++] = idx + 1; }
+        if (y > 0 && pMask[idx - w] && bridgeDistBuf[idx - w] === 255) { bridgeDistBuf[idx - w] = nd; bridgeQueue[bqTail++] = idx - w; }
+        if (y + 1 < h && pMask[idx + w] && bridgeDistBuf[idx + w] === 255) { bridgeDistBuf[idx + w] = nd; bridgeQueue[bqTail++] = idx + w; }
       }
     }
 
-    const pEdge = new Uint8Array(w * h);
-    const pThick = new Float32Array(w * h);
-    const pZOff = new Float32Array(w * h);
-    const pNx = new Float32Array(w * h);
-    const pNy = new Float32Array(w * h);
+    pEdge.fill(0);
+    pThick.fill(0);
+    pZOff.fill(0);
+    pNx.fill(0);
+    pNy.fill(0);
 
     for (let y = 0; y < h; y++) {
       const row = y * w;
@@ -2513,21 +2799,22 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
       }
     }
 
-    const vStart = (posList.length / 3) | 0;
-    const iStart = idxList.length;
-    const frontIdx = new Int32Array(w * h).fill(-1);
-    const backIdx = new Int32Array(w * h).fill(-1);
+    const vStart = mb.vCount;
+    const iStart = mb.iCount;
+    frontIdx.fill(-1);
+    backIdx.fill(-1);
 
-    const fStart = (posList.length / 3) | 0;
+    const fStart = mb.vCount;
     for (let y = 0; y < h; y++) {
       const vNorm = h > 1 ? y / (h - 1) : 0.5;
       const py = yAt(y);
+      const row = y * w;
       for (let x = 0; x < w; x++) {
-        const i = y * w + x;
+        const i = row + x;
         if (!pMask[i]) continue;
         const uNorm = w > 1 ? x / (w - 1) : 0.5;
         const uF = clamp(uNorm, 0.004, 0.996) * 0.5;
-        const o = i * 4;
+        const o = i << 2;
         frontIdx[i] = pushV(
           xAt(x), py, pZOff[i] + pThick[i],
           pEdge[i] ? pNx[i] : 0, pEdge[i] ? pNy[i] : 0, pEdge[i] ? 0 : 1,
@@ -2535,18 +2822,19 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
         );
       }
     }
-    const fEnd = (posList.length / 3) | 0;
+    const fEnd = mb.vCount;
 
-    const bStart = (posList.length / 3) | 0;
+    const bStart = mb.vCount;
     for (let y = 0; y < h; y++) {
       const vNorm = h > 1 ? y / (h - 1) : 0.5;
       const py = yAt(y);
+      const row = y * w;
       for (let x = 0; x < w; x++) {
-        const i = y * w + x;
+        const i = row + x;
         if (!pMask[i]) continue;
         const uNorm = w > 1 ? x / (w - 1) : 0.5;
         const uB = 0.5 + (1.0 - clamp(uNorm, 0.004, 0.996)) * 0.5;
-        const o = i * 4;
+        const o = i << 2;
         backIdx[i] = pushV(
           xAt(x), py, pZOff[i] - pThick[i],
           pEdge[i] ? pNx[i] : 0, pEdge[i] ? pNy[i] : 0, pEdge[i] ? 0 : -1,
@@ -2554,12 +2842,13 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
         );
       }
     }
-    const bEnd = (posList.length / 3) | 0;
+    const bEnd = mb.vCount;
 
-    const fIdxStart = idxList.length;
+    const fIdxStart = mb.iCount;
     for (let y = 0; y < h - 1; y++) {
+      const row = y * w;
       for (let x = 0; x < w - 1; x++) {
-        const i00 = y * w + x, i10 = i00 + 1, i01 = i00 + w, i11 = i01 + 1;
+        const i00 = row + x, i10 = i00 + 1, i01 = i00 + w, i11 = i01 + 1;
         const m00 = pMask[i00], m10 = pMask[i10], m01 = pMask[i01], m11 = pMask[i11];
         const cnt = m00 + m10 + m01 + m11;
         if (cnt === 4) {
@@ -2573,12 +2862,13 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
         }
       }
     }
-    const fIdxCount = idxList.length - fIdxStart;
+    const fIdxCount = mb.iCount - fIdxStart;
 
-    const bIdxStart = idxList.length;
+    const bIdxStart = mb.iCount;
     for (let y = 0; y < h - 1; y++) {
+      const row = y * w;
       for (let x = 0; x < w - 1; x++) {
-        const i00 = y * w + x, i10 = i00 + 1, i01 = i00 + w, i11 = i01 + 1;
+        const i00 = row + x, i10 = i00 + 1, i01 = i00 + w, i11 = i01 + 1;
         const m00 = pMask[i00], m10 = pMask[i10], m01 = pMask[i01], m11 = pMask[i11];
         const cnt = m00 + m10 + m01 + m11;
         if (cnt === 4) {
@@ -2592,25 +2882,25 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
         }
       }
     }
-    const bIdxCount = idxList.length - bIdxStart;
+    const bIdxCount = mb.iCount - bIdxStart;
 
     smoothRange(fStart, fEnd, fIdxStart, fIdxCount, 1);
     smoothRange(bStart, bEnd, bIdxStart, bIdxCount, -1);
 
-    const vEnd = (posList.length / 3) | 0;
+    const vEnd = mb.vCount;
     submeshes.push({
       id: partNames[p - 1],
       partGroup: p,
       vertexStart: vStart,
       vertexCount: vEnd - vStart,
       indexStart: iStart,
-      indexCount: idxList.length - iStart,
+      indexCount: mb.iCount - iStart,
     });
   }
 
   // 5. Emit 5 UV-mapped spherical ball-joint caps (split front/back hemispheres, collapsed poles -> 0 degenerate tris)
-  const capStartV = (posList.length / 3) | 0;
-  const capStartI = idxList.length;
+  const capStartV = mb.vCount;
+  const capStartI = mb.iCount;
   const rp = rig.restBonePos;
 
   // Clamp a world (wx, wy) coordinate to the nearest foreground mask pixel below maxSampleY
@@ -2680,7 +2970,7 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
           const nl = Math.hypot(nx, ny, nz) || 1;
           const [u, v] = uvAt(vx, vy, zSign);
           const id = pushV(vx, vy, vz, nx / nl, ny / nl, nz / nl, u, v, cr, cg, cb, 0);
-          capWeightOverride.set(id, { j0: parentBone, j1: childBone, w0: wParent, w1: wChild });
+          mb.pushCapWeight(id, parentBone, childBone, wParent, wChild);
           row.push(id);
         }
         ringIds.push(row);
@@ -2688,7 +2978,7 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
       // Single shared pole vertex (eliminates degenerate zero-area pole triangles!)
       const [pu, pv] = uvAt(cx, cy, zSign);
       const poleId = pushV(cx, cy, cz + zSign * rz, 0, 0, zSign, pu, pv, cr, cg, cb, 0);
-      capWeightOverride.set(poleId, { j0: parentBone, j1: childBone, w0: wParent, w1: wChild });
+      mb.pushCapWeight(poleId, parentBone, childBone, wParent, wChild);
 
       for (let lat = 0; lat < segLat - 1; lat++) {
         for (let lon = 0; lon < segLon; lon++) {
@@ -2804,33 +3094,27 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
     const sc = clampCapToSilhouette(jd);
     emitJointSphereCap(sc.cx, sc.cy, sc.cz, sc.rx, sc.ry, sc.rz, jd.p, jd.c, 0.50, jd.maxSampleY ?? Infinity);
   }
-  const capEndV = (posList.length / 3) | 0;
+  const capEndV = mb.vCount;
   submeshes.push({
     id: 'jointCaps',
     partGroup: 0,
     vertexStart: capStartV,
     vertexCount: capEndV - capStartV,
     indexStart: capStartI,
-    indexCount: idxList.length - capStartI,
+    indexCount: mb.iCount - capStartI,
     caps: jointDefs.map((jd) => jd.name),
   });
 
-  const vCount = (posList.length / 3) | 0;
-  const positions = new Float32Array(posList);
-  const normals = new Float32Array(nrmList);
-  const uvs = new Float32Array(uvList);
-  const colors = new Float32Array(colList);
-  const partLabels = new Uint8Array(partList);
-  const indices = vCount > 65535 ? new Uint32Array(idxList) : new Uint16Array(idxList);
+  const { positions, normals, uvs, colors, partLabels, indices } = mb.finalize();
 
   const bounds = computeMeshBounds({ positions });
   const { joints, weights } = computeArticulatedWeights(positions, rig, partLabels, bounds, { strictPartIsolation: true });
 
   // Apply explicit 50/50 socket skinning weights to all ball-joint caps
-  for (const [vid, ov] of capWeightOverride.entries()) {
-    const o4 = vid * 4;
-    joints[o4] = ov.j0; joints[o4 + 1] = ov.j1; joints[o4 + 2] = 0; joints[o4 + 3] = 0;
-    weights[o4] = ov.w0; weights[o4 + 1] = ov.w1; weights[o4 + 2] = 0; weights[o4 + 3] = 0;
+  for (let k = 0; k < mb.capCount; k++) {
+    const o4 = mb.capVId[k] * 4;
+    joints[o4] = mb.capJ0[k]; joints[o4 + 1] = mb.capJ1[k]; joints[o4 + 2] = 0; joints[o4 + 3] = 0;
+    weights[o4] = mb.capW0[k]; weights[o4 + 1] = mb.capW1[k]; weights[o4 + 2] = 0; weights[o4 + 3] = 0;
   }
 
   const tangents = computeTangents(positions, normals, uvs, indices);

@@ -1644,6 +1644,152 @@ export function createChronoAudio() {
         playPluck(1567.98, 0.95, { style: 'celesta', gain: 0.07, delay: 0.62, wet: 0.84, shimmer: 0.48 });
         break;
 
+      case 'parry':
+        // Crisp metallic katana/gunblade spark chime + resonant harmonic ring
+        playKick(0, 0.14, 210, 68, 0.09);
+        playNoiseBurst(0.05, { freq: 5800, endFreq: 2400, filterType: 'bandpass', q: 1.8, gain: 0.20, pan: -0.1, wet: 0.28 });
+        playTone(1880, 0.055, 'square', 0.065, 0, 1240, { filterType: 'bandpass', filterFreq: 3200, q: 3.4, wet: 0.24 });
+        // Bright steel spark chimes
+        [2637.02, 3951.07, 5274.04].forEach((f, i) => {
+          playPluck(f, 0.42 + i * 0.08, {
+            style: 'musicbox',
+            gain: 0.072 - i * 0.012,
+            delay: i * 0.008,
+            pan: (i - 1) * 0.32,
+            wet: 0.62,
+            shimmer: 0.34,
+          });
+        });
+        // Resonant harmonic blade ring
+        playTone(1760.0, 0.68, 'sine', 0.072, 0.006, 1748.0, { attack: 0.004, pan: -0.18, wet: 0.72, shimmer: 0.28 });
+        playTone(1767.5, 0.64, 'sine', 0.060, 0.006, 1756.0, { attack: 0.004, pan: 0.18, wet: 0.72, shimmer: 0.28 });
+        playTone(880.0, 0.52, 'triangle', 0.048, 0.01, 872.0, { attack: 0.005, wet: 0.58 });
+        break;
+
+      case 'stagger':
+        // Crystalline glass shatter + deep sub-bass drop
+        playTone(138.0, 0.68, 'sine', 0.28, 0, 34.0, { attack: 0.006, wet: 0.22 });
+        playTimpani(54.0, 0.01, 0.28, 0.92);
+        playKick(0, 0.26, 185, 34, 0.34);
+        playNoiseBurst(0.36, { freq: 4400, endFreq: 1500, filterType: 'highpass', q: 1.3, gain: 0.22, wet: 0.64, shimmer: 0.22 });
+        playNoiseBurst(0.24, { delay: 0.055, freq: 6200, endFreq: 2100, filterType: 'bandpass', q: 1.6, gain: 0.14, pan: 0.28, wet: 0.58 });
+        [1580, 2040, 2490, 2960, 3420, 3890, 1820, 2710].forEach((f, i) => {
+          playPluck(f, 0.30 + (i % 3) * 0.12, {
+            style: i % 2 === 0 ? 'glass' : 'musicbox',
+            gain: 0.060,
+            delay: 0.012 + i * 0.022,
+            pan: (i % 2 === 0 ? -1 : 1) * (0.22 + (i % 4) * 0.19),
+            wet: 0.68,
+            shimmer: 0.32,
+          });
+        });
+        playTone(440.0, 0.42, 'sawtooth', 0.11, 0, 82.0, { filterFreq: 2200, filterEnd: 240, wet: 0.46 });
+        break;
+
+      case 'item':
+        // Sparkling ascending celesta/bell arpeggio
+        playTone(523.25, 0.42, 'sine', 0.058, 0, null, { attack: 0.02, wet: 0.54 });
+        [523.25, 659.25, 783.99, 987.77, 1046.50, 1318.51, 1567.98].forEach((f, i) => {
+          playPluck(f, i >= 5 ? 0.62 : 0.36, {
+            style: i >= 5 ? 'musicbox' : 'celesta',
+            gain: 0.066 + (i === 6 ? 0.018 : 0),
+            delay: i * 0.046,
+            pan: -0.45 + i * 0.15,
+            wet: 0.68,
+            shimmer: 0.38,
+          });
+        });
+        playNoiseBurst(0.26, { delay: 0.24, freq: 6200, endFreq: 9000, filterType: 'highpass', q: 1.0, gain: 0.052, wet: 0.72, shimmer: 0.36 });
+        break;
+
+      case 'forge':
+        // Heavy anvil hammer strike + glowing metallic sizzle
+        playKick(0, 0.28, 190, 42, 0.22);
+        playNoiseBurst(0.06, { freq: 1400, endFreq: 320, filterType: 'lowpass', q: 1.2, gain: 0.26, wet: 0.26 });
+        // Resonant iron anvil inharmonic partials
+        [
+          { f: 587.33, g: 0.11, d: 0.85, pan: -0.10 },
+          { f: 1174.66, g: 0.09, d: 0.92, pan: 0.12 },
+          { f: 1732.0, g: 0.078, d: 0.78, pan: -0.22 },
+          { f: 2410.0, g: 0.062, d: 0.66, pan: 0.24 },
+          { f: 3190.0, g: 0.048, d: 0.54, pan: -0.15 },
+        ].forEach((p) => {
+          playTone(p.f, p.d, 'triangle', p.g, 0.004, p.f * 0.996, { attack: 0.003, pan: p.pan, wet: 0.64, shimmer: 0.20 });
+        });
+        // Glowing quench sizzle + flying spark ticks
+        playNoiseBurst(0.62, { delay: 0.09, freq: 4800, endFreq: 2200, filterType: 'bandpass', q: 1.1, gain: 0.12, attack: 0.035, pan: 0.14, wet: 0.48 });
+        playNoiseBurst(0.45, { delay: 0.14, freq: 7200, filterType: 'highpass', q: 0.9, gain: 0.055, attack: 0.04, pan: -0.18, wet: 0.54 });
+        [2960, 3520, 4186].forEach((f, i) => {
+          playPluck(f, 0.16, { style: 'musicbox', gain: 0.042, delay: 0.08 + i * 0.065, pan: (i % 2 === 0 ? -0.38 : 0.38), wet: 0.45 });
+        });
+        break;
+
+      case 'buy':
+        // Bright cheerful brass coin chime
+        playNoiseBurst(0.025, { freq: 5400, filterType: 'highpass', q: 1.4, gain: 0.075, wet: 0.18 });
+        playPluck(987.77, 0.26, { style: 'musicbox', gain: 0.095, delay: 0, pan: -0.16, wet: 0.44, shimmer: 0.22 });
+        playTone(987.77, 0.12, 'triangle', 0.065, 0, null, { attack: 0.004, pan: -0.12, wet: 0.28 });
+        playPluck(1318.51, 0.54, { style: 'celesta', gain: 0.11, delay: 0.072, pan: 0.16, wet: 0.58, shimmer: 0.32 });
+        playTone(1318.51, 0.38, 'triangle', 0.068, 0.072, null, { attack: 0.004, pan: 0.12, wet: 0.42 });
+        playPluck(1975.53, 0.48, { style: 'musicbox', gain: 0.058, delay: 0.092, pan: 0.28, wet: 0.62, shimmer: 0.34 });
+        playPluck(2637.02, 0.42, { style: 'glass', gain: 0.042, delay: 0.115, pan: -0.22, wet: 0.66, shimmer: 0.36 });
+        break;
+
+      case 'campfire':
+        // Warm acoustic harp pluck + soft crackling ember
+        playNoiseBurst(0.95, { freq: 240, endFreq: 140, filterType: 'lowpass', q: 0.8, gain: 0.055, attack: 0.22, wet: 0.42 });
+        [196.00, 293.66, 369.99, 440.00, 493.88].forEach((f, i) => {
+          playPluck(f, 1.15, {
+            style: 'harp',
+            gain: 0.072 - i * 0.006,
+            delay: i * 0.078,
+            pan: -0.32 + i * 0.16,
+            wet: 0.72,
+            shimmer: 0.22,
+          });
+        });
+        [0.06, 0.24, 0.49, 0.71].forEach((t, i) => {
+          playNoiseBurst(0.022, {
+            delay: t,
+            freq: 2800 + i * 520,
+            filterType: 'bandpass',
+            q: 2.8,
+            gain: 0.048 - (i % 2) * 0.012,
+            pan: (i % 2 === 0 ? -0.34 : 0.34),
+            wet: 0.30,
+          });
+        });
+        break;
+
+      case 'battleTransition':
+        // Dramatic sweeping glass/time-warp whoosh
+        playNoiseBurst(0.76, { freq: 220, endFreq: 4800, filterType: 'bandpass', q: 2.2, gain: 0.18, attack: 0.34, wet: 0.72, shimmer: 0.32 });
+        playNoiseBurst(0.38, { delay: 0.36, freq: 5200, endFreq: 680, filterType: 'bandpass', q: 1.4, gain: 0.20, wet: 0.68 });
+        [293.66, 349.23, 440.00, 523.25].forEach((f, i) => {
+          playTone(f * 0.78, 0.56, 'sawtooth', 0.048, i * 0.024, f * 1.18, {
+            attack: 0.30,
+            filterFreq: 640,
+            filterEnd: 3200,
+            q: 1.8,
+            pan: (i - 1.5) * 0.28,
+            wet: 0.66,
+            shimmer: 0.26,
+          });
+        });
+        [1318.51, 1567.98, 2093.0, 2637.02, 3135.96].forEach((f, i) => {
+          playPluck(f, 0.44, {
+            style: 'glass',
+            gain: 0.062,
+            delay: 0.24 + i * 0.036,
+            pan: (i % 2 === 0 ? -1 : 1) * (0.28 + i * 0.12),
+            wet: 0.76,
+            shimmer: 0.40,
+          });
+        });
+        playTimpani(73.42, 0.40, 0.24, 0.78);
+        playKick(0.40, 0.24, 155, 38, 0.28);
+        break;
+
       case 'fanfare': {
         // Classic triumphant brass victory fanfare with harmonized chords, snare roll & harp flourish!
         // Intro snare roll

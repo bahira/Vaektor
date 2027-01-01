@@ -45,6 +45,19 @@ import {
   SIDE_QUESTS,
   CUTSCENES,
 } from './story-data.mjs';
+import {
+  STATUS_EFFECTS,
+  NEGATIVE_STATUS_IDS,
+  ITEMS_CATALOG,
+  MATERIALS_CATALOG,
+  EQUIPMENT_CATALOG,
+  STARTER_HERO_EQUIPMENT,
+  FORGE_RECIPES,
+  BESTIARY_CATALOG,
+  resolveBestiaryId,
+  CAMP_SCENES,
+  ENDINGS_CATALOG,
+} from './rpg-catalog.mjs';
 
 const ERA_PRIMARY_ZONE = Object.freeze({
   '1000': 'zeal_plaza',
@@ -70,6 +83,11 @@ const MIN_SWARM_COUNT = 256;
 const SWARM_COUNT = MAX_SWARM_COUNT;
 const INV_TWO_PI = 1 / (Math.PI * 2);
 const TWO_PI = Math.PI * 2;
+const PI = Math.PI;
+const HALF_PI = Math.PI * 0.5;
+const FAST_SIN_B = 4 / Math.PI;
+const FAST_SIN_C = -4 / (Math.PI * Math.PI);
+const FAST_SIN_P = 0.225;
 const INV_9_5 = 1 / 9.5;
 const INV_5_8 = 1 / 5.8;
 const CHRONICLE_SAVE_KEY = 'chrono_aether_chronicle_v1';
@@ -78,6 +96,93 @@ const VALID_ELEMENTS = new Set(['fire', 'ice', 'lightning', 'holy', 'chrono', 'a
 const WALK_CLAMP_OPTS = { radius: 0.8 };
 const SPHERE_GRID_BY_ID = new Map(SPHERE_GRID_NODES.map((n) => [n.id, n]));
 const jsPackTmp = new Float64Array(7);
+const PARRY_DURATION = 0.9;
+const LIMIT_READY_COOLDOWN = 4.0;
+
+// Branchless fast sin (max error < 0.0011) for zero-libm 2048-particle swarm updates
+function fastSin(x) {
+  let t = x - Math.floor((x + PI) * INV_TWO_PI) * TWO_PI;
+  let y = FAST_SIN_B * t + FAST_SIN_C * t * (t < 0 ? -t : t);
+  return FAST_SIN_P * (y * (y < 0 ? -y : y) - y) + y;
+}
+
+const STARTER_INVENTORY = Object.freeze({
+  potion: 5,
+  hi_potion: 2,
+  ether: 2,
+  phoenix_down: 2,
+  remedy: 1,
+  elixir: 1,
+});
+
+const STARTER_MATERIALS = Object.freeze({
+  aether_shard: 2,
+  magitek_core: 1,
+  chrono_brass: 2,
+  fayth_tear: 1,
+  void_ember: 0,
+});
+
+const FALLBACK_OMEGA_ENCOUNTER = Object.freeze({
+  id: 'omega_sentinel',
+  name: 'Omega Sentinel EX',
+  era: 'inf',
+  isBoss: true,
+  isSuperboss: true,
+  xp: 2400,
+  wxp: 500,
+  sphereGain: 8,
+  enemies: [
+    {
+      id: 'omega_sentinel',
+      kind: 'boss',
+      enemyActor: 'sentinel',
+      name: 'OMEGA SENTINEL EX',
+      title: 'Timeless Superboss',
+      maxHp: 14000,
+      str: 68,
+      def: 26,
+      spd: 36,
+      weak: 'chrono',
+      drawSpell: 'ultima',
+      x: 0.0,
+      z: -4.2,
+      scale: 1.5,
+      parts: [
+        { id: 'omega_core', name: 'Aether Reactor Core', hpPct: 0.24, hitBase: 88, critBase: 20, dmgMul: 1.35, effect: 'Disables Wave Cannon', offset: [0.0, 2.8, 0.2] },
+        { id: 'omega_shield', name: 'Chrono Barrier Ring', hpPct: 0.22, hitBase: 90, critBase: 18, dmgMul: 1.25, effect: 'Lowers barrier DEF', offset: [-3.0, 2.4, -0.3] },
+        { id: 'omega_cannon', name: 'Void Particle Cannon', hpPct: 0.20, hitBase: 86, critBase: 22, dmgMul: 1.3, effect: 'Stops Omega Flare', offset: [3.0, 2.4, -0.3] },
+      ],
+    },
+  ],
+});
+
+function createInitialBestiary() {
+  const b = {};
+  for (const id of Object.keys(BESTIARY_CATALOG)) {
+    b[id] = { seen: false, defeated: 0, scanned: false };
+  }
+  return b;
+}
+
+function createInitialHeroEquipment() {
+  return {
+    cael: { ...STARTER_HERO_EQUIPMENT.cael },
+    lyra: { ...STARTER_HERO_EQUIPMENT.lyra },
+    vivi: { ...STARTER_HERO_EQUIPMENT.vivi },
+    garnet: { ...STARTER_HERO_EQUIPMENT.garnet },
+  };
+}
+
+function createStarterOwnedEquipment() {
+  const set = new Set();
+  for (const slots of Object.values(STARTER_HERO_EQUIPMENT)) {
+    if (slots.weapon) set.add(slots.weapon);
+    if (slots.armor) set.add(slots.armor);
+    if (slots.accessory) set.add(slots.accessory);
+  }
+  return set;
+}
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -342,6 +447,7 @@ function makeInitialHero(tpl) {
     ct: 20,
     atkAnim: 0,
     hurtAnim: 0,
+    statuses: {},
     bonus: { str: 0, mag: 0, vit: 0, spd: 0, maxHp: 0, maxMp: 0 },
   };
 }
@@ -490,6 +596,16 @@ export async function createChronoSim(opts = {}) {
     unlockedNodes: new Set(['sg_center']),
     sphereLevels: 4,
     gp: 120,
+    gil: 800,
+    inventory: { ...STARTER_INVENTORY },
+    ownedEquipment: createStarterOwnedEquipment(),
+    heroEquipment: createInitialHeroEquipment(),
+    materials: { ...STARTER_MATERIALS },
+    bestiary: createInitialBestiary(),
+    parryWindow: null,
+    campSceneIndex: 0,
+    newGamePlusCount: 0,
+    endingId: null,
     styleScore: 0,
     styleRank: 'D',
     openedChests: new Set(),
@@ -541,6 +657,119 @@ export async function createChronoSim(opts = {}) {
   };
 
   let lastHurtVoiceTime = -10;
+  let lastLimitVoiceTime = -10;
+  let shopGreeted = false;
+  let pendingEnemyAttack = null;
+
+  function getHeroEquippedGear(heroId) {
+    return state.heroEquipment[heroId] || { weapon: null, armor: null, accessory: null };
+  }
+
+  function heroHasPassive(heroId, passiveId) {
+    const eq = getHeroEquippedGear(heroId);
+    for (const slot of ['weapon', 'armor', 'accessory']) {
+      const gid = eq[slot];
+      if (!gid) continue;
+      const g = EQUIPMENT_CATALOG[gid];
+      if (g && g.passive === passiveId) return true;
+    }
+    return false;
+  }
+
+  function hasStatus(unit, statusId) {
+    if (!unit) return false;
+    if (unit.statuses && unit.statuses[statusId] > 0) return true;
+    if (statusId === 'haste' && unit.hasted) return true;
+    if (statusId === 'slow' && unit.slowed) return true;
+    if (statusId === 'stagger' && unit.staggered) return true;
+    return false;
+  }
+
+  function applyStatus(unit, statusId, turns = 3, isHero = false) {
+    if (!unit || !STATUS_EFFECTS[statusId]) return false;
+    if (isHero && NEGATIVE_STATUS_IDS.includes(statusId) && statusId !== 'stagger' && heroHasPassive(unit.id, 'status_immune')) {
+      return false;
+    }
+    if (!unit.statuses) unit.statuses = {};
+    const prev = unit.statuses[statusId] || 0;
+    unit.statuses[statusId] = Math.max(prev, turns);
+    if (statusId === 'haste') {
+      unit.hasted = true;
+      unit.slowed = false;
+      delete unit.statuses.slow;
+      if (isHero) statsVersion++;
+    } else if (statusId === 'slow') {
+      unit.slowed = true;
+      unit.hasted = false;
+      delete unit.statuses.haste;
+      if (isHero) statsVersion++;
+    } else if (statusId === 'stagger') {
+      unit.staggered = true;
+      unit.staggerTurns = Math.max(unit.staggerTurns || 0, turns);
+    }
+    return true;
+  }
+
+  function clearStatus(unit, statusId, isHero = false) {
+    if (!unit) return;
+    if (unit.statuses) delete unit.statuses[statusId];
+    if (statusId === 'haste') { unit.hasted = false; if (isHero) statsVersion++; }
+    if (statusId === 'slow') { unit.slowed = false; if (isHero) statsVersion++; }
+    if (statusId === 'stagger') { unit.staggered = false; unit.staggerTurns = 0; unit.stagger = 0; }
+  }
+
+  function clearNegativeStatuses(unit, isHero = false) {
+    if (!unit) return;
+    for (const sid of NEGATIVE_STATUS_IDS) {
+      if (sid === 'stagger' && !isHero) continue;
+      clearStatus(unit, sid, isHero);
+    }
+  }
+
+  function applyAutoGearPassives(hero) {
+    if (!hero) return;
+    if (!hero.statuses) hero.statuses = {};
+    if (heroHasPassive(hero.id, 'auto_haste')) applyStatus(hero, 'haste', 99, true);
+    if (heroHasPassive(hero.id, 'auto_regen')) applyStatus(hero, 'regen', 99, true);
+    if (heroHasPassive(hero.id, 'auto_protect') || heroHasPassive(hero.id, 'auto_shell_protect')) applyStatus(hero, 'protect', 99, true);
+    if (heroHasPassive(hero.id, 'auto_shell') || heroHasPassive(hero.id, 'auto_shell_protect')) applyStatus(hero, 'shell', 99, true);
+  }
+
+  function addHeroLimit(hero, amount) {
+    if (!hero || hero.hp <= 0) return;
+    const prev = hero.limit;
+    hero.limit = clamp(hero.limit + amount, 0, 100);
+    if (prev < 100 && hero.limit >= 100 && state.time - lastLimitVoiceTime >= LIMIT_READY_COOLDOWN) {
+      lastLimitVoiceTime = state.time;
+      emitVoice('limit_ready', { speaker: hero.name });
+    }
+  }
+
+  function tickUnitStatuses(unit, maxHp, isHero) {
+    if (!unit || !unit.statuses) return;
+    if (unit.statuses.regen > 0 && unit.hp > 0) {
+      const heal = Math.max(1, Math.round(maxHp * 0.08));
+      unit.hp = Math.min(maxHp, unit.hp + heal);
+      if (isHero) addPopup(`+${heal} RGN`, 0, 2.1, 3.0, '#4ade80', 'sm');
+      else addPopup(`+${heal} RGN`, unit.x, 2.8, unit.z, '#4ade80', 'sm');
+    }
+    if (unit.statuses.poison > 0 && unit.hp > 0) {
+      const dmg = Math.max(1, Math.round(maxHp * 0.08));
+      unit.hp = Math.max(1, unit.hp - dmg);
+      if (isHero) addPopup(`-${dmg} PSN`, 0, 2.1, 3.0, '#c084fc', 'sm');
+      else addPopup(`-${dmg} PSN`, unit.x, 2.8, unit.z, '#c084fc', 'sm');
+    }
+    for (const key of Object.keys(unit.statuses)) {
+      const v = unit.statuses[key];
+      if (v >= 90) continue; // permanent gear passive
+      if (v <= 1) {
+        clearStatus(unit, key, isHero);
+      } else {
+        unit.statuses[key] = v - 1;
+        if (key === 'stagger') unit.staggerTurns = v - 1;
+      }
+    }
+  }
 
   function emitEvent(type, data = {}) {
     state.events.push({ type, t: state.time, ...data });
@@ -877,6 +1106,8 @@ export async function createChronoSim(opts = {}) {
     const sSpd = jSpd ? (state.spellStock[jSpd] || 0) : 0;
     const hb = hero.bonus;
     const unlockedSize = state.unlockedNodes.size;
+    const eq = getHeroEquippedGear(hero.id);
+    const eqW = eq.weapon, eqA = eq.armor, eqAcc = eq.accessory;
 
     let entry = heroStatsCache.get(hero.id);
     if (
@@ -887,6 +1118,7 @@ export async function createChronoSim(opts = {}) {
       entry.esper === hero.esper &&
       entry.wxp === hero.wxp &&
       entry.unlockedSize === unlockedSize &&
+      entry.eqW === eqW && entry.eqA === eqA && entry.eqAcc === eqAcc &&
       entry.jStr === jStr && entry.jMag === jMag && entry.jVit === jVit && entry.jSpd === jSpd &&
       entry.sStr === sStr && entry.sMag === sMag && entry.sVit === sVit && entry.sSpd === sSpd &&
       entry.bStr === hb.str && entry.bMag === hb.mag && entry.bVit === hb.vit &&
@@ -902,6 +1134,21 @@ export async function createChronoSim(opts = {}) {
     let spd = base.spd + hb.spd;
     let maxHp = base.maxHp + hb.maxHp;
     let maxMp = base.maxMp + hb.maxMp;
+
+    // Equipped Gear bonuses (Weapon / Armor / Accessory)
+    for (const gid of [eqW, eqA, eqAcc]) {
+      if (!gid) continue;
+      const g = EQUIPMENT_CATALOG[gid];
+      if (g && g.stats) {
+        const gs = g.stats;
+        if (gs.str) str += gs.str;
+        if (gs.mag) mag += gs.mag;
+        if (gs.vit) vit += gs.vit;
+        if (gs.spd) spd += gs.spd;
+        if (gs.maxHp) maxHp += gs.maxHp;
+        if (gs.maxMp) maxMp += gs.maxMp;
+      }
+    }
 
     // FFX Sphere Grid bonuses (O(1) Map lookup)
     for (const nodeId of state.unlockedNodes) {
@@ -963,6 +1210,7 @@ export async function createChronoSim(opts = {}) {
       entry = {
         version: -1,
         hasted: false, slowed: false, esper: null, wxp: 0, unlockedSize: 0,
+        eqW: null, eqA: null, eqAcc: null,
         jStr: null, jMag: null, jVit: null, jSpd: null,
         sStr: 0, sMag: 0, sVit: 0, sSpd: 0,
         bStr: 0, bMag: 0, bVit: 0, bSpd: 0, bHp: 0, bMp: 0,
@@ -979,6 +1227,7 @@ export async function createChronoSim(opts = {}) {
     entry.esper = hero.esper;
     entry.wxp = hero.wxp;
     entry.unlockedSize = unlockedSize;
+    entry.eqW = eqW; entry.eqA = eqA; entry.eqAcc = eqAcc;
     entry.jStr = jStr; entry.jMag = jMag; entry.jVit = jVit; entry.jSpd = jSpd;
     entry.sStr = sStr; entry.sMag = sMag; entry.sVit = sVit; entry.sSpd = sSpd;
     entry.bStr = hb.str; entry.bMag = hb.mag; entry.bVit = hb.vit;
@@ -1361,7 +1610,7 @@ export async function createChronoSim(opts = {}) {
   }
 
   function startBattle(encounterId, battleOpts = {}) {
-    const enc = ENCOUNTERS[encounterId];
+    const enc = ENCOUNTERS[encounterId] || (encounterId === 'omega_sentinel' ? FALLBACK_OMEGA_ENCOUNTER : null);
     if (!enc) return false;
     const era = ERAS[enc.era];
     const preemptive = typeof battleOpts.preemptive === 'boolean'
@@ -1381,22 +1630,35 @@ export async function createChronoSim(opts = {}) {
     state.dialogue = null;
     state.activeCutscene = null;
     state.nearbyExit = null;
+    state.parryWindow = null;
+    pendingEnemyAttack = null;
     state.battleLog = [preemptive ? `PREEMPTIVE STRIKE! ${enc.name} caught off guard!` : `${enc.name} engages!`];
     state.replayPoses = [];
-    if (enc.isBoss) {
+    if (enc.id === 'omega_sentinel' || enc.isSuperboss) {
+      emitVoice('omega_intro', { speaker: 'Omega Sentinel EX' });
+    } else if (enc.isBoss) {
       emitVoice('lavos_intro', { speaker: 'Lavos-Sin' });
     }
 
-    const enemies = enc.enemies.map((e) => ({
-      ...e,
-      hp: e.maxHp,
-      ct: preemptive ? 62 : 28,
-      slowed: false,
-      defBroken: false,
-      hurtAnim: 0,
-      atkAnim: 0,
-      parts: e.parts ? createTargetParts(e.maxHp, e.parts) : [],
-    }));
+    const enemies = enc.enemies.map((e) => {
+      const bId = resolveBestiaryId(e);
+      if (state.bestiary[bId]) state.bestiary[bId].seen = true;
+      return {
+        ...e,
+        bestiaryId: bId,
+        hp: e.maxHp,
+        ct: preemptive ? 62 : 28,
+        slowed: false,
+        defBroken: false,
+        stagger: 0,
+        staggered: false,
+        staggerTurns: 0,
+        statuses: {},
+        hurtAnim: 0,
+        atkAnim: 0,
+        parts: e.parts ? createTargetParts(e.maxHp, e.parts) : [],
+      };
+    });
     state.activeIds.forEach((id, idx) => {
       const h = getHeroById(id);
       if (preemptive) {
@@ -1405,6 +1667,10 @@ export async function createChronoSim(opts = {}) {
       } else {
         h.ct = h.id === 'cael' ? 4 : h.id === 'lyra' ? 14 : 22;
       }
+      if (heroHasPassive(h.id, 'first_strike') && !preemptive) {
+        h.ct = Math.max(0, h.ct - 10);
+      }
+      applyAutoGearPassives(h);
       h.atkAnim = 0; h.hurtAnim = 0;
     });
 
@@ -1412,6 +1678,7 @@ export async function createChronoSim(opts = {}) {
       encounterId: enc.id,
       name: enc.name,
       isBoss: Boolean(enc.isBoss),
+      isSuperboss: Boolean(enc.isSuperboss || enc.id === 'omega_sentinel'),
       preemptive,
       xp: enc.xp,
       wxp: enc.wxp,
@@ -1566,7 +1833,12 @@ export async function createChronoSim(opts = {}) {
     }
 
     state.battle.turnActor = { side: first.side, id: first.id };
-    if (first.side === 'enemy') {
+    if (first.side === 'hero') {
+      const h = getHeroById(first.id);
+      if (h) tickUnitStatuses(h, computeHeroStats(h).maxHp, true);
+    } else if (first.side === 'enemy') {
+      const en = aliveE.find((e) => e.id === first.id);
+      if (en) tickUnitStatuses(en, en.maxHp, false);
       state.battle.enemyActTimer = 0.85;
     }
   }
@@ -1608,14 +1880,58 @@ export async function createChronoSim(opts = {}) {
       part = enemy.parts[partIdx];
     }
     const defEff = enemy.defBroken ? enemy.def * 0.45 : enemy.def;
-    const weakMul = opts.element && opts.element === enemy.weak ? 1.45 : 1.0;
+    const isWeak = Boolean(opts.element && opts.element === enemy.weak);
+    const weakMul = isWeak ? 1.45 : 1.0;
     const critMul = opts.isCrit ? 1.75 : 1.0;
-    const dmg = Math.max(12, Math.round((rawDmg - defEff * 0.65) * weakMul * critMul * (opts.partMul || 1.0)));
+    const staggerMul = enemy.staggered ? 1.8 : 1.0;
+    const dmg = Math.max(12, Math.round((rawDmg - defEff * 0.65) * weakMul * critMul * (opts.partMul || 1.0) * staggerMul));
 
+    const wasAlive = enemy.hp > 0;
     enemy.hp = Math.max(0, enemy.hp - dmg);
     enemy.hurtAnim = 0.42;
     state.stats.maxHit = Math.max(state.stats.maxHit, dmg);
     if (opts.isCrit) state.stats.crits += 1;
+
+    // Stagger / Break Gauge buildup (bosses require sustained pressure to stagger)
+    if (wasAlive && enemy.hp > 0 && !enemy.staggered) {
+      let sGain = 12;
+      if (isWeak) sGain += 30;
+      if (opts.isBreak || (opts.partMul && opts.partMul > 1.25)) sGain += 26;
+      if (opts.isCrit) sGain += 16;
+      if (opts.staggerBoost) sGain = Math.round(sGain * 1.35);
+      if (enemy.kind === 'boss') sGain = Math.max(4, Math.round(sGain * 0.45));
+      enemy.stagger = Math.min(100, (enemy.stagger || 0) + sGain);
+      if (enemy.stagger >= 100) {
+        enemy.stagger = 100;
+        enemy.staggered = true;
+        enemy.staggerTurns = 2;
+        if (!enemy.statuses) enemy.statuses = {};
+        enemy.statuses.stagger = 2;
+        enemy.ct += 70;
+        state.traumaShake = Math.min(1.2, state.traumaShake + 0.45);
+        state.flash = Math.max(state.flash, 0.55);
+        state.flashColor = [1.0, 0.85, 0.25];
+        addStyle(28);
+        addPopup('STAGGER! 1.8×', enemy.x, 3.8, enemy.z, '#facc15', 'xl');
+        logBattle(`STAGGER! ${enemy.name}'s guard shattered (1.8× DMG)!`);
+        emitVoice('vivi_stagger', { speaker: 'Vivi-Lucca' });
+        emitEvent('stagger', { enemyId: enemy.id, name: enemy.name });
+      }
+    }
+
+    // Track bestiary defeat & award material drop
+    if (wasAlive && enemy.hp <= 0) {
+      const bId = enemy.bestiaryId || resolveBestiaryId(enemy);
+      if (state.bestiary[bId]) state.bestiary[bId].defeated += 1;
+      const bEntry = BESTIARY_CATALOG[bId];
+      if (bEntry && bEntry.drops && bEntry.drops.length > 0) {
+        const dropId = bEntry.drops[Math.floor(Math.random() * bEntry.drops.length)];
+        state.materials[dropId] = (state.materials[dropId] || 0) + 1;
+        const mName = MATERIALS_CATALOG[dropId]?.name || dropId;
+        addPopup(`+1 ${mName}`, enemy.x, 3.1, enemy.z, '#38bdf8', 'sm');
+        logBattle(`Dropped ${mName}!`);
+      }
+    }
 
     let partBrokenNow = false;
     if (part && !part.broken) {
@@ -1701,10 +2017,20 @@ export async function createChronoSim(opts = {}) {
     const supportId = hero.materia[1];
     const magicId = hero.materia[0];
     const magicMat = MATERIA_CATALOG[magicId];
+    const hasStaggerBoost = heroHasPassive(hero.id, 'stagger_boost');
+    const hasDualStrike = heroHasPassive(hero.id, 'dual_strike');
+    const hasHealBoost = heroHasPassive(hero.id, 'heal_boost');
+    const hasTriggerBoost = heroHasPassive(hero.id, 'trigger_boost');
+    const heroSilenced = hasStatus(hero, 'silence');
+    const heroBlinded = hasStatus(hero, 'blind');
     hero.atkAnim = 0.55;
     state.stats.turnsTaken += 1;
 
     if (action.kind === 'materia') {
+      if (heroSilenced) {
+        logBattle(`${hero.name} is Silenced!`);
+        return { ok: false, reason: 'SILENCED' };
+      }
       if (!magicMat) return { ok: false, reason: 'NO_MATERIA' };
       if (hero.mp < magicMat.mp) return { ok: false, reason: 'LOW_MP' };
       hero.mp -= magicMat.mp;
@@ -1712,7 +2038,7 @@ export async function createChronoSim(opts = {}) {
       const isAll = supportId === 'all' || magicMat.aoe;
 
       if (magicMat.heal) {
-        const healAmt = Math.round(hs.mag * 4.8 * magicMat.power);
+        const healAmt = Math.round(hs.mag * 4.8 * magicMat.power * (hasHealBoost ? 1.3 : 1.0));
         for (const id of state.activeIds) {
           const ally = getHeroById(id);
           const as = computeHeroStats(ally);
@@ -1723,7 +2049,7 @@ export async function createChronoSim(opts = {}) {
         addPopup(`+${healAmt}`, 0, 2.2, 3.2, '#4ade80', 'lg');
         logBattle(`${hero.name} casts ${magicMat.spell}${isAll ? ' [ALL]' : ''}! +${healAmt} HP!`);
       } else if (magicMat.haste) {
-        for (const id of state.activeIds) getHeroById(id).hasted = true;
+        for (const id of state.activeIds) applyStatus(getHeroById(id), 'haste', 4, true);
         statsVersion++;
         setSpellElement('chrono');
         state.spellVortexTimer = 1.0;
@@ -1735,7 +2061,7 @@ export async function createChronoSim(opts = {}) {
         let totalDmg = 0;
         for (const en of targets) {
           const res = applyDamageToEnemy(en, hs.mag * 4.6 * magicMat.power * (isAll && targets.length > 1 ? 0.85 : 1.0), {
-            element: magicMat.element, partIdx: en === targetEnemy ? partIdx : -1, isCrit,
+            element: magicMat.element, partIdx: en === targetEnemy ? partIdx : -1, isCrit, staggerBoost: hasStaggerBoost,
           });
           totalDmg += res.dmg;
         }
@@ -1745,7 +2071,7 @@ export async function createChronoSim(opts = {}) {
           addPopup(`+${drain}`, 0, 1.9, 3.0, '#34d399', 'sm');
         }
         if (supportId === 'added_cut' && targetEnemy.hp > 0) {
-          applyDamageToEnemy(targetEnemy, hs.str * 2.2, { isCrit: false });
+          applyDamageToEnemy(targetEnemy, hs.str * 2.2, { isCrit: false, staggerBoost: hasStaggerBoost });
           logBattle(`Added-Cut triggers a bonus slash!`);
         }
         state.spellVortexTimer = 1.1;
@@ -1841,6 +2167,10 @@ export async function createChronoSim(opts = {}) {
     } else {
       // Standard Skill / Limit / Summon
       const sk = hero.skills.find((s) => s.id === action.skillId) || hero.skills[0];
+      if (heroSilenced && (sk.kind === 'magic' || sk.kind === 'heal' || sk.kind === 'haste')) {
+        logBattle(`${hero.name} is Silenced and cannot cast ${sk.name}!`);
+        return { ok: false, reason: 'SILENCED' };
+      }
       if (sk.mp > 0) {
         if (hero.mp < sk.mp) return { ok: false, reason: 'LOW_MP' };
         hero.mp -= sk.mp;
@@ -1863,7 +2193,7 @@ export async function createChronoSim(opts = {}) {
         const summonVoice = hero.id === 'lyra' && esp.id === 'bahamut' ? 'lyra_bahamut_call' : `${hero.id}_${sk.id}`;
         emitVoice(summonVoice, { speaker: hero.name });
         for (const en of getAliveEnemies()) {
-          applyDamageToEnemy(en, hs.mag * 5.8 * esp.summonPower, { element: esp.element, isCrit: true, partMul: 1.45, partIdx: en === targetEnemy ? partIdx : -1 });
+          applyDamageToEnemy(en, hs.mag * 5.8 * esp.summonPower, { element: esp.element, isCrit: true, partMul: 1.45, partIdx: en === targetEnemy ? partIdx : -1, staggerBoost: hasStaggerBoost });
         }
         if (esp.reviveParty) {
           for (const id of state.activeIds) {
@@ -1875,11 +2205,12 @@ export async function createChronoSim(opts = {}) {
         logBattle(`${hero.name} summons ${esp.name}: ${esp.summonTitle}!`);
         emitEvent('summon', { esperId: esp.id, name: esp.name });
       } else if (sk.kind === 'heal') {
-        const amt = Math.round(hs.mag * 4.6 * (sk.power || 2.0));
+        const amt = Math.round(hs.mag * 4.6 * (sk.power || 2.0) * (hasHealBoost ? 1.3 : 1.0));
         for (const id of state.activeIds) {
           const al = getHeroById(id);
           const as = computeHeroStats(al);
           al.hp = Math.min(as.maxHp, al.hp + amt);
+          clearNegativeStatuses(al, true);
         }
         setSpellElement('holy');
         state.spellVortexTimer = 1.0;
@@ -1887,9 +2218,9 @@ export async function createChronoSim(opts = {}) {
         addPopup(`+${amt}`, 0, 2.2, 3.0, '#4ade80', 'lg');
         logBattle(`${hero.name} sings ${sk.name}! Party healed +${amt}!`);
       } else if (sk.kind === 'haste') {
-        for (const id of state.activeIds) getHeroById(id).hasted = true;
+        for (const id of state.activeIds) applyStatus(getHeroById(id), 'haste', 4, true);
         statsVersion++;
-        for (const en of getAliveEnemies()) en.slowed = true;
+        for (const en of getAliveEnemies()) applyStatus(en, 'slow', 3, false);
         setSpellElement('chrono');
         state.spellVortexTimer = 1.2;
         emitVoice(`${hero.id}_${sk.id}`, { speaker: hero.name });
@@ -1900,26 +2231,38 @@ export async function createChronoSim(opts = {}) {
         const totalHits = action.totalHits ?? 1;
         const isChainLimit = sk.id === 'omnislash_rift' && totalHits > 1;
         const chainMul = isChainLimit ? (1 + hitsLanded * 0.32) : 1.0;
-        const baseAtk = (sk.kind === 'magic' ? hs.mag * 5.2 : hs.str * 4.4) * (sk.power || 1.0) * chainMul;
+        const trigMul = (isCrit && hasTriggerBoost) ? 1.2 : 1.0;
+        const baseAtk = (sk.kind === 'magic' ? hs.mag * 5.2 : hs.str * 4.4) * (sk.power || 1.0) * chainMul * trigMul;
         const targets = sk.aoe ? getAliveEnemies() : [targetEnemy];
         const hits = sk.hits || 1;
         const elem = sk.element || (hero.id === 'cael' ? magicMat?.element : null) || null;
+        const isPhysical = sk.kind !== 'magic';
         emitVoice(`${hero.id}_${sk.id}`, { speaker: hero.name });
         if (elem) {
           setSpellElement(elem);
           if (sk.kind === 'magic' || sk.kind === 'limit' || sk.aoe) state.spellVortexTimer = Math.max(state.spellVortexTimer, 1.15);
         }
-        for (let hi = 0; hi < hits; hi++) {
-          for (const en of targets) {
-            if (en.hp <= 0) continue;
-            applyDamageToEnemy(en, baseAtk / (hits > 1 ? 1.25 : 1.0), {
-              element: elem,
-              isCrit,
-              partIdx: en === targetEnemy ? partIdx : -1,
-              partMul: sk.partMul || 1.0,
-            });
-            if (sk.kind === 'break') en.defBroken = true;
-            if (sk.kind === 'delay') en.ct += sk.delayAmt || 40;
+        if (isPhysical && heroBlinded && !isCrit && Math.random() < 0.35) {
+          addPopup('BLIND MISS', targetEnemy.x, 3.0, targetEnemy.z, '#94a3b8', 'md');
+          logBattle(`${hero.name}'s ${sk.name} missed due to Blind!`);
+        } else {
+          for (let hi = 0; hi < hits; hi++) {
+            for (const en of targets) {
+              if (en.hp <= 0) continue;
+              applyDamageToEnemy(en, baseAtk / (hits > 1 ? 1.25 : 1.0), {
+                element: elem,
+                isCrit,
+                isBreak: sk.kind === 'break',
+                staggerBoost: hasStaggerBoost,
+                partIdx: en === targetEnemy ? partIdx : -1,
+                partMul: sk.partMul || 1.0,
+              });
+              if (hasDualStrike && en.hp > 0 && isPhysical) {
+                applyDamageToEnemy(en, baseAtk * 0.35, { element: elem, isCrit: false, staggerBoost: hasStaggerBoost });
+              }
+              if (sk.kind === 'break') en.defBroken = true;
+              if (sk.kind === 'delay') en.ct += sk.delayAmt || 40;
+            }
           }
         }
         if (sk.kind === 'steal') {
@@ -1951,10 +2294,11 @@ export async function createChronoSim(opts = {}) {
       }
     }
 
-    hero.limit = clamp(hero.limit + (isCrit ? 28 : 16), 0, 100);
+    addHeroLimit(hero, isCrit ? 28 : 16);
     hero.wxp += 22;
     statsVersion++;
     if (hero.id === 'cael') state.weaponProgress = evalWeaponProgression(hero.wxp);
+    if (heroHasPassive(hero.id, 'first_strike')) ctCost *= 0.88;
     hero.ct += Math.round(100 * ctCost);
     b.chainStep = Math.min(4, b.chainStep + 1);
     b.risk = Math.min(100, b.risk + 8);
@@ -2018,7 +2362,45 @@ export async function createChronoSim(opts = {}) {
     return { hit, active: true, hitIndex: finishedIdx, totalHits, hitsLanded, complete: true };
   }
 
-  function executeEnemyTurn(enemy) {
+  function triggerParryInput() {
+    const pw = state.parryWindow;
+    if (!pw || !pw.active || pw.resolved) {
+      return { hit: false, perfect: false, dmgMul: 1.0, active: false };
+    }
+    const ratio = pw.duration > 0 ? pw.t / pw.duration : 0;
+    const hit = ratio >= 0.30 && ratio <= 0.88;
+    const perfect = ratio >= 0.50 && ratio <= 0.74;
+    const dmgMul = perfect ? 0.2 : hit ? 0.5 : 1.0;
+    pw.resolved = true;
+    pw.active = false;
+    pw.perfect = perfect;
+    pw.dmgMul = dmgMul;
+    state.parryWindow = null;
+
+    if (hit) {
+      const bonusLimit = perfect ? 30 : 18;
+      for (const id of state.activeIds) addHeroLimit(getHeroById(id), bonusLimit);
+      addStyle(perfect ? 22 : 12);
+      state.flash = Math.max(state.flash, perfect ? 0.65 : 0.4);
+      state.flashColor = [0.62, 0.92, 1.0];
+      const parryVoice = state.activeIds.includes('garnet') && Math.random() < 0.45 ? 'garnet_parry' : 'cael_parry';
+      emitVoice(parryVoice, { speaker: parryVoice === 'garnet_parry' ? 'Garnet-Locke' : 'Cael' });
+      addPopup(perfect ? 'PERFECT PARRY!' : 'PARRY!', 0, 2.9, 3.0, '#38bdf8', 'xl');
+      logBattle(perfect ? 'PERFECT PARRY! Incoming damage cut by 80%!' : 'PARRY! Incoming damage halved!');
+      emitEvent('parry', { perfect, dmgMul });
+    }
+
+    const pending = pendingEnemyAttack;
+    pendingEnemyAttack = null;
+    if (pending && state.mode === 'battle' && state.battle) {
+      const en = state.battle.enemies.find((e) => e.id === pending.enemyId && e.hp > 0);
+      if (en) executeEnemyTurn(en, dmgMul);
+      else advanceToNextTurn();
+    }
+    return { hit, perfect, dmgMul, active: true };
+  }
+
+  function executeEnemyTurn(enemy, parryDmgMul = 1.0) {
     const alive = getAliveHeroes();
     if (alive.length === 0) { state.mode = 'defeat'; return; }
     enemy.atkAnim = 0.6;
@@ -2027,19 +2409,20 @@ export async function createChronoSim(opts = {}) {
     const pendulumAlive = enemy.parts?.some((p) => p.id === 'wing_chrono' && !p.broken);
 
     if (isBoss && state.ruinPhase) {
-      const dmg = Math.round(enemy.str * (reactorAlive ? 2.45 : 1.75));
+      const baseDmg = Math.round(enemy.str * (reactorAlive ? 2.45 : 1.75) * parryDmgMul);
       for (const h of alive) {
         const as = computeHeroStats(h);
-        const taken = Math.max(18, Math.round(dmg - as.vit * 0.8));
+        const shellMul = hasStatus(h, 'shell') ? 0.5 : 1.0;
+        const taken = Math.max(12, Math.round((baseDmg - as.vit * 0.8) * shellMul));
         h.hp = Math.max(0, h.hp - taken);
         h.hurtAnim = 0.45;
-        h.limit = clamp(h.limit + 22, 0, 100);
+        addHeroLimit(h, 22);
       }
       state.flash = 0.68;
       state.flashColor = [1.0, 0.25, 0.14];
       state.cutsceneBanner = { title: 'LAVOS-SIN', name: reactorAlive ? 'MAKO-MEGAFLARE' : 'HOLLOW NOVA', color: '#fb7185', timer: 1.4 };
       emitVoice('lavos_ultimate', { speaker: 'Lavos-Sin' });
-      addPopup(`-${dmg}`, 0, 2.2, 3.0, '#fb7185', 'xl');
+      addPopup(`-${baseDmg}`, 0, 2.2, 3.0, '#fb7185', 'xl');
       logBattle(`Lavos-Sin unleashes ${reactorAlive ? 'Mako-Megaflare' : 'weakened Hollow Nova'}!`);
     } else if (isBoss && pendulumAlive && Math.random() < 0.45) {
       for (const h of alive) h.ct += 28;
@@ -2048,16 +2431,17 @@ export async function createChronoSim(opts = {}) {
     } else {
       const victim = alive[Math.floor(Math.random() * alive.length)];
       const vs = computeHeroStats(victim);
-      const taken = Math.max(14, Math.round(enemy.str * 2.2 - vs.vit * 0.7));
+      const protMul = hasStatus(victim, 'protect') ? 0.5 : 1.0;
+      const taken = Math.max(8, Math.round((enemy.str * 2.2 - vs.vit * 0.7) * protMul * parryDmgMul));
       victim.hp = Math.max(0, victim.hp - taken);
       victim.hurtAnim = 0.42;
-      victim.limit = clamp(victim.limit + 18, 0, 100);
-      if (state.time - lastHurtVoiceTime >= HURT_VOICE_COOLDOWN) {
+      addHeroLimit(victim, 18);
+      if (state.time - lastHurtVoiceTime >= HURT_VOICE_COOLDOWN && parryDmgMul >= 1.0) {
         lastHurtVoiceTime = state.time;
         emitVoice(`${victim.id}_hurt`, { speaker: victim.name });
       }
-      addPopup(`-${taken}`, 0, 2.0, 3.2, '#f87171', 'md');
-      logBattle(`${enemy.name} strikes ${victim.name} for ${taken}!`);
+      addPopup(`-${taken}`, 0, 2.0, 3.2, parryDmgMul < 1.0 ? '#38bdf8' : '#f87171', 'md');
+      logBattle(`${enemy.name} strikes ${victim.name} for ${taken}${parryDmgMul < 1.0 ? ' (PARRIED!)' : ''}!`);
     }
     enemy.ct += 105;
     advanceToNextTurn();
@@ -2066,9 +2450,12 @@ export async function createChronoSim(opts = {}) {
   function finishVictory() {
     const b = state.battle;
     if (!b) return;
+    state.parryWindow = null;
+    pendingEnemyAttack = null;
     state.defeatedEncounters.add(b.encounterId);
     state.sphereLevels += b.sphereGain || 2;
     state.gp += b.isBoss ? 500 : 120;
+    state.gil += b.isSuperboss ? 2500 : b.isBoss ? 1200 : 280;
     for (const h of state.heroes) {
       h.wxp += b.wxp || 60;
       statsVersion++;
@@ -2090,12 +2477,15 @@ export async function createChronoSim(opts = {}) {
 
     if (b.isBoss) {
       // Mint RFC 8032 Ed25519 Signed Victory Chronicle Receipt (VÆKTOR v3.13.0!)
+      const ending = getEndingResult();
+      state.endingId = ending.id;
       const seedHex = sha256Hex(`chrono-aether:${b.encounterId}:${state.stats.turnsTaken}:${state.stats.maxHit}:v3.13.0`);
       const payload = {
         game: 'CHRONO-AETHER',
         version: '1.0.0',
         engine: 'VAEKTOR-3.13.0',
-        boss: 'LAVOS-SIN',
+        boss: b.isSuperboss ? 'OMEGA-SENTINEL' : 'LAVOS-SIN',
+        ending: ending.id,
         style_rank: state.styleRank,
         turns_taken: state.stats.turnsTaken,
         crits: state.stats.crits,
@@ -2107,8 +2497,14 @@ export async function createChronoSim(opts = {}) {
       state.victoryReceipt = signSe3Receipt(payload, seedHex);
       state.receiptValid = verifySe3Receipt(state.victoryReceipt).valid;
       state.mode = 'victory';
-      emitVoice('lavos_defeat', { speaker: 'Lavos-Sin' });
-      emitEvent('victory', { boss: true, receiptValid: state.receiptValid });
+      if (b.isSuperboss) {
+        emitVoice('omega_defeat', { speaker: 'Omega Sentinel EX' });
+      } else if (ending.id === 'dawn_of_scars') {
+        emitVoice('ending_true_dawn', { speaker: 'Cael' });
+      } else {
+        emitVoice('lavos_defeat', { speaker: 'Lavos-Sin' });
+      }
+      emitEvent('victory', { boss: true, superboss: Boolean(b.isSuperboss), endingId: ending.id, receiptValid: state.receiptValid });
     } else {
       const leadHeroId = state.activeIds[0] || 'cael';
       emitVoice(`${leadHeroId}_victory`, { speaker: getHeroById(leadHeroId)?.name || 'Cael' });
@@ -2117,6 +2513,364 @@ export async function createChronoSim(opts = {}) {
       state.mode = 'explore';
       emitEvent('victory', { boss: false });
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Deep JRPG Systems: Items, Scan, Shop, Gear, Forge, Camp, Superboss, NG+
+  // -------------------------------------------------------------------------
+  function useItem(itemId, targetHeroId = null) {
+    const item = ITEMS_CATALOG[itemId];
+    if (!item) return { ok: false, reason: 'UNKNOWN_ITEM' };
+    const qty = state.inventory[itemId] || 0;
+    if (qty <= 0) return { ok: false, reason: 'OUT_OF_STOCK' };
+
+    const target = targetHeroId
+      ? getHeroById(targetHeroId)
+      : (state.battle?.turnActor?.side === 'hero' ? getHeroById(state.battle.turnActor.id) : getHeroById(state.activeIds[0]));
+    if (!target) return { ok: false, reason: 'NO_TARGET' };
+    const ts = computeHeroStats(target);
+    let amount = 0;
+
+    if (item.kind === 'heal_hp') {
+      if (target.hp <= 0) return { ok: false, reason: 'TARGET_KO' };
+      amount = Math.min(ts.maxHp - target.hp, item.power);
+      target.hp += amount;
+      addPopup(`+${amount} HP`, 0, 2.2, 3.0, '#4ade80', 'lg');
+    } else if (item.kind === 'heal_hp_full') {
+      if (target.hp <= 0) return { ok: false, reason: 'TARGET_KO' };
+      amount = ts.maxHp - target.hp;
+      target.hp = ts.maxHp;
+      addPopup('MAX HP!', 0, 2.2, 3.0, '#4ade80', 'lg');
+    } else if (item.kind === 'heal_mp') {
+      amount = Math.min(ts.maxMp - target.mp, item.power);
+      target.mp += amount;
+      addPopup(`+${amount} MP`, 0, 2.2, 3.0, '#38bdf8', 'lg');
+    } else if (item.kind === 'full_restore') {
+      amount = ts.maxHp - target.hp;
+      target.hp = ts.maxHp;
+      target.mp = ts.maxMp;
+      clearNegativeStatuses(target, true);
+      addPopup('ELIXIR!', 0, 2.4, 3.0, '#fde047', 'lg');
+    } else if (item.kind === 'revive') {
+      const revived = target.hp <= 0;
+      amount = Math.round(ts.maxHp * item.power);
+      target.hp = revived ? amount : Math.min(ts.maxHp, target.hp + amount);
+      addPopup('REVIVE!', 0, 2.4, 3.0, '#fef08a', 'xl');
+    } else if (item.kind === 'cure_status') {
+      clearNegativeStatuses(target, true);
+      addPopup('ESUNA!', 0, 2.2, 3.0, '#34d399', 'lg');
+    } else if (item.kind === 'party_haste') {
+      for (const id of state.activeIds) {
+        const h = getHeroById(id);
+        applyStatus(h, 'haste', item.power || 3, true);
+        applyStatus(h, 'regen', item.power || 3, true);
+      }
+      addPopup('PARTY HASTE+REGEN', 0, 2.4, 3.0, '#c084fc', 'lg');
+    } else if (item.kind === 'hero_boost') {
+      applyStatus(target, 'protect', 4, true);
+      applyStatus(target, 'shell', 4, true);
+      applyStatus(target, 'haste', 4, true);
+      addHeroLimit(target, 40);
+      addPopup('HERO BOOST!', 0, 2.5, 3.0, '#facc15', 'xl');
+    }
+
+    state.inventory[itemId] = qty - 1;
+    const voiceId = itemId === 'phoenix_down' ? 'battle_phoenix_down' : 'lyra_item';
+    emitVoice(voiceId, { speaker: itemId === 'phoenix_down' ? 'Lyra' : target.name });
+    emitEvent('use_item', { itemId, targetId: target.id, amount });
+
+    if (state.mode === 'battle' && state.battle) {
+      logBattle(`${target.name} uses ${item.name}!`);
+      if (state.battle.turnActor?.side === 'hero') {
+        const acting = getHeroById(state.battle.turnActor.id);
+        if (acting) acting.ct += 75;
+        advanceToNextTurn();
+      }
+    }
+    return { ok: true, item, targetId: target.id, amount, remaining: state.inventory[itemId] };
+  }
+
+  function scanEnemy(enemyIdx = 0) {
+    if (!state.battle || !state.battle.enemies.length) {
+      return { ok: false, reason: 'NO_BATTLE' };
+    }
+    const en = state.battle.enemies[clamp(enemyIdx, 0, state.battle.enemies.length - 1)] || getAliveEnemies()[0];
+    if (!en) return { ok: false, reason: 'NO_ENEMY' };
+    const bId = en.bestiaryId || resolveBestiaryId(en);
+    if (!state.bestiary[bId]) state.bestiary[bId] = { seen: true, defeated: 0, scanned: true };
+    else {
+      state.bestiary[bId].seen = true;
+      state.bestiary[bId].scanned = true;
+    }
+    const entry = BESTIARY_CATALOG[bId] || { id: bId, name: en.name, era: state.eraId, weak: en.weak, hp: en.maxHp, drops: [], lore: '' };
+    addPopup(`SCANNED: WEAK ${String(en.weak || entry.weak || 'NONE').toUpperCase()}`, en.x, 3.2, en.z, '#38bdf8', 'md');
+    logBattle(`SCAN: ${en.name} — Weak: ${en.weak || entry.weak || 'none'} | HP ${en.hp}/${en.maxHp}`);
+    emitEvent('scan', { enemyId: bId, weak: en.weak || entry.weak });
+    return {
+      ok: true,
+      id: bId,
+      name: entry.name || en.name,
+      weak: en.weak || entry.weak,
+      hp: en.hp,
+      maxHp: en.maxHp,
+      stagger: en.stagger || 0,
+      drops: entry.drops || [],
+      lore: entry.lore || '',
+      entry: { ...entry, ...state.bestiary[bId] },
+    };
+  }
+
+  function buyItem(id) {
+    if (!shopGreeted) {
+      shopGreeted = true;
+      emitVoice('shop_mog_welcome', { speaker: 'MOG-IX' });
+    }
+    const item = ITEMS_CATALOG[id];
+    if (item) {
+      if (state.gil < item.price) return { ok: false, reason: 'INSUFFICIENT_GIL' };
+      state.gil -= item.price;
+      state.inventory[id] = (state.inventory[id] || 0) + 1;
+      emitEvent('buy', { kind: 'item', id, price: item.price, gil: state.gil });
+      return { ok: true, kind: 'item', id, name: item.name, price: item.price, gil: state.gil, qty: state.inventory[id] };
+    }
+    const gear = EQUIPMENT_CATALOG[id];
+    if (gear) {
+      if (state.ownedEquipment.has(id)) return { ok: false, reason: 'ALREADY_OWNED' };
+      if (state.gil < gear.price) return { ok: false, reason: 'INSUFFICIENT_GIL' };
+      state.gil -= gear.price;
+      state.ownedEquipment.add(id);
+      emitEvent('buy', { kind: 'equipment', id, price: gear.price, gil: state.gil });
+      return { ok: true, kind: 'equipment', id, name: gear.name, price: gear.price, gil: state.gil };
+    }
+    return { ok: false, reason: 'NOT_FOUND' };
+  }
+
+  function equipGear(heroId, slot, gearId) {
+    const hero = getHeroById(heroId);
+    if (!hero || hero.id !== heroId) return { ok: false, reason: 'UNKNOWN_HERO' };
+    if (slot !== 'weapon' && slot !== 'armor' && slot !== 'accessory') {
+      return { ok: false, reason: 'INVALID_SLOT' };
+    }
+    if (!state.heroEquipment[heroId]) {
+      state.heroEquipment[heroId] = { weapon: null, armor: null, accessory: null };
+    }
+    if (gearId === null || gearId === undefined || gearId === '') {
+      state.heroEquipment[heroId][slot] = null;
+      statsVersion++;
+      const stats = computeHeroStats(hero);
+      hero.hp = Math.min(hero.hp, stats.maxHp);
+      hero.mp = Math.min(hero.mp, stats.maxMp);
+      emitEvent('equip', { heroId, slot, gearId: null });
+      return { ok: true, heroId, slot, gearId: null, stats };
+    }
+    const gear = EQUIPMENT_CATALOG[gearId];
+    if (!gear) return { ok: false, reason: 'UNKNOWN_GEAR' };
+    if (gear.slot !== slot) return { ok: false, reason: 'SLOT_MISMATCH' };
+    if (gear.heroId && gear.heroId !== heroId) return { ok: false, reason: 'HERO_MISMATCH' };
+    if (!state.ownedEquipment.has(gearId)) return { ok: false, reason: 'NOT_OWNED' };
+    state.heroEquipment[heroId][slot] = gearId;
+    statsVersion++;
+    applyAutoGearPassives(hero);
+    const stats = computeHeroStats(hero);
+    hero.hp = Math.min(hero.hp, stats.maxHp);
+    hero.mp = Math.min(hero.mp, stats.maxMp);
+    emitEvent('equip', { heroId, slot, gearId });
+    return { ok: true, heroId, slot, gearId, stats };
+  }
+
+  function forgeRecipe(recipeId) {
+    const recipe = FORGE_RECIPES.find((r) => r.id === recipeId);
+    if (!recipe) return { ok: false, reason: 'UNKNOWN_RECIPE' };
+    if (state.ownedEquipment.has(recipe.outputId)) return { ok: false, reason: 'ALREADY_FORGED' };
+    if (state.gil < recipe.gilCost) return { ok: false, reason: 'INSUFFICIENT_GIL' };
+    for (const [matId, need] of Object.entries(recipe.materials || {})) {
+      if ((state.materials[matId] || 0) < need) {
+        return { ok: false, reason: 'MISSING_MATERIAL', material: matId, need, have: state.materials[matId] || 0 };
+      }
+    }
+    state.gil -= recipe.gilCost;
+    for (const [matId, need] of Object.entries(recipe.materials || {})) {
+      state.materials[matId] = Math.max(0, (state.materials[matId] || 0) - need);
+    }
+    state.ownedEquipment.add(recipe.outputId);
+    emitVoice('forge_melchior_craft', { speaker: 'Melchior-Cid' });
+    addPopup(`FORGED: ${recipe.name}!`, state.playerX, 2.5, state.playerZ, '#facc15', 'lg');
+    emitEvent('forge', { recipeId, outputId: recipe.outputId });
+    return { ok: true, recipe, outputId: recipe.outputId, gear: EQUIPMENT_CATALOG[recipe.outputId], gil: state.gil };
+  }
+
+  function restAtCamp() {
+    for (const h of state.heroes) {
+      clearNegativeStatuses(h, true);
+      const st = computeHeroStats(h);
+      h.hp = st.maxHp;
+      h.mp = st.maxMp;
+      applyAutoGearPassives(h);
+    }
+    const idx = state.campSceneIndex % CAMP_SCENES.length;
+    const camp = CAMP_SCENES[idx];
+    state.campSceneIndex += 1;
+    state.bonds.cael += 1;
+    state.bonds.lyra += 1;
+
+    let started = false;
+    if (CUTSCENES[camp.id]) {
+      started = startCutscene(camp.id);
+    }
+    if (!started) {
+      state.activeCutscene = {
+        id: camp.id,
+        beats: [{ speaker: camp.speaker, voiceId: camp.voiceId, jp: camp.jp, en: camp.en }],
+        index: 0,
+        onComplete: null,
+      };
+      emitVoice(camp.voiceId, { speaker: camp.speaker, jp: camp.jp, en: camp.en });
+    }
+    const saved = saveChronicle();
+    addPopup('HP/MP RESTORED', state.playerX, 2.5, state.playerZ, '#4ade80', 'lg');
+    emitEvent('camp', { sceneId: camp.id, campSceneIndex: state.campSceneIndex });
+    return { ok: true, sceneId: camp.id, scene: camp, saved };
+  }
+
+  function startSuperboss() {
+    shiftEra('inf');
+    statsVersion++;
+    for (const h of state.heroes) {
+      clearNegativeStatuses(h, true);
+      const st = computeHeroStats(h);
+      h.hp = st.maxHp;
+      h.mp = st.maxMp;
+      h.limit = 100;
+    }
+    state.pendingAte = null;
+    if (state.bestiary.omega_sentinel) state.bestiary.omega_sentinel.seen = true;
+    return startBattle('omega_sentinel', { preemptive: false });
+  }
+
+  function startNewGamePlus() {
+    state.newGamePlusCount += 1;
+    state.mode = 'explore';
+    state.eraId = '1000';
+    state.zoneId = 'zeal_plaza';
+    state.shipX = 0;
+    state.shipZ = 0;
+    state.shipYaw = 0;
+    state.shipSpeed = 0;
+    state.chapter = 1;
+    state.activeCutscene = null;
+    state.seenCutscenes = new Set();
+    state.discoveredLandmarks = new Set();
+    state.revealedLandmarks = new Set();
+    state.openedChests = new Set();
+    state.drainedPoints = new Set();
+    state.seenAtes = new Set();
+    state.defeatedEncounters = new Set();
+    state.sideQuests = Object.fromEntries(SIDE_QUESTS.map((q) => [q.id, 'available']));
+    state.bonds = { cael: 1, lyra: 1, vivi: 1, garnet: 1 };
+    state.nearbyExit = null;
+    state.moveTarget = null;
+    state.playerX = ERAS['1000'].spawn[0];
+    state.playerZ = ERAS['1000'].spawn[1];
+    state.playerYaw = Math.PI;
+    state.battle = null;
+    state.parryWindow = null;
+    pendingEnemyAttack = null;
+    state.ruinPhase = false;
+    state.ruinMix = 0;
+    state.endingId = null;
+    state.campSceneIndex = 0;
+    state.replaying = false;
+    state.replayTime = 0;
+    state.replayPosesDecoded = 0;
+    decodedReplayBuffer = null;
+    decodedReplayCount = 0;
+    state.victoryReceipt = null;
+    state.receiptValid = false;
+    state.replayBytes = null;
+    state.replayPoses = [];
+    state.dialogue = null;
+    state.stats = { turnsTaken: 0, crits: 0, partsBroken: 0, techsUsed: 0, maxHit: 0 };
+    statsVersion++;
+    for (const h of state.heroes) {
+      clearNegativeStatuses(h, true);
+      const st = computeHeroStats(h);
+      h.hp = st.maxHp;
+      h.mp = st.maxMp;
+      h.limit = 50;
+      h.ct = 20;
+      applyAutoGearPassives(h);
+    }
+    emitVoice('ngplus_echo', { speaker: 'Cael' });
+    emitEvent('new_game_plus', { count: state.newGamePlusCount });
+    return {
+      ok: true,
+      newGamePlusCount: state.newGamePlusCount,
+      gil: state.gil,
+      ownedEquipmentCount: state.ownedEquipment.size,
+    };
+  }
+
+  function getBestiary() {
+    return Object.values(BESTIARY_CATALOG).map((entry) => {
+      const tracked = state.bestiary[entry.id] || { seen: false, defeated: 0, scanned: false };
+      return {
+        ...entry,
+        seen: Boolean(tracked.seen),
+        defeated: tracked.defeated || 0,
+        scanned: Boolean(tracked.scanned),
+      };
+    });
+  }
+
+  function getShopData() {
+    return {
+      gil: state.gil,
+      items: Object.values(ITEMS_CATALOG).map((it) => ({
+        ...it,
+        owned: state.inventory[it.id] || 0,
+      })),
+      equipment: Object.values(EQUIPMENT_CATALOG).map((eq) => ({
+        ...eq,
+        owned: state.ownedEquipment.has(eq.id),
+      })),
+      recipes: FORGE_RECIPES.map((r) => ({
+        ...r,
+        crafted: state.ownedEquipment.has(r.outputId),
+        canCraft:
+          !state.ownedEquipment.has(r.outputId) &&
+          state.gil >= r.gilCost &&
+          Object.entries(r.materials).every(([m, qty]) => (state.materials[m] || 0) >= qty),
+      })),
+      materials: { ...state.materials },
+      materialsCatalog: MATERIALS_CATALOG,
+      inventory: { ...state.inventory },
+      ownedEquipment: Array.from(state.ownedEquipment),
+      heroEquipment: {
+        cael: { ...state.heroEquipment.cael },
+        lyra: { ...state.heroEquipment.lyra },
+        vivi: { ...state.heroEquipment.vivi },
+        garnet: { ...state.heroEquipment.garnet },
+      },
+    };
+  }
+
+  function getEndingResult() {
+    const bondSum = Object.values(state.bonds).reduce((acc, v) => acc + (v || 0), 0);
+    const discoveries = state.discoveredLandmarks.size;
+    const completedSq = Object.values(state.sideQuests).filter((s) => s === 'completed').length;
+    const superbossDefeated = state.defeatedEncounters.has('omega_sentinel') || (state.bestiary.omega_sentinel?.defeated || 0) > 0;
+
+    let id = 'quiet_mercy';
+    if (superbossDefeated || (completedSq >= 3 && discoveries >= 4 && bondSum >= 7)) {
+      id = 'dawn_of_scars';
+    } else if (completedSq >= 1 || discoveries >= 2 || bondSum >= 5) {
+      id = 'sevenfold_balance';
+    }
+    return {
+      id,
+      ...ENDINGS_CATALOG[id],
+      metrics: { bondSum, discoveries, completedSq, superbossDefeated },
+    };
   }
 
   function startReplay() {
@@ -2183,7 +2937,7 @@ export async function createChronoSim(opts = {}) {
     const store = storage || (typeof globalThis !== 'undefined' ? globalThis.localStorage : null);
     if (!store || typeof store.setItem !== 'function') return { ok: false, reason: 'NO_STORAGE' };
     const payload = {
-      version: 2,
+      version: 3,
       savedAt: Date.now(),
       eraId: state.eraId,
       zoneId: state.zoneId,
@@ -2206,6 +2960,22 @@ export async function createChronoSim(opts = {}) {
       unlockedNodes: Array.from(state.unlockedNodes),
       sphereLevels: state.sphereLevels,
       gp: state.gp,
+      gil: state.gil,
+      inventory: { ...state.inventory },
+      ownedEquipment: Array.from(state.ownedEquipment),
+      heroEquipment: {
+        cael: { ...state.heroEquipment.cael },
+        lyra: { ...state.heroEquipment.lyra },
+        vivi: { ...state.heroEquipment.vivi },
+        garnet: { ...state.heroEquipment.garnet },
+      },
+      materials: { ...state.materials },
+      bestiary: Object.fromEntries(
+        Object.entries(state.bestiary).map(([k, v]) => [k, { seen: Boolean(v.seen), defeated: v.defeated || 0, scanned: Boolean(v.scanned) }])
+      ),
+      campSceneIndex: state.campSceneIndex,
+      newGamePlusCount: state.newGamePlusCount,
+      endingId: state.endingId,
       styleScore: state.styleScore,
       styleRank: state.styleRank,
       openedChests: Array.from(state.openedChests),
@@ -2220,6 +2990,7 @@ export async function createChronoSim(opts = {}) {
         limit: h.limit,
         hasted: h.hasted,
         slowed: h.slowed,
+        statuses: h.statuses ? { ...h.statuses } : {},
         materia: h.materia.slice(),
         esper: h.esper,
         junction: { ...h.junction },
@@ -2295,6 +3066,44 @@ export async function createChronoSim(opts = {}) {
     if (Array.isArray(p.unlockedNodes)) state.unlockedNodes = new Set(p.unlockedNodes);
     if (Number.isFinite(p.sphereLevels)) state.sphereLevels = p.sphereLevels;
     if (Number.isFinite(p.gp)) state.gp = p.gp;
+    // v3 fields (backwards-compatible with v1 & v2)
+    if (Number.isFinite(p.gil)) state.gil = p.gil;
+    if (p.inventory && typeof p.inventory === 'object') {
+      state.inventory = { ...STARTER_INVENTORY, ...p.inventory };
+    }
+    if (Array.isArray(p.ownedEquipment)) {
+      state.ownedEquipment = new Set(p.ownedEquipment.filter((gid) => Boolean(EQUIPMENT_CATALOG[gid])));
+    }
+    if (p.heroEquipment && typeof p.heroEquipment === 'object') {
+      const nextEq = createInitialHeroEquipment();
+      for (const hid of ['cael', 'lyra', 'vivi', 'garnet']) {
+        const sEq = p.heroEquipment[hid];
+        if (sEq && typeof sEq === 'object') {
+          nextEq[hid] = {
+            weapon: sEq.weapon && EQUIPMENT_CATALOG[sEq.weapon] ? sEq.weapon : nextEq[hid].weapon,
+            armor: sEq.armor && EQUIPMENT_CATALOG[sEq.armor] ? sEq.armor : nextEq[hid].armor,
+            accessory: sEq.accessory && EQUIPMENT_CATALOG[sEq.accessory] ? sEq.accessory : null,
+          };
+        }
+      }
+      state.heroEquipment = nextEq;
+    }
+    if (p.materials && typeof p.materials === 'object') {
+      state.materials = { ...STARTER_MATERIALS, ...p.materials };
+    }
+    if (p.bestiary && typeof p.bestiary === 'object') {
+      const nextBest = createInitialBestiary();
+      for (const [k, v] of Object.entries(p.bestiary)) {
+        if (nextBest[k] && v && typeof v === 'object') {
+          nextBest[k] = { seen: Boolean(v.seen), defeated: Number(v.defeated) || 0, scanned: Boolean(v.scanned) };
+        }
+      }
+      state.bestiary = nextBest;
+    }
+    if (Number.isFinite(p.campSceneIndex)) state.campSceneIndex = Math.max(0, Math.round(p.campSceneIndex));
+    if (Number.isFinite(p.newGamePlusCount)) state.newGamePlusCount = Math.max(0, Math.round(p.newGamePlusCount));
+    if (typeof p.endingId === 'string' && ENDINGS_CATALOG[p.endingId]) state.endingId = p.endingId;
+    else if (p.endingId === null) state.endingId = null;
     if (Number.isFinite(p.styleScore)) state.styleScore = p.styleScore;
     if (typeof p.styleRank === 'string') state.styleRank = p.styleRank;
     if (Array.isArray(p.openedChests)) state.openedChests = new Set(p.openedChests);
@@ -2311,6 +3120,7 @@ export async function createChronoSim(opts = {}) {
         if (Number.isFinite(saved.limit)) h.limit = saved.limit;
         h.hasted = Boolean(saved.hasted);
         h.slowed = Boolean(saved.slowed);
+        h.statuses = (saved.statuses && typeof saved.statuses === 'object') ? { ...saved.statuses } : {};
         if (Array.isArray(saved.materia)) h.materia = saved.materia.slice(0, 2);
         if (typeof saved.esper === 'string' && ESPER_CATALOG[saved.esper]) h.esper = saved.esper;
         if (saved.junction && typeof saved.junction === 'object') h.junction = { ...saved.junction };
@@ -2471,12 +3281,29 @@ export async function createChronoSim(opts = {}) {
             executeHeroAction(saved);
           }
         }
+      } else if (state.parryWindow && state.parryWindow.active) {
+        const pw = state.parryWindow;
+        pw.t += dt;
+        if (pw.t >= pw.duration) {
+          pw.active = false;
+          pw.resolved = true;
+          const pendingId = pw.enemyId;
+          state.parryWindow = null;
+          pendingEnemyAttack = null;
+          const en = enemies.find((e) => e.id === pendingId && e.hp > 0);
+          if (en) executeEnemyTurn(en, 1.0);
+          else advanceToNextTurn();
+        }
       } else if (state.battle.turnActor?.side === 'enemy') {
         state.battle.enemyActTimer -= dt;
         if (state.battle.enemyActTimer <= 0) {
           const en = enemies.find((e) => e.id === state.battle.turnActor.id && e.hp > 0);
-          if (en) executeEnemyTurn(en);
-          else advanceToNextTurn();
+          if (en) {
+            pendingEnemyAttack = { enemyId: en.id };
+            state.parryWindow = { active: true, t: 0, duration: PARRY_DURATION, enemyId: en.id, resolved: false };
+          } else {
+            advanceToNextTurn();
+          }
         }
       }
     }
@@ -2538,23 +3365,22 @@ export async function createChronoSim(opts = {}) {
       const t24 = t * 2.4;
       for (; i < vEnd; i++) {
         const ang = swarmBaseAng[i] + t * swarmVortexAngSpd[i];
-        const rad = swarmVortexRadBase[i] * (0.4 + 0.6 * Math.sin(t2 + swarmVortexPhase[i]));
-        const tx = Math.cos(ang) * rad;
+        const sA = fastSin(ang);
+        const cA = fastSin(ang + HALF_PI);
+        const rad = swarmVortexRadBase[i] * (0.4 + 0.6 * fastSin(t2 + swarmVortexPhase[i]));
+        const tx = cA * rad;
         const yr = swarmVortexYOff[i] + t24;
         const ty = 0.6 + (yr - Math.floor(yr * INV_5_8) * 5.8);
-        const tz = -2.2 + Math.sin(ang) * rad;
+        const tz = -2.2 + sA * rad;
         const rot = t * swarmRotSpd[i] + swarmRotOff[i];
         const px = rot * 0.35, py = rot, pz = 0.2;
-        const th2 = px * px + py * py + pz * pz;
+        const th2 = rot * rot * 1.1225 + 0.04;
         const th = Math.sqrt(th2);
-        let D;
-        if (th < 1e-3) {
-          D = 0.08333333333333333 + th2 * 0.001388888888888889;
-        } else {
-          const half = th * 0.5;
-          const sh = Math.sin(half);
-          D = Math.abs(sh) < 1e-5 ? 0.08333333333333333 : (1 - (th * Math.cos(half)) / (2 * sh)) / th2;
-        }
+        const half = th * 0.5;
+        const sh = fastSin(half);
+        const D = (sh < 1e-4 && sh > -1e-4)
+          ? 0.08333333333333333
+          : (1 - (th * fastSin(half + HALF_PI)) / (2 * sh)) / th2;
         const cx1 = py * tz - pz * ty, cy1 = pz * tx - px * tz, cz1 = px * ty - py * tx;
         const cx2 = py * cz1 - pz * cy1, cy2 = pz * cx1 - px * cz1, cz2 = px * cy1 - py * cx1;
         const o = i * 6;
@@ -2569,22 +3395,19 @@ export async function createChronoSim(opts = {}) {
     for (; i < count; i++) {
       const ang = swarmBaseAng[i] + t * swarmAmbAngSpd[i];
       const rad = swarmAmbRad[i];
-      const tx = Math.cos(ang) * rad;
+      const tx = fastSin(ang + HALF_PI) * rad;
       const yr = swarmAmbYOff[i] + t * swarmAmbYSpd[i];
       const ty = (yr - Math.floor(yr * INV_9_5) * 9.5) + 0.4;
-      const tz = Math.sin(ang) * rad;
+      const tz = fastSin(ang) * rad;
       const rot = t * swarmRotSpd[i] + swarmRotOff[i];
       const px = rot * 0.35, py = rot, pz = 0.2;
-      const th2 = px * px + py * py + pz * pz;
+      const th2 = rot * rot * 1.1225 + 0.04;
       const th = Math.sqrt(th2);
-      let D;
-      if (th < 1e-3) {
-        D = 0.08333333333333333 + th2 * 0.001388888888888889;
-      } else {
-        const half = th * 0.5;
-        const sh = Math.sin(half);
-        D = Math.abs(sh) < 1e-5 ? 0.08333333333333333 : (1 - (th * Math.cos(half)) / (2 * sh)) / th2;
-      }
+      const half = th * 0.5;
+      const sh = fastSin(half);
+      const D = (sh < 1e-4 && sh > -1e-4)
+        ? 0.08333333333333333
+        : (1 - (th * fastSin(half + HALF_PI)) / (2 * sh)) / th2;
       const cx1 = py * tz - pz * ty, cy1 = pz * tx - px * tz, cz1 = px * ty - py * tx;
       const cx2 = py * cz1 - pz * cy1, cy2 = pz * cx1 - px * cz1, cz2 = px * cy1 - py * cx1;
       const o = i * 6;
@@ -2747,6 +3570,18 @@ export async function createChronoSim(opts = {}) {
     startBattle,
     executeHeroAction,
     fireTriggerInput,
+    triggerParryInput,
+    useItem,
+    scanEnemy,
+    buyItem,
+    equipGear,
+    forgeRecipe,
+    restAtCamp,
+    startSuperboss,
+    startNewGamePlus,
+    getBestiary,
+    getShopData,
+    getEndingResult,
     resolveAteChoice,
     setMateriaSlot,
     setJunctionSlot,
@@ -2789,6 +3624,9 @@ export async function createChronoSim(opts = {}) {
         partsBroken: state.stats.partsBroken,
         receiptValid: state.receiptValid,
         replayBytes: state.replayBytes ? state.replayBytes.length : 0,
+        gil: state.gil,
+        newGamePlusCount: state.newGamePlusCount,
+        endingId: state.endingId,
       };
     },
   };
