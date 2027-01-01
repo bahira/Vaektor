@@ -373,4 +373,11 @@ export {
 
 export { exportRaySynapseTS } from './img-to-vaektor.mjs';
 
-
+export {
+  WEBGPU_MESHLET_WORKGROUP_SIZE,
+  WEBGPU_CULL_UNIFORM_BYTES,
+  WEBGPU_MESHLET_CULL_WGSL,
+  isWebGPUMeshletsSupported,
+  buildCullUniformBuffer,
+  createWebGPUMeshletCuller,
+} from './webgpu-meshlets.mjs';

@@ -28,6 +28,7 @@ import {
   buildMeshletClusters,
   cullMeshletClusters,
 } from '../engine/meshlet-clusters.mjs';
+import { createWebGPUMeshletCuller } from '../engine/webgpu-meshlets.mjs';
 import { loadXlSimd } from '../engine/xl-simd.mjs';
 import { signSe3Receipt, verifySe3Receipt, sha256Hex } from '../engine/ed25519-receipt.mjs';
 import {
@@ -1110,8 +1111,10 @@ const state = {
   contactShadows: true,
   capsuleShade: true,
   hiZCulling: true,
+  wgslCull: false,
+  meshletBackend: 'cpu',
   hiZOccludedNodes: 0,
-  meshletStats: { visibleCount: 0, totalClusters: 0, coneCulled: 0, cullPct: 0 },
+  meshletStats: { visibleCount: 0, totalClusters: 0, coneCulled: 0, cullPct: 0, backend: 'cpu' },
   lastOracle: null,
   splitX: 0.5,
   wetness: BIOMES.basalt.wetness,
@@ -1633,7 +1636,34 @@ document.querySelectorAll('[data-look]').forEach((btn) => {
 });
 document.getElementById('contactShadowToggle').onchange = (e) => { state.contactShadows = e.target.checked; };
 document.getElementById('capsuleShadeToggle').onchange = (e) => { state.capsuleShade = e.target.checked; };
+let wgslCuller = null;
+let wgslCullBusy = false;
+let lastWgslResult = null;
+async function setWgslCull(enabled) {
+  state.wgslCull = Boolean(enabled);
+  const el = document.getElementById('wgslCullToggle');
+  if (el) el.checked = state.wgslCull;
+  if (!state.wgslCull) {
+    state.meshletBackend = 'cpu';
+    lastWgslResult = null;
+    return 'cpu';
+  }
+  if (!wgslCuller) {
+    wgslCuller = await createWebGPUMeshletCuller({ wgslUrl: './vaektor-webgpu-meshlets.wgsl' });
+  }
+  state.meshletBackend = wgslCuller.backend;
+  const cell = document.getElementById('telMeshlets');
+  if (!wgslCuller.available) {
+    if (cell) cell.title = `WebGPU unavailable (${wgslCuller.reason || 'fallback'}) — running CPU meshlet cull`;
+    console.info(`[Megascans Vault] WebGPU unavailable (${wgslCuller.reason || 'fallback'}) — using CPU meshlet cull`);
+  } else {
+    if (cell) cell.title = 'WebGPU WGSL meshlet compute backend active (@workgroup_size(64))';
+    console.info('[Megascans Vault] WebGPU WGSL meshlet compute backend active (@workgroup_size(64))');
+  }
+  return state.meshletBackend;
+}
 document.getElementById('hiZToggle').onchange = (e) => { state.hiZCulling = e.target.checked; };
+document.getElementById('wgslCullToggle').onchange = (e) => { setWgslCull(e.target.checked); };
 document.getElementById('flipNormalToggle').onchange = (e) => { state.flipNormalY = e.target.checked; };
 document.getElementById('bvhOverlayToggle').onchange = (e) => { state.bvhOverlay = e.target.checked; };
 document.getElementById('autoOrbitToggle').onchange = (e) => { state.autoOrbit = e.target.checked; };
@@ -1806,14 +1836,28 @@ function renderFrame(nowMs, scheduleNext = true) {
   gl.bindVertexArray(groundMesh.vao);
   gl.drawElements(gl.TRIANGLES, groundMesh.idxCount, groundMesh.idxType, 0);
 
-  // 3. Hero Photogrammetry Monument (Spatial Meshlet Cluster Culling + Debug Mode 5)
+  // 3. Hero Photogrammetry Monument (Spatial Meshlet Cluster Culling + optional WebGPU WGSL + Debug Mode 5)
   const heroTex = state.customHeroTex || state.activeTex;
-  const mlCull = cullMeshletClusters(hero.meshlets, cam.viewProj, cam.eye, null, { backfaceCull: true });
+  if (state.wgslCull && wgslCuller?.available && hero.meshlets && !wgslCullBusy) {
+    wgslCullBusy = true;
+    const refHero = hero.meshlets;
+    const vpCopy = Float32Array.from(cam.viewProj);
+    const eyeCopy = [cam.eye[0], cam.eye[1], cam.eye[2]];
+    wgslCuller.cull(refHero, vpCopy, eyeCopy, { backfaceCull: true })
+      .then((res) => { lastWgslResult = { ref: refHero, res }; })
+      .catch(() => { lastWgslResult = null; })
+      .finally(() => { wgslCullBusy = false; });
+  }
+  const mlCull = (state.wgslCull && wgslCuller?.available && lastWgslResult && lastWgslResult.ref === hero.meshlets)
+    ? lastWgslResult.res
+    : cullMeshletClusters(hero.meshlets, cam.viewProj, cam.eye, null, { backfaceCull: true });
+  const activeBackend = mlCull.backend === 'webgpu' ? 'wgsl' : 'cpu';
   state.meshletStats = {
     visibleCount: mlCull.visibleCount,
     totalClusters: mlCull.totalClusters,
-    coneCulled: mlCull.coneCulled,
+    coneCulled: mlCull.coneCulled ?? 0,
     cullPct: mlCull.cullPct,
+    backend: activeBackend,
   };
   bindPbrUniforms(uPbr, cfg, heroTex, sunDir, state.customHeroMesh ? 1.0 : cfg.uvScaleHero, 0.0, width, hero.capsules);
   gl.bindVertexArray(hero.vao);
@@ -1885,7 +1929,7 @@ function renderFrame(nowMs, scheduleNext = true) {
   document.getElementById('hudCull').textContent = `${state.culledPct.toFixed(1)}% CULLED`;
   document.getElementById('telVis').textContent = `${visCount} / ${state.instanceCount}`;
   document.getElementById('telCull').textContent = `${state.culledPct.toFixed(1)}%` + (state.hiZOccludedNodes > 0 ? ` (${state.hiZOccludedNodes}h)` : '');
-  document.getElementById('telMeshlets').textContent = `${state.meshletStats.visibleCount}/${state.meshletStats.totalClusters} · ${state.meshletStats.coneCulled}c`;
+  document.getElementById('telMeshlets').textContent = `${state.meshletStats.visibleCount}/${state.meshletStats.totalClusters} · ${state.meshletStats.backend.toUpperCase()}`;
   document.getElementById('telWasm').textContent = `${lastWasmUs.toFixed(1)} µs`;
 
   if (scheduleNext) requestAnimationFrame(renderFrame);
@@ -1986,6 +2030,7 @@ window.__megascansVault = {
   setContactShadows: (v) => { state.contactShadows = Boolean(v); document.getElementById('contactShadowToggle').checked = state.contactShadows; },
   setCapsuleShade: (v) => { state.capsuleShade = Boolean(v); document.getElementById('capsuleShadeToggle').checked = state.capsuleShade; },
   setHiZCulling: (v) => { state.hiZCulling = Boolean(v); document.getElementById('hiZToggle').checked = state.hiZCulling; },
+  setWgslCull,
   runVisualOracle,
   testSyntheticFabZip,
   signReceipt: signCurrentReceipt,

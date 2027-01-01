@@ -1139,6 +1139,49 @@ export function exportRaySynapseTS(
   opts?: { name?: string; look?: string; glbPath?: string; mode?: string }
 ): string;
 
-
-
-
+// --- Optional WebGPU Meshlet Compute Backend ---
+export const WEBGPU_MESHLET_WORKGROUP_SIZE: 64;
+export const WEBGPU_CULL_UNIFORM_BYTES: 128;
+export const WEBGPU_MESHLET_CULL_WGSL: string;
+export function isWebGPUMeshletsSupported(nav?: { gpu?: { requestAdapter?: unknown } } | null): boolean;
+export function buildCullUniformBuffer(
+  planes: Float32Array | ReadonlyArray<ArrayLike<number>>,
+  camPos?: ArrayLike<number>,
+  clusterCount?: number,
+  backfaceCull?: boolean
+): ArrayBuffer;
+export interface WebGPUMeshletCullResult {
+  backend: 'webgpu' | 'cpu';
+  fallbackReason: string | null;
+  visibleMask: Uint32Array;
+  visibleClusterIds: Int32Array;
+  visibleCount: number;
+  totalClusters: number;
+  visibleTris: number;
+  totalTris: number;
+  frustumCulled: number | null;
+  coneCulled: number | null;
+  hiZCulled: number;
+  cullPct: number;
+  dispatchWorkgroups: number;
+}
+export interface WebGPUMeshletCuller {
+  backend: 'webgpu' | 'cpu';
+  available: boolean;
+  reason: string | null;
+  workgroupSize: number;
+  cull(
+    meshletSet: MeshletClusterSet,
+    viewProj: ArrayLike<number>,
+    camPos?: ArrayLike<number>,
+    cullOpts?: { backfaceCull?: boolean; hiZPyramid?: HiZPyramid | null; hiZBias?: number }
+  ): Promise<WebGPUMeshletCullResult>;
+  destroy(): void;
+}
+export function createWebGPUMeshletCuller(opts?: {
+  device?: Record<string, unknown> | null;
+  wgslSource?: string | null;
+  wgslUrl?: string | null;
+  navigator?: { gpu?: { requestAdapter?: (opts?: Record<string, unknown>) => Promise<Record<string, unknown> | null> } } | null;
+  adapterOptions?: Record<string, unknown>;
+}): Promise<WebGPUMeshletCuller>;

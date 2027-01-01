@@ -30,6 +30,11 @@ import {
   listExporters,
   imgToVaektor,
   createPresetImage,
+  WEBGPU_MESHLET_WORKGROUP_SIZE,
+  WEBGPU_CULL_UNIFORM_BYTES,
+  isWebGPUMeshletsSupported,
+  buildCullUniformBuffer,
+  createWebGPUMeshletCuller,
 } from './index.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -202,3 +207,94 @@ test('exportRaySynapseTS & exporter registry integration', () => {
   const tsBox = exportRaySynapseTS({ mesh: box, name: 'Monolith' }, { look: 'night' });
   assert.ok(tsBox.includes('bodyShadeCapsule: {'));
 });
+
+test('webgpu-meshlets: 128B uniform layout, CPU fallback & mock WebGPU dispatch parity', async () => {
+  assert.equal(WEBGPU_MESHLET_WORKGROUP_SIZE, 64);
+  assert.equal(WEBGPU_CULL_UNIFORM_BYTES, 128);
+  assert.equal(isWebGPUMeshletsSupported({}), false);
+  assert.equal(isWebGPUMeshletsSupported({ gpu: { requestAdapter: () => null } }), true);
+
+  const planes = [
+    [1, 0, 0, 5], [-1, 0, 0, 5],
+    [0, 1, 0, 5], [0, -1, 0, 5],
+    [0, 0, 1, 5], [0, 0, -1, 5],
+  ];
+  const uBuf = buildCullUniformBuffer(planes, [1, 2, 3], 73, true);
+  assert.equal(uBuf.byteLength, 128);
+  const f32 = new Float32Array(uBuf);
+  const u32 = new Uint32Array(uBuf);
+  assert.equal(f32[0], 1);
+  assert.equal(f32[3], 5);
+  assert.equal(f32[24], 1);
+  assert.equal(f32[25], 2);
+  assert.equal(f32[26], 3);
+  assert.equal(u32[28], 73);
+  assert.equal(u32[29], 1);
+
+  const sphere = buildUVSphere(1.0, 20, 16);
+  const ms = buildMeshletClusters(sphere, { maxTris: 16 });
+  const vp = makeOrthoVP(-3, 3, -3, 3, 0.5, 20);
+
+  // Fallback path when WebGPU is unavailable
+  const cpuCuller = await createWebGPUMeshletCuller({ navigator: {} });
+  assert.equal(cpuCuller.backend, 'cpu');
+  assert.equal(cpuCuller.available, false);
+  const cpuRes = await cpuCuller.cull(ms, vp, [0, 0, 5]);
+  assert.equal(cpuRes.backend, 'cpu');
+  assert.equal(cpuRes.visibleMask.length, ms.clusterCount);
+  assert.equal(cpuRes.dispatchWorkgroups, Math.ceil(ms.clusterCount / 64));
+  assert.ok(cpuRes.visibleCount > 0 && cpuRes.visibleCount < ms.clusterCount);
+  cpuCuller.destroy();
+
+  // Mock WebGPU device path verifies exact bindings 0..3 & workgroup count
+  let dispatched = 0;
+  let boundEntries = [];
+  const makeBuf = ({ size }) => {
+    const data = new ArrayBuffer(size);
+    return {
+      size,
+      data,
+      destroy() {},
+      async mapAsync() {},
+      getMappedRange(off = 0, len = size - off) { return data.slice(off, off + len); },
+      unmap() {},
+    };
+  };
+  const mockDevice = {
+    createShaderModule: ({ code }) => ({ code }),
+    createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
+    createBuffer: makeBuf,
+    createBindGroup: ({ entries }) => { boundEntries = entries; return { entries }; },
+    queue: {
+      writeBuffer(buf, off, src) {
+        const dst = new Uint8Array(buf.data);
+        const bytes = src instanceof ArrayBuffer ? new Uint8Array(src) : new Uint8Array(src.buffer, src.byteOffset, src.byteLength);
+        dst.set(bytes, off);
+      },
+      submit() {},
+    },
+    createCommandEncoder: () => ({
+      beginComputePass: () => ({
+        setPipeline() {},
+        setBindGroup() {},
+        dispatchWorkgroups(w) { dispatched = w; },
+        end() {},
+      }),
+      copyBufferToBuffer(src, srcOff, dst, dstOff, size) {
+        new Uint8Array(dst.data).set(new Uint8Array(src.data, srcOff, size), dstOff);
+      },
+      finish: () => ({}),
+    }),
+  };
+
+  const gpuCuller = await createWebGPUMeshletCuller({ device: mockDevice });
+  assert.equal(gpuCuller.backend, 'webgpu');
+  assert.equal(gpuCuller.available, true);
+  const gpuRes = await gpuCuller.cull(ms, vp, [0, 0, 5]);
+  assert.equal(gpuRes.backend, 'webgpu');
+  assert.equal(boundEntries.length, 4);
+  assert.deepEqual(boundEntries.map((e) => e.binding), [0, 1, 2, 3]);
+  assert.equal(dispatched, Math.ceil(ms.clusterCount / 64));
+  gpuCuller.destroy();
+});
+
