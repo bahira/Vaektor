@@ -736,34 +736,248 @@ void main() {
   vec4 wp = uInvViewProj * ndc;
   vec3 dir = normalize(wp.xyz / max(wp.w, 1e-5) - uCamPos);
 
-  // Sunlit Skies of Arcadia sky dome
-  vec3 sunDir = normalize(vec3(0.42, 0.44, -0.78));
+  // Sunlit golden-hour Skies of Arcadia sky dome
+  vec3 sunDir = normalize(vec3(0.46, 0.30, -0.83));
   float sunAmt = max(dot(dir, sunDir), 0.0);
-  vec3 zenith = vec3(0.08, 0.30, 0.78);
-  vec3 horizon = vec3(0.76, 0.88, 0.98);
-  vec3 warmGlow = vec3(1.15, 0.82, 0.44);
-  vec3 col = mix(horizon, zenith, pow(clamp(dir.y * 1.4, 0.0, 1.0), 0.65));
-  col += warmGlow * pow(sunAmt, 6.0) * 0.45 + vec3(1.6, 1.45, 1.1) * pow(sunAmt, 128.0);
+  vec3 zenith = vec3(0.06, 0.24, 0.72);
+  vec3 midSky = vec3(0.24, 0.54, 0.88);
+  vec3 horizon = vec3(0.92, 0.86, 0.78);
+  vec3 goldenGlow = vec3(1.42, 0.86, 0.38);
+  vec3 amberMist = vec3(1.10, 0.72, 0.44);
 
-  // Scrolling endless sea of golden-white clouds beneath the airship!
-  if (dir.y < -0.02) {
-    float t = (-12.0 - uCamPos.y) / min(dir.y, -0.02);
-    vec2 cloudP = (uCamPos.xz + dir.xz * t) * 0.032 + uShipPos * 0.008 + vec2(uTime * 0.025, uTime * 0.014);
-    float c1 = fbm(cloudP);
-    float c2 = fbm(cloudP * 2.1 - vec2(uTime * 0.03, 0.0));
-    float cloud = smoothstep(0.30, 0.78, c1 * 0.72 + c2 * 0.28);
-    vec3 cloudShadow = vec3(0.28, 0.42, 0.68);
-    vec3 cloudLit = mix(vec3(0.95, 0.96, 1.0), vec3(1.12, 0.95, 0.72), pow(sunAmt, 2.0) * 0.65);
-    vec3 seaCol = mix(cloudShadow, cloudLit, cloud);
-    float distFade = exp(-max(t, 0.0) * 0.0042);
-    col = mix(horizon * 0.92, seaCol, clamp(distFade, 0.0, 1.0));
-  } else {
-    // High wispy sky clouds
-    vec2 skyP = dir.xz / (dir.y + 0.28) * 1.1 + vec2(uTime * 0.015, 0.0);
-    float wisp = smoothstep(0.48, 0.85, fbm(skyP));
-    col = mix(col, vec3(1.0, 0.96, 0.90), wisp * 0.34 * smoothstep(0.0, 0.25, dir.y));
+  float upT = clamp(dir.y, 0.0, 1.0);
+  vec3 col = mix(horizon, midSky, smoothstep(0.0, 0.28, upT));
+  col = mix(col, zenith, smoothstep(0.20, 0.85, upT));
+  // Mie forward-scattering golden-hour aureole + crisp sun disc
+  col += amberMist * pow(sunAmt, 3.0) * 0.36;
+  col += goldenGlow * pow(sunAmt, 10.0) * 0.58;
+  col += vec3(2.2, 1.85, 1.30) * pow(sunAmt, 180.0);
+
+  // Faint celestial ring arc across high upper sky (Arcadia wonder)
+  if (dir.y > 0.08) {
+    float arcCoord = dir.x * 0.52 + dir.y * 0.85 + 0.14;
+    float arcBand = exp(-pow((arcCoord - 0.68) * 32.0, 2.0)) * smoothstep(0.08, 0.34, dir.y);
+    col += vec3(0.65, 0.82, 1.0) * arcBand * 0.11;
   }
 
+  // Layered volumetric golden-hour sunlight shafts radiating from the sun across the sky & cloud sea
+  vec2 sunRel = vec2(dir.x - sunDir.x, dir.y - sunDir.y);
+  float rayAng = atan(sunRel.y, sunRel.x);
+  float rayField = pow(max(0.0, sin(rayAng * 9.0 + uTime * 0.08) * 0.5 + 0.5), 2.8)
+                 + pow(max(0.0, sin(rayAng * 17.0 - uTime * 0.05 + 1.7) * 0.5 + 0.5), 4.2) * 0.65;
+  float shaftMask = pow(sunAmt, 4.0) * smoothstep(-0.35, 0.22, dir.y + 0.16) * rayField;
+  col += goldenGlow * shaftMask * 0.34;
+
+  // Scrolling endless multi-stratum sea of golden-white clouds beneath the airship
+  if (dir.y < 0.005) {
+    float dy = min(dir.y, -0.018);
+    float tHigh = (-10.5 - uCamPos.y) / dy;
+    float tLow = (-19.0 - uCamPos.y) / dy;
+    vec2 wind = vec2(uTime * 0.024, uTime * 0.013);
+    vec2 cloudPHigh = (uCamPos.xz + dir.xz * tHigh) * 0.028 + uShipPos * 0.008 + wind;
+    vec2 cloudPLow = (uCamPos.xz + dir.xz * tLow) * 0.018 + uShipPos * 0.004 + wind * 0.55;
+
+    float c1 = fbm(cloudPHigh);
+    float c2 = fbm(cloudPHigh * 2.2 - vec2(uTime * 0.032, 0.0));
+    float cBillow = smoothstep(0.24, 0.80, c1 * 0.70 + c2 * 0.30);
+    // Crested highlights along cloud tops facing the sun
+    float cSunSide = fbm(cloudPHigh + sunDir.xz * 0.14);
+    float crest = clamp((c1 - cSunSide) * 2.6 + 0.45, 0.0, 1.0);
+
+    float lowDeck = smoothstep(0.20, 0.75, fbm(cloudPLow));
+    vec3 abyssCol = mix(vec3(0.14, 0.24, 0.48), vec3(0.24, 0.38, 0.64), lowDeck);
+    vec3 cloudShadow = mix(vec3(0.26, 0.38, 0.62), vec3(0.46, 0.44, 0.56), pow(sunAmt, 2.0) * 0.65);
+    vec3 cloudLit = mix(vec3(0.95, 0.94, 0.96), vec3(1.26, 0.96, 0.64), pow(sunAmt, 1.8) * 0.78);
+    vec3 cloudCol = mix(cloudShadow, cloudLit, clamp(cBillow * 0.65 + crest * 0.45, 0.0, 1.0));
+    // Golden shaft glow cast directly onto the drifting cloud tops
+    cloudCol += goldenGlow * shaftMask * 0.30 * cBillow;
+
+    vec3 seaCol = mix(abyssCol, cloudCol, smoothstep(0.12, 0.82, cBillow));
+    float distFade = exp(-max(tHigh, 0.0) * 0.0036);
+    vec3 hazeCol = mix(horizon, amberMist * 0.98, pow(sunAmt, 3.0) * 0.62);
+    col = mix(hazeCol, seaCol, clamp(distFade, 0.0, 1.0));
+  } else {
+    // High wispy sunlit cirrus clouds catching golden-hour rims
+    vec2 skyP = dir.xz / (dir.y + 0.24) * 1.15 + vec2(uTime * 0.015, uTime * 0.004);
+    float wisp = smoothstep(0.46, 0.86, fbm(skyP));
+    vec3 wispCol = mix(vec3(0.98, 0.95, 0.92), vec3(1.28, 0.92, 0.62), pow(sunAmt, 2.2) * 0.75);
+    col = mix(col, wispCol, wisp * 0.42 * smoothstep(0.0, 0.22, dir.y));
+  }
+
+  // Horizon aerial depth haze unifying sky dome and floating islands
+  float hBand = exp(-pow(dir.y * 5.8, 2.0));
+  col = mix(col, mix(horizon, goldenGlow * 0.95, pow(sunAmt, 3.0) * 0.52), hBand * 0.26);
+
   fragColor = vec4(max(col, vec3(0.0)), 1.0);
+}
+`;
+
+// Cinematic JRPG Battle Entry Iris & Warp-Flash Transition Overlay
+export const TRANSITION_VERT = `#version 300 es
+precision highp float;
+out vec2 vUv;
+void main() {
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  vUv = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+`;
+
+export const TRANSITION_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform float uProgress;
+uniform float uAspect;
+uniform float uTime;
+uniform vec3 uColorA;
+uniform vec3 uColorB;
+out vec4 fragColor;
+
+void main() {
+  float p = clamp(uProgress, 0.0, 1.0);
+  if (p <= 0.001 || p >= 0.999) discard;
+
+  vec2 d = (vUv - 0.5) * vec2(uAspect, 1.0);
+  float r = length(d);
+  float ang = atan(d.y, d.x);
+
+  // Classic swirling JRPG battle shatter + luminous chrono iris aperture
+  float swirl = sin(ang * 12.0 + r * 14.0 - p * 18.0 + uTime * 3.0) * 0.5 + 0.5;
+  float rays = pow(max(0.0, sin(ang * 20.0 - p * 12.0) * 0.5 + 0.5), 3.0);
+
+  // Phase 1 (0..0.45): iris snaps closed into warp flash; Phase 2 (0.45..1.0): bursts open cleanly
+  float closeT = smoothstep(0.0, 0.42, p);
+  float openT = smoothstep(0.42, 1.0, p);
+  float irisR = mix(1.35, 0.04, closeT) + openT * 1.48;
+  float ringEdge = exp(-pow((r - irisR) * 18.0, 2.0));
+  float outerDark = smoothstep(irisR - 0.05, irisR + 0.14, r) * (1.0 - openT);
+
+  // Peak warp flash right around handoff (p = 0.42)
+  float flashPeak = exp(-pow((p - 0.42) * 5.8, 2.0));
+  vec3 tint = mix(uColorA, uColorB, swirl);
+  vec3 col = mix(vec3(0.02, 0.04, 0.10), tint * (1.2 + rays * 0.9), clamp(ringEdge + rays * 0.45 * (1.0 - openT), 0.0, 1.0));
+  col = mix(col, vec3(1.0, 0.96, 0.88), flashPeak * 0.85);
+
+  float alpha = clamp(outerDark * 0.92 + ringEdge * 0.85 + flashPeak * 0.88 + rays * 0.22 * sin(p * 3.14159265), 0.0, 1.0);
+  fragColor = vec4(col, alpha);
+}
+`;
+
+// Zero-CPU GPU-Instanced Weather Particles: rain (1), volcanic embers (2), Zanarkand pyreflies (3)
+export const WEATHER_VERT = `#version 300 es
+precision highp float;
+precision highp int;
+uniform mat4 uViewProj;
+uniform vec3 uCamPos;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform float uTime;
+uniform int uMode;
+
+out vec2 vLocal;
+out float vSeed;
+out float vAlpha;
+
+float hash11(float p) {
+  p = fract(p * 0.1031);
+  p *= p + 33.33;
+  p *= p + p;
+  return fract(p);
+}
+
+void main() {
+  int cid = gl_VertexID;
+  vec2 corner = vec2(
+    (cid == 1 || cid == 2 || cid == 4) ? 1.0 : -1.0,
+    (cid == 2 || cid == 4 || cid == 5) ? 1.0 : -1.0
+  );
+  float fi = float(gl_InstanceID);
+  float s0 = hash11(fi * 1.13 + 0.7);
+  float s1 = hash11(fi * 2.37 + 1.9);
+  float s2 = hash11(fi * 3.71 + 4.3);
+  float s3 = hash11(fi * 5.09 + 7.1);
+
+  vec3 anchor = uCamPos + vec3(0.0, 0.0, -5.0);
+  float spanX = 24.0;
+  float spanY = 14.0;
+  float spanZ = 22.0;
+
+  vec3 pos = anchor;
+  vec2 size = vec2(0.04, 0.04);
+  vec3 axisX = uCamRight;
+  vec3 axisY = uCamUp;
+  float alpha = 1.0;
+
+  if (uMode == 1) {
+    // Crisp slanted rain streaks looping seamlessly around camera
+    float speed = 13.0 + s3 * 6.0;
+    float y = mod((s1 * spanY) - uTime * speed, spanY) - spanY * 0.35;
+    float x = (s0 - 0.5) * spanX + y * 0.14;
+    float z = (s2 - 0.5) * spanZ;
+    pos = anchor + vec3(x, y + 3.0, z);
+    axisX = normalize(uCamRight + vec3(0.0, 0.14, 0.0));
+    axisY = normalize(vec3(0.14, 1.0, 0.0));
+    size = vec2(0.016, 0.42 + s3 * 0.24);
+    alpha = 0.26 + s3 * 0.32;
+  } else if (uMode == 2) {
+    // Rising turbulent volcanic embers
+    float speed = 1.4 + s3 * 2.2;
+    float y = mod((s1 * spanY) + uTime * speed, spanY) - 2.0;
+    float swirlX = sin(uTime * (1.2 + s3) + s0 * 18.0) * 1.1;
+    float swirlZ = cos(uTime * (0.9 + s2) + s1 * 15.0) * 1.1;
+    pos = anchor + vec3((s0 - 0.5) * spanX + swirlX, y, (s2 - 0.5) * spanZ + swirlZ);
+    size = vec2(0.055 + s3 * 0.06, 0.055 + s3 * 0.06);
+    alpha = (0.45 + 0.55 * sin(uTime * 5.0 + s0 * 24.0)) * smoothstep(0.0, 1.8, y + 2.0) * smoothstep(spanY, spanY - 3.0, y + 2.0);
+  } else {
+    // Serene drifting golden-cyan pyreflies
+    float speed = 0.45 + s3 * 0.65;
+    float y = mod((s1 * 9.5) + uTime * speed, 9.5) - 0.5;
+    float swirlX = sin(uTime * 0.65 + s0 * 21.0) * 1.4;
+    float swirlZ = cos(uTime * 0.55 + s2 * 19.0) * 1.4;
+    pos = anchor + vec3((s0 - 0.5) * spanX + swirlX, y, (s2 - 0.5) * spanZ + swirlZ);
+    float sz = 0.075 + s3 * 0.085;
+    size = vec2(sz, sz);
+    alpha = (0.38 + 0.46 * sin(uTime * 2.1 + s0 * 31.0)) * smoothstep(-0.5, 1.5, y) * smoothstep(9.0, 6.2, y);
+  }
+
+  float camDist = length(pos - uCamPos);
+  alpha *= smoothstep(1.2, 3.6, camDist);
+
+  vec3 wp = pos + axisX * (corner.x * size.x) + axisY * (corner.y * size.y);
+  vLocal = corner;
+  vSeed = s3;
+  vAlpha = alpha;
+  gl_Position = uViewProj * vec4(wp, 1.0);
+}
+`;
+
+export const WEATHER_FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+in vec2 vLocal;
+in float vSeed;
+in float vAlpha;
+uniform int uMode;
+out vec4 fragColor;
+
+void main() {
+  if (uMode == 1) {
+    float xFade = 1.0 - abs(vLocal.x);
+    float yFade = smoothstep(1.0, 0.25, abs(vLocal.y));
+    vec3 col = vec3(0.68, 0.84, 1.0);
+    fragColor = vec4(col * xFade * yFade * vAlpha, 1.0);
+    return;
+  }
+  float r2 = dot(vLocal, vLocal);
+  if (r2 >= 1.0) discard;
+  float glow = exp(-r2 * 4.5);
+  float core = exp(-r2 * 22.0);
+  if (uMode == 2) {
+    vec3 emberCol = mix(vec3(1.0, 0.28, 0.04), vec3(1.0, 0.86, 0.28), vSeed);
+    fragColor = vec4((emberCol * glow + vec3(1.0, 0.94, 0.72) * core * 1.4) * vAlpha, 1.0);
+  } else {
+    vec3 pyreCol = mix(vec3(0.24, 0.88, 1.0), vec3(1.0, 0.84, 0.34), vSeed);
+    fragColor = vec4((pyreCol * glow * 0.9 + vec3(1.0, 0.97, 0.88) * core * 1.2) * vAlpha, 1.0);
+  }
 }
 `;

@@ -48,6 +48,8 @@ import {
   SWARM_VERT, SWARM_FRAG,
   SHADOW_CATCHER_VERT, SHADOW_CATCHER_FRAG,
   SKY_SEA_VERT, SKY_SEA_FRAG,
+  TRANSITION_VERT, TRANSITION_FRAG,
+  WEATHER_VERT, WEATHER_FRAG,
 } from './shaders.mjs';
 import {
   ERAS,
@@ -199,6 +201,156 @@ function geoFlutedColumn(rTop = 0.31, rBot = 0.39, height = 4.15, flutes = 16, y
       idx.push(a, b + 1, a + 1, a, b, b + 1);
     }
   }
+  return {
+    positions: new Float32Array(pos),
+    normals: new Float32Array(norm),
+    uvs: new Float32Array(uv),
+    indices: new Uint16Array(idx),
+  };
+}
+
+// Ornate curved/tapered airship hull plating (+Z prow, -Z elevated sterncastle, smooth keel)
+function geoAirshipHull(len = 6.6, beam = 2.25, depth = 1.18, segs = 12, rings = 10) {
+  const pos = [];
+  const norm = [];
+  const uv = [];
+  const idx = [];
+  const cols = segs + 1;
+  for (let ir = 0; ir <= rings; ir++) {
+    const v = ir / rings; // 0 = stern (-Z), 1 = bow (+Z)
+    const z = (v - 0.5) * len;
+    // Proud swept bow taper + fuller midships + softly rounded stern
+    const bowShape = v > 0.5 ? Math.pow(Math.max(0.0, 1.0 - (v - 0.5) * 2.0), 0.72) : Math.pow(Math.max(0.0, v * 2.0), 0.42);
+    const halfW = beam * 0.5 * (0.04 + 0.96 * bowShape);
+    const halfH = depth * 0.5 * (0.18 + 0.82 * Math.sin(Math.min(1, v) * Math.PI * 0.92 + 0.14));
+    // Gentle sheer curve: prow and stern sweep gracefully upward like Skies of Arcadia galleons
+    const sheerY = Math.pow((v - 0.45) * 1.9, 2.0) * 0.34;
+    for (let is = 0; is <= segs; is++) {
+      const u = is / segs;
+      const th = u * Math.PI * 2;
+      const cx = Math.cos(th);
+      const sy = Math.sin(th);
+      // Flatten upper deck lip slightly while sculpting a crisp boat keel below
+      const yProf = sy > 0 ? Math.pow(sy, 0.75) * 0.72 : -Math.pow(-sy, 0.85) * 1.12;
+      const x = cx * halfW * (sy > 0.2 ? 0.96 : 1.0);
+      const y = yProf * halfH + sheerY;
+      pos.push(x, y, z);
+      const nx = cx;
+      const ny = sy * (sy < 0 ? 1.15 : 0.9);
+      const nz = v > 0.5 ? 0.42 * (v - 0.5) * 2.0 : -0.32 * (0.5 - v) * 2.0;
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      norm.push(nx / nl, ny / nl, nz / nl);
+      uv.push(u, v);
+    }
+  }
+  for (let ir = 0; ir < rings; ir++) {
+    for (let is = 0; is < segs; is++) {
+      const a = ir * cols + is;
+      const b = a + cols;
+      idx.push(a, a + 1, b + 1, a, b + 1, b);
+    }
+  }
+  return {
+    positions: new Float32Array(pos),
+    normals: new Float32Array(norm),
+    uvs: new Float32Array(uv),
+    indices: new Uint16Array(idx),
+  };
+}
+
+// Gracefully curved billowing square-rigged canvas sail (double-sided for crisp sunlit shading)
+function geoBillowSail(w = 3.65, h = 2.18, camber = 0.58, segX = 10, segY = 8) {
+  const pos = [];
+  const norm = [];
+  const uv = [];
+  const idx = [];
+  const cols = segX + 1;
+  const rows = segY + 1;
+  for (let side = 0; side < 2; side++) {
+    const base = pos.length / 3;
+    const zSign = side === 0 ? 1 : -1;
+    const zOff = zSign * 0.014;
+    for (let iy = 0; iy < rows; iy++) {
+      const v = iy / segY;
+      const y = (v - 0.5) * h;
+      const vBulge = Math.sin(v * Math.PI);
+      const taper = 0.88 + 0.12 * (1.0 - Math.abs(v - 0.45));
+      for (let ix = 0; ix < cols; ix++) {
+        const u = ix / segX;
+        const x = (u - 0.5) * w * taper;
+        const uBulge = Math.sin(u * Math.PI);
+        const z = camber * vBulge * (0.35 + 0.65 * uBulge) + zOff;
+        pos.push(x, y, z);
+        const dzdu = camber * vBulge * 0.65 * Math.PI * Math.cos(u * Math.PI) / Math.max(0.1, w);
+        const dzdv = camber * (0.35 + 0.65 * uBulge) * Math.PI * Math.cos(v * Math.PI) / Math.max(0.1, h);
+        const nx = -dzdu * zSign, ny = -dzdv * zSign, nz = zSign;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        norm.push(nx / nl, ny / nl, nz / nl);
+        uv.push(u, v);
+      }
+    }
+    for (let iy = 0; iy < segY; iy++) {
+      for (let ix = 0; ix < segX; ix++) {
+        const a = base + iy * cols + ix;
+        const b = a + cols;
+        if (side === 0) idx.push(a, a + 1, b + 1, a, b + 1, b);
+        else idx.push(a, b + 1, a + 1, a, b, b + 1);
+      }
+    }
+  }
+  return {
+    positions: new Float32Array(pos),
+    normals: new Float32Array(norm),
+    uvs: new Float32Array(uv),
+    indices: new Uint16Array(idx),
+  };
+}
+
+// Sculpted curved Sky-Pirate Dagger blade (+Z from hilt to sharp swept tip)
+function geoDaggerBlade(len = 0.58, w = 0.082, curve = 0.085, thick = 0.018) {
+  const pos = [];
+  const norm = [];
+  const uv = [];
+  const idx = [];
+  const addTri = (a, b, c) => {
+    const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+    const acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2];
+    let nx = aby * acz - abz * acy;
+    let ny = abz * acx - abx * acz;
+    let nz = abx * acy - aby * acx;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl; ny /= nl; nz /= nl;
+    const base = pos.length / 3;
+    pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    norm.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    uv.push(0, 0, 1, 0, 0.5, 1);
+    idx.push(base, base + 1, base + 2);
+  };
+  const addQuad = (a, b, c, d) => { addTri(a, b, c); addTri(a, c, d); };
+  const steps = 6;
+  const rings = [];
+  for (let i = 0; i <= steps; i++) {
+    const f = i / steps;
+    const z = f * len;
+    const cy = Math.sin(f * Math.PI * 0.85) * curve;
+    const hw = w * 0.5 * (1.0 - f * 0.88);
+    const ht = thick * 0.5 * (1.0 - f * 0.78);
+    rings.push([
+      [0, cy + hw, z],
+      [-ht, cy, z],
+      [0, cy - hw, z],
+      [ht, cy, z],
+    ]);
+  }
+  for (let i = 0; i < steps; i++) {
+    const r0 = rings[i], r1 = rings[i + 1];
+    for (let k = 0; k < 4; k++) {
+      const kn = (k + 1) % 4;
+      addQuad(r0[k], r0[kn], r1[kn], r1[k]);
+    }
+  }
+  const b = rings[0];
+  addQuad(b[0], b[3], b[2], b[1]);
   return {
     positions: new Float32Array(pos),
     normals: new Float32Array(norm),
@@ -544,6 +696,8 @@ export function createChronoRenderer(canvas) {
   const pSwarm = compileProg(gl, SWARM_VERT, SWARM_FRAG, 'swarm');
   const pShadowCatch = compileProg(gl, SHADOW_CATCHER_VERT, SHADOW_CATCHER_FRAG, 'shadowCatch');
   const pSkySea = compileProg(gl, SKY_SEA_VERT, SKY_SEA_FRAG, 'skySea');
+  const pTransition = compileProg(gl, TRANSITION_VERT, TRANSITION_FRAG, 'transition');
+  const pWeather = compileProg(gl, WEATHER_VERT, WEATHER_FRAG, 'weather');
   const emptyVao = gl.createVertexArray();
 
   // Floor quad VAO spanning flush circular travertine terrace + mist apron
@@ -678,37 +832,64 @@ export function createChronoRenderer(canvas) {
   const gunbladeGuardMesh = createInstancedMesh(gl, geoChamferBox(0.068, 0.145, 0.17, 0.012), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.88, roughness: 0.22 });
   const gunbladeBladeMesh = createInstancedMesh(gl, geoGunbladeBlade(1.24, 0.115, 0.026), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.94, roughness: 0.15 });
   const gunbladeCoreMesh = createInstancedMesh(gl, geoOctaCore(0.028), 2, { ...ARCH_BASE, detailMode: 5, metalness: 0.15, roughness: 0.10 });
+  // Lyra: Ivory-Gold Crystal Summoner Staff
+  const lyraStaffMesh = createInstancedMesh(gl, geoCylinder(0.018, 0.022, 1.66, 10, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.18, roughness: 0.42 });
+  const lyraCollarMesh = createInstancedMesh(gl, geoTorusRing(0.125, 0.022, 22, 8), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.90, roughness: 0.22 });
+  const lyraOrbMesh = createInstancedMesh(gl, geoOctaCore(0.072), 2, { ...ARCH_BASE, detailMode: 5, metalness: 0.12, roughness: 0.08 });
+  // Vivi: Brass-Tipped Arcane Clockwork Rod
+  const viviRodMesh = createInstancedMesh(gl, geoCylinder(0.020, 0.026, 1.44, 10, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.24, roughness: 0.46 });
+  const viviGearMesh = createInstancedMesh(gl, geoTorusRing(0.105, 0.022, 14, 6), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.92, roughness: 0.24 });
+  const viviGemMesh = createInstancedMesh(gl, geoOctaCore(0.068), 2, { ...ARCH_BASE, detailMode: 5, metalness: 0.10, roughness: 0.10 });
+  // Garnet: Twin Curved Sky-Pirate Daggers
+  const daggerHiltMesh = createInstancedMesh(gl, geoCylinder(0.016, 0.020, 0.16, 10, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.72, roughness: 0.36 });
+  const daggerGuardMesh = createInstancedMesh(gl, geoChamferBox(0.044, 0.095, 0.036, 0.008), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.88, roughness: 0.24 });
+  const daggerBladeMesh = createInstancedMesh(gl, geoDaggerBlade(0.58, 0.082, 0.085, 0.018), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.95, roughness: 0.14 });
   const chestBaseMesh = createInstancedMesh(gl, geoChamferBox(0.92, 0.48, 0.62, 0.05), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.44, roughness: 0.38 });
   const chestLidMesh = createInstancedMesh(gl, geoChamferBox(0.96, 0.22, 0.66, 0.06), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.70, roughness: 0.26 });
   const crystalMesh = createInstancedMesh(gl, geoOctaCore(0.32), 48, { ...ARCH_BASE, detailMode: 0, metalness: 0.24, roughness: 0.12 });
 
-  // Procedural Skies-of-Arcadia Epoch-Invincible Airship & Floating Sky-Island primitives
+  // Procedural Skies-of-Arcadia Ornate Multi-Deck Epoch-Invincible & 4 Architectural Floating Islands
   const SHIP_BASE = {
     colored: true, hdr: true, envMode: 3,
-    sunCol: [1.85, 1.68, 1.38], keyDir: [0.42, 0.64, -0.64],
-    fillCol: [0.58, 0.80, 1.15], fillDir: [-0.46, 0.36, 0.62],
-    fogCol: [0.76, 0.88, 0.98], fogDensity: 0.0045,
+    sunCol: [1.95, 1.72, 1.38], keyDir: [0.46, 0.56, -0.68],
+    fillCol: [0.60, 0.82, 1.18], fillDir: [-0.46, 0.36, 0.62],
+    fogCol: [0.84, 0.88, 0.96], fogDensity: 0.0038,
   };
-  const shipHullMesh = createInstancedMesh(gl, geoChamferBox(2.1, 0.96, 5.2, 0.30), 2, { ...SHIP_BASE, detailMode: 1, metalness: 0.08, roughness: 0.58 });
-  const shipKeelMesh = createInstancedMesh(gl, geoChamferBox(1.15, 0.44, 6.2, 0.14), 3, { ...SHIP_BASE, detailMode: 1, metalness: 0.10, roughness: 0.62 });
-  const shipDeckMesh = createInstancedMesh(gl, geoChamferBox(1.82, 0.14, 4.7, 0.04), 2, { ...SHIP_BASE, detailMode: 1, metalness: 0.06, roughness: 0.66 });
-  const shipCabinMesh = createInstancedMesh(gl, geoChamferBox(1.48, 0.84, 1.72, 0.09), 2, { ...SHIP_BASE, detailMode: 1, metalness: 0.12, roughness: 0.52 });
-  const shipMastMesh = createInstancedMesh(gl, geoCylinderY(0.075, 0.11, 3.8, 10, true, 0), 4, { ...SHIP_BASE, detailMode: 0, metalness: 0.20, roughness: 0.55 });
-  const shipSailMesh = createInstancedMesh(gl, geoChamferBox(3.55, 2.05, 0.07, 0.025), 2, { ...SHIP_BASE, detailMode: 0, metalness: 0.02, roughness: 0.84 });
-  const shipSailSmallMesh = createInstancedMesh(gl, geoChamferBox(2.45, 1.38, 0.06, 0.02), 2, { ...SHIP_BASE, detailMode: 0, metalness: 0.02, roughness: 0.84 });
-  const shipWingMesh = createInstancedMesh(gl, geoChamferBox(2.35, 0.15, 1.12, 0.04), 2, { ...SHIP_BASE, detailMode: 0, metalness: 0.52, roughness: 0.36 });
-  const shipTurbineMesh = createInstancedMesh(gl, geoCylinder(0.36, 0.44, 1.78, 14, true, 0), 4, { ...SHIP_BASE, detailMode: 0, metalness: 0.82, roughness: 0.26 });
-  const shipPropMesh = createInstancedMesh(gl, geoChamferBox(1.42, 0.15, 0.06, 0.02), 4, { ...SHIP_BASE, detailMode: 0, metalness: 0.86, roughness: 0.22 });
-  const shipCrystalMesh = createInstancedMesh(gl, geoOctaCore(0.56), 4, { ...SHIP_BASE, detailMode: 5, metalness: 0.18, roughness: 0.08 });
-  const islandRockMesh = createInstancedMesh(gl, geoOctaCore(3.8), 10, { ...SHIP_BASE, detailMode: 0, metalness: 0.06, roughness: 0.82 });
-  const islandTopMesh = createInstancedMesh(gl, geoCylinderY(4.4, 3.5, 1.15, 10, true, 0), 6, { ...SHIP_BASE, detailMode: 0, metalness: 0.04, roughness: 0.78 });
-  const islandSpireMesh = createInstancedMesh(gl, geoCylinderY(0.32, 1.12, 3.6, 8, true, 0), 8, { ...SHIP_BASE, detailMode: 0, metalness: 0.22, roughness: 0.52 });
+  const shipHullMesh = createInstancedMesh(gl, geoAirshipHull(6.6, 2.25, 1.18, 12, 10), 2, { ...SHIP_BASE, detailMode: 1, metalness: 0.10, roughness: 0.54 });
+  const shipKeelMesh = createInstancedMesh(gl, geoChamferBox(0.92, 0.42, 6.8, 0.14), 4, { ...SHIP_BASE, detailMode: 1, metalness: 0.14, roughness: 0.60 });
+  const shipDeckMesh = createInstancedMesh(gl, geoChamferBox(1.86, 0.14, 5.1, 0.04), 4, { ...SHIP_BASE, detailMode: 1, metalness: 0.06, roughness: 0.64 });
+  const shipCabinMesh = createInstancedMesh(gl, geoChamferBox(1.56, 0.92, 1.92, 0.10), 4, { ...SHIP_BASE, detailMode: 1, metalness: 0.12, roughness: 0.50 });
+  const shipMastMesh = createInstancedMesh(gl, geoCylinderY(0.065, 0.115, 4.35, 10, true, 0), 6, { ...SHIP_BASE, detailMode: 0, metalness: 0.22, roughness: 0.52 });
+  const shipYardMesh = createInstancedMesh(gl, geoCylinder(0.045, 0.045, 3.85, 8, true, 0), 6, { ...SHIP_BASE, detailMode: 0, metalness: 0.26, roughness: 0.48 });
+  const shipNestMesh = createInstancedMesh(gl, geoCylinderY(0.32, 0.22, 0.28, 12, true, 0), 4, { ...SHIP_BASE, detailMode: 0, metalness: 0.34, roughness: 0.46 });
+  const shipSailMesh = createInstancedMesh(gl, geoBillowSail(3.65, 2.18, 0.58, 10, 8), 2, { ...SHIP_BASE, detailMode: 0, metalness: 0.02, roughness: 0.84 });
+  const shipSailSmallMesh = createInstancedMesh(gl, geoBillowSail(2.55, 1.48, 0.42, 8, 6), 2, { ...SHIP_BASE, detailMode: 0, metalness: 0.02, roughness: 0.84 });
+  const shipWingMesh = createInstancedMesh(gl, geoChamferBox(2.55, 0.14, 1.18, 0.04), 4, { ...SHIP_BASE, detailMode: 0, metalness: 0.58, roughness: 0.32 });
+  const shipTurbineMesh = createInstancedMesh(gl, geoCylinder(0.38, 0.46, 1.92, 14, true, 0), 4, { ...SHIP_BASE, detailMode: 0, metalness: 0.86, roughness: 0.24 });
+  const shipPropMesh = createInstancedMesh(gl, geoChamferBox(1.56, 0.15, 0.06, 0.02), 4, { ...SHIP_BASE, detailMode: 0, metalness: 0.88, roughness: 0.20 });
+  const shipCrystalMesh = createInstancedMesh(gl, geoOctaCore(0.56), 6, { ...SHIP_BASE, detailMode: 5, metalness: 0.18, roughness: 0.08 });
+  const shipStackMesh = createInstancedMesh(gl, geoCylinderY(0.28, 0.36, 1.85, 12, true, 0), 8, { ...SHIP_BASE, detailMode: 0, metalness: 0.72, roughness: 0.34 });
+  const shipDomeMesh = createInstancedMesh(gl, geoSphere(1.0, 14, 16), 8, { ...SHIP_BASE, detailMode: 1, metalness: 0.68, roughness: 0.26 });
+  const shipRingMesh = createInstancedMesh(gl, geoTorusRing(1.0, 0.085, 32, 8), 16, { ...SHIP_BASE, detailMode: 5, metalness: 0.62, roughness: 0.22 });
+  const shipWindowMesh = createInstancedMesh(gl, geoChamferBox(0.30, 0.28, 0.08, 0.02), 8, { ...SHIP_BASE, detailMode: 5, metalness: 0.10, roughness: 0.10 });
+  const islandRockMesh = createInstancedMesh(gl, geoOctaCore(3.8), 14, { ...SHIP_BASE, detailMode: 0, metalness: 0.06, roughness: 0.84 });
+  const islandTopMesh = createInstancedMesh(gl, geoCylinderY(4.4, 3.5, 1.15, 12, true, 0), 6, { ...SHIP_BASE, detailMode: 0, metalness: 0.04, roughness: 0.78 });
+  const islandSpireMesh = createInstancedMesh(gl, geoCylinderY(0.28, 1.05, 3.6, 10, true, 0), 10, { ...SHIP_BASE, detailMode: 0, metalness: 0.24, roughness: 0.48 });
+  const islandTowerMesh = createInstancedMesh(gl, geoChamferBox(1.42, 4.4, 1.42, 0.08), 8, { ...SHIP_BASE, detailMode: 0, metalness: 0.10, roughness: 0.72 });
 
   const staticArchMeshes = [pillarMesh, basePlinthMesh, stepBaseMesh, capitalRingMesh, plinthMesh, brazierBowlMesh];
   const allInstMeshes = [...staticArchMeshes, brazierGemMesh, haloRingMesh, chestBaseMesh, chestLidMesh, crystalMesh];
+  const heroWeaponMeshes = [
+    hiltMesh, gunbladeCylMesh, gunbladeGuardMesh, gunbladeBladeMesh, gunbladeCoreMesh,
+    lyraStaffMesh, lyraCollarMesh, lyraOrbMesh,
+    viviRodMesh, viviGearMesh, viviGemMesh,
+    daggerHiltMesh, daggerGuardMesh, daggerBladeMesh,
+  ];
   const skyInstMeshes = [
-    shipHullMesh, shipKeelMesh, shipDeckMesh, shipCabinMesh, shipMastMesh, shipSailMesh, shipSailSmallMesh,
-    shipWingMesh, shipTurbineMesh, shipPropMesh, shipCrystalMesh, islandRockMesh, islandTopMesh, islandSpireMesh,
+    shipHullMesh, shipKeelMesh, shipDeckMesh, shipCabinMesh, shipMastMesh, shipYardMesh, shipNestMesh,
+    shipSailMesh, shipSailSmallMesh, shipWingMesh, shipTurbineMesh, shipPropMesh, shipCrystalMesh,
+    shipStackMesh, shipDomeMesh, shipRingMesh, shipWindowMesh,
+    islandRockMesh, islandTopMesh, islandSpireMesh, islandTowerMesh,
   ];
 
   // Pre-build INT8 Quantized BVH per Era
@@ -814,15 +995,22 @@ export function createChronoRenderer(canvas) {
   const tmpQ = new Float32Array(4);
   const tmpQ2 = new Float32Array(4);
   const tmpQ3 = new Float32Array(4);
+  const tmpQ4 = new Float32Array(4);
   const tmpQShip = new Float32Array(4);
   const tmpQYaw = new Float32Array(4);
   const tmpQPitch = new Float32Array(4);
   const tmpQRoll = new Float32Array(4);
   const tmpQPart = new Float32Array(4);
   const tmpShipOff = new Float32Array(3);
+  const tmpWakeA = new Float32Array(3);
+  const tmpWakeB = new Float32Array(3);
+  const tmpWakeC = new Float32Array(3);
+  const tmpWakeD = new Float32Array(3);
   const tmpIslandCol = new Float32Array(3);
   const tmpDir = new Float32Array(3);
+  const tmpDirL = new Float32Array(3);
   const tmpHand = new Float32Array(3);
+  const tmpHandL = new Float32Array(3);
   const tmpNpcCol = new Float32Array(3);
   const tmpArcA = new Float32Array(3);
   const tmpArcB = new Float32Array(3);
@@ -913,6 +1101,168 @@ export function createChronoRenderer(canvas) {
   const COL_BREAK_R = [0.80, 0.36, 1.0];
   const COL_BREAK_H = [1.0, 0.84, 0.28];
   const COL_SPARK_HOT = [1.0, 0.96, 0.78];
+  const COL_LYRA_IVORY = [0.92, 0.88, 0.78];
+  const COL_LYRA_GOLD = [0.94, 0.76, 0.30];
+  const COL_LYRA_ORB = [0.34, 0.94, 1.0];
+  const COL_VIVI_WOOD = [0.30, 0.16, 0.08];
+  const COL_VIVI_BRASS = [0.84, 0.62, 0.22];
+  const COL_VIVI_GEM = [0.98, 0.68, 0.20];
+  const COL_DAGGER_STEEL = [0.86, 0.94, 0.96];
+  const COL_DAGGER_GRIP = [0.22, 0.15, 0.10];
+  const COL_DAGGER_EMERALD = [0.20, 0.92, 0.64];
+  const COL_ZEAL_STONE = [0.88, 0.82, 0.68];
+  const COL_ZEAL_GOLD = [0.96, 0.76, 0.26];
+  const COL_ZEAL_MIST = [0.70, 0.90, 1.0];
+  const COL_MIST_SLATE = [0.30, 0.30, 0.38];
+  const COL_MIST_GLOW = [0.98, 0.72, 0.28];
+  const COL_SPIRE_IRON = [0.28, 0.32, 0.36];
+  const COL_SPIRE_TEAL = [0.16, 0.92, 0.88];
+  const COL_FARP_OBSIDIAN = [0.18, 0.16, 0.26];
+  const COL_FARP_GOLD = [0.98, 0.80, 0.32];
+  const COL_AMBER_WIN = [1.0, 0.74, 0.26];
+  const COL_WAKE_CYAN = [0.58, 0.92, 1.0];
+  const COL_WAKE_GOLD = [1.0, 0.88, 0.62];
+  const COL_TRANS_A = [0.18, 0.86, 1.0];
+  const COL_TRANS_B = [1.0, 0.76, 0.26];
+
+  // Weather & Battle Transition state
+  const WEATHER_MODES = { clear: 0, rain: 1, embers: 2, pyreflies: 3 };
+  let weatherMode = 'clear';
+  let battleTransitionTimer = 0;
+  const BATTLE_TRANSITION_DUR = 0.72;
+
+  function setWeatherMode(kind) {
+    weatherMode = Object.prototype.hasOwnProperty.call(WEATHER_MODES, kind) ? kind : 'clear';
+    return weatherMode;
+  }
+  function triggerBattleTransition() {
+    battleTransitionTimer = BATTLE_TRANSITION_DUR;
+    return true;
+  }
+
+  // Off-Thread Transferable Rig Worker Pool (size 2 when Worker is supported)
+  const RIG_POOL_SIZE = 2;
+  let rigWorkers = [];
+  let rigPoolInitTried = false;
+  let rigPoolBroken = false;
+  let rigWorkerActive = false;
+  let rigNextId = 1;
+  let rigRR = 0;
+  let rigTotalMs = 0;
+  let rigCount = 0;
+
+  function initRigPool() {
+    if (rigPoolInitTried || rigPoolBroken || disposed) return;
+    rigPoolInitTried = true;
+    if (typeof Worker === 'undefined') {
+      rigPoolBroken = true;
+      return;
+    }
+    try {
+      const workerUrl = new URL('./rig-worker.mjs', import.meta.url);
+      for (let i = 0; i < RIG_POOL_SIZE; i++) {
+        const worker = new Worker(workerUrl, { type: 'module' });
+        const slot = { worker, busy: 0, dead: false, pending: new Map() };
+        worker.onmessage = (ev) => {
+          const msg = ev && ev.data;
+          if (!msg || typeof msg.id === 'undefined') return;
+          const entry = slot.pending.get(msg.id);
+          if (!entry) return;
+          slot.pending.delete(msg.id);
+          slot.busy = Math.max(0, slot.busy - 1);
+          if (msg.ok) entry.resolve(msg);
+          else entry.reject(new Error(msg.error || 'Rig worker error'));
+        };
+        worker.onerror = (err) => {
+          slot.dead = true;
+          slot.busy = 0;
+          const reason = new Error(err?.message || 'Rig worker crashed');
+          for (const entry of slot.pending.values()) entry.reject(reason);
+          slot.pending.clear();
+          if (!rigWorkers.some((w) => !w.dead)) {
+            rigWorkerActive = false;
+            rigPoolBroken = true;
+          }
+        };
+        rigWorkers.push(slot);
+      }
+      rigWorkerActive = rigWorkers.length > 0;
+    } catch {
+      rigPoolBroken = true;
+      rigWorkerActive = false;
+      rigWorkers = [];
+    }
+  }
+
+  function pickRigWorker() {
+    let best = null;
+    for (let i = 0; i < rigWorkers.length; i++) {
+      const w = rigWorkers[(rigRR + i) % rigWorkers.length];
+      if (w.dead) continue;
+      if (!best || w.busy < best.busy) best = w;
+    }
+    rigRR++;
+    return best;
+  }
+
+  function copyBufferForTransfer(rgba) {
+    if (!rgba || !rgba.data) return { buf: null, w: 0, h: 0 };
+    const src = rgba.data;
+    const buf = (src.byteOffset === 0 && src.byteLength === src.buffer.byteLength)
+      ? src.buffer
+      : src.slice().buffer;
+    return { buf, w: rgba.width, h: rgba.height };
+  }
+
+  function runRigInWorker(frontRgba, backRgba, opts) {
+    if (rigPoolBroken || disposed) return Promise.reject(new Error('Worker unavailable'));
+    initRigPool();
+    const slot = pickRigWorker();
+    if (!slot) return Promise.reject(new Error('No live rig workers'));
+    const f = copyBufferForTransfer(frontRgba);
+    const b = copyBufferForTransfer(backRgba);
+    const transfers = [];
+    if (f.buf) transfers.push(f.buf);
+    if (b.buf) transfers.push(b.buf);
+    const id = rigNextId++;
+    return new Promise((resolve, reject) => {
+      slot.busy++;
+      slot.pending.set(id, { resolve, reject });
+      try {
+        slot.worker.postMessage({
+          id,
+          frontBuffer: f.buf,
+          frontW: f.w,
+          frontH: f.h,
+          backBuffer: b.buf,
+          backW: b.w,
+          backH: b.h,
+          opts,
+        }, transfers);
+      } catch (err) {
+        slot.pending.delete(id);
+        slot.busy = Math.max(0, slot.busy - 1);
+        reject(err);
+      }
+    });
+  }
+
+  function hydrateWorkerAsset(res) {
+    if (res.rig && res.rig.skeleton) {
+      const sk = res.rig.skeleton;
+      if (!(sk.nameToIndex instanceof Map)) {
+        sk.nameToIndex = new Map(sk.nameToIndexEntries || []);
+      }
+    }
+    return {
+      mesh: { ...res.mesh, rig: res.rig },
+      textures: res.textures,
+      bounds: res.bounds,
+      stats: res.stats,
+      dualView: Boolean(res.dualView),
+      rigMs: res.rigMs || 0,
+    };
+  }
 
   // Cached static architecture state
   let uploadedArchKey = '';
@@ -1014,16 +1364,12 @@ export function createChronoRenderer(canvas) {
       try {
         const frontEl = await decodeImg(def.url);
         if (disposed) return null;
-        let backRgba = null;
+        let backEl = null;
         if (def.backUrl) {
-          try {
-            const backEl = await decodeImg(def.backUrl);
-            backRgba = imageSourceToRGBA(backEl, 512);
-          } catch { backRgba = null; }
+          try { backEl = await decodeImg(def.backUrl); } catch { backEl = null; }
         }
         if (disposed) return null;
-        const rgba = imageSourceToRGBA(frontEl, 512);
-        const asset = imgToVaektor(rgba, {
+        const rigOpts = {
           name: def.name,
           mode: 'articulated',
           skeletonType: def.skeletonType,
@@ -1038,10 +1384,40 @@ export function createChronoRenderer(canvas) {
           normalStrength: def.normalStrength,
           bgThreshold: 24,
           segmentBackground: false,
-          backImage: backRgba,
-          xlAccelerator: xlRef,
-        });
+        };
+        let asset = null;
+        let dualView = Boolean(backEl);
+        let rigMs = 0;
+
+        if (!rigPoolBroken && typeof Worker !== 'undefined') {
+          try {
+            const frontRgba = imageSourceToRGBA(frontEl, 512);
+            const backRgba = backEl ? imageSourceToRGBA(backEl, 512) : null;
+            const res = await runRigInWorker(frontRgba, backRgba, rigOpts);
+            if (disposed) return null;
+            asset = hydrateWorkerAsset(res);
+            dualView = asset.dualView;
+            rigMs = asset.rigMs;
+          } catch {
+            asset = null;
+          }
+        }
+
+        if (!asset) {
+          const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          const rgba = imageSourceToRGBA(frontEl, 512);
+          const backRgba = backEl ? imageSourceToRGBA(backEl, 512) : null;
+          asset = imgToVaektor(rgba, {
+            ...rigOpts,
+            backImage: backRgba,
+            xlAccelerator: xlRef,
+          });
+          rigMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
+          dualView = Boolean(backRgba);
+        }
+
         if (disposed) return null;
+        if (rigMs > 0) { rigTotalMs += rigMs; rigCount++; }
         const m = asset.mesh;
         const hRaw = Math.max(0.1, asset.bounds.max[1] - asset.bounds.min[1]);
         const scale = def.targetH / hRaw;
@@ -1049,7 +1425,7 @@ export function createChronoRenderer(canvas) {
         const nBones = m.rig.boneCount;
         const entry = {
           def, asset, rig: m.rig, scale, groundY, tris: asset.stats.triangles,
-          dualView: Boolean(backRgba),
+          dualView,
           texBundle: createPBRTextureBundle(gl, asset.textures, { clamp: true }),
           skinned: createSkinnedRenderer(gl, m, Math.max(32, nBones)),
           poseOv: { headYaw: 0, torsoTwist: 0, rArmRaise: 0, lArmRaise: 0, legStride: 0 },
@@ -1190,6 +1566,8 @@ export function createChronoRenderer(canvas) {
       quality: qualityKey,
       actorsLoaded: Object.keys(actors).length,
       actorsTotal: CHAR_DEFS.length,
+      workerActive: Boolean(rigWorkerActive && rigWorkers.some((w) => !w.dead)),
+      actorsRigMsAvg: rigCount > 0 ? Math.round((rigTotalMs / rigCount) * 10) / 10 : 0,
     };
   }
 
@@ -1560,6 +1938,44 @@ export function createChronoRenderer(canvas) {
     gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.disable(gl.BLEND);
   }
 
+  function drawWeatherPass(t) {
+    const modeIdx = WEATHER_MODES[weatherMode] || 0;
+    if (modeIdx === 0) return;
+    const count = modeIdx === 1
+      ? (qualityKey === 'ultra' ? 360 : qualityKey === 'high' ? 240 : 140)
+      : (qualityKey === 'ultra' ? 180 : qualityKey === 'high' ? 120 : 70);
+    gl.useProgram(pWeather.prog);
+    gl.bindVertexArray(emptyVao);
+    if (pWeather.u.uViewProj) gl.uniformMatrix4fv(pWeather.u.uViewProj, false, cam.viewProj);
+    if (pWeather.u.uCamPos) gl.uniform3fv(pWeather.u.uCamPos, cam.eye);
+    if (pWeather.u.uCamRight) gl.uniform3fv(pWeather.u.uCamRight, camRightBuf);
+    if (pWeather.u.uCamUp) gl.uniform3fv(pWeather.u.uCamUp, camUpBuf);
+    if (pWeather.u.uTime) gl.uniform1f(pWeather.u.uTime, t);
+    if (pWeather.u.uMode) gl.uniform1i(pWeather.u.uMode, modeIdx);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    gl.depthMask(false); gl.disable(gl.CULL_FACE);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
+    frameDrawCalls++; frameTris += count * 2;
+    gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.disable(gl.BLEND);
+  }
+
+  function drawTransitionPass(t) {
+    if (battleTransitionTimer <= 0.001) return;
+    const prog = 1.0 - clamp(battleTransitionTimer / BATTLE_TRANSITION_DUR, 0, 1);
+    gl.useProgram(pTransition.prog);
+    gl.bindVertexArray(emptyVao);
+    if (pTransition.u.uProgress) gl.uniform1f(pTransition.u.uProgress, prog);
+    if (pTransition.u.uAspect) gl.uniform1f(pTransition.u.uAspect, width / Math.max(1, height));
+    if (pTransition.u.uTime) gl.uniform1f(pTransition.u.uTime, t);
+    if (pTransition.u.uColorA) gl.uniform3fv(pTransition.u.uColorA, COL_TRANS_A);
+    if (pTransition.u.uColorB) gl.uniform3fv(pTransition.u.uColorB, COL_TRANS_B);
+    gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    frameDrawCalls++; frameTris += 1;
+    gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.enable(gl.DEPTH_TEST);
+  }
+
   function addLightning(ax, ay, az, bx, by, bz, seed, rgb, intensity, segs = 7, ampMul = 0.28) {
     if (intensity <= 0.02) return;
     let px = ax, py = ay, pz = az;
@@ -1742,61 +2158,125 @@ export function createChronoRenderer(canvas) {
       packInst(mesh, idx, tmpQPart[0], tmpQPart[1], tmpQPart[2], tmpQPart[3], px, py, pz, s, col[0], col[1], col[2], emissive);
     };
 
-    let hullN = 0, keelN = 0, deckN = 0, cabinN = 0, mastN = 0, sailN = 0, sailSmN = 0;
-    let wingN = 0, turbN = 0, propN = 0, sCrysN = 0, gemN = 0;
+    let hullN = 0, keelN = 0, deckN = 0, cabinN = 0, mastN = 0, yardN = 0, nestN = 0;
+    let sailN = 0, sailSmN = 0, wingN = 0, turbN = 0, propN = 0, sCrysN = 0;
+    let stackN = 0, domeN = 0, ringN = 0, winN = 0, gemN = 0;
 
-    // Warm mahogany hull + lower walnut keel + bowsprit + stern rudder
-    packShipPart(shipHullMesh, hullN++, 0, 0.0, 0, null, 1.0, COL_SHIP_MAHOGANY, 0.0);
-    packShipPart(shipKeelMesh, keelN++, 0, -0.52, -0.1, null, 1.0, COL_SHIP_WALNUT, 0.0);
-    qAxisAngleXYZWInto(1, 0, 0, 0.24, tmpQ2);
-    packShipPart(shipKeelMesh, keelN++, 0, 0.38, 2.8, tmpQ2, 0.42, COL_SHIP_TEAK, 0.0);
-    packShipPart(shipDeckMesh, deckN++, 0, 0.50, 0.0, null, 1.0, COL_SHIP_TEAK, 0.0);
-    packShipPart(shipCabinMesh, cabinN++, 0, 0.90, -1.55, null, 1.0, COL_SHIP_CABIN, 0.0);
+    // Ornate multi-deck Skies of Arcadia Epoch-Invincible!
+    // Curved tapered mahogany hull + lower walnut keel + brass bowsprit
+    packShipPart(shipHullMesh, hullN++, 0, 0.02, 0.0, null, 1.0, COL_SHIP_MAHOGANY, 0.0);
+    packShipPart(shipKeelMesh, keelN++, 0, -0.58, -0.1, null, 1.0, COL_SHIP_WALNUT, 0.0);
+    qAxisAngleXYZWInto(1, 0, 0, 0.26, tmpQ2);
+    packShipPart(shipKeelMesh, keelN++, 0, 0.44, 3.15, tmpQ2, 0.44, COL_SHIP_TEAK, 0.0);
+    // Warm walnut lower & upper decks
+    packShipPart(shipDeckMesh, deckN++, 0, 0.42, 0.05, null, 1.0, COL_SHIP_TEAK, 0.0);
+    packShipPart(shipDeckMesh, deckN++, 0, 0.72, -1.65, null, 0.62, COL_SHIP_WALNUT, 0.0);
+    // Elevated aft captain's cabin + dome cupola + glowing amber stern windows & lanterns
+    packShipPart(shipCabinMesh, cabinN++, 0, 1.08, -1.85, null, 0.96, COL_SHIP_CABIN, 0.0);
+    packShipPart(shipDomeMesh, domeN++, 0, 1.56, -1.85, null, 0.48, COL_SHIP_BRASS, 0.05);
+    packShipPart(shipWindowMesh, winN++, -0.44, 1.08, -2.76, null, 0.92, COL_AMBER_WIN, 1.85);
+    packShipPart(shipWindowMesh, winN++,  0.00, 1.12, -2.78, null, 1.08, COL_AMBER_WIN, 2.05);
+    packShipPart(shipWindowMesh, winN++,  0.44, 1.08, -2.76, null, 0.92, COL_AMBER_WIN, 1.85);
+    packShipPart(brazierGemMesh, gemN++, -0.72, 1.12, -2.78, null, 0.48, COL_AMBER_WIN, 1.65);
+    packShipPart(brazierGemMesh, gemN++,  0.72, 1.12, -2.78, null, 0.48, COL_AMBER_WIN, 1.65);
 
-    // Foremast, mainmast & cream billowing sails
-    packShipPart(shipMastMesh, mastN++, 0, 2.30, 0.35, null, 1.0, COL_SHIP_MAST, 0.0);
-    packShipPart(shipMastMesh, mastN++, 0, 1.95, 1.75, null, 0.78, COL_SHIP_MAST, 0.0);
-    packShipPart(shipSailMesh, sailN++, 0, 2.55, 0.55, null, 1.0, COL_SHIP_SAIL, 0.04);
-    packShipPart(shipSailSmallMesh, sailSmN++, 0, 2.12, 1.92, null, 1.0, COL_SHIP_SAIL, 0.04);
+    // Twin tall tapered masts + crow's nests + yardarms + billowing cream sails
+    packShipPart(shipMastMesh, mastN++, 0, 2.52, 0.30, null, 1.02, COL_SHIP_MAST, 0.0);
+    packShipPart(shipMastMesh, mastN++, 0, 2.08, 1.92, null, 0.80, COL_SHIP_MAST, 0.0);
+    packShipPart(shipNestMesh, nestN++, 0, 4.18, 0.30, null, 1.0, COL_SHIP_WALNUT, 0.0);
+    packShipPart(shipNestMesh, nestN++, 0, 3.28, 1.92, null, 0.82, COL_SHIP_WALNUT, 0.0);
+    qAxisAngleXYZWInto(0, 1, 0, Math.PI * 0.5, tmpQ2);
+    packShipPart(shipYardMesh, yardN++, 0, 3.72, 0.40, tmpQ2, 1.0, COL_SHIP_MAST, 0.0);
+    packShipPart(shipYardMesh, yardN++, 0, 1.56, 0.40, tmpQ2, 0.92, COL_SHIP_MAST, 0.0);
+    packShipPart(shipYardMesh, yardN++, 0, 2.92, 2.00, tmpQ2, 0.72, COL_SHIP_MAST, 0.0);
+    // Curved billowing sails breathing slightly in the sky-wind
+    const billow = 0.98 + 0.05 * Math.sin(t * 2.1);
+    packShipPart(shipSailMesh, sailN++, 0, 2.66, 0.44, null, billow, COL_SHIP_SAIL, 0.04);
+    packShipPart(shipSailSmallMesh, sailSmN++, 0, 2.18, 2.04, null, billow, COL_SHIP_SAIL, 0.04);
 
-    // Brass outrigger wings holding twin turbines & spinning propellers
-    packShipPart(shipWingMesh, wingN++, -1.85, 0.14, -0.35, null, 1.0, COL_SHIP_BRASS, 0.06);
-    packShipPart(shipWingMesh, wingN++,  1.85, 0.14, -0.35, null, 1.0, COL_SHIP_BRASS, 0.06);
-    packShipPart(shipTurbineMesh, turbN++, -2.75, 0.14, -0.35, null, 1.0, COL_SHIP_BRASS, 0.08);
-    packShipPart(shipTurbineMesh, turbN++,  2.75, 0.14, -0.35, null, 1.0, COL_SHIP_BRASS, 0.08);
+    // Midship brass boiler drum + smokestack
+    qAxisAngleXYZWInto(0, 0, 1, Math.PI * 0.5, tmpQ2);
+    packShipPart(shipStackMesh, stackN++, 0, 0.92, -0.62, null, 0.68, COL_SHIP_BRASS, 0.06);
+    packShipPart(shipDomeMesh, domeN++, 0, 0.72, -0.62, null, 0.44, COL_SHIP_BRASS, 0.04);
 
-    // Twin spinning brass propellers (cross-blades at rear of each turbine!)
-    const spin = t * 14.0;
+    // Swept brass outrigger wings holding twin nacelles & spinning 4-blade propellers
+    packShipPart(shipWingMesh, wingN++, -2.02, 0.16, -0.35, null, 1.02, COL_SHIP_BRASS, 0.06);
+    packShipPart(shipWingMesh, wingN++,  2.02, 0.16, -0.35, null, 1.02, COL_SHIP_BRASS, 0.06);
+    packShipPart(shipTurbineMesh, turbN++, -3.05, 0.16, -0.38, null, 1.05, COL_SHIP_BRASS, 0.08);
+    packShipPart(shipTurbineMesh, turbN++,  3.05, 0.16, -0.38, null, 1.05, COL_SHIP_BRASS, 0.08);
+    packShipPart(shipRingMesh, ringN++, -3.05, 0.16, 0.58, null, 0.48, COL_SHIP_BRASS, 0.25);
+    packShipPart(shipRingMesh, ringN++,  3.05, 0.16, 0.58, null, 0.48, COL_SHIP_BRASS, 0.25);
+
+    const spin = t * 15.0;
     qAxisAngleXYZWInto(0, 0, 1, spin, tmpQ2);
     qAxisAngleXYZWInto(0, 0, 1, spin + Math.PI * 0.5, tmpQ3);
-    packShipPart(shipPropMesh, propN++, -2.75, 0.14, -1.32, tmpQ2, 1.0, COL_SHIP_BRASS, 0.12);
-    packShipPart(shipPropMesh, propN++, -2.75, 0.14, -1.32, tmpQ3, 1.0, COL_SHIP_BRASS, 0.12);
-    packShipPart(shipPropMesh, propN++,  2.75, 0.14, -1.32, tmpQ2, 1.0, COL_SHIP_BRASS, 0.12);
-    packShipPart(shipPropMesh, propN++,  2.75, 0.14, -1.32, tmpQ3, 1.0, COL_SHIP_BRASS, 0.12);
+    packShipPart(shipPropMesh, propN++, -3.05, 0.16, -1.42, tmpQ2, 1.05, COL_SHIP_BRASS, 0.12);
+    packShipPart(shipPropMesh, propN++, -3.05, 0.16, -1.42, tmpQ3, 1.05, COL_SHIP_BRASS, 0.12);
+    packShipPart(shipPropMesh, propN++,  3.05, 0.16, -1.42, tmpQ2, 1.05, COL_SHIP_BRASS, 0.12);
+    packShipPart(shipPropMesh, propN++,  3.05, 0.16, -1.42, tmpQ3, 1.05, COL_SHIP_BRASS, 0.12);
 
-    // Glowing blue crystal prow engine + stern thrusters + warm stern cabin lanterns
-    const pulse = 1.45 + 0.35 * Math.sin(t * 4.2);
-    qAxisAngleXYZWInto(0, 1, 0, t * 1.4, tmpQ2);
-    packShipPart(shipCrystalMesh, sCrysN++, 0, 0.16, 2.88, tmpQ2, 1.0, COL_SHIP_PROW, pulse);
-    packShipPart(shipCrystalMesh, sCrysN++, -2.75, 0.14, -1.48, null, 0.42, COL_SHIP_PROW, pulse * 0.85);
-    packShipPart(shipCrystalMesh, sCrysN++,  2.75, 0.14, -1.48, null, 0.42, COL_SHIP_PROW, pulse * 0.85);
-    packShipPart(brazierGemMesh, gemN++, -0.62, 1.02, -2.42, null, 0.55, COL_SUMMON_GOLD, 1.35);
-    packShipPart(brazierGemMesh, gemN++,  0.62, 1.02, -2.42, null, 0.55, COL_SUMMON_GOLD, 1.35);
+    // Glowing cyan crystal prow ring + spinning core + nacelle thrusters
+    const pulse = 1.55 + 0.35 * Math.sin(t * 4.2);
+    qAxisAngleXYZWInto(0, 1, 0, t * 1.6, tmpQ2);
+    packShipPart(shipCrystalMesh, sCrysN++, 0, 0.24, 3.48, tmpQ2, 0.92, COL_SHIP_PROW, pulse);
+    qAxisAngleXYZWInto(0, 0, 1, t * 2.2, tmpQ4);
+    packShipPart(shipRingMesh, ringN++, 0, 0.24, 3.48, tmpQ4, 0.78, COL_SHIP_PROW, pulse * 0.95);
+    packShipPart(shipCrystalMesh, sCrysN++, -3.05, 0.16, -1.62, null, 0.44, COL_SHIP_PROW, pulse * 0.9);
+    packShipPart(shipCrystalMesh, sCrysN++,  3.05, 0.16, -1.62, null, 0.44, COL_SHIP_PROW, pulse * 0.9);
 
-    // 3. 4 Floating Sky-Islands + 5 Shimmering Discoveries
-    let rockN = 0, topN = 0, spireN = 0, haloN = 0, crysN = 0;
+    // 3. 4 Distinct Architectural Floating Sky-Islands + 5 Shimmering Discoveries
+    let rockN = 0, topN = 0, spireN = 0, towerN = 0, haloN = 0, crysN = 0;
     qXYZWFromEulerInto(-Math.PI * 0.5, 0, 0, tmpQ2);
 
     for (let i = 0; i < SKY_ISLANDS.length; i++) {
       const isl = SKY_ISLANDS[i];
       const iy = -0.8 + Math.sin(t * 0.72 + i * 1.7) * 0.25;
       hexToLinearRgbInto(isl.color, tmpIslandCol);
+
+      // Multi-tiered sculpted floating rock underbelly
       qXYZWFromEulerInto(Math.PI, i * 0.9, 0.08, tmpQ);
-      packInst(islandRockMesh, rockN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], isl.x, iy - 2.35, isl.z, 1.05, COL_ISLAND_ROCK[0], COL_ISLAND_ROCK[1], COL_ISLAND_ROCK[2], 0.0);
-      qXYZWFromEulerInto(0, i * 0.65, 0, tmpQ);
-      packInst(islandTopMesh, topN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], isl.x, iy, isl.z, 1.0, COL_ISLAND_MOSS[0], COL_ISLAND_MOSS[1], COL_ISLAND_MOSS[2], 0.02);
-      packInst(islandSpireMesh, spireN++, 0, 0, 0, 1, isl.x, iy + 2.25, isl.z, 1.0, COL_ISLAND_SPIRE[0], COL_ISLAND_SPIRE[1], COL_ISLAND_SPIRE[2], 0.08);
-      packInst(haloRingMesh, haloN++, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3], isl.x, iy + 0.65, isl.z, 2.75 + Math.sin(t * 1.8 + i) * 0.14, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 1.15);
+      packInst(islandRockMesh, rockN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], isl.x, iy - 2.35, isl.z, 1.08, COL_ISLAND_ROCK[0], COL_ISLAND_ROCK[1], COL_ISLAND_ROCK[2], 0.0);
+      qXYZWFromEulerInto(Math.PI, i * 1.7 + 0.5, -0.05, tmpQ);
+      packInst(islandRockMesh, rockN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], isl.x + 1.8, iy - 3.6, isl.z - 1.1, 0.52, COL_ISLAND_ROCK[0] * 0.9, COL_ISLAND_ROCK[1] * 0.9, COL_ISLAND_ROCK[2] * 0.95, 0.0);
+      packInst(haloRingMesh, haloN++, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3], isl.x, iy + 0.62, isl.z, 2.75 + Math.sin(t * 1.8 + i) * 0.14, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 1.10);
+
+      if (isl.id === 'zeal_lindblum') {
+        // Zeal: lush sunlit terrace + golden domed observatory + brass telescope ring + waterfall mist cone
+        qXYZWFromEulerInto(0, i * 0.65, 0, tmpQ);
+        packInst(islandTopMesh, topN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], isl.x, iy, isl.z, 1.04, COL_ISLAND_MOSS[0], COL_ISLAND_MOSS[1], COL_ISLAND_MOSS[2], 0.02);
+        packInst(islandSpireMesh, spireN++, 0, 0, 0, 1, isl.x, iy + 1.8, isl.z, 0.85, COL_ZEAL_STONE[0], COL_ZEAL_STONE[1], COL_ZEAL_STONE[2], 0.04);
+        packInst(shipDomeMesh, domeN++, 0, 0, 0, 1, isl.x, iy + 3.25, isl.z, 1.85, COL_ZEAL_GOLD[0], COL_ZEAL_GOLD[1], COL_ZEAL_GOLD[2], 0.18);
+        qXYZWFromEulerInto(0.45, t * 0.35, 0.25, tmpQ3);
+        packInst(shipRingMesh, ringN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], isl.x, iy + 3.45, isl.z, 2.65, COL_ZEAL_GOLD[0], COL_ZEAL_GOLD[1], COL_ZEAL_GOLD[2], 0.65);
+        packInst(islandSpireMesh, spireN++, 0, 0, 0, 1, isl.x + 2.1, iy + 1.4, isl.z + 1.2, 0.50, COL_ZEAL_STONE[0], COL_ZEAL_STONE[1], COL_ZEAL_STONE[2], 0.05);
+      } else if (isl.id === 'mist_archipelago') {
+        // Mist: gothic ruined clocktower + glowing amber clock face + tall belfry spire
+        qXYZWFromEulerInto(0, 0.4, 0, tmpQ);
+        packInst(islandTopMesh, topN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], isl.x, iy, isl.z, 0.98, 0.22, 0.28, 0.30, 0.01);
+        packInst(islandTowerMesh, towerN++, 0, 0, 0, 1, isl.x, iy + 2.55, isl.z, 1.08, COL_MIST_SLATE[0], COL_MIST_SLATE[1], COL_MIST_SLATE[2], 0.02);
+        packInst(islandSpireMesh, spireN++, 0, 0, 0, 1, isl.x, iy + 5.75, isl.z, 0.88, COL_MIST_SLATE[0] * 1.1, COL_MIST_SLATE[1] * 1.1, COL_MIST_SLATE[2] * 1.2, 0.06);
+        packInst(shipWindowMesh, winN++, 0, 0, 0, 1, isl.x, iy + 3.85, isl.z + 0.82, 2.4, COL_MIST_GLOW[0], COL_MIST_GLOW[1], COL_MIST_GLOW[2], 1.75);
+        packInst(shipWindowMesh, winN++, 0, 0, 0, 1, isl.x, iy + 3.85, isl.z - 0.82, 2.4, COL_MIST_GLOW[0], COL_MIST_GLOW[1], COL_MIST_GLOW[2], 1.75);
+        packInst(islandTowerMesh, towerN++, 0, 0, 0, 1, isl.x - 2.1, iy + 1.5, isl.z + 1.0, 0.56, COL_MIST_SLATE[0], COL_MIST_SLATE[1], COL_MIST_SLATE[2], 0.02);
+      } else if (isl.id === 'spire_of_ash') {
+        // Spire: industrial Mako iron plate + twin smokestacks + glowing teal reactor ring
+        qXYZWFromEulerInto(0, 0.15, 0, tmpQ);
+        packInst(islandTopMesh, topN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], isl.x, iy, isl.z, 1.02, COL_SPIRE_IRON[0], COL_SPIRE_IRON[1], COL_SPIRE_IRON[2], 0.02);
+        packInst(shipStackMesh, stackN++, 0, 0, 0, 1, isl.x - 1.45, iy + 2.65, isl.z - 0.6, 1.85, COL_SPIRE_IRON[0] * 1.2, COL_SPIRE_IRON[1] * 1.2, COL_SPIRE_IRON[2] * 1.3, 0.04);
+        packInst(shipStackMesh, stackN++, 0, 0, 0, 1, isl.x + 1.55, iy + 2.15, isl.z - 0.9, 1.45, COL_SPIRE_IRON[0] * 1.2, COL_SPIRE_IRON[1] * 1.2, COL_SPIRE_IRON[2] * 1.3, 0.04);
+        packInst(shipRingMesh, ringN++, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3], isl.x, iy + 1.95, isl.z + 0.35, 2.35 + Math.sin(t * 2.5) * 0.12, COL_SPIRE_TEAL[0], COL_SPIRE_TEAL[1], COL_SPIRE_TEAL[2], 1.65);
+        packInst(shipCrystalMesh, sCrysN++, 0, 0, 0, 1, isl.x, iy + 1.95, isl.z + 0.35, 1.15, COL_SPIRE_TEAL[0], COL_SPIRE_TEAL[1], COL_SPIRE_TEAL[2], 1.75);
+      } else {
+        // Farplane: twilight obsidian sanctum + celestial counter-rotating golden astrolabe rings
+        qXYZWFromEulerInto(0, 0.8, 0, tmpQ);
+        packInst(islandTopMesh, topN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], isl.x, iy, isl.z, 1.05, COL_FARP_OBSIDIAN[0], COL_FARP_OBSIDIAN[1], COL_FARP_OBSIDIAN[2], 0.04);
+        packInst(islandSpireMesh, spireN++, 0, 0, 0, 1, isl.x, iy + 2.15, isl.z, 0.72, COL_FARP_OBSIDIAN[0] * 1.4, COL_FARP_OBSIDIAN[1] * 1.3, COL_FARP_OBSIDIAN[2] * 1.6, 0.14);
+        qXYZWFromEulerInto(0.32, t * 0.42, -t * 0.35, tmpQ3);
+        packInst(shipRingMesh, ringN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], isl.x, iy + 4.35, isl.z, 3.05, COL_FARP_GOLD[0], COL_FARP_GOLD[1], COL_FARP_GOLD[2], 1.45);
+        qXYZWFromEulerInto(-0.48, -t * 0.56, t * 0.44, tmpQ4);
+        packInst(shipRingMesh, ringN++, tmpQ4[0], tmpQ4[1], tmpQ4[2], tmpQ4[3], isl.x, iy + 4.35, isl.z, 2.25, COL_WAKE_CYAN[0], COL_WAKE_CYAN[1], COL_WAKE_CYAN[2], 1.25);
+        packInst(shipCrystalMesh, sCrysN++, 0, 0, 0, 1, isl.x, iy + 4.35, isl.z, 1.20, COL_FARP_GOLD[0], COL_FARP_GOLD[1], COL_FARP_GOLD[2], 1.85);
+      }
     }
 
     for (let i = 0; i < SKY_DISCOVERIES.length; i++) {
@@ -1810,54 +2290,92 @@ export function createChronoRenderer(canvas) {
       packInst(haloRingMesh, haloN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], d.x, 0.6 + bob * 0.3, d.z, found ? 0.72 : (1.18 + Math.sin(t * 3.0 + i) * 0.16), col[0], col[1], col[2], found ? 0.45 : 1.35);
     }
 
-    // Upload & draw airship + floating islands
+    // Upload & draw ornate airship + landmark floating islands
     if (hullN > 0) shipHullMesh.upload(hullN);
     if (keelN > 0) shipKeelMesh.upload(keelN);
     if (deckN > 0) shipDeckMesh.upload(deckN);
     if (cabinN > 0) shipCabinMesh.upload(cabinN);
     if (mastN > 0) shipMastMesh.upload(mastN);
+    if (yardN > 0) shipYardMesh.upload(yardN);
+    if (nestN > 0) shipNestMesh.upload(nestN);
     if (sailN > 0) shipSailMesh.upload(sailN);
     if (sailSmN > 0) shipSailSmallMesh.upload(sailSmN);
     if (wingN > 0) shipWingMesh.upload(wingN);
     if (turbN > 0) shipTurbineMesh.upload(turbN);
     if (propN > 0) shipPropMesh.upload(propN);
     if (sCrysN > 0) shipCrystalMesh.upload(sCrysN);
+    if (stackN > 0) shipStackMesh.upload(stackN);
+    if (domeN > 0) shipDomeMesh.upload(domeN);
+    if (ringN > 0) shipRingMesh.upload(ringN);
+    if (winN > 0) shipWindowMesh.upload(winN);
     if (rockN > 0) islandRockMesh.upload(rockN);
     if (topN > 0) islandTopMesh.upload(topN);
     if (spireN > 0) islandSpireMesh.upload(spireN);
+    if (towerN > 0) islandTowerMesh.upload(towerN);
     if (gemN > 0) brazierGemMesh.upload(gemN);
     if (haloN > 0) haloRingMesh.upload(haloN);
     if (crysN > 0) crystalMesh.upload(crysN);
 
     tmpPl1Pos[0] = shipX; tmpPl1Pos[1] = shipY + 1.5; tmpPl1Pos[2] = shipZ;
-    tmpPl1Col[0] = 1.4; tmpPl1Col[1] = 2.0; tmpPl1Col[2] = 2.6;
+    tmpPl1Col[0] = 1.6; tmpPl1Col[1] = 2.1; tmpPl1Col[2] = 2.6;
     for (let i = 0; i < skyInstMeshes.length; i++) {
       skyInstMeshes[i].setPointLight(tmpPl1Pos, tmpPl1Col);
     }
 
-    if (hullN > 0) { shipHullMesh.draw(hullN, cam, t); frameDrawCalls++; frameTris += hullN * 44; }
+    if (hullN > 0) { shipHullMesh.draw(hullN, cam, t); frameDrawCalls++; frameTris += hullN * 240; }
     if (keelN > 0) { shipKeelMesh.draw(keelN, cam, t); frameDrawCalls++; frameTris += keelN * 44; }
     if (deckN > 0) { shipDeckMesh.draw(deckN, cam, t); frameDrawCalls++; frameTris += deckN * 44; }
     if (cabinN > 0) { shipCabinMesh.draw(cabinN, cam, t); frameDrawCalls++; frameTris += cabinN * 44; }
     if (mastN > 0) { shipMastMesh.draw(mastN, cam, t); frameDrawCalls++; frameTris += mastN * 40; }
-    if (sailN > 0) { shipSailMesh.draw(sailN, cam, t); frameDrawCalls++; frameTris += sailN * 44; }
-    if (sailSmN > 0) { shipSailSmallMesh.draw(sailSmN, cam, t); frameDrawCalls++; frameTris += sailSmN * 44; }
+    if (yardN > 0) { shipYardMesh.draw(yardN, cam, t); frameDrawCalls++; frameTris += yardN * 32; }
+    if (nestN > 0) { shipNestMesh.draw(nestN, cam, t); frameDrawCalls++; frameTris += nestN * 48; }
+    if (sailN > 0) { shipSailMesh.draw(sailN, cam, t); frameDrawCalls++; frameTris += sailN * 320; }
+    if (sailSmN > 0) { shipSailSmallMesh.draw(sailSmN, cam, t); frameDrawCalls++; frameTris += sailSmN * 192; }
     if (wingN > 0) { shipWingMesh.draw(wingN, cam, t); frameDrawCalls++; frameTris += wingN * 44; }
     if (turbN > 0) { shipTurbineMesh.draw(turbN, cam, t); frameDrawCalls++; frameTris += turbN * 56; }
     if (propN > 0) { shipPropMesh.draw(propN, cam, t); frameDrawCalls++; frameTris += propN * 44; }
     if (sCrysN > 0) { shipCrystalMesh.draw(sCrysN, cam, t); frameDrawCalls++; frameTris += sCrysN * 8; }
+    if (stackN > 0) { shipStackMesh.draw(stackN, cam, t); frameDrawCalls++; frameTris += stackN * 48; }
+    if (domeN > 0) { shipDomeMesh.draw(domeN, cam, t); frameDrawCalls++; frameTris += domeN * 448; }
+    if (ringN > 0) { shipRingMesh.draw(ringN, cam, t); frameDrawCalls++; frameTris += ringN * 512; }
+    if (winN > 0) { shipWindowMesh.draw(winN, cam, t); frameDrawCalls++; frameTris += winN * 44; }
     if (rockN > 0) { islandRockMesh.draw(rockN, cam, t); frameDrawCalls++; frameTris += rockN * 8; }
-    if (topN > 0) { islandTopMesh.draw(topN, cam, t); frameDrawCalls++; frameTris += topN * 40; }
-    if (spireN > 0) { islandSpireMesh.draw(spireN, cam, t); frameDrawCalls++; frameTris += spireN * 32; }
+    if (topN > 0) { islandTopMesh.draw(topN, cam, t); frameDrawCalls++; frameTris += topN * 48; }
+    if (spireN > 0) { islandSpireMesh.draw(spireN, cam, t); frameDrawCalls++; frameTris += spireN * 40; }
+    if (towerN > 0) { islandTowerMesh.draw(towerN, cam, t); frameDrawCalls++; frameTris += towerN * 44; }
     if (haloN > 0) { haloRingMesh.draw(haloN, cam, t); frameDrawCalls++; frameTris += haloN * 960; }
     if (gemN > 0) { brazierGemMesh.draw(gemN, cam, t); frameDrawCalls++; frameTris += gemN * 280; }
     if (crysN > 0) { crystalMesh.draw(crysN, cam, t); frameDrawCalls++; frameTris += crysN * 8; }
 
-    // 4. Towering vertical light beacons above each floating island + shimmering discovery beams
+    // 4. Streaming glowing cyan-gold airship wake ribbons behind twin nacelles & stern keel
+    const wakeSway = Math.sin(t * 3.8) * 0.16;
+    const drawWake = (lx, ly, lz, w, len, col, inten) => {
+      qRotateVecXYZWInto(lx - w, ly, lz, tmpQShip, tmpWakeA);
+      qRotateVecXYZWInto(lx + w, ly, lz, tmpQShip, tmpWakeB);
+      qRotateVecXYZWInto(lx + w * 0.18 + wakeSway, ly - 0.18, lz - len, tmpQShip, tmpWakeC);
+      qRotateVecXYZWInto(lx - w * 0.18 + wakeSway, ly - 0.18, lz - len, tmpQShip, tmpWakeD);
+      drawSaberQuad(
+        shipX + tmpWakeA[0], shipY + tmpWakeA[1], shipZ + tmpWakeA[2],
+        shipX + tmpWakeB[0], shipY + tmpWakeB[1], shipZ + tmpWakeB[2],
+        shipX + tmpWakeC[0], shipY + tmpWakeC[1], shipZ + tmpWakeC[2],
+        shipX + tmpWakeD[0], shipY + tmpWakeD[1], shipZ + tmpWakeD[2],
+        col, COL_WHITE, inten, true, t,
+      );
+    };
+    drawWake(-3.05, 0.16, -1.68, 0.34, 8.2, COL_WAKE_CYAN, 0.92);
+    drawWake( 3.05, 0.16, -1.68, 0.34, 8.2, COL_WAKE_CYAN, 0.92);
+    drawWake( 0.00, -0.32, -2.95, 0.56, 6.4, COL_WAKE_GOLD, 0.54);
+
+    // 5. Towering light beacons above islands + Zeal waterfall mist cone + Spire teal plume
     for (let i = 0; i < SKY_ISLANDS.length; i++) {
       const isl = SKY_ISLANDS[i];
       hexToLinearRgbInto(isl.color, tmpIslandCol);
       drawLightCone(isl.x, 22.0, isl.z, 0.45, 2.8, 23.0, tmpIslandCol, 0.34, t);
+      if (isl.id === 'zeal_lindblum') {
+        drawLightCone(isl.x + 2.8, -0.8, isl.z + 2.2, 0.55, 2.6, 10.5, COL_ZEAL_MIST, 0.24, t);
+      } else if (isl.id === 'spire_of_ash') {
+        drawLightCone(isl.x, 12.2, isl.z + 0.35, 1.35, 0.65, 10.2, COL_SPIRE_TEAL, 0.22, t);
+      }
     }
     for (let i = 0; i < SKY_DISCOVERIES.length; i++) {
       const d = SKY_DISCOVERIES[i];
@@ -1866,15 +2384,18 @@ export function createChronoRenderer(canvas) {
       }
     }
 
-    // 5. Crisp Skies-of-Arcadia daylight PostFX resolve
+    drawWeatherPass(t);
+
+    // 6. Crisp Skies-of-Arcadia golden-hour PostFX resolve + optional transition flash
     postEndOpts.ao.enabled = qCfg.ao;
     postEndOpts.fog.enabled = false;
     postEndOpts.dof.enabled = false;
-    postEndOpts.exposure = 1.02;
-    postEndOpts.bloomTight = qCfg.bloomTight * 0.85;
-    postEndOpts.bloomWide = qCfg.bloomWide * 0.8;
+    postEndOpts.exposure = 1.04;
+    postEndOpts.bloomTight = qCfg.bloomTight * 0.9;
+    postEndOpts.bloomWide = qCfg.bloomWide * 0.85;
     postEndOpts.ca = 0.0006;
     post.end(postEndOpts);
+    drawTransitionPass(t);
   }
 
   function render(sim, swarmOut) {
@@ -1885,6 +2406,9 @@ export function createChronoRenderer(canvas) {
       const dtMs = Math.min(250, Math.max(0.5, nowMs - lastFrameTs));
       frameMsSmooth = frameMsSmooth * 0.88 + dtMs * 0.12;
       fpsSmooth = fpsSmooth * 0.88 + (1000 / dtMs) * 0.12;
+      if (battleTransitionTimer > 0) {
+        battleTransitionTimer = Math.max(0, battleTransitionTimer - Math.min(0.1, dtMs * 0.001));
+      }
     }
     lastFrameTs = nowMs;
     frameDrawCalls = 0;
@@ -2400,6 +2924,10 @@ export function createChronoRenderer(canvas) {
       allInstMeshes[i].setPointLight(tmpPl1Pos, tmpPl1Col);
       allInstMeshes[i].setPointLight2(tmpPl2Pos, tmpPl2Col);
     }
+    for (let i = 0; i < heroWeaponMeshes.length; i++) {
+      heroWeaponMeshes[i].setPointLight(tmpPl1Pos, tmpPl1Col);
+      heroWeaponMeshes[i].setPointLight2(tmpPl2Pos, tmpPl2Col);
+    }
 
     if (!isFixedZone) {
       if (cachedBaseN > 0) { basePlinthMesh.draw(cachedBaseN, cam, t); frameDrawCalls++; frameTris += cachedBaseN * 44; }
@@ -2426,7 +2954,8 @@ export function createChronoRenderer(canvas) {
       if (hp.id === 'cael' && pose) {
         boneWorldPosInto(pose.bonePositions, 12, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, tmpHand);
         const atkBoost = hp.hero.atkAnim > 0 ? 1.0 : 0.0;
-        rotYVecInto(-0.22 + atkBoost * 0.55, 0.36 - atkBoost * 0.30, 0.88 + atkBoost * 0.12, hp.yaw, tmpDir);
+        // Frame Gunblade slightly outward on idle/title so it never crosses Cael's face
+        rotYVecInto(0.42 + atkBoost * 0.28, 0.10 - atkBoost * 0.18, 0.88 + atkBoost * 0.10, hp.yaw, tmpDir);
         norm3Into(tmpDir[0], tmpDir[1], tmpDir[2], tmpDir);
         kBladeS[0] = tmpHand[0] + tmpDir[0] * 0.22; kBladeS[1] = tmpHand[1] + tmpDir[1] * 0.22; kBladeS[2] = tmpHand[2] + tmpDir[2] * 0.22;
         kBladeE[0] = tmpHand[0] + tmpDir[0] * 1.40; kBladeE[1] = tmpHand[1] + tmpDir[1] * 1.40; kBladeE[2] = tmpHand[2] + tmpDir[2] * 1.40;
@@ -2453,6 +2982,72 @@ export function createChronoRenderer(canvas) {
         gunbladeBladeMesh.upload(1); gunbladeBladeMesh.draw(1, cam, t);
         frameDrawCalls += 5; frameTris += 196;
         bladeDrawn = true;
+      } else if (hp.id === 'lyra' && pose && (isBattle || isTitle)) {
+        // Lyra: Ivory-Gold Crystal Summoner Staff attached to bone 12 (rHand)
+        boneWorldPosInto(pose.bonePositions, 12, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, tmpHand);
+        const atkLift = hp.hero.atkAnim > 0 ? 0.35 : 0.0;
+        rotYVecInto(0.24, 0.94 + atkLift * 0.2, 0.22 + atkLift * 0.3, hp.yaw, tmpDir);
+        norm3Into(tmpDir[0], tmpDir[1], tmpDir[2], tmpDir);
+        qXYZWFromZToDirInto(tmpDir[0], tmpDir[1], tmpDir[2], tmpQ3);
+        packInst(lyraStaffMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
+          tmpHand[0] + tmpDir[0] * 0.28, tmpHand[1] + tmpDir[1] * 0.28, tmpHand[2] + tmpDir[2] * 0.28,
+          1.0, COL_LYRA_IVORY[0], COL_LYRA_IVORY[1], COL_LYRA_IVORY[2], 0.04);
+        lyraStaffMesh.upload(1); lyraStaffMesh.draw(1, cam, t);
+        packInst(lyraCollarMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
+          tmpHand[0] + tmpDir[0] * 1.12, tmpHand[1] + tmpDir[1] * 1.12, tmpHand[2] + tmpDir[2] * 1.12,
+          1.0, COL_LYRA_GOLD[0], COL_LYRA_GOLD[1], COL_LYRA_GOLD[2], 0.35);
+        lyraCollarMesh.upload(1); lyraCollarMesh.draw(1, cam, t);
+        qAxisAngleXYZWInto(0, 1, 0, t * 2.2, tmpQ4);
+        packInst(lyraOrbMesh, 0, tmpQ4[0], tmpQ4[1], tmpQ4[2], tmpQ4[3],
+          tmpHand[0] + tmpDir[0] * 1.14, tmpHand[1] + tmpDir[1] * 1.14 + Math.sin(t * 3.0) * 0.02, tmpHand[2] + tmpDir[2] * 1.14,
+          1.0 + atkLift * 0.35, COL_LYRA_ORB[0], COL_LYRA_ORB[1], COL_LYRA_ORB[2], 1.55 + atkLift * 0.9);
+        lyraOrbMesh.upload(1); lyraOrbMesh.draw(1, cam, t);
+        frameDrawCalls += 3; frameTris += 380;
+      } else if (hp.id === 'vivi' && pose && (isBattle || isTitle)) {
+        // Vivi: Brass-Tipped Arcane Clockwork Rod attached to bone 12 (rHand)
+        boneWorldPosInto(pose.bonePositions, 12, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, tmpHand);
+        const castLift = hp.hero.atkAnim > 0 ? 0.42 : 0.0;
+        rotYVecInto(-0.18, 0.92 + castLift * 0.15, 0.32 + castLift * 0.35, hp.yaw, tmpDir);
+        norm3Into(tmpDir[0], tmpDir[1], tmpDir[2], tmpDir);
+        qXYZWFromZToDirInto(tmpDir[0], tmpDir[1], tmpDir[2], tmpQ3);
+        packInst(viviRodMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
+          tmpHand[0] + tmpDir[0] * 0.24, tmpHand[1] + tmpDir[1] * 0.24, tmpHand[2] + tmpDir[2] * 0.24,
+          1.0, COL_VIVI_WOOD[0], COL_VIVI_WOOD[1], COL_VIVI_WOOD[2], 0.0);
+        viviRodMesh.upload(1); viviRodMesh.draw(1, cam, t);
+        qAxisAngleXYZWInto(0, 0, 1, t * 1.4, tmpQ4);
+        qMulXYZWInto(tmpQ3, tmpQ4, tmpQ2);
+        packInst(viviGearMesh, 0, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3],
+          tmpHand[0] + tmpDir[0] * 0.98, tmpHand[1] + tmpDir[1] * 0.98, tmpHand[2] + tmpDir[2] * 0.98,
+          1.0, COL_VIVI_BRASS[0], COL_VIVI_BRASS[1], COL_VIVI_BRASS[2], 0.28);
+        viviGearMesh.upload(1); viviGearMesh.draw(1, cam, t);
+        packInst(viviGemMesh, 0, tmpQ4[0], tmpQ4[1], tmpQ4[2], tmpQ4[3],
+          tmpHand[0] + tmpDir[0] * 0.98, tmpHand[1] + tmpDir[1] * 0.98, tmpHand[2] + tmpDir[2] * 0.98,
+          1.0 + castLift * 0.3, COL_VIVI_GEM[0], COL_VIVI_GEM[1], COL_VIVI_GEM[2], 1.65 + castLift * 0.8);
+        viviGemMesh.upload(1); viviGemMesh.draw(1, cam, t);
+        frameDrawCalls += 3; frameTris += 204;
+      } else if (hp.id === 'garnet' && pose && (isBattle || isTitle)) {
+        // Garnet: Twin Curved Sky-Pirate Daggers attached to bone 12 (rHand) & bone 8 (lHand)
+        const slash = hp.hero.atkAnim > 0 ? 1.0 : 0.0;
+        const em = slash > 0 ? 0.65 : 0.04;
+        boneWorldPosInto(pose.bonePositions, 12, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, tmpHand);
+        rotYVecInto(0.38, -0.18 + slash * 0.45, 0.88, hp.yaw, tmpDir);
+        norm3Into(tmpDir[0], tmpDir[1], tmpDir[2], tmpDir);
+        qXYZWFromZToDirInto(tmpDir[0], tmpDir[1], tmpDir[2], tmpQ3);
+        boneWorldPosInto(pose.bonePositions, 8, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, tmpHandL);
+        rotYVecInto(-0.42, -0.14 + slash * 0.35, 0.86, hp.yaw, tmpDirL);
+        norm3Into(tmpDirL[0], tmpDirL[1], tmpDirL[2], tmpDirL);
+        qXYZWFromZToDirInto(tmpDirL[0], tmpDirL[1], tmpDirL[2], tmpQ4);
+
+        packInst(daggerHiltMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], tmpHand[0], tmpHand[1], tmpHand[2], 1.0, COL_DAGGER_GRIP[0], COL_DAGGER_GRIP[1], COL_DAGGER_GRIP[2]);
+        packInst(daggerHiltMesh, 1, tmpQ4[0], tmpQ4[1], tmpQ4[2], tmpQ4[3], tmpHandL[0], tmpHandL[1], tmpHandL[2], 1.0, COL_DAGGER_GRIP[0], COL_DAGGER_GRIP[1], COL_DAGGER_GRIP[2]);
+        daggerHiltMesh.upload(2); daggerHiltMesh.draw(2, cam, t);
+        packInst(daggerGuardMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], tmpHand[0] + tmpDir[0] * 0.08, tmpHand[1] + tmpDir[1] * 0.08, tmpHand[2] + tmpDir[2] * 0.08, 1.0, COL_VIVI_BRASS[0], COL_VIVI_BRASS[1], COL_VIVI_BRASS[2]);
+        packInst(daggerGuardMesh, 1, tmpQ4[0], tmpQ4[1], tmpQ4[2], tmpQ4[3], tmpHandL[0] + tmpDirL[0] * 0.08, tmpHandL[1] + tmpDirL[1] * 0.08, tmpHandL[2] + tmpDirL[2] * 0.08, 1.0, COL_VIVI_BRASS[0], COL_VIVI_BRASS[1], COL_VIVI_BRASS[2]);
+        daggerGuardMesh.upload(2); daggerGuardMesh.draw(2, cam, t);
+        packInst(daggerBladeMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], tmpHand[0] + tmpDir[0] * 0.10, tmpHand[1] + tmpDir[1] * 0.10, tmpHand[2] + tmpDir[2] * 0.10, 1.0, slash > 0 ? COL_DAGGER_EMERALD[0] : COL_DAGGER_STEEL[0], slash > 0 ? COL_DAGGER_EMERALD[1] : COL_DAGGER_STEEL[1], slash > 0 ? COL_DAGGER_EMERALD[2] : COL_DAGGER_STEEL[2], em);
+        packInst(daggerBladeMesh, 1, tmpQ4[0], tmpQ4[1], tmpQ4[2], tmpQ4[3], tmpHandL[0] + tmpDirL[0] * 0.10, tmpHandL[1] + tmpDirL[1] * 0.10, tmpHandL[2] + tmpDirL[2] * 0.10, 1.0, slash > 0 ? COL_DAGGER_EMERALD[0] : COL_DAGGER_STEEL[0], slash > 0 ? COL_DAGGER_EMERALD[1] : COL_DAGGER_STEEL[1], slash > 0 ? COL_DAGGER_EMERALD[2] : COL_DAGGER_STEEL[2], em);
+        daggerBladeMesh.upload(2); daggerBladeMesh.draw(2, cam, t);
+        frameDrawCalls += 3; frameTris += 240;
       }
     }
 
@@ -2721,8 +3316,10 @@ export function createChronoRenderer(canvas) {
     postEndOpts.exposure = isFixedZone ? 1.02 : (eraId === '1000' ? 1.05 : 1.10);
     postEndOpts.bloomTight = isFixedZone ? qCfg.bloomTight * 0.72 : qCfg.bloomTight;
     postEndOpts.bloomWide = isFixedZone ? qCfg.bloomWide * 0.65 : qCfg.bloomWide;
+    drawWeatherPass(t);
     postEndOpts.ca = isFixedZone ? 0.0004 : (0.0010 + (sim.state.flash || 0) * 0.0018 + (wingBreakTimer > 0 ? 0.0014 : 0));
     post.end(postEndOpts);
+    drawTransitionPass(t);
   }
 
   function projectToScreen(x, y, z) {
@@ -2846,6 +3443,15 @@ export function createChronoRenderer(canvas) {
   function dispose() {
     disposed = true;
     if (streamTimer) { clearTimeout(streamTimer); streamTimer = null; }
+    for (let i = 0; i < rigWorkers.length; i++) {
+      const slot = rigWorkers[i];
+      slot.dead = true;
+      for (const entry of slot.pending.values()) entry.reject(new Error('Renderer disposed'));
+      slot.pending.clear();
+      try { slot.worker.terminate(); } catch { /* ignore */ }
+    }
+    rigWorkers = [];
+    rigWorkerActive = false;
     canvas.removeEventListener('pointerdown', onPointerDown);
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerup', onPointerUp);
@@ -2867,6 +3473,8 @@ export function createChronoRenderer(canvas) {
     getCameraMode,
     setQuality,
     getQuality,
+    setWeatherMode,
+    triggerBattleTransition,
     getPerfStats,
     getCullStats: () => ({ ...cullStats }),
     getActorSummary: () => Object.fromEntries(Object.entries(actors).map(([k, v]) => [k, { dualView: v.dualView, bones: v.rig.boneCount, tris: v.tris }])),
