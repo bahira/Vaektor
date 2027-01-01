@@ -9,6 +9,7 @@ import { createChronoSim } from './sim.mjs';
 import { createChronoRenderer } from './renderer.mjs';
 import { createChronoAudio } from './audio.mjs';
 import { getReturnUrl, recordGameEvent, postPortalEvent } from '../engine/portal-bridge.mjs';
+import * as storyData from './story-data.mjs';
 import {
   ERA_ORDER,
   ERAS,
@@ -29,6 +30,13 @@ import {
   INTERACTABLES_BY_ERA,
   ENCOUNTERS,
 } from './story-data.mjs';
+import {
+  STATUS_EFFECTS,
+  ITEMS_CATALOG,
+  EQUIPMENT_CATALOG,
+  FORGE_RECIPES,
+  BESTIARY_CATALOG,
+} from './rpg-catalog.mjs';
 import { VOICE_MANIFEST, getVoiceEntry } from './voice-manifest.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -90,6 +98,7 @@ function formatRewardSummary(rw) {
   if (rw.sphereLevels) parts.push(`+${rw.sphereLevels} S.Lv`);
   if (rw.spell) parts.push(`${rw.amount || 1}× ${JUNCTION_SPELLS[rw.spell]?.name || rw.spell}`);
   if (rw.gp) parts.push(`${rw.gp} GP`);
+  if (rw.gil) parts.push(`${rw.gil} G`);
   if (rw.wxp) parts.push(`+${rw.wxp} WXP`);
   if (rw.limit) parts.push(`+${rw.limit}% LB`);
   if (rw.healFull) parts.push('Full Heal');
@@ -99,6 +108,105 @@ function formatRewardSummary(rw) {
     }
   }
   return parts.join(' · ');
+}
+
+function formatStatBonus(stats) {
+  if (!stats || typeof stats !== 'object') return '';
+  const parts = [];
+  for (const [k, v] of Object.entries(stats)) {
+    if (!v) continue;
+    const sign = v > 0 ? '+' : '';
+    parts.push(`${k.toUpperCase()} ${sign}${v}`);
+  }
+  return parts.join(' · ');
+}
+
+function normalizeStatuses(entity) {
+  const raw = entity?.statuses || entity?.statusEffects;
+  if (!raw) return [];
+  const out = [];
+  if (raw instanceof Set) {
+    raw.forEach((id) => { if (id) out.push({ id: String(id), turns: 0 }); });
+  } else if (Array.isArray(raw)) {
+    for (let i = 0; i < raw.length; i++) {
+      const e = raw[i];
+      if (!e) continue;
+      if (typeof e === 'string') out.push({ id: e, turns: 0 });
+      else if (e.id && (e.turns === undefined || e.turns > 0)) out.push({ id: String(e.id), turns: Number(e.turns || 0) });
+    }
+  } else if (typeof raw === 'object') {
+    for (const [id, val] of Object.entries(raw)) {
+      if (!val) continue;
+      if (typeof val === 'number') { if (val > 0) out.push({ id, turns: val }); }
+      else out.push({ id, turns: Number(val.turns || 0) });
+    }
+  }
+  return out;
+}
+
+function buildStatusSig(entity) {
+  const list = normalizeStatuses(entity);
+  if (list.length === 0) return '';
+  let s = '';
+  for (let i = 0; i < list.length; i++) s += `${list[i].id}:${list[i].turns},`;
+  return s;
+}
+
+function renderStatusChipsHtml(entity) {
+  const list = normalizeStatuses(entity);
+  if (list.length === 0) return '';
+  return `<div class="status-row">${list.map(({ id, turns }) => {
+    const def = STATUS_EFFECTS?.[id];
+    const lbl = def?.shortLabel || id.slice(0, 4).toUpperCase();
+    const color = def?.color || '#38bdf8';
+    const posCls = def?.positive === false ? 'neg' : 'pos';
+    const tip = escapeHtml(def ? `${def.name}: ${def.desc}` : id);
+    const turnTxt = turns > 0 ? ` ${turns}` : '';
+    return `<span class="status-chip ${posCls}" style="border-color:${color};color:${color};background:linear-gradient(180deg, rgba(15,23,42,0.92), rgba(4,10,28,0.94))" title="${tip}">${escapeHtml(lbl)}${turnTxt}</span>`;
+  }).join('')}</div>`;
+}
+
+function getInventoryCount(st, itemId) {
+  const inv = st?.inventory;
+  if (!inv) return 0;
+  if (inv instanceof Map) return Math.max(0, Number(inv.get(itemId) || 0));
+  return Math.max(0, Number(inv[itemId] || 0));
+}
+
+function getOwnedEquipSet(st) {
+  const raw = st?.ownedEquipment;
+  if (raw instanceof Set) return raw;
+  if (Array.isArray(raw)) return new Set(raw);
+  return new Set();
+}
+
+function getMaterialCount(st, matId) {
+  const raw = st?.materials;
+  if (!raw) return 0;
+  if (raw instanceof Map) return Math.max(0, Number(raw.get(matId) || 0));
+  return Math.max(0, Number(raw[matId] || 0));
+}
+
+function formatMaterialName(matId) {
+  return String(matId || '')
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function getActiveParryWindow(st) {
+  const pw = st?.battle?.parryWindow || st?.parryWindow;
+  if (pw && pw.active && !pw.resolved) return pw;
+  return null;
+}
+
+function resolveBestiaryPortrait(id) {
+  const raw = String(id || '').toLowerCase();
+  if (raw.includes('lavos')) return './assets/ca-lavos-front.png';
+  if (raw.includes('magitek') || raw.includes('shinra') || raw.includes('walker') || raw.includes('omega')) return './assets/ca-magitek-front.png';
+  if (raw.includes('wraith')) return './assets/ca-wraith-front.png';
+  if (raw.includes('sentinel')) return './assets/ca-sentinel-front.png';
+  if (raw.includes('bahamut')) return './assets/ca-bahamut-front.png';
+  return './assets/ca-sentinel-front.png';
 }
 
 function heroPortraitSvg(heroId, accent) {
@@ -250,6 +358,10 @@ async function boot() {
   let partyTab = 'materia';
   let questMenuOpen = false;
   let questTab = 'chronicle';
+  let shopMenuOpen = false;
+  let shopTab = 'shop';
+  let itemDrawerOpen = false;
+  let selectedCodexIdx = 0;
   let selectedHeroId = 'cael';
   let ctbPreview = null;
   let lastMode = 'title';
@@ -262,6 +374,16 @@ async function boot() {
   let lastPartySig = '';
   let lastEnemySig = '';
   let lastCtbSig = '';
+  let lastItemDrawerSig = '';
+  let lastTopHudSig = '';
+  let lastSkyHudSig = '';
+  let lastBannerSig = '';
+  let lastAteSig = '';
+  let lastTelemetrySig = '';
+  let lastEndingSig = '';
+  let lastReceiptSig = '';
+  let lastPromptText = '';
+  let lastSkyPromptText = '';
   let lastPopupHtml = '';
   let lastLogText = '';
   let lastDialogueBeatKey = '';
@@ -272,7 +394,13 @@ async function boot() {
   let voiceCaptionHideTimer = null;
   let voiceCaptionFadeTimer = null;
   let diegeticActiveCount = 0;
+  let prevStaggeredMap = new Set();
   const diegeticPool = new Map();
+
+  function triggerBattleFx() {
+    try { renderer.triggerBattleTransition?.(); } catch { /* ignore */ }
+    safeSfx('battleTransition');
+  }
 
   function syncMusic() {
     const desired = resolveDesiredMusicMode(sim.state);
@@ -287,6 +415,8 @@ async function boot() {
     lastPartySig = '';
     lastEnemySig = '';
     lastCtbSig = '';
+    lastItemDrawerSig = '';
+    prevStaggeredMap.clear();
   }
 
   $('btnQuality')?.addEventListener('click', () => {
@@ -368,7 +498,7 @@ async function boot() {
     const dt = performance.now() - canvasDown.t;
     canvasDown = null;
     if (dist > 8 || dt > 380) return; // Drag gesture, not click
-    if (sim.state.mode !== 'explore' || partyMenuOpen) return;
+    if (sim.state.mode !== 'explore' || partyMenuOpen || questMenuOpen || shopMenuOpen) return;
     if (typeof renderer.getCameraMode === 'function' && renderer.getCameraMode() === 'orbit') return;
     audio.unlock();
     if (sim.state.dialogue) {
@@ -411,7 +541,7 @@ async function boot() {
   });
 
   function handleInteract() {
-    if (partyMenuOpen || questMenuOpen) return;
+    if (partyMenuOpen || questMenuOpen || shopMenuOpen) return;
     if (sim.state.mode === 'sky_map') {
       if (typeof sim.trySkyInteract === 'function') {
         const sr = sim.trySkyInteract();
@@ -480,6 +610,7 @@ async function boot() {
     moveTarget = null;
     if (questMenuOpen) toggleQuestMenu(false);
     if (partyMenuOpen) togglePartyMenu(false);
+    if (shopMenuOpen) toggleShopMenu(false);
     if (sim.state.activeCutscene) sim.state.activeCutscene = null;
     if (sim.state.dialogue) sim.state.dialogue = null;
     if (sim.state.mode === 'sky_map') {
@@ -546,9 +677,14 @@ async function boot() {
     }
     // Dialogue beat advancement takes top priority
     const activeDlg = getActiveDialogueState(sim.state);
-    if (activeDlg && !partyMenuOpen && !questMenuOpen && (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyE')) {
+    if (activeDlg && !partyMenuOpen && !questMenuOpen && !shopMenuOpen && (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyE')) {
       e.preventDefault();
       advanceDialogueBeat();
+      return;
+    }
+    if (sim.state.mode === 'battle' && getActiveParryWindow(sim.state) && (e.code === 'Space' || e.code === 'KeyR')) {
+      e.preventDefault();
+      fireParry();
       return;
     }
     if (sim.state.mode === 'battle' && sim.state.battle?.triggerWindow && (e.code === 'Space' || e.code === 'KeyR' || e.code === 'Enter')) {
@@ -557,17 +693,29 @@ async function boot() {
       if (res.active) safeSfx(res.hit ? 'gunblade' : 'slash');
       return;
     }
-    if (e.code === 'KeyE' && (sim.state.mode === 'explore' || sim.state.mode === 'sky_map') && !partyMenuOpen && !questMenuOpen) {
+    if (e.code === 'KeyE' && (sim.state.mode === 'explore' || sim.state.mode === 'sky_map') && !partyMenuOpen && !questMenuOpen && !shopMenuOpen) {
       handleInteract();
+    }
+    if (e.code === 'KeyC' && sim.state.mode === 'explore' && !partyMenuOpen && !questMenuOpen && !shopMenuOpen && !activeDlg) {
+      e.preventDefault();
+      openCampfire();
+    }
+    if (e.code === 'KeyF' && sim.state.mode !== 'title' && sim.state.mode !== 'battle') {
+      e.preventDefault();
+      if (partyMenuOpen) togglePartyMenu(false);
+      if (questMenuOpen) toggleQuestMenu(false);
+      toggleShopMenu();
     }
     if ((e.code === 'KeyP' || e.code === 'Tab') && sim.state.mode !== 'title') {
       e.preventDefault();
       if (questMenuOpen) toggleQuestMenu(false);
+      if (shopMenuOpen) toggleShopMenu(false);
       togglePartyMenu();
     }
     if (e.code === 'KeyJ' && sim.state.mode !== 'title') {
       e.preventDefault();
       if (partyMenuOpen) togglePartyMenu(false);
+      if (shopMenuOpen) toggleShopMenu(false);
       toggleQuestMenu();
     }
     if (e.code === 'KeyM' && sim.state.mode !== 'battle' && sim.state.mode !== 'title') {
@@ -578,7 +726,9 @@ async function boot() {
       toggleVoice();
     }
     if (e.code === 'Escape') {
-      if (questMenuOpen) toggleQuestMenu(false);
+      if (itemDrawerOpen) toggleItemDrawer(false);
+      else if (shopMenuOpen) toggleShopMenu(false);
+      else if (questMenuOpen) toggleQuestMenu(false);
       else if (partyMenuOpen) togglePartyMenu(false);
     }
     if (e.code === 'KeyI') {
@@ -612,10 +762,24 @@ async function boot() {
   $('btnSky')?.addEventListener('click', boardOrToggleSkyMap);
   $('btnQuests')?.addEventListener('click', () => {
     if (partyMenuOpen) togglePartyMenu(false);
+    if (shopMenuOpen) toggleShopMenu(false);
     toggleQuestMenu();
   });
+  $('btnCamp')?.addEventListener('click', () => openCampfire());
+  $('btnShop')?.addEventListener('click', () => {
+    if (partyMenuOpen) togglePartyMenu(false);
+    if (questMenuOpen) toggleQuestMenu(false);
+    toggleShopMenu();
+  });
+  $('btnCloseShop')?.addEventListener('click', () => toggleShopMenu(false));
   $('btnCloseQuest')?.addEventListener('click', () => toggleQuestMenu(false));
+  $('btnChallengeOmega')?.addEventListener('click', () => launchSuperboss());
   $('btnBoardAirship')?.addEventListener('click', () => boardOrToggleSkyMap());
+  $('btnNewGamePlus')?.addEventListener('click', () => startNgPlus());
+  $('parryOverlay')?.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    fireParry();
+  });
   $('skyPrompt')?.addEventListener('click', () => { audio.unlock(); handleInteract(); });
   $('skyDockBar')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-island]');
@@ -644,6 +808,7 @@ async function boot() {
   });
   $('btnParty').addEventListener('click', () => {
     if (questMenuOpen) toggleQuestMenu(false);
+    if (shopMenuOpen) toggleShopMenu(false);
     togglePartyMenu();
   });
   $('btnCloseParty').addEventListener('click', () => togglePartyMenu(false));
@@ -826,6 +991,313 @@ async function boot() {
     renderUI();
   });
 
+  // Shop / Forge tabs & modal
+  $('shopTabs')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-stab]');
+    if (!btn) return;
+    safeSfx('cursor');
+    shopTab = btn.dataset.stab;
+    renderShopModal();
+  });
+
+  function openCampfire() {
+    if (sim.state.mode !== 'explore') return;
+    audio.unlock();
+    moveTarget = null;
+    if (partyMenuOpen) togglePartyMenu(false);
+    if (questMenuOpen) toggleQuestMenu(false);
+    if (shopMenuOpen) toggleShopMenu(false);
+    if (typeof sim.restAtCamp !== 'function') {
+      showToast('Campfire unavailable');
+      return;
+    }
+    const res = sim.restAtCamp();
+    safeSfx('campfire');
+    if (res?.ok !== false) {
+      showToast('Rested by the fireside — HP & MP restored!');
+    }
+    syncMusic();
+    renderUI();
+  }
+
+  function launchSuperboss() {
+    audio.unlock();
+    if (typeof sim.startSuperboss !== 'function') {
+      showToast('Omega Sentinel EX unavailable');
+      return;
+    }
+    victoryAudioPlayed = false;
+    prevPartsBroken = 0; prevSummonActive = false; prevPreemptiveShown = false; moveTarget = null;
+    itemDrawerOpen = false;
+    if (questMenuOpen) toggleQuestMenu(false);
+    if (partyMenuOpen) togglePartyMenu(false);
+    if (shopMenuOpen) toggleShopMenu(false);
+    $('titleOverlay')?.classList.add('hidden');
+    $('victoryOverlay')?.classList.add('hidden');
+    $('defeatOverlay')?.classList.add('hidden');
+    resetBattleHudSigs();
+    stopReplayIfActive();
+    const res = sim.startSuperboss();
+    if (res?.ok === false) {
+      showToast(res.reason || 'Cannot challenge Omega Sentinel EX');
+      return;
+    }
+    safeSfx('era');
+    showToast('SUPERBOSS: OMEGA SENTINEL EX!');
+    syncMusic();
+    renderUI();
+  }
+
+  function startNgPlus() {
+    audio.unlock();
+    if (typeof sim.startNewGamePlus !== 'function') {
+      showToast('New Game+ unavailable');
+      return;
+    }
+    victoryAudioPlayed = false;
+    prevPartsBroken = 0; prevSummonActive = false; prevPreemptiveShown = false; moveTarget = null;
+    itemDrawerOpen = false;
+    lastEndingSig = '';
+    lastTopHudSig = '';
+    resetBattleHudSigs();
+    stopReplayIfActive();
+    $('victoryOverlay')?.classList.add('hidden');
+    $('defeatOverlay')?.classList.add('hidden');
+    $('titleOverlay')?.classList.add('hidden');
+    const res = sim.startNewGamePlus();
+    safeSfx('era');
+    const cycle = res?.newGamePlusCount ?? sim.state.newGamePlusCount ?? 1;
+    showToast(`New Game+ Cycle ${cycle} — Gear, Materia & Bestiary carried over!`, 3200);
+    syncMusic();
+    renderUI();
+  }
+
+  function fireParry() {
+    const pw = getActiveParryWindow(sim.state);
+    if (!pw) return;
+    if (typeof sim.triggerParryInput !== 'function') return;
+    const res = sim.triggerParryInput();
+    safeSfx(res?.hit ? 'parry' : 'cancel');
+    if (res?.perfect) showToast('⚡ PERFECT PARRY! −80% DMG · +LB!', 1800);
+    else if (res?.hit) showToast('⚡ PARRY! −50% DMG!', 1500);
+    else showToast('Parry mistimed!', 1100);
+    renderUI();
+  }
+
+  function toggleShopMenu(force) {
+    shopMenuOpen = typeof force === 'boolean' ? force : !shopMenuOpen;
+    $('shopOverlay')?.classList.toggle('hidden', !shopMenuOpen);
+    safeSfx(shopMenuOpen ? 'confirm' : 'cancel');
+    if (shopMenuOpen) { moveTarget = null; renderShopModal(); }
+  }
+
+  function renderShopModal() {
+    if (!shopMenuOpen) return;
+    document.querySelectorAll('#shopTabs button').forEach((b) => b.classList.toggle('active', b.dataset.stab === shopTab));
+    const st = sim.state;
+    const gil = Math.max(0, Number(st.gil ?? 0));
+    const gilEl = $('shopGilBadge');
+    if (gilEl) gilEl.textContent = `${gil.toLocaleString()} GIL`;
+    const body = $('shopBody');
+    if (!body) return;
+
+    const ownedEq = getOwnedEquipSet(st);
+    const shopData = typeof sim.getShopData === 'function' ? sim.getShopData() : null;
+
+    if (shopTab === 'shop') {
+      const itemsList = Array.isArray(shopData?.items) && shopData.items.length > 0
+        ? shopData.items
+        : Object.values(ITEMS_CATALOG || {});
+      const equipList = Array.isArray(shopData?.equipment) && shopData.equipment.length > 0
+        ? shopData.equipment
+        : Object.values(EQUIPMENT_CATALOG || {}).filter((e) => Number(e.price || 0) > 0);
+      const canBuy = typeof sim.buyItem === 'function';
+
+      const renderShopCard = (entry, isEquip) => {
+        const price = Math.max(0, Number(entry.price || 0));
+        const qty = isEquip ? (ownedEq.has(entry.id) ? 1 : 0) : getInventoryCount(st, entry.id);
+        const alreadyOwned = isEquip && ownedEq.has(entry.id);
+        const afford = gil >= price;
+        const cat = isEquip ? (entry.slot || 'gear') : 'item';
+        const statTxt = isEquip ? formatStatBonus(entry.stats) : '';
+        const btnLabel = alreadyOwned ? 'OWNED' : (canBuy ? 'BUY' : 'LOCKED');
+        return `<div class="shop-card ${alreadyOwned ? 'owned' : ''}">
+          <div class="shop-card-head">
+            <span class="shop-card-name">${escapeHtml(entry.name || entry.id)}</span>
+            <span class="shop-cat-tag ${escapeHtml(cat)}">${escapeHtml(cat)}${entry.heroId ? ` · ${escapeHtml(entry.heroId.toUpperCase())}` : ''}</span>
+          </div>
+          ${statTxt ? `<div class="shop-card-stats">${escapeHtml(statTxt)}</div>` : ''}
+          <div class="shop-card-desc">${escapeHtml(entry.desc || '')}</div>
+          <div class="shop-card-foot">
+            <div><span class="shop-price">${price.toLocaleString()} G</span>${qty > 0 ? `<span class="shop-owned">${isEquip ? 'Owned' : `×${qty}`}</span>` : ''}</div>
+            <button class="hud-pill sm" data-buy="${escapeHtml(entry.id)}" ${!canBuy || alreadyOwned || !afford ? 'disabled' : ''}>${btnLabel}</button>
+          </div>
+        </div>`;
+      };
+
+      body.innerHTML = `
+        <div class="ff-section-title">MOG-IX Traveling Emporium — Consumables</div>
+        <div class="shop-grid">${itemsList.map((it) => renderShopCard(it, false)).join('')}</div>
+        <div class="ff-section-title" style="margin-top:12px">Weapons, Armor &amp; Relics</div>
+        <div class="shop-grid">${equipList.map((eq) => renderShopCard(eq, true)).join('')}</div>`;
+      body.querySelectorAll('[data-buy]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.buy;
+          if (typeof sim.buyItem !== 'function') return;
+          const res = sim.buyItem(id);
+          if (res?.ok !== false) {
+            safeSfx('buy');
+            const label = ITEMS_CATALOG?.[id]?.name || EQUIPMENT_CATALOG?.[id]?.name || id;
+            showToast(`Purchased ${label}!`, 1600);
+            lastTopHudSig = '';
+          } else {
+            safeSfx('cancel');
+            showToast(res?.reason || 'Cannot buy item', 1600);
+          }
+          renderShopModal();
+          renderUI();
+        });
+      });
+    } else if (shopTab === 'forge') {
+      const recipes = Array.isArray(shopData?.recipes) && shopData.recipes.length > 0
+        ? shopData.recipes
+        : Object.values(FORGE_RECIPES || {});
+      const matKeys = new Set(Object.keys(st.materials || {}));
+      recipes.forEach((r) => {
+        const mats = r.materials || {};
+        Object.keys(mats).forEach((m) => matKeys.add(m));
+      });
+      const canForge = typeof sim.forgeRecipe === 'function';
+
+      body.innerHTML = `
+        <div class="ff-section-title">Melchior-Cid's Forge — Craft Ultimate Relics</div>
+        <div class="forge-mat-bar">
+          ${Array.from(matKeys).map((mk) => `<span class="stock-pill">${escapeHtml(formatMaterialName(mk))} <b>${getMaterialCount(st, mk)}</b></span>`).join('') || '<span class="mini-note">Defeat enemies to gather rare forge materials.</span>'}
+        </div>
+        <div class="shop-grid">
+          ${recipes.map((r) => {
+            const outId = r.resultId || r.outputId || r.itemId || r.id;
+            const outGear = EQUIPMENT_CATALOG?.[outId] || ITEMS_CATALOG?.[outId];
+            const costGil = Math.max(0, Number(r.gil || r.price || 0));
+            const mats = r.materials || {};
+            const matEntries = Object.entries(mats);
+            const hasGil = gil >= costGil;
+            const hasAllMats = matEntries.every(([mk, need]) => getMaterialCount(st, mk) >= Number(need || 0));
+            const alreadyForged = Boolean(outGear && EQUIPMENT_CATALOG?.[outId] && ownedEq.has(outId));
+            const statTxt = outGear?.stats ? formatStatBonus(outGear.stats) : '';
+            const btnLabel = alreadyForged ? 'FORGED' : (canForge ? 'FORGE' : 'LOCKED');
+            return `<div class="shop-card ${alreadyForged ? 'owned' : ''}">
+              <div class="shop-card-head">
+                <span class="shop-card-name">${escapeHtml(r.name || outGear?.name || r.id)}</span>
+                <span class="shop-cat-tag weapon">${escapeHtml(outGear?.slot || 'forge')}</span>
+              </div>
+              ${statTxt ? `<div class="shop-card-stats">${escapeHtml(statTxt)}</div>` : ''}
+              <div class="shop-card-desc">${escapeHtml(r.desc || outGear?.desc || '')}</div>
+              <div class="forge-reqs">
+                <span class="forge-req ${hasGil ? 'ok' : 'miss'}">${costGil.toLocaleString()} G</span>
+                ${matEntries.map(([mk, need]) => {
+                  const have = getMaterialCount(st, mk);
+                  const ok = have >= Number(need || 0);
+                  return `<span class="forge-req ${ok ? 'ok' : 'miss'}">${escapeHtml(formatMaterialName(mk))} ${have}/${need}</span>`;
+                }).join('')}
+              </div>
+              <div class="shop-card-foot">
+                <span class="mini-note" style="margin:0">${outGear?.passive ? `Passive: ${escapeHtml(outGear.passive)}` : ''}</span>
+                <button class="hud-pill sm" data-forge="${escapeHtml(r.id)}" ${!canForge || alreadyForged || !hasGil || !hasAllMats ? 'disabled' : ''}>${btnLabel}</button>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>`;
+      body.querySelectorAll('[data-forge]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const rid = btn.dataset.forge;
+          if (typeof sim.forgeRecipe !== 'function') return;
+          const res = sim.forgeRecipe(rid);
+          if (res?.ok !== false) {
+            safeSfx('forge');
+            showToast(`Forged ${res?.name || FORGE_RECIPES?.[rid]?.name || rid}!`, 2200);
+            lastTopHudSig = '';
+          } else {
+            safeSfx('cancel');
+            showToast(res?.reason || 'Insufficient Gil or materials', 1800);
+          }
+          renderShopModal();
+          renderUI();
+        });
+      });
+    } else if (shopTab === 'equip') {
+      const heroes = st.heroes || [];
+      const hero = sim.getHeroById(selectedHeroId) || heroes[0];
+      const hs = hero ? sim.computeHeroStats(hero) : { maxHp: 0, maxMp: 0, str: 0, mag: 0, vit: 0, spd: 0 };
+      const eqSlots = st.heroEquipment?.[hero?.id] || {};
+      const canEquip = typeof sim.equipGear === 'function';
+      const slots = ['weapon', 'armor', 'accessory'];
+
+      body.innerHTML = `
+        <div class="hero-strip">${heroes.map((h) => {
+          const hst = sim.computeHeroStats(h);
+          return `<button class="hero-chip ${h.id === hero?.id ? 'selected' : ''}" data-ehid="${h.id}">
+            <div class="hc-port">${heroPortraitSvg(h.id, h.accent)}</div>
+            <div class="hc-meta">
+              <div class="hc-name">${escapeHtml(h.name)}</div>
+              <div class="hc-stats">HP ${hst.maxHp} · STR ${hst.str} · MAG ${hst.mag}</div>
+            </div>
+          </button>`;
+        }).join('')}</div>
+        <div class="equip-stat-bar">
+          <span>${escapeHtml(hero?.name || '')}</span>
+          <span>MAX HP <b>${hs.maxHp}</b></span>
+          <span>MAX MP <b>${hs.maxMp}</b></span>
+          <span>STR <b>${hs.str}</b></span>
+          <span>MAG <b>${hs.mag}</b></span>
+          <span>VIT <b>${hs.vit}</b></span>
+          <span>SPD <b>${hs.spd}</b></span>
+        </div>
+        <div class="equip-grid">
+          ${slots.map((slot) => {
+            const curId = eqSlots[slot] || '';
+            const curGear = curId ? EQUIPMENT_CATALOG?.[curId] : null;
+            const options = Object.values(EQUIPMENT_CATALOG || {}).filter((g) => {
+              if (g.slot !== slot) return false;
+              if (g.heroId && g.heroId !== hero?.id) return false;
+              return ownedEq.has(g.id) || g.id === curId;
+            });
+            return `<div class="equip-slot-card">
+              <div class="equip-slot-label">${slot}</div>
+              <select class="ff-select" data-eqslot="${slot}" ${!canEquip ? 'disabled' : ''}>
+                <option value="">— Unequipped —</option>
+                ${options.map((g) => `<option value="${escapeHtml(g.id)}" ${g.id === curId ? 'selected' : ''}>${escapeHtml(g.name)} (${escapeHtml(formatStatBonus(g.stats) || 'Special')})</option>`).join('')}
+              </select>
+              <div class="shop-card-stats">${curGear ? escapeHtml(formatStatBonus(curGear.stats) || 'Special effect') : 'No bonus equipped'}</div>
+              ${curGear?.passive ? `<div class="equip-passive">✦ ${escapeHtml(curGear.passive)}</div>` : ''}
+              <div class="shop-card-desc">${curGear ? escapeHtml(curGear.desc || '') : 'Acquire gear in MOG Shop or Melchior’s Forge.'}</div>
+            </div>`;
+          }).join('')}
+        </div>`;
+      body.querySelectorAll('[data-ehid]').forEach((el) => {
+        el.addEventListener('click', () => {
+          selectedHeroId = el.dataset.ehid;
+          safeSfx('cursor');
+          renderShopModal();
+        });
+      });
+      body.querySelectorAll('[data-eqslot]').forEach((sel) => {
+        sel.addEventListener('change', () => {
+          if (typeof sim.equipGear !== 'function') return;
+          const res = sim.equipGear(hero.id, sel.dataset.eqslot, sel.value || null);
+          if (res?.ok !== false) {
+            safeSfx('confirm');
+            lastPartySig = '';
+          } else {
+            safeSfx('cancel');
+            showToast(res?.reason || 'Cannot equip item', 1500);
+          }
+          renderShopModal();
+        });
+      });
+    }
+  }
+
   // Quest Journal tabs & modal
   $('questTabs')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-qtab]');
@@ -908,7 +1380,17 @@ async function boot() {
             const marker = idx === chIdx ? '▶ ' : idx < chIdx ? '✓ ' : '';
             return `<div class="ch-step ${cls}"><strong>${marker}${escapeHtml(ch.title)}</strong><span>${escapeHtml(ch.subtitle)}</span></div>`;
           }).join('')}
+        </div>
+        <div class="ch-hero-card" style="margin-top:10px;border-color:rgba(244,63,94,0.68);background:linear-gradient(155deg,rgba(136,19,55,0.34),rgba(15,23,42,0.88))">
+          <div class="ch-meta-row">
+            <div>
+              <div class="serif" style="font-size:15px;font-weight:800;color:#ffe4e6">Hidden Superboss — Omega Sentinel EX</div>
+              <div style="font-size:11px;color:#fecdd3">14,000 HP · Breakable Core, Shield &amp; Cannon · Ultimate Forge drops</div>
+            </div>
+            <button id="btnQuestOmegaInner" class="btn-primary" style="padding:7px 13px;font-size:11px;background:linear-gradient(135deg,#fb7185,#e11d48);color:#fff;border-color:#ffe4e6">Challenge Omega Sentinel EX</button>
+          </div>
         </div>`;
+      body.querySelector('#btnQuestOmegaInner')?.addEventListener('click', () => launchSuperboss());
     } else if (questTab === 'side') {
       body.innerHTML = `
         <div class="ff-section-title">Emotional Side Quests — Echoes Across Four Eras</div>
@@ -1005,6 +1487,78 @@ async function boot() {
             </div>`;
           }).join('')}
         </div>`;
+    } else if (questTab === 'bestiary') {
+      const liveBestiary = (typeof sim.getBestiary === 'function' ? sim.getBestiary() : null) || st.bestiary || {};
+      const entries = Object.values(BESTIARY_CATALOG || {});
+      body.innerHTML = `
+        <div class="ff-section-title">Bestiary — Scanned Weaknesses, Drops &amp; Battle Records</div>
+        <div class="bestiary-grid">
+          ${entries.map((entry) => {
+            const rec = liveBestiary[entry.id] || st.bestiary?.[entry.id] || {};
+            const seen = Number(rec.seen || 0);
+            const defeated = Number(rec.defeated || 0);
+            const scanned = Boolean(rec.scanned);
+            const weakList = Array.isArray(entry.weak) ? entry.weak : (entry.weak ? [entry.weak] : []);
+            const dropsList = Array.isArray(entry.drops) ? entry.drops : (entry.drops ? [entry.drops] : []);
+            const showDetails = scanned || defeated > 0;
+            return `<div class="bestiary-card ${scanned ? 'scanned' : ''} ${defeated > 0 ? 'defeated' : ''}">
+              <div class="bestiary-top">
+                <div class="bestiary-port"><img src="${resolveBestiaryPortrait(entry.id)}" alt="${escapeHtml(entry.name)}" decoding="async" /></div>
+                <div class="bestiary-meta">
+                  <div class="bestiary-name">${escapeHtml(entry.name || entry.id)}</div>
+                  <div class="bestiary-sub">${escapeHtml(entry.era || '—')} · HP ${Number(entry.hp || 0).toLocaleString()}</div>
+                  <div class="bestiary-sub" style="color:#cbd5e1">Seen: ${seen} · Defeated: ${defeated}</div>
+                </div>
+                <span class="bestiary-badge ${scanned ? 'ok' : ''}">${scanned ? 'SCANNED' : defeated > 0 ? 'SLAIN' : 'UNSEEN'}</span>
+              </div>
+              <div class="weak-row">
+                <span>Weak:</span>
+                ${showDetails
+                  ? (weakList.length ? weakList.map((w) => `<span class="weak-chip">${escapeHtml(w)}</span>`).join('') : '<span style="color:#94a3b8">None</span>')
+                  : '<span style="color:#64748b">Use SCAN in battle</span>'}
+              </div>
+              <div style="font-size:10px;color:#a7f3d0;font-weight:700">Drops: ${showDetails ? (dropsList.map((d) => escapeHtml(formatMaterialName(typeof d === 'string' ? d : d?.id || d?.name || ''))).join(', ') || 'None') : '???'}</div>
+              <div class="bestiary-lore">${showDetails ? escapeHtml(entry.lore || '') : 'Analyze or defeat this foe to archive its memory.'}</div>
+            </div>`;
+          }).join('') || '<div class="mini-note">No bestiary entries cataloged.</div>'}
+        </div>`;
+    } else if (questTab === 'codex') {
+      const codexRaw = storyData.WORLD_CODEX;
+      const entries = Array.isArray(codexRaw)
+        ? codexRaw
+        : (codexRaw && typeof codexRaw === 'object' ? Object.values(codexRaw) : []);
+      if (entries.length === 0) {
+        body.innerHTML = '<div class="mini-note">World Codex entries are still being transcribed.</div>';
+        return;
+      }
+      const safeIdx = Math.max(0, Math.min(entries.length - 1, selectedCodexIdx));
+      const cur = entries[safeIdx];
+      body.innerHTML = `
+        <div class="ff-section-title">World Codex — Philosophy &amp; Memory of the Sevenfold Crystal</div>
+        <div class="codex-layout">
+          <div class="codex-list">
+            ${entries.map((e, idx) => `<button class="codex-item ${idx === safeIdx ? 'active' : ''}" data-cidx="${idx}">
+              <span>${escapeHtml(e.title || e.id || `Entry ${idx + 1}`)}</span>
+              <small>${escapeHtml(e.category || e.subtitle || e.era || 'Archive')}</small>
+            </button>`).join('')}
+          </div>
+          <div class="codex-reader">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <span class="ch-badge">${escapeHtml((cur.category || 'ARCHIVE').toUpperCase())}</span>
+              ${cur.era ? `<span style="font-size:10px;color:#93c5fd;font-weight:700">${escapeHtml(cur.era)}</span>` : ''}
+            </div>
+            <div class="serif" style="font-size:20px;font-weight:800;color:#fef08a">${escapeHtml(cur.title || cur.id)}</div>
+            ${cur.epigraph || cur.quote ? `<div class="codex-epigraph">“${escapeHtml(cur.epigraph || cur.quote)}”</div>` : ''}
+            <div class="codex-body">${escapeHtml(cur.body || cur.text || cur.content || cur.summary || '')}</div>
+          </div>
+        </div>`;
+      body.querySelectorAll('[data-cidx]').forEach((b) => {
+        b.addEventListener('click', () => {
+          selectedCodexIdx = Number(b.dataset.cidx);
+          safeSfx('cursor');
+          renderQuestModal();
+        });
+      });
     }
   }
 
@@ -1194,6 +1748,103 @@ async function boot() {
     }).join('');
   }
 
+  function toggleItemDrawer(force) {
+    itemDrawerOpen = typeof force === 'boolean' ? force : !itemDrawerOpen;
+    const el = $('battleItemDrawer');
+    if (el) el.classList.toggle('hidden', !itemDrawerOpen);
+    lastCmdSig = '';
+    lastItemDrawerSig = '';
+    if (itemDrawerOpen) renderItemDrawer();
+    else if (el) el.innerHTML = '';
+  }
+
+  function renderItemDrawer() {
+    const el = $('battleItemDrawer');
+    if (!el || !itemDrawerOpen) return;
+    const st = sim.state;
+    const b = st.battle;
+    if (!b || st.mode !== 'battle') {
+      itemDrawerOpen = false;
+      el.classList.add('hidden');
+      return;
+    }
+    const activeHeroes = st.activeIds.map((id) => sim.getHeroById(id)).filter(Boolean);
+    const ownedItems = Object.values(ITEMS_CATALOG || {}).filter((it) => getInventoryCount(st, it.id) > 0);
+    const activeTurnHeroId = b.turnActor?.side === 'hero' ? b.turnActor.id : activeHeroes[0]?.id;
+    const sig = ownedItems.map((it) => `${it.id}:${getInventoryCount(st, it.id)}`).join(',') + '|' + activeHeroes.map((h) => `${h.id}:${h.hp}`).join(',');
+    if (sig === lastItemDrawerSig) return;
+    lastItemDrawerSig = sig;
+
+    el.innerHTML = `
+      <div class="bid-head">
+        <span>BATTLE ITEMS — SELECT TARGET</span>
+        <button id="btnCloseItemDrawer" class="hud-pill sm" style="height:22px;padding:0 7px">✕</button>
+      </div>
+      <div class="bid-list">
+        ${ownedItems.length === 0
+          ? '<div class="mini-note" style="margin:4px 0">No usable items in satchel.</div>'
+          : ownedItems.map((it) => {
+            const qty = getInventoryCount(st, it.id);
+            const targets = activeHeroes.map((h) => {
+              const ko = h.hp <= 0;
+              return `<button class="bid-tbtn ${ko ? 'ko' : ''}" data-useitem="${escapeHtml(it.id)}" data-usetarget="${escapeHtml(h.id)}">${escapeHtml(h.name.split('-')[0])}${ko ? ' KO' : ''}</button>`;
+            }).join('');
+            return `<div class="bid-row">
+              <div class="bid-info">
+                <div class="bid-name">${escapeHtml(it.name)} <span class="bid-qty">×${qty}</span></div>
+                <div class="bid-desc">${escapeHtml(it.desc || '')}</div>
+              </div>
+              <div class="bid-targets">${targets}</div>
+            </div>`;
+          }).join('')}
+      </div>`;
+
+    el.querySelector('#btnCloseItemDrawer')?.addEventListener('click', () => {
+      safeSfx('cancel');
+      toggleItemDrawer(false);
+    });
+    el.querySelectorAll('[data-useitem]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audio.unlock();
+        const itemId = btn.dataset.useitem;
+        const targetId = btn.dataset.usetarget || activeTurnHeroId;
+        if (typeof sim.useItem !== 'function') return;
+        const res = sim.useItem(itemId, targetId);
+        if (res?.ok !== false) {
+          safeSfx('item');
+          const nm = ITEMS_CATALOG?.[itemId]?.name || itemId;
+          const th = sim.getHeroById(targetId)?.name || targetId;
+          showToast(`Used ${nm} on ${th}!`, 1700);
+          toggleItemDrawer(false);
+        } else {
+          safeSfx('cancel');
+          showToast(res?.reason || 'Cannot use item', 1400);
+        }
+        resetBattleHudSigs();
+        renderUI();
+      });
+    });
+  }
+
+  function performScan() {
+    const b = sim.state.battle;
+    if (!b || typeof sim.scanEnemy !== 'function') return;
+    const idx = b.selectedEnemyIdx ?? 0;
+    const res = sim.scanEnemy(idx);
+    safeSfx('magic');
+    const en = b.enemies[idx] || b.enemies[0];
+    const best = BESTIARY_CATALOG?.[en?.id] || BESTIARY_CATALOG?.[res?.id];
+    const weak = res?.weak || best?.weak || en?.weak || [];
+    const drops = res?.drops || best?.drops || [];
+    const weakStr = Array.isArray(weak) && weak.length ? weak.join(', ').toUpperCase() : (typeof weak === 'string' && weak ? weak.toUpperCase() : 'None');
+    const dropStr = Array.isArray(drops) && drops.length ? drops.map((d) => formatMaterialName(typeof d === 'string' ? d : d?.id || d?.name || '')).join(', ') : '';
+    const lore = res?.lore || best?.lore || '';
+    const msg = `SCAN ${en?.name || 'Enemy'}: Weak [${weakStr}]${dropStr ? ` · Drops: ${dropStr}` : ''}${lore ? ` — ${lore.slice(0, 72)}${lore.length > 72 ? '…' : ''}` : ''}`;
+    showToast(msg, 4200);
+    lastEnemySig = '';
+    renderBattleHud();
+  }
+
   function renderBattleHud() {
     const b = sim.state.battle;
     if (!b) return;
@@ -1205,10 +1856,28 @@ async function boot() {
 
     renderCtbRibbon();
 
-    // Boss / Enemy Status & Breakable Parts Bar (memoized to prevent DOM churn)
+    // Detect fresh enemy Stagger / Break transition for crisp SFX
+    for (let i = 0; i < b.enemies.length; i++) {
+      const en = b.enemies[i];
+      if (!en) continue;
+      const key = `${en.id}:${i}`;
+      const isStag = Boolean(en.staggered);
+      if (isStag && !prevStaggeredMap.has(key)) {
+        prevStaggeredMap.add(key);
+        safeSfx('stagger');
+      } else if (!isStag && prevStaggeredMap.has(key)) {
+        prevStaggeredMap.delete(key);
+      }
+    }
+
+    // Boss / Enemy Status, Stagger Gauge, Scanned Weaknesses & Breakable Parts (signature-gated)
     const mainEnemy = b.enemies[b.selectedEnemyIdx] || b.enemies[0];
     if (mainEnemy) {
-      let enemySig = `${b.selectedEnemyIdx}|${b.selectedPartIdx}|${b.preemptive ? 1 : 0}|${mainEnemy.name}:${mainEnemy.hp}/${mainEnemy.maxHp}|`;
+      const staggerVal = Math.max(0, Math.min(100, Math.round(Number(mainEnemy.stagger || 0))));
+      const isStaggered = Boolean(mainEnemy.staggered);
+      const enStatusSig = buildStatusSig(mainEnemy);
+      const scanned = Boolean(sim.state.bestiary?.[mainEnemy.id]?.scanned);
+      let enemySig = `${b.selectedEnemyIdx}|${b.selectedPartIdx}|${b.preemptive ? 1 : 0}|${mainEnemy.name}:${mainEnemy.hp}/${mainEnemy.maxHp}|st:${staggerVal}:${isStaggered ? 1 : 0}|s:${enStatusSig}|sc:${scanned ? 1 : 0}|`;
       if (b.enemies.length > 1) {
         for (let i = 0; i < b.enemies.length; i++) {
           const e = b.enemies[i];
@@ -1224,6 +1893,23 @@ async function boot() {
       if (enemySig !== lastEnemySig) {
         lastEnemySig = enemySig;
         const pct = Math.max(0, Math.round((mainEnemy.hp / mainEnemy.maxHp) * 100));
+        const stPct = isStaggered ? 100 : staggerVal;
+        const staggerHtml = `<div class="stagger-wrap">
+          <div class="stagger-head ${isStaggered ? 'broken' : ''}">
+            <span>${isStaggered ? 'BREAK! 1.8×' : `STAGGER ${staggerVal}%`}</span>
+            <span>${isStaggered ? `${Math.max(1, Number(mainEnemy.staggerTurns || 1))} TURN` : '100% BREAK'}</span>
+          </div>
+          <div class="stagger-track"><div class="stagger-fill ${isStaggered ? 'broken' : ''}" style="width:${stPct}%"></div></div>
+        </div>`;
+        const statusHtml = renderStatusChipsHtml(mainEnemy);
+        let weakHtml = '';
+        if (scanned) {
+          const bDef = BESTIARY_CATALOG?.[mainEnemy.id];
+          const weakArr = Array.isArray(bDef?.weak) ? bDef.weak : (Array.isArray(mainEnemy.weak) ? mainEnemy.weak : []);
+          if (weakArr.length > 0) {
+            weakHtml = `<div class="weak-row"><span>WEAK:</span>${weakArr.map((w) => `<span class="weak-chip">${escapeHtml(w)}</span>`).join('')}</div>`;
+          }
+        }
         let partsHtml = '';
         if (mainEnemy.parts && mainEnemy.parts.length > 0) {
           partsHtml = `<div class="boss-parts">${mainEnemy.parts.map((p, idx) => {
@@ -1241,7 +1927,7 @@ async function boot() {
         epEl.innerHTML = `
           <div class="ep-head"><strong>${mainEnemy.name}</strong>${preemp}<span>${mainEnemy.hp} / ${mainEnemy.maxHp} HP</span></div>
           <div class="hp-track"><div class="hp-fill enemy" style="width:${pct}%"></div></div>
-          ${enemyTabs}${partsHtml}`;
+          ${staggerHtml}${statusHtml}${weakHtml}${enemyTabs}${partsHtml}`;
         epEl.querySelectorAll('[data-eidx]').forEach((el) => {
           el.addEventListener('click', () => { b.selectedEnemyIdx = Number(el.dataset.eidx); b.selectedPartIdx = 0; safeSfx('cursor'); renderBattleHud(); });
         });
@@ -1258,7 +1944,7 @@ async function boot() {
       $('battleLog').textContent = logTxt;
     }
 
-    // 3-Hero Party Deck (memoized so portraits never flicker or refetch every 140ms!)
+    // 3-Hero Party Deck (signature-gated incl. status chips so portraits never flicker!)
     const activeTurnId = b.turnActor?.side === 'hero' ? b.turnActor.id : null;
     let partySig = `${activeTurnId || ''}|`;
     const partySnapshots = [];
@@ -1266,7 +1952,7 @@ async function boot() {
       const id = sim.state.activeIds[i];
       const h = sim.getHeroById(id);
       const st = sim.computeHeroStats(h);
-      partySig += `${id}:${h.hp}/${st.maxHp}:${h.mp}/${st.maxMp}:${h.limit}:${h.hasted ? 1 : 0}|`;
+      partySig += `${id}:${h.hp}/${st.maxHp}:${h.mp}/${st.maxMp}:${h.limit}:${h.hasted ? 1 : 0}:${buildStatusSig(h)}|`;
       partySnapshots.push({ h, st });
     }
     if (partySig !== lastPartySig) {
@@ -1275,6 +1961,7 @@ async function boot() {
         const hpPct = Math.max(0, Math.round((h.hp / st.maxHp) * 100));
         const mpPct = Math.max(0, Math.round((h.mp / st.maxMp) * 100));
         const isTurn = h.id === activeTurnId;
+        const statusChips = renderStatusChipsHtml(h);
         return `<div class="hero-card ${isTurn ? 'turn' : ''} ${h.hp <= 0 ? 'ko' : ''}">
           <div class="hc-top">
             <div class="hc-mini-port">${heroPortraitSvg(h.id, h.accent)}</div>
@@ -1283,34 +1970,46 @@ async function boot() {
               <div class="stat-line">HP <b>${h.hp}</b><div class="bar-s"><div class="fill-hp" style="width:${hpPct}%"></div></div></div>
               <div class="stat-line">MP <b>${h.mp}</b><div class="bar-s"><div class="fill-mp" style="width:${mpPct}%"></div></div></div>
               <div class="stat-line">LB <b>${h.limit}%</b><div class="bar-s"><div class="fill-lb ${h.limit >= 100 ? 'full' : ''}" style="width:${h.limit}%"></div></div></div>
+              ${statusChips}
             </div>
           </div>
         </div>`;
       }).join('');
     }
 
+    // Refresh item drawer if open
+    if (itemDrawerOpen) renderItemDrawer();
+
     // Command Deck — guard rebuild with signature so hover state & clicks never flicker!
     const cmd = $('commandDeck');
     const hero = activeTurnId ? sim.getHeroById(activeTurnId) : null;
+    const totalItems = Object.keys(ITEMS_CATALOG || {}).reduce((acc, id) => acc + getInventoryCount(sim.state, id), 0);
+    const hasParry = Boolean(getActiveParryWindow(sim.state));
     const cmdSig = JSON.stringify({
       activeTurnId,
       trig: Boolean(b.triggerWindow),
+      parry: hasParry,
       mp: hero?.mp,
       limit: hero?.limit,
       mat: hero?.materia,
       act: sim.state.activeIds,
       res: sim.state.reserveId,
       selE: b.selectedEnemyIdx,
+      items: totalItems,
+      drawer: itemDrawerOpen,
     });
     if (cmdSig === lastCmdSig) return;
     lastCmdSig = cmdSig;
 
-    if (!activeTurnId || b.triggerWindow) {
-      const waitTxt = b.triggerWindow
-        ? ((b.triggerWindow.totalHits || 1) > 1
-          ? `RENZOKUKEN · HIT ${(b.triggerWindow.hitIndex || 0) + 1} / ${b.triggerWindow.totalHits}!`
-          : 'PRESS [SPACE] / TAP RING!')
-        : 'OPPONENT ACTING...';
+    if (!activeTurnId || b.triggerWindow || hasParry) {
+      if (itemDrawerOpen) toggleItemDrawer(false);
+      const waitTxt = hasParry
+        ? '⚡ INCOMING — PARRY [SPACE / R]!'
+        : b.triggerWindow
+          ? ((b.triggerWindow.totalHits || 1) > 1
+            ? `RENZOKUKEN · HIT ${(b.triggerWindow.hitIndex || 0) + 1} / ${b.triggerWindow.totalHits}!`
+            : 'PRESS [SPACE] / TAP RING!')
+          : 'OPPONENT ACTING...';
       cmd.innerHTML = `<div class="cmd-wait">${waitTxt}</div>`;
       return;
     }
@@ -1319,6 +2018,8 @@ async function boot() {
     const mat1 = MATERIA_CATALOG[hero.materia[1]];
     const dualTech = DUAL_TECHS.find((t) => t.heroes.every((hid) => sim.state.activeIds.includes(hid)));
     const tripleTech = TRIPLE_TECHS.find((t) => t.heroes.every((hid) => sim.state.activeIds.includes(hid)));
+    const canUseItems = typeof sim.useItem === 'function';
+    const canScan = typeof sim.scanEnemy === 'function';
 
     const skillBtns = hero.skills.map((sk) => {
       const disabled = (sk.mp > hero.mp) || (sk.limitCost && hero.limit < sk.limitCost);
@@ -1333,6 +2034,8 @@ async function boot() {
         <button class="cmd-btn magic" ${hero.mp < (mat0?.mp || 10) ? 'disabled' : ''} data-act="materia" data-haste="${mat0?.haste ? '1' : '0'}" data-ct="${mat1?.id === 'swift_cast' ? 0.7 : 1.0}" title="${mat0?.desc}">
           ${mat0?.spell || 'Magic'} <small>${mat1?.name === 'All' ? 'ALL' : mat0?.mp}</small>
         </button>
+        <button class="cmd-btn item ${itemDrawerOpen ? 'open' : ''}" ${!canUseItems ? 'disabled' : ''} data-act="items" data-ct="0.65" title="Use healing, MP, cure, or buff items">ITEMS <small>${totalItems}</small></button>
+        <button class="cmd-btn scan" ${!canScan ? 'disabled' : ''} data-act="scan" data-ct="0.4" title="Analyze enemy weaknesses, drops & lore">SCAN</button>
         <button class="cmd-btn draw" data-act="draw" data-ct="0.85">Draw Stock</button>
         ${dualTech ? `<button class="cmd-btn tech" data-act="dual" data-tech="${dualTech.id}" data-delay="${dualTech.delayAmt || 0}" data-ct="1.0" title="${dualTech.desc}">Dual: ${dualTech.name}</button>` : ''}
         ${tripleTech ? `<button class="cmd-btn triple" data-act="triple" data-tech="${tripleTech.id}" data-ct="1.15" title="${tripleTech.desc}">Triple: Sevenfold</button>` : ''}
@@ -1342,6 +2045,11 @@ async function boot() {
     cmd.querySelectorAll('button[data-act]').forEach((btn) => {
       btn.addEventListener('mouseenter', () => {
         const act = btn.dataset.act;
+        if (act === 'items' || act === 'scan') {
+          ctbPreview = { actorId: hero.id, ctCost: Number(btn.dataset.ct || 0.5) };
+          renderCtbRibbon();
+          return;
+        }
         const selEnemy = b.enemies[b.selectedEnemyIdx] || b.enemies[0];
         const ctCost = Number(btn.dataset.ct || 1.0);
         const delayAmt = Number(btn.dataset.delay || 0);
@@ -1364,6 +2072,17 @@ async function boot() {
         audio.unlock();
         ctbPreview = null;
         const act = btn.dataset.act;
+        if (act === 'items') {
+          safeSfx('cursor');
+          toggleItemDrawer();
+          return;
+        }
+        if (act === 'scan') {
+          toggleItemDrawer(false);
+          performScan();
+          return;
+        }
+        toggleItemDrawer(false);
         let res;
         if (act === 'skill') res = sim.executeHeroAction({ kind: 'skill', skillId: btn.dataset.sk });
         else if (act === 'materia') res = sim.executeHeroAction({ kind: 'materia' });
@@ -1389,7 +2108,10 @@ async function boot() {
   const elTriggerOverlay = $('triggerOverlay');
   const elTriggerCounter = $('triggerCounter');
   const elTriggerRing = $('triggerRing');
+  const elParryOverlay = $('parryOverlay');
+  const elParryRing = $('parryRing');
   const elTdVaektor = $('tdVaektor');
+  const elTdWorker = $('tdWorker');
   const elTdSimd = $('tdSimd');
   const elTdCull = $('tdCull');
   const elTdNodes = $('tdNodes');
@@ -1400,6 +2122,8 @@ async function boot() {
   const elTdDraws = $('tdDraws');
   const elTdQuality = $('tdQuality');
   const elTdActors = $('tdActors');
+  const elTdRigMs = $('tdRigMs');
+  const elTdNgPlus = $('tdNgPlus');
 
   function hideAllDiegetic() {
     if (diegeticActiveCount === 0) return;
@@ -1459,7 +2183,7 @@ async function boot() {
   function renderDiegeticLabels() {
     if (!elDiegeticLayer) return;
     const st = sim.state;
-    if ((st.mode !== 'explore' && st.mode !== 'sky_map') || partyMenuOpen || questMenuOpen) {
+    if ((st.mode !== 'explore' && st.mode !== 'sky_map') || partyMenuOpen || questMenuOpen || shopMenuOpen) {
       hideAllDiegetic();
       return;
     }
@@ -1758,21 +2482,32 @@ async function boot() {
     if (!hud) return;
     const active = st.mode === 'sky_map';
     hud.classList.toggle('hidden', !active);
-    if (!active) return;
+    if (!active) {
+      lastSkyHudSig = '';
+      lastSkyPromptText = '';
+      return;
+    }
 
     const yaw = st.airship?.yaw ?? st.skyShip?.yaw ?? st.playerYaw ?? 0;
     const spd = Math.round((st.airship?.speed ?? st.skyShip?.speed ?? 0) * 12);
     const near = findNearestSkyIsland(st);
     const found = getFoundDiscoveriesSet(st);
-
-    const hEl = $('skyHeading');
-    if (hEl) hEl.textContent = formatCompassHeading(yaw);
-    const sEl = $('skySpeed');
-    if (sEl) sEl.textContent = `${spd} kt`;
-    const nEl = $('skyNearest');
-    if (nEl) nEl.textContent = near ? `${near.island.name} (${Math.round(near.dist)}m)` : '—';
-    const fEl = $('skyFoundCount');
-    if (fEl) fEl.textContent = `${found.size} / ${SKY_DISCOVERIES.length}`;
+    const hdgStr = formatCompassHeading(yaw);
+    const spdStr = `${spd} kt`;
+    const nearStr = near ? `${near.island.name} (${Math.round(near.dist)}m)` : '—';
+    const foundStr = `${found.size} / ${SKY_DISCOVERIES.length}`;
+    const skySig = `${hdgStr}|${spdStr}|${nearStr}|${foundStr}`;
+    if (skySig !== lastSkyHudSig) {
+      lastSkyHudSig = skySig;
+      const hEl = $('skyHeading');
+      if (hEl) hEl.textContent = hdgStr;
+      const sEl = $('skySpeed');
+      if (sEl) sEl.textContent = spdStr;
+      const nEl = $('skyNearest');
+      if (nEl) nEl.textContent = nearStr;
+      const fEl = $('skyFoundCount');
+      if (fEl) fEl.textContent = foundStr;
+    }
 
     const pEl = $('skyPrompt');
     if (pEl) {
@@ -1787,63 +2522,121 @@ async function boot() {
         const nearDisc = SKY_DISCOVERIES.find((d) => !found.has(d.id) && Math.hypot(shipX - d.x, shipZ - d.z) < d.discoverRadius + 3);
         if (nearDisc) promptTxt = '[E] Scan Uncharted Sky-Signal!';
       }
-      if (promptTxt) { pEl.textContent = promptTxt; pEl.classList.remove('hidden'); }
-      else pEl.classList.add('hidden');
+      if (promptTxt !== lastSkyPromptText) {
+        lastSkyPromptText = promptTxt;
+        if (promptTxt) { pEl.textContent = promptTxt; pEl.classList.remove('hidden'); }
+        else pEl.classList.add('hidden');
+      }
     }
+  }
+
+  function renderVictoryEnding(st) {
+    const card = $('vicEndingCard');
+    if (!card) return;
+    const raw = typeof sim.getEndingResult === 'function' ? sim.getEndingResult() : null;
+    const endingId = raw?.id || st.endingId || 'sevenfold_balance';
+    const endingsMap = storyData.ENDINGS && typeof storyData.ENDINGS === 'object' ? storyData.ENDINGS : {};
+    const def = raw || endingsMap[endingId] || null;
+    const ngCount = Number(st.newGamePlusCount || 0);
+    const sig = `${endingId}|${ngCount}|${def?.title || ''}`;
+    if (sig === lastEndingSig) return;
+    lastEndingSig = sig;
+    if (!def) {
+      card.classList.add('hidden');
+      return;
+    }
+    const badgeLabel = endingId === 'dawn_of_scars'
+      ? 'TRUE ENDING'
+      : endingId === 'quiet_mercy'
+        ? 'BITTERSWEET ENDING'
+        : 'BALANCED ENDING';
+    const ngTag = ngCount > 0 ? ` · NG+ CYCLE ${ngCount}` : '';
+    const eyebrow = $('vicEyebrow');
+    if (eyebrow) eyebrow.textContent = `${badgeLabel}${ngTag} · ${def.title ? String(def.title).toUpperCase() : 'CHRONICLE COMPLETE'}`;
+    card.innerHTML = `
+      <span class="vic-ending-badge">${badgeLabel}${ngTag}</span>
+      <div class="vic-ending-title serif">${escapeHtml(def.title || endingId)}</div>
+      ${def.subtitle ? `<div class="vic-ending-sub">${escapeHtml(def.subtitle)}</div>` : ''}
+      ${def.summary ? `<div class="vic-ending-summary">${escapeHtml(def.summary)}</div>` : ''}
+      ${def.epilogue ? `<div class="vic-ending-epilogue">${escapeHtml(def.epilogue)}</div>` : ''}`;
+    card.classList.remove('hidden');
   }
 
   function renderUI() {
     const st = sim.state;
     const era = ERAS[st.eraId] || ERAS['1000'];
     const zone = st.zoneId ? ZONES[st.zoneId] : null;
-    if (st.mode === 'sky_map') {
-      $('eraTitle').textContent = 'SKY-SEA · Epoch-Invincible';
-      $('eraSub').textContent = 'Above the Four Eras · Sail & Discover Landmarks';
-    } else if (zone) {
-      $('eraTitle').textContent = `${era.year} · ${zone.name}`;
-      $('eraSub').textContent = st.ruinPhase ? 'WORLD OF RUIN · Angelic Apotheosis' : (zone.subtitle || era.subtitle);
-    } else {
-      $('eraTitle').textContent = `${era.year} · ${era.name}`;
-      $('eraSub').textContent = st.ruinPhase ? 'WORLD OF RUIN · Angelic Apotheosis' : era.subtitle;
-    }
-    $('rankBadge').textContent = st.styleRank;
-    $('slvlBadge').textContent = `S.Lv ${st.sphereLevels}`;
-
-    document.querySelectorAll('#eraDial [data-era]').forEach((b) => b.classList.toggle('active', b.dataset.era === st.eraId));
-
     const isTitle = st.mode === 'title';
     const isExplore = st.mode === 'explore';
     const isSky = st.mode === 'sky_map';
     const isBattle = st.mode === 'battle';
-    $('exploreHud').classList.toggle('hidden', !isExplore);
-    $('battleHud').classList.toggle('hidden', !isBattle);
-    $('btnSky')?.classList.toggle('hidden', isTitle || isBattle);
-    $('btnQuests')?.classList.toggle('hidden', isTitle);
-    const skyBtn = $('btnSky');
-    if (skyBtn) {
-      skyBtn.innerHTML = isSky
-        ? '↓ LAND<span class="hide-sm"> [M]</span>'
-        : '✈ SKY<span class="hide-sm"> [M]</span>';
-      skyBtn.classList.toggle('active', isSky);
+
+    // Battle Iris Transition on mode entry
+    if (isBattle && lastMode !== 'battle') {
+      triggerBattleFx();
     }
 
-    // Compact Quest Objective tracker pill
-    const qPill = $('questPill');
-    if (qPill) {
-      const obj = typeof sim.getQuestObjective === 'function' ? sim.getQuestObjective() : '';
-      if ((isExplore || isSky) && obj) {
-        $('questText').textContent = obj;
-        qPill.classList.remove('hidden');
-      } else {
-        qPill.classList.add('hidden');
+    let eraTitleTxt = '';
+    let eraSubTxt = '';
+    if (isSky) {
+      eraTitleTxt = 'SKY-SEA · Epoch-Invincible';
+      eraSubTxt = 'Above the Four Eras · Sail & Discover Landmarks';
+    } else if (zone) {
+      eraTitleTxt = `${era.year} · ${zone.name}`;
+      eraSubTxt = st.ruinPhase ? 'WORLD OF RUIN · Angelic Apotheosis' : (zone.subtitle || era.subtitle);
+    } else {
+      eraTitleTxt = `${era.year} · ${era.name}`;
+      eraSubTxt = st.ruinPhase ? 'WORLD OF RUIN · Angelic Apotheosis' : era.subtitle;
+    }
+
+    const gilVal = Math.max(0, Number(st.gil ?? 0));
+    const objTxt = (isExplore || isSky) && typeof sim.getQuestObjective === 'function' ? (sim.getQuestObjective() || '') : '';
+    const topSig = `${st.mode}|${eraTitleTxt}|${eraSubTxt}|${st.styleRank}|${st.sphereLevels}|${gilVal}|${st.eraId}|${objTxt}`;
+    if (topSig !== lastTopHudSig) {
+      lastTopHudSig = topSig;
+      $('eraTitle').textContent = eraTitleTxt;
+      $('eraSub').textContent = eraSubTxt;
+      $('rankBadge').textContent = st.styleRank;
+      $('slvlBadge').textContent = `S.Lv ${st.sphereLevels}`;
+      const gilEl = $('gilBadge');
+      if (gilEl) gilEl.textContent = `${gilVal.toLocaleString()} G`;
+      $('gilHudPill')?.classList.toggle('hidden', isTitle);
+      $('btnCamp')?.classList.toggle('hidden', !isExplore);
+      $('btnShop')?.classList.toggle('hidden', isTitle || isBattle);
+
+      document.querySelectorAll('#eraDial [data-era]').forEach((b) => b.classList.toggle('active', b.dataset.era === st.eraId));
+
+      $('exploreHud').classList.toggle('hidden', !isExplore);
+      $('battleHud').classList.toggle('hidden', !isBattle);
+      $('btnSky')?.classList.toggle('hidden', isTitle || isBattle);
+      $('btnQuests')?.classList.toggle('hidden', isTitle);
+      const skyBtn = $('btnSky');
+      if (skyBtn) {
+        skyBtn.innerHTML = isSky
+          ? '↓ LAND<span class="hide-sm"> [M]</span>'
+          : '✈ SKY<span class="hide-sm"> [M]</span>';
+        skyBtn.classList.toggle('active', isSky);
+      }
+
+      const qPill = $('questPill');
+      if (qPill) {
+        if (objTxt) {
+          $('questText').textContent = objTxt;
+          qPill.classList.remove('hidden');
+        } else {
+          qPill.classList.add('hidden');
+        }
       }
     }
 
     if (isExplore) {
-      const prompt = sim.getNearbyPrompt();
-      const pb = $('promptPill');
-      if (prompt) { pb.textContent = prompt; pb.classList.remove('hidden'); }
-      else pb.classList.add('hidden');
+      const prompt = sim.getNearbyPrompt() || '';
+      if (prompt !== lastPromptText) {
+        lastPromptText = prompt;
+        const pb = $('promptPill');
+        if (prompt) { pb.textContent = prompt; pb.classList.remove('hidden'); }
+        else pb.classList.add('hidden');
+      }
     }
 
     // Skies of Arcadia overworld HUD
@@ -1855,35 +2648,45 @@ async function boot() {
     // Battle / Field Japanese Voice Shout Banner
     updateVoiceCaption(st);
 
-    // FFIX Active Time Event toast (explore only)
+    // FFIX Active Time Event toast (explore only, signature-gated)
     const ateBox = $('ateToast');
-    if (st.pendingAte && isExplore && !partyMenuOpen && !questMenuOpen && !getActiveDialogueState(st)) {
-      ateBox.classList.remove('hidden');
-      $('ateTitle').textContent = st.pendingAte.title;
-      $('ateText').textContent = `${st.pendingAte.speaker}: “${st.pendingAte.text}”`;
-      $('ateChoices').innerHTML = st.pendingAte.choices.map((c, i) => `<button class="ate-btn" data-ate="${i}">${c.label}</button>`).join('');
-      $('ateChoices').querySelectorAll('[data-ate]').forEach((b) => {
-        b.addEventListener('click', () => {
-          sim.resolveAteChoice(Number(b.dataset.ate));
-          safeSfx('confirm');
-          renderUI();
+    if (st.pendingAte && isExplore && !partyMenuOpen && !questMenuOpen && !shopMenuOpen && !getActiveDialogueState(st)) {
+      const ateSig = `${st.pendingAte.id || st.pendingAte.title}|${st.pendingAte.text}`;
+      if (ateSig !== lastAteSig) {
+        lastAteSig = ateSig;
+        ateBox.classList.remove('hidden');
+        $('ateTitle').textContent = st.pendingAte.title;
+        $('ateText').textContent = `${st.pendingAte.speaker}: “${st.pendingAte.text}”`;
+        $('ateChoices').innerHTML = st.pendingAte.choices.map((c, i) => `<button class="ate-btn" data-ate="${i}">${c.label}</button>`).join('');
+        $('ateChoices').querySelectorAll('[data-ate]').forEach((b) => {
+          b.addEventListener('click', () => {
+            sim.resolveAteChoice(Number(b.dataset.ate));
+            safeSfx('confirm');
+            lastAteSig = '';
+            renderUI();
+          });
         });
-      });
-    } else {
+      }
+    } else if (lastAteSig !== '' || !ateBox.classList.contains('hidden')) {
+      lastAteSig = '';
       ateBox.classList.add('hidden');
     }
 
-    // CinemaScope Attack Banner + Letterbox Bars
+    // CinemaScope Attack Banner + Letterbox Bars (signature-gated)
     const ban = $('cutsceneBanner');
     const scopeOn = Boolean(st.cutsceneBanner || st.cutsceneTrack || st.summonTimer > 0);
-    document.body.classList.toggle('scope-active', scopeOn);
-    if (st.cutsceneBanner) {
-      ban.classList.remove('hidden');
-      $('banSub').textContent = st.cutsceneBanner.title;
-      $('banMain').textContent = st.cutsceneBanner.name;
-      $('banMain').style.color = st.cutsceneBanner.color;
-    } else {
-      ban.classList.add('hidden');
+    const banSig = `${scopeOn ? 1 : 0}|${st.cutsceneBanner?.title || ''}|${st.cutsceneBanner?.name || ''}|${st.cutsceneBanner?.color || ''}`;
+    if (banSig !== lastBannerSig) {
+      lastBannerSig = banSig;
+      document.body.classList.toggle('scope-active', scopeOn);
+      if (st.cutsceneBanner) {
+        ban.classList.remove('hidden');
+        $('banSub').textContent = st.cutsceneBanner.title;
+        $('banMain').textContent = st.cutsceneBanner.name;
+        $('banMain').style.color = st.cutsceneBanner.color;
+      } else {
+        ban.classList.add('hidden');
+      }
     }
 
     // Safe audio triggers for Summon & Part Break detected via sim state
@@ -1895,25 +2698,36 @@ async function boot() {
     prevPartsBroken = pbNow;
 
     if (isBattle) renderBattleHud();
-    else resetBattleHudSigs();
+    else {
+      if (itemDrawerOpen) toggleItemDrawer(false);
+      resetBattleHudSigs();
+    }
 
     // Victory / Defeat overlays
     if (st.mode === 'victory') {
       $('victoryOverlay').classList.remove('hidden');
-      $('vicRank').textContent = st.styleRank;
-      $('vicTurns').textContent = String(st.stats.turnsTaken);
-      $('vicCrits').textContent = String(st.stats.crits);
-      $('vicParts').textContent = `${st.stats.partsBroken} / 3`;
-      $('vicMax').textContent = String(st.stats.maxHit);
+      renderVictoryEnding(st);
       const rc = st.victoryReceipt;
-      $('vicReceipt').innerHTML = rc
-        ? `<div class="rc-badge ${st.receiptValid ? 'ok' : ''}">✓ Ed25519 + SHA-256 VERIFIED</div>
-           <div class="rc-hash">sig: ${rc.signature_hex.slice(0, 22)}… · sha256: ${rc.receipt_sha256.slice(0, 18)}…</div>
-           <div class="rc-hash">VKP1 replay: ${st.replayBytes ? st.replayBytes.length : 0} B</div>`
-        : '';
+      const rcSig = `${st.styleRank}|${st.stats.turnsTaken}|${st.stats.crits}|${st.stats.partsBroken}|${st.stats.maxHit}|${rc?.signature_hex || ''}|${st.replayBytes ? st.replayBytes.length : 0}`;
+      if (rcSig !== lastReceiptSig) {
+        lastReceiptSig = rcSig;
+        $('vicRank').textContent = st.styleRank;
+        $('vicTurns').textContent = String(st.stats.turnsTaken);
+        $('vicCrits').textContent = String(st.stats.crits);
+        $('vicParts').textContent = `${st.stats.partsBroken} / 3`;
+        $('vicMax').textContent = String(st.stats.maxHit);
+        $('vicReceipt').innerHTML = rc
+          ? `<div class="rc-badge ${st.receiptValid ? 'ok' : ''}">✓ Ed25519 + SHA-256 VERIFIED</div>
+             <div class="rc-hash">sig: ${rc.signature_hex.slice(0, 22)}… · sha256: ${rc.receipt_sha256.slice(0, 18)}…</div>
+             <div class="rc-hash">VKP1 replay: ${st.replayBytes ? st.replayBytes.length : 0} B</div>`
+          : '';
+      }
       if (!victoryAudioPlayed) { victoryAudioPlayed = true; safeSfx('fanfare'); emitPortal('victory', { score: 600, styleRank: st.styleRank }); }
     } else if (st.mode === 'defeat') {
       $('defeatOverlay').classList.remove('hidden');
+    } else {
+      lastEndingSig = '';
+      lastReceiptSig = '';
     }
 
     syncReplayUi();
@@ -1943,7 +2757,7 @@ async function boot() {
     lastTs = ts;
 
     let moveX = 0, moveZ = 0;
-    if (!partyMenuOpen && !questMenuOpen && (sim.state.mode === 'explore' || sim.state.mode === 'sky_map') && !getActiveDialogueState(sim.state)) {
+    if (!partyMenuOpen && !questMenuOpen && !shopMenuOpen && (sim.state.mode === 'explore' || sim.state.mode === 'sky_map') && !getActiveDialogueState(sim.state)) {
       if (keys.has('KeyA') || keys.has('ArrowLeft') || dpadDirs.has('left')) moveX -= 1;
       if (keys.has('KeyD') || keys.has('ArrowRight') || dpadDirs.has('right')) moveX += 1;
       if (keys.has('KeyW') || keys.has('ArrowUp') || dpadDirs.has('up')) moveZ -= 1;
@@ -1991,6 +2805,21 @@ async function boot() {
       if (elTriggerCounter) elTriggerCounter.classList.add('hidden');
     }
 
+    // Active Parry Ring animation (zero innerHTML thrash!)
+    const pw = sim.state.mode === 'battle' ? getActiveParryWindow(sim.state) : null;
+    if (pw && elParryOverlay && elParryRing) {
+      elParryOverlay.classList.remove('hidden');
+      const dur = Math.max(0.1, Number(pw.duration || 0.7));
+      const pFrac = Math.min(1, Math.max(0, Number(pw.t || 0) / dur));
+      const pSize = 186 - pFrac * 114;
+      elParryRing.style.width = `${pSize.toFixed(1)}px`;
+      elParryRing.style.height = `${pSize.toFixed(1)}px`;
+      const inParrySweet = pFrac >= 0.45 && pFrac <= 0.85;
+      elParryRing.classList.toggle('sweet', inParrySweet);
+    } else if (elParryOverlay && !elParryOverlay.classList.contains('hidden')) {
+      elParryOverlay.classList.add('hidden');
+    }
+
     // Floating 3D-projected damage popups + click-to-move ground reticle (0 DOM writes when idle!)
     const popups = sim.state.popups;
     const hasReticle = sim.state.mode === 'explore' && Boolean(moveTarget);
@@ -2027,18 +2856,36 @@ async function boot() {
       const cs = renderer.getCullStats();
       const ps = typeof renderer.getPerfStats === 'function' ? renderer.getPerfStats() : null;
       const swarmCnt = (sim.swarmCount || SWARM_BUDGET[currentQuality]).toLocaleString();
-      elTdVaektor.textContent = sim.usingVaektorWasm ? 'FP64 WASM' : 'FP64 JS';
-      elTdSimd.textContent = sim.usingXlSimd ? `SIMD128 (${swarmCnt})` : `JS (${swarmCnt})`;
-      elTdCull.textContent = `${cs.visibleProps} / ${cs.totalProps}`;
-      elTdNodes.textContent = `${cs.culledNodes} culled`;
-      elTdEra.textContent = sim.state.eraId;
-      elTdStyle.textContent = `${sim.state.styleRank} (${sim.state.styleScore})`;
-      if (ps) {
-        if (elTdFps) elTdFps.textContent = ps.fps > 0 ? ps.fps.toFixed(1) : '—';
-        if (elTdFrameMs) elTdFrameMs.textContent = ps.frameMs > 0 ? `${ps.frameMs.toFixed(1)} ms` : '— ms';
-        if (elTdDraws) elTdDraws.textContent = `${ps.drawCalls} / ${ps.tris.toLocaleString()}`;
-        if (elTdQuality) elTdQuality.textContent = (ps.quality || currentQuality).toUpperCase();
-        if (elTdActors) elTdActors.textContent = `${ps.actorsLoaded} / ${ps.actorsTotal}`;
+      const vText = sim.usingVaektorWasm ? 'FP64 WASM' : 'FP64 JS';
+      const wText = ps?.workerActive ? 'ON (Pool)' : 'SYNC';
+      const sText = sim.usingXlSimd ? `SIMD128 (${swarmCnt})` : `JS (${swarmCnt})`;
+      const cText = `${cs.visibleProps} / ${cs.totalProps}`;
+      const nText = `${cs.culledNodes} culled`;
+      const stText = `${sim.state.styleRank} (${sim.state.styleScore})`;
+      const fpsText = ps?.fps > 0 ? ps.fps.toFixed(1) : '—';
+      const fmText = ps?.frameMs > 0 ? `${ps.frameMs.toFixed(1)} ms` : '— ms';
+      const drText = ps ? `${ps.drawCalls} / ${ps.tris.toLocaleString()}` : '0 / 0';
+      const qText = (ps?.quality || currentQuality).toUpperCase();
+      const actText = ps ? `${ps.actorsLoaded} / ${ps.actorsTotal}` : '0 / 7';
+      const rigText = ps?.actorsRigMsAvg > 0 ? `${ps.actorsRigMsAvg.toFixed(0)} ms` : '— ms';
+      const ngText = String(sim.state.newGamePlusCount || 0);
+      const tSig = `${vText}|${wText}|${sText}|${cText}|${nText}|${sim.state.eraId}|${stText}|${fpsText}|${fmText}|${drText}|${qText}|${actText}|${rigText}|${ngText}`;
+      if (tSig !== lastTelemetrySig) {
+        lastTelemetrySig = tSig;
+        elTdVaektor.textContent = vText;
+        if (elTdWorker) elTdWorker.textContent = wText;
+        elTdSimd.textContent = sText;
+        elTdCull.textContent = cText;
+        elTdNodes.textContent = nText;
+        elTdEra.textContent = sim.state.eraId;
+        elTdStyle.textContent = stText;
+        if (elTdFps) elTdFps.textContent = fpsText;
+        if (elTdFrameMs) elTdFrameMs.textContent = fmText;
+        if (elTdDraws) elTdDraws.textContent = drText;
+        if (elTdQuality) elTdQuality.textContent = qText;
+        if (elTdActors) elTdActors.textContent = actText;
+        if (elTdRigMs) elTdRigMs.textContent = rigText;
+        if (elTdNgPlus) elTdNgPlus.textContent = ngText;
       }
       if (sim.state.mode === 'battle' || sim.state.mode === 'explore' || sim.state.mode === 'sky_map' || sim.state.mode === 'victory') renderUI();
     }
@@ -2055,6 +2902,11 @@ async function boot() {
     closeParty() { togglePartyMenu(false); },
     openQuests(tab = 'chronicle') { questTab = tab; toggleQuestMenu(true); },
     closeQuests() { toggleQuestMenu(false); },
+    openShop(tab = 'shop') { shopTab = tab; toggleShopMenu(true); },
+    closeShop() { toggleShopMenu(false); },
+    restCamp() { openCampfire(); },
+    startOmega() { launchSuperboss(); },
+    startNgPlus() { startNgPlus(); },
     boardSky() { boardOrToggleSkyMap(); },
     shiftEra(id) { sim.shiftEra(id); syncMusic(); renderUI(); },
     setCameraMode(mode) { setCamMode(mode); },

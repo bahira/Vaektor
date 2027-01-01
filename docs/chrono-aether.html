@@ -801,6 +801,266 @@
     .dieg-tag.sky-island { border-color: rgba(253, 224, 71, 0.82); color: #fef08a; }
     .dieg-tag.sky-disc { border-color: rgba(56, 189, 248, 0.88); color: #bae6fd; background: linear-gradient(180deg, rgba(12, 54, 92, 0.86), rgba(4, 18, 42, 0.90)); }
 
+    /* Top-100 JRPG HUD Enhancements */
+    .hud-pill.camp-btn {
+      border-color: rgba(251, 146, 60, 0.82); color: #ffedd5;
+      background: linear-gradient(155deg, rgba(124, 45, 18, 0.78), rgba(23, 12, 24, 0.90));
+    }
+    .hud-pill.camp-btn:hover { border-color: #fde047; color: #fef08a; }
+    .hud-pill.shop-btn {
+      border-color: rgba(250, 204, 21, 0.78); color: #fef9c3;
+      background: linear-gradient(155deg, rgba(113, 63, 18, 0.76), rgba(15, 23, 42, 0.92));
+    }
+    .hud-pill.omega-btn {
+      border-color: rgba(244, 63, 94, 0.88); color: #ffe4e6;
+      background: linear-gradient(155deg, rgba(136, 19, 55, 0.84), rgba(15, 23, 42, 0.94));
+      box-shadow: 0 0 12px rgba(244, 63, 94, 0.28);
+    }
+    .hud-pill.omega-btn:hover { border-color: #fde047; color: #fef08a; }
+    .gil-chip {
+      color: #fde047; font-weight: 900; letter-spacing: 0.03em; font-variant-numeric: tabular-nums;
+    }
+
+    /* Stagger / Break Gauge + Status Chips + Scanned Weaknesses */
+    .stagger-wrap { margin-top: 5px; }
+    .stagger-head {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 9px; font-weight: 900; letter-spacing: 0.08em; margin-bottom: 2px;
+      color: #fcd34d;
+    }
+    .stagger-head.broken {
+      color: #67e8f9; text-shadow: 0 0 10px rgba(34, 211, 238, 0.85);
+      animation: staggerPulse 0.65s ease-in-out infinite alternate;
+    }
+    .stagger-track {
+      height: 5px; border-radius: 999px; background: rgba(15, 23, 42, 0.9);
+      overflow: hidden; border: 1px solid rgba(251, 191, 36, 0.35);
+    }
+    .stagger-fill {
+      height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, #f59e0b, #fde047 65%, #38bdf8);
+      transition: width 140ms ease;
+    }
+    .stagger-fill.broken {
+      background: linear-gradient(90deg, #06b6d4, #e0f2fe, #fde047);
+      box-shadow: 0 0 10px rgba(34, 211, 238, 0.9);
+      animation: staggerPulse 0.5s ease-in-out infinite alternate;
+    }
+    @keyframes staggerPulse { from { opacity: 0.72; } to { opacity: 1; } }
+    .status-row {
+      display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; min-height: 0;
+    }
+    .status-chip {
+      display: inline-flex; align-items: center; gap: 2px;
+      padding: 1px 5px; border-radius: 4px;
+      font-size: 8px; font-weight: 900; letter-spacing: 0.05em; line-height: 1.25;
+      color: #f8fafc; border: 1px solid rgba(255, 255, 255, 0.42);
+      background: rgba(15, 23, 42, 0.86);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+      white-space: nowrap;
+    }
+    .status-chip.neg { border-color: rgba(251, 113, 133, 0.65); }
+    .weak-row { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin-top: 4px; font-size: 8.5px; color: #94a3b8; font-weight: 700; }
+    .weak-chip {
+      padding: 1px 5px; border-radius: 3px; font-size: 8px; font-weight: 900; letter-spacing: 0.04em;
+      text-transform: uppercase; color: #fef08a; background: rgba(120, 53, 15, 0.75);
+      border: 1px solid rgba(250, 204, 21, 0.55);
+    }
+
+    /* Battle Grid Polish + ITEMS & SCAN buttons + Item Drawer */
+    .cmd-btn.item { border-color: #4ade80; background: linear-gradient(180deg, rgba(22, 101, 52, 0.84), rgba(15, 23, 42, 0.94)); }
+    .cmd-btn.scan { border-color: #22d3ee; background: linear-gradient(180deg, rgba(14, 116, 144, 0.84), rgba(15, 23, 42, 0.94)); }
+    .cmd-btn.item.open { border-color: #fde047; color: #fef08a; }
+    @media (min-width: 821px) {
+      .cmd-grid { grid-template-columns: repeat(4, 1fr); }
+    }
+    .battle-item-drawer {
+      position: fixed; left: 10px; bottom: calc(144px + env(safe-area-inset-bottom, 0px));
+      width: min(440px, calc(100vw - 20px)); max-height: 250px; overflow-y: auto;
+      z-index: 21; padding: 9px 11px;
+    }
+    .bid-head {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 10.5px; font-weight: 900; letter-spacing: 0.09em; color: #fde047;
+      margin-bottom: 6px;
+    }
+    .bid-list { display: flex; flex-direction: column; gap: 5px; }
+    .bid-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 8px; border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.35); background: rgba(6, 15, 42, 0.82);
+    }
+    .bid-info { min-width: 0; flex: 1; }
+    .bid-name { font-size: 11px; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 6px; }
+    .bid-qty { font-size: 9.5px; font-weight: 900; color: #4ade80; }
+    .bid-desc { font-size: 9.5px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bid-targets { display: flex; gap: 3px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+    .bid-tbtn {
+      padding: 3px 6px; border-radius: 4px; font-size: 9px; font-weight: 800; cursor: pointer;
+      border: 1px solid rgba(125, 211, 252, 0.55); background: rgba(30, 58, 138, 0.82); color: #e0f2fe;
+    }
+    .bid-tbtn:hover { border-color: #fde047; color: #fef08a; background: #1d4ed8; }
+    .bid-tbtn.ko { border-color: #fb7185; color: #ffe4e6; background: rgba(136, 19, 55, 0.78); }
+
+    /* Active Parry Ring / Prompt */
+    .parry-overlay {
+      position: fixed; inset: 0; z-index: 27;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      cursor: pointer; pointer-events: auto;
+    }
+    .parry-badge {
+      position: relative; z-index: 2; transform: translateY(-54px);
+      padding: 5px 14px; border-radius: 999px;
+      font-size: 12.5px; font-weight: 900; letter-spacing: 0.12em; color: #e0f2fe;
+      background: linear-gradient(135deg, rgba(14, 116, 144, 0.94), rgba(15, 23, 42, 0.94));
+      border: 2px solid #22d3ee; box-shadow: 0 0 22px rgba(34, 211, 238, 0.65);
+      animation: parryPulse 0.45s ease-in-out infinite alternate;
+    }
+    @keyframes parryPulse { from { transform: translateY(-54px) scale(0.96); } to { transform: translateY(-54px) scale(1.04); } }
+    .parry-target {
+      width: 78px; height: 78px; border-radius: 50%;
+      border: 3px solid rgba(56, 189, 248, 0.95);
+      background: radial-gradient(circle, rgba(34, 211, 238, 0.24), rgba(6, 15, 48, 0.65));
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 900; color: #e0f2fe; text-align: center;
+      box-shadow: 0 0 24px rgba(56, 189, 248, 0.55);
+    }
+    .parry-ring {
+      position: absolute; border-radius: 50%; border: 3.5px solid #38bdf8;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.8); pointer-events: none;
+    }
+    .parry-ring.sweet {
+      border-color: #fde047; box-shadow: 0 0 30px rgba(253, 224, 71, 0.98);
+    }
+
+    /* Shop / Forge / Equip Modal */
+    .shop-box { width: min(840px, 96vw); max-height: 90dvh; overflow-y: auto; padding: 14px 16px; }
+    .shop-gil-pill {
+      padding: 4px 11px; border-radius: 999px; font-size: 11px; font-weight: 900;
+      color: #fde047; background: rgba(120, 53, 15, 0.55); border: 1.5px solid #facc15;
+      font-variant-numeric: tabular-nums;
+    }
+    .shop-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .shop-card {
+      padding: 9px 11px; border-radius: 7px;
+      border: 1px solid rgba(148, 163, 184, 0.36); background: rgba(8, 18, 52, 0.82);
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .shop-card.owned { border-color: rgba(74, 222, 128, 0.55); }
+    .shop-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+    .shop-card-name { font-size: 12.5px; font-weight: 800; color: #fef08a; }
+    .shop-cat-tag {
+      padding: 1px 6px; border-radius: 4px; font-size: 8.5px; font-weight: 900; letter-spacing: 0.06em;
+      text-transform: uppercase; background: rgba(30, 58, 138, 0.85); color: #bae6fd; border: 1px solid rgba(125, 211, 252, 0.45);
+      white-space: nowrap;
+    }
+    .shop-cat-tag.weapon { background: rgba(124, 45, 18, 0.78); color: #fed7aa; border-color: rgba(251, 146, 60, 0.55); }
+    .shop-cat-tag.armor { background: rgba(20, 83, 45, 0.78); color: #bbf7d0; border-color: rgba(74, 222, 128, 0.55); }
+    .shop-cat-tag.accessory { background: rgba(88, 28, 135, 0.78); color: #f5d0fe; border-color: rgba(217, 70, 239, 0.55); }
+    .shop-card-desc { font-size: 10.5px; color: #cbd5e1; line-height: 1.35; }
+    .shop-card-stats { font-size: 10px; color: #7dd3fc; font-weight: 700; }
+    .shop-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: auto; padding-top: 4px; }
+    .shop-price { font-size: 11px; font-weight: 900; color: #fde047; font-variant-numeric: tabular-nums; }
+    .shop-owned { font-size: 9.5px; color: #86efac; font-weight: 700; margin-left: 5px; }
+    .forge-mat-bar {
+      display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px;
+      padding: 7px 10px; border-radius: 7px; background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(148, 163, 184, 0.3);
+    }
+    .forge-reqs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+    .forge-req {
+      padding: 2px 6px; border-radius: 4px; font-size: 9.5px; font-weight: 700;
+      border: 1px solid rgba(148, 163, 184, 0.35); background: rgba(15, 23, 42, 0.75);
+    }
+    .forge-req.ok { border-color: rgba(74, 222, 128, 0.65); color: #bbf7d0; }
+    .forge-req.miss { border-color: rgba(248, 113, 113, 0.65); color: #fecaca; }
+    .equip-stat-bar {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;
+      padding: 7px 10px; border-radius: 7px; background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(125, 211, 252, 0.35); font-size: 11px; font-weight: 800; color: #e2e8f0;
+    }
+    .equip-stat-bar b { color: #fde047; margin-left: 3px; }
+    .equip-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .equip-slot-card {
+      padding: 10px 11px; border-radius: 7px;
+      border: 1px solid rgba(148, 163, 184, 0.38); background: rgba(8, 18, 52, 0.82);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .equip-slot-label { font-size: 10px; font-weight: 900; letter-spacing: 0.1em; color: #7dd3fc; text-transform: uppercase; }
+    .equip-passive { font-size: 9.5px; color: #fde68a; font-style: italic; }
+
+    /* Bestiary & Philosophical Codex */
+    .bestiary-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .bestiary-card {
+      padding: 10px 12px; border-radius: 7px;
+      border: 1px solid rgba(148, 163, 184, 0.38); background: rgba(8, 18, 52, 0.82);
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .bestiary-card.scanned { border-color: #38bdf8; }
+    .bestiary-card.defeated { border-color: rgba(74, 222, 128, 0.65); }
+    .bestiary-top { display: flex; gap: 9px; align-items: center; }
+    .bestiary-port {
+      width: 44px; height: 44px; border-radius: 6px; overflow: hidden; flex-shrink: 0;
+      border: 1px solid rgba(148, 163, 184, 0.45); background: rgba(15, 23, 42, 0.85);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .bestiary-port img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .bestiary-meta { flex: 1; min-width: 0; }
+    .bestiary-name { font-size: 12.5px; font-weight: 800; color: #fef08a; }
+    .bestiary-sub { font-size: 9.5px; color: #93c5fd; font-weight: 700; }
+    .bestiary-badge {
+      padding: 1px 6px; border-radius: 999px; font-size: 8px; font-weight: 900; letter-spacing: 0.05em;
+      text-transform: uppercase; border: 1px solid rgba(148, 163, 184, 0.4); color: #cbd5e1;
+    }
+    .bestiary-badge.ok { border-color: #38bdf8; color: #bae6fd; background: rgba(3, 105, 161, 0.55); }
+    .bestiary-lore { font-size: 10.5px; color: #cbd5e1; line-height: 1.4; }
+    .codex-layout { display: grid; grid-template-columns: 220px 1fr; gap: 10px; min-height: 290px; }
+    .codex-list { display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow-y: auto; }
+    .codex-item {
+      padding: 7px 9px; border-radius: 6px; text-align: left; cursor: pointer;
+      border: 1px solid rgba(148, 163, 184, 0.3); background: rgba(8, 18, 52, 0.72);
+      color: #cbd5e1; font-size: 11px; font-weight: 700;
+    }
+    .codex-item:hover { border-color: #7dd3fc; color: #e0f2fe; }
+    .codex-item.active { border-color: #fde047; background: rgba(30, 58, 138, 0.78); color: #fef08a; }
+    .codex-item small { display: block; font-size: 9px; color: #93c5fd; font-weight: 600; margin-top: 1px; }
+    .codex-reader {
+      padding: 13px 15px; border-radius: 8px;
+      border: 1px solid rgba(253, 224, 71, 0.45);
+      background: linear-gradient(155deg, rgba(16, 36, 94, 0.75), rgba(6, 13, 38, 0.90));
+      display: flex; flex-direction: column; gap: 7px;
+    }
+    .codex-epigraph {
+      font-size: 11.5px; font-style: italic; color: #bae6fd;
+      border-left: 3px solid #fde047; padding-left: 9px;
+    }
+    .codex-body { font-size: 12px; line-height: 1.58; color: #e2e8f0; white-space: pre-line; }
+
+    /* Victory Ending Card & New Game+ */
+    .vic-ending-card {
+      margin: 10px 0; padding: 11px 14px; border-radius: 8px; text-align: left;
+      background: linear-gradient(155deg, rgba(30, 58, 138, 0.55), rgba(88, 28, 135, 0.38));
+      border: 1.5px solid rgba(253, 224, 71, 0.62);
+    }
+    .vic-ending-badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px;
+      font-size: 9px; font-weight: 900; letter-spacing: 0.12em;
+      color: #0f172a; background: linear-gradient(135deg, #fde047, #fb923c);
+      margin-bottom: 4px;
+    }
+    .vic-ending-title { font-size: 17px; font-weight: 800; color: #fef08a; }
+    .vic-ending-sub { font-size: 11px; font-style: italic; color: #bae6fd; margin-bottom: 5px; }
+    .vic-ending-summary { font-size: 11.5px; line-height: 1.44; color: #f1f5f9; }
+    .vic-ending-epilogue { font-size: 10.5px; line-height: 1.4; color: #fde68a; margin-top: 5px; }
+    .btn-ngplus {
+      background: linear-gradient(135deg, #a855f7, #ec4899); color: #fff;
+      border: 2px solid #f5d0fe; box-shadow: 0 6px 22px rgba(236, 72, 153, 0.42);
+      padding: 10px 18px; border-radius: 7px; font-size: 12px; font-weight: 800;
+      letter-spacing: 0.08em; cursor: pointer;
+      transition: transform 120ms ease, filter 120ms ease;
+    }
+    .btn-ngplus:hover { transform: translateY(-1px); filter: brightness(1.08); }
+    #victoryOverlay.replaying .vic-ending-card { display: none; }
+
     /* Responsive Breakpoint for narrow panes (~653x724) and mobile */
     @media (max-width: 820px) {
       .hud-top { gap: 4px; left: 8px; right: 8px; }
@@ -837,7 +1097,8 @@
       .voice-caption { top: calc(150px + env(safe-area-inset-top, 0px)); max-width: 94vw; padding: 5px 12px 5px 6px; }
       .vc-jp { font-size: 11px; }
       .vc-en { font-size: 9.5px; }
-      .ch-timeline, .sq-grid, .disc-grid, .bond-grid { grid-template-columns: 1fr; }
+      .ch-timeline, .sq-grid, .disc-grid, .bond-grid, .shop-grid, .equip-grid, .bestiary-grid, .codex-layout { grid-template-columns: 1fr; }
+      .battle-item-drawer { bottom: calc(176px + env(safe-area-inset-bottom, 0px)); max-height: 190px; }
       .zone-jump-grid { grid-template-columns: repeat(2, 1fr); }
       .sky-compass { gap: 7px; font-size: 9.5px; padding: 5px 10px; }
       .sky-dock-bar { left: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); max-width: calc(100vw - 16px); }
@@ -871,6 +1132,9 @@
     </div>
     <div class="top-right">
       <div class="hud-pill"><span id="rankBadge" class="rank-chip">D</span><span id="slvlBadge">S.Lv 4</span></div>
+      <div id="gilHudPill" class="hud-pill hidden" title="Current Gil"><span id="gilBadge" class="gil-chip">800 G</span></div>
+      <button id="btnCamp" class="hud-pill camp-btn hidden" title="Rest at Campfire [C]" aria-label="Rest at Campfire">🔥 CAMP<span class="hide-sm"> [C]</span></button>
+      <button id="btnShop" class="hud-pill shop-btn hidden" title="MOG Shop, Melchior's Forge &amp; Equipment [F]" aria-label="Shop and Forge">⚒ SHOP<span class="hide-sm"> [F]</span></button>
       <button id="btnSky" class="hud-pill sky-btn hidden" title="Board Epoch-Invincible Airship / Sky-Sea Overworld [M]" aria-label="Sky-Sea Overworld">✈ SKY<span class="hide-sm"> [M]</span></button>
       <button id="btnQuests" class="hud-pill quest-btn hidden" title="Chronicle & Quest Journal [J]" aria-label="Quest Journal">QUESTS<span class="hide-sm"> [J]</span></button>
       <button id="btnQuality" class="hud-pill qual-ultra" title="Cycle Quality Preset (ULTRA / HIGH / PERF)" aria-label="Cycle Quality Preset">ULTRA</button>
@@ -900,6 +1164,7 @@
     <div class="td-head">VÆKTOR v3.13.0 ENGINE</div>
     <div class="td-grid">
       <span class="td-k">SE(3) Core</span><span id="tdVaektor" class="td-v">FP64 WASM</span>
+      <span class="td-k">Rig Worker</span><span id="tdWorker" class="td-v">—</span>
       <span class="td-k">Pyreflies</span><span id="tdSimd" class="td-v">SIMD128</span>
       <span class="td-k">BVH Visible</span><span id="tdCull" class="td-v">0 / 0</span>
       <span class="td-k">INT8 Culled</span><span id="tdNodes" class="td-v">0 culled</span>
@@ -911,6 +1176,8 @@
       <span class="td-k">Draws / Tris</span><span id="tdDraws" class="td-v">0 / 0</span>
       <span class="td-k">Quality</span><span id="tdQuality" class="td-v">ULTRA</span>
       <span class="td-k">Cast Loaded</span><span id="tdActors" class="td-v">0 / 7</span>
+      <span class="td-k">Rig Avg</span><span id="tdRigMs" class="td-v">— ms</span>
+      <span class="td-k">NG+ Cycle</span><span id="tdNgPlus" class="td-v">0</span>
     </div>
   </aside>
 
@@ -1044,6 +1311,7 @@
       <div id="ctbRibbon" class="ctb-ribbon ff-win"></div>
     </div>
     <div id="battleLog" class="battle-log ff-win"></div>
+    <div id="battleItemDrawer" class="battle-item-drawer ff-win hidden" role="dialog" aria-label="Battle Items"></div>
     <div class="battle-dock">
       <div id="commandDeck" class="cmd-deck ff-win"></div>
       <div id="partyDeck" class="party-deck ff-win"></div>
@@ -1055,6 +1323,13 @@
     <div id="triggerCounter" class="trigger-counter hidden">HIT 1 / 3!</div>
     <div id="triggerRing" class="trigger-ring"></div>
     <div class="trigger-target">TRIGGER!<br><small>[SPACE]</small></div>
+  </div>
+
+  <!-- Active Parry Ring / Prompt -->
+  <div id="parryOverlay" class="parry-overlay hidden" role="button" aria-label="Parry Attack">
+    <div class="parry-badge">⚡ PARRY [SPACE]!</div>
+    <div id="parryRing" class="parry-ring"></div>
+    <div class="parry-target">DEFLECT<br><small>[SPACE / R]</small></div>
   </div>
 
   <!-- CinemaScope Attack Banner -->
@@ -1069,6 +1344,7 @@
       <div class="pm-head">
         <div class="serif" style="font-size:17px;color:#fef08a;font-weight:700">CHRONICLE &amp; QUEST JOURNAL</div>
         <div class="pm-head-actions">
+          <button id="btnChallengeOmega" class="hud-pill sm omega-btn" title="Challenge hidden superboss Omega Sentinel EX">⚔ Omega Sentinel EX</button>
           <button id="btnBoardAirship" class="hud-pill sm sky-btn">✈ BOARD AIRSHIP</button>
           <button id="btnCloseQuest" class="hud-pill sm">CLOSE [ESC]</button>
         </div>
@@ -1078,8 +1354,29 @@
         <button data-qtab="side">Side Quests</button>
         <button data-qtab="sky">Sky-Sea &amp; Treasures</button>
         <button data-qtab="bonds">Bonds</button>
+        <button data-qtab="bestiary">Bestiary</button>
+        <button data-qtab="codex">Codex</button>
       </div>
       <div id="questBody"></div>
+    </div>
+  </div>
+
+  <!-- Shop / Melchior's Forge / Equip Modal -->
+  <div id="shopOverlay" class="party-modal hidden" role="dialog" aria-label="MOG Shop, Forge and Equipment">
+    <div class="shop-box ff-win">
+      <div class="pm-head">
+        <div class="serif" style="font-size:17px;color:#fef08a;font-weight:700">MOG SHOP · MELCHIOR'S FORGE</div>
+        <div class="pm-head-actions">
+          <span id="shopGilBadge" class="shop-gil-pill">800 GIL</span>
+          <button id="btnCloseShop" class="hud-pill sm">CLOSE [ESC]</button>
+        </div>
+      </div>
+      <div id="shopTabs" class="pm-tabs">
+        <button data-stab="shop" class="active">MOG Shop</button>
+        <button data-stab="forge">Melchior's Forge</button>
+        <button data-stab="equip">Equip Gear</button>
+      </div>
+      <div id="shopBody"></div>
     </div>
   </div>
 
@@ -1108,8 +1405,9 @@
   <!-- Victory Overlay with Ed25519 Signed Receipt & VKP1 Replay -->
   <section id="victoryOverlay" class="overlay-card hidden">
     <div class="title-box ff-win">
-      <div class="eyebrow">CHRONICLE COMPLETE · SEVENFOLD BALANCE RESTORED</div>
+      <div class="eyebrow" id="vicEyebrow">CHRONICLE COMPLETE · SEVENFOLD BALANCE RESTORED</div>
       <h2 class="game-title serif" style="font-size:34px">VICTORY</h2>
+      <div id="vicEndingCard" class="vic-ending-card hidden"></div>
       <div class="vic-grid">
         <div class="vic-stat">Style Rank<b id="vicRank">S</b></div>
         <div class="vic-stat">Turns Taken<b id="vicTurns">0</b></div>
@@ -1119,6 +1417,7 @@
       </div>
       <div id="vicReceipt" style="margin-bottom:14px"></div>
       <div class="title-actions">
+        <button id="btnNewGamePlus" class="btn-ngplus">NEW GAME+</button>
         <button id="btnWatchReplay" class="btn-secondary">WATCH VKP1 REPLAY</button>
         <button id="btnExportReceipt" class="btn-secondary">EXPORT ED25519 RECEIPT</button>
         <button id="btnRetry" class="btn-primary">REMATCH BOSS</button>
