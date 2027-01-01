@@ -1178,7 +1178,7 @@ async function boot() {
           ${recipes.map((r) => {
             const outId = r.resultId || r.outputId || r.itemId || r.id;
             const outGear = EQUIPMENT_CATALOG?.[outId] || ITEMS_CATALOG?.[outId];
-            const costGil = Math.max(0, Number(r.gil || r.price || 0));
+            const costGil = Math.max(0, Number(r.gilCost ?? r.gil ?? r.price ?? 0));
             const mats = r.materials || {};
             const matEntries = Object.entries(mats);
             const hasGil = gil >= costGil;
@@ -1548,7 +1548,7 @@ async function boot() {
               ${cur.era ? `<span style="font-size:10px;color:#93c5fd;font-weight:700">${escapeHtml(cur.era)}</span>` : ''}
             </div>
             <div class="serif" style="font-size:20px;font-weight:800;color:#fef08a">${escapeHtml(cur.title || cur.id)}</div>
-            ${cur.epigraph || cur.quote ? `<div class="codex-epigraph">“${escapeHtml(cur.epigraph || cur.quote)}”</div>` : ''}
+            ${cur.epigraph || cur.quote ? `<div class="codex-epigraph">“${escapeHtml(String(cur.epigraph || cur.quote).replace(/^[“"]+|[”"]+$/g, ''))}”</div>` : ''}
             <div class="codex-body">${escapeHtml(cur.body || cur.text || cur.content || cur.summary || '')}</div>
           </div>
         </div>`;

@@ -566,7 +566,7 @@ export function resolveBestiaryId(enemy) {
   if (!enemy) return 'clockwork_sentinel';
   const id = enemy.id || '';
   if (Object.prototype.hasOwnProperty.call(BESTIARY_CATALOG, id)) return id;
-  if (enemy.kind === 'boss') return id === 'omega_sentinel' ? 'omega_sentinel' : 'lavos_sin';
+  if (enemy.kind === 'boss') return id.startsWith('omega_sentinel') ? 'omega_sentinel' : 'lavos_sin';
   if (id.startsWith('rec_')) return 'shinra_walker';
   if (enemy.enemyActor === 'magitek' || id === 'mag_w') return 'magitek_walker';
   if (enemy.enemyActor === 'wraith' || id.startsWith('wr_') || id === 'mist_g') return 'ash_wraith';

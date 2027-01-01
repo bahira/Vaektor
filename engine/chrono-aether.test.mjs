@@ -60,7 +60,7 @@ test('chrono-aether: all GLSL ES 3.00 shaders start with #version 300 es and hav
   assert.match(shaders.SWARM_FRAG, /precision\s+highp\s+int\s*;/);
 });
 
-test('chrono-aether: all 22 transparent character PNGs (11 dual-view actors), 12 scene/panorama JPEGs, 64 JP voice MP3s & 8 symphonic OST MP3s are valid', async () => {
+test('chrono-aether: all 22 transparent character PNGs (11 dual-view actors), 12 scene/panorama JPEGs, 80 JP voice MP3s & 8 symphonic OST MP3s are valid', async () => {
   const charPngs = [
     'ca-cael-front.png', 'ca-cael-back.png',
     'ca-lyra-front.png', 'ca-lyra-back.png',
@@ -105,11 +105,20 @@ test('chrono-aether: all 22 transparent character PNGs (11 dual-view actors), 12
   }
   assert.ok(totalBytes < 12 * 1024 * 1024, `docs/assets/ca-* payload ${totalBytes} B must be < 12 MB`);
 
-  // Verify 64 studio-mastered Japanese voice-over clips & manifest
+  // Verify 80 studio-mastered Japanese voice-over clips & manifest (64 core + 16 Top-100 extra)
   const { VOICE_MANIFEST, getVoiceEntry } = await import('../docs/chrono-aether/voice-manifest.mjs');
   const voiceKeys = Object.keys(VOICE_MANIFEST);
-  assert.equal(voiceKeys.length, 64, `expected 64 JP voice entries, got ${voiceKeys.length}`);
+  assert.equal(voiceKeys.length, 80, `expected 80 JP voice entries, got ${voiceKeys.length}`);
   assert.equal(getVoiceEntry('nonexistent_id'), null);
+  const extraVoiceIds = [
+    'cael_parry', 'lyra_item', 'vivi_stagger', 'garnet_parry',
+    'battle_phoenix_down', 'camp_cael_lyra', 'camp_vivi_stars', 'camp_garnet_sky',
+    'camp_melchior_oath', 'shop_mog_welcome', 'forge_melchior_craft', 'omega_intro',
+    'omega_defeat', 'ending_true_dawn', 'ngplus_echo', 'limit_ready',
+  ];
+  for (const id of extraVoiceIds) {
+    assert.ok(VOICE_MANIFEST[id], `missing extra JP voice entry ${id}`);
+  }
   for (const key of voiceKeys) {
     const v = VOICE_MANIFEST[key];
     assert.ok(v.jp && v.en && v.speaker && v.url.startsWith('./assets/voice/'), `invalid voice entry ${key}`);
@@ -129,12 +138,12 @@ test('chrono-aether: all 22 transparent character PNGs (11 dual-view actors), 12
   }
 });
 
-test('chrono-aether: interconnected 8 zones, Skies of Arcadia sky-map, 6 chapters, 4 side quests & voiced cutscenes', async () => {
+test('chrono-aether: interconnected 8 zones, Skies of Arcadia sky-map, 6 chapters, 6 side quests & voiced cutscenes', async () => {
   assert.equal(Object.keys(data.ZONES).length, 8);
   assert.equal(data.SKY_ISLANDS.length, 4);
   assert.equal(data.SKY_DISCOVERIES.length, 5);
   assert.equal(data.MAIN_CHAPTERS.length, 6);
-  assert.equal(data.SIDE_QUESTS.length, 4);
+  assert.equal(data.SIDE_QUESTS.length, 6);
   let chestCount = 0, drawCount = 0;
   for (const z of Object.values(data.ZONES)) {
     chestCount += (z.chests || []).length;
@@ -481,6 +490,172 @@ test('chrono-aether: dynamic swarm budget scaling & 120-step headless throughput
     for (let j = 0; j < buf.length; j += 31) assert.ok(Number.isFinite(buf[j]), `non-finite swarm float at step ${60 + i} idx ${j}`);
     for (let k = 0; k < 7; k++) assert.ok(Number.isFinite(sim.state.cameraPose[k]), `non-finite cameraPose at step ${60 + i}`);
   }
+});
+
+test('chrono-aether: rpg-catalog, Stagger/Status/Items/Equipment/Forge/Bestiary/Parry/Campfire/Superboss/Endings/NG+, story expansions, audio SFX & rig-worker', async () => {
+  const catalog = await import('../docs/chrono-aether/rpg-catalog.mjs');
+  const { createChronoAudio } = await import('../docs/chrono-aether/audio.mjs');
+  const { VOICE_MANIFEST } = await import('../docs/chrono-aether/voice-manifest.mjs');
+
+  // 1. Frozen rpg-catalog exports
+  assert.equal(Object.isFrozen(catalog.STATUS_EFFECTS), true);
+  assert.equal(Object.keys(catalog.STATUS_EFFECTS).length, 9);
+  for (const sid of ['haste', 'slow', 'protect', 'shell', 'regen', 'poison', 'blind', 'silence', 'stagger']) {
+    assert.ok(catalog.STATUS_EFFECTS[sid]?.shortLabel, `missing STATUS_EFFECTS.${sid}`);
+  }
+  assert.equal(Object.keys(catalog.ITEMS_CATALOG).length, 9);
+  assert.equal(Object.keys(catalog.EQUIPMENT_CATALOG).length, 28);
+  const eqVals = Object.values(catalog.EQUIPMENT_CATALOG);
+  assert.equal(eqVals.filter((e) => e.slot === 'weapon').length, 12);
+  assert.equal(eqVals.filter((e) => e.slot === 'armor').length, 8);
+  assert.equal(eqVals.filter((e) => e.slot === 'accessory').length, 8);
+  for (const accId of ['ribbon_memory', 'hermes_sandals', 'genji_glove', 'sky_compass', 'gale_hairpin']) {
+    assert.ok(catalog.EQUIPMENT_CATALOG[accId], `missing accessory ${accId}`);
+  }
+  assert.equal(catalog.FORGE_RECIPES.length, 6);
+  assert.equal(Object.keys(catalog.BESTIARY_CATALOG).length, 6);
+
+  // 2. Story lore expansions: CAMPFIRE_SCENES, ENDINGS, Superboss, Aerial encounter, 6 Side Quests, WORLD_CODEX
+  assert.equal(data.CAMPFIRE_SCENES.length, 4);
+  for (const [idx, expectedVoice] of [
+    'camp_cael_lyra', 'camp_vivi_stars', 'camp_garnet_sky', 'camp_melchior_oath',
+  ].entries()) {
+    const cid = `camp_${idx + 1}`;
+    assert.ok(data.CUTSCENES[cid], `missing CUTSCENES.${cid}`);
+    assert.equal(data.CUTSCENES[cid][0].voiceId, expectedVoice);
+    assert.ok(VOICE_MANIFEST[expectedVoice], `missing voice for ${cid}: ${expectedVoice}`);
+  }
+  assert.deepEqual(Object.keys(data.ENDINGS).sort(), ['dawn_of_scars', 'quiet_mercy', 'sevenfold_balance']);
+  for (const e of Object.values(data.ENDINGS)) {
+    assert.ok(e.title && e.subtitle && e.summary && e.epilogue && e.voiceId === 'ending_true_dawn');
+  }
+  assert.ok(data.ENCOUNTERS.omega_sentinel, 'missing ENCOUNTERS.omega_sentinel');
+  assert.ok(data.ENCOUNTERS.sky_pirate_ambush, 'missing ENCOUNTERS.sky_pirate_ambush');
+  assert.equal(data.SIDE_QUESTS.length, 6);
+  assert.equal(data.WORLD_CODEX.length, 10);
+
+  // 3. New audio SFX are Node-safe
+  const audio = createChronoAudio();
+  for (const s of ['parry', 'stagger', 'item', 'forge', 'buy', 'campfire', 'battleTransition']) {
+    assert.doesNotThrow(() => audio.sfx(s), `audio.sfx('${s}') threw in Node`);
+  }
+  audio.dispose?.();
+
+  // 4. rig-worker.mjs exists and references imgToVaektor cleanly
+  const workerSrc = await fs.readFile(path.join(GAME_DIR, 'rig-worker.mjs'), 'utf8');
+  assert.match(workerSrc, /imgToVaektor/);
+  assert.match(workerSrc, /postMessage/);
+  assert.doesNotMatch(workerSrc, /from\s+['"]three/i);
+
+  // 5. Full headless sim check for new Top-100 RPG mechanics
+  const vaektorWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor.wasm'));
+  const xlWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor-xl-simd.wasm'));
+  const sim = await createChronoSim({ vaektorWasmBytes: vaektorWasm, xlWasmBytes: xlWasm });
+
+  sim.startNewChronicle();
+  sim.resolveAteChoice(0);
+  assert.equal(sim.state.gil, 800);
+  assert.equal(sim.state.newGamePlusCount, 0);
+  assert.ok(sim.state.inventory.potion >= 1);
+  assert.ok(sim.state.heroEquipment.cael.weapon);
+
+  // Shop / Equip / Forge
+  const shop = sim.getShopData();
+  assert.ok(shop && typeof shop.gil === 'number');
+  const buyRes = sim.buyItem('potion');
+  assert.equal(buyRes.ok, true);
+  assert.equal(sim.state.gil, 750);
+
+  const cael = sim.getHeroById('cael');
+  const strBefore = sim.computeHeroStats(cael).str;
+  sim.state.ownedEquipment.add('lionheart_mk2');
+  const eqRes = sim.equipGear('cael', 'weapon', 'lionheart_mk2');
+  assert.equal(eqRes.ok, true);
+  assert.ok(sim.computeHeroStats(cael).str > strBefore, 'equipping better weapon increases STR');
+
+  // Provide ample Gil & materials to forge Chronoblade Ultima
+  sim.state.gil = 5000;
+  sim.state.materials.chrono_brass = 5;
+  sim.state.materials.aether_shard = 5;
+  sim.state.materials.void_ember = 5;
+  const forgeRes = sim.forgeRecipe('forge_chronoblade');
+  assert.equal(forgeRes.ok, true);
+  assert.equal(sim.state.ownedEquipment.has('chronoblade_ultima'), true);
+
+  // Campfire rest heals & triggers camp scene
+  cael.hp = 50;
+  const campRes = sim.restAtCamp();
+  assert.equal(campRes.ok, true);
+  assert.ok(cael.hp > 50, 'restAtCamp restores HP');
+  assert.equal(sim.state.campSceneIndex, 1);
+
+  // Superboss launch, Scan, Stagger, Item, Status, Active Parry
+  const sbRes = sim.startSuperboss();
+  assert.equal(sbRes, true);
+  assert.equal(sim.state.mode, 'battle');
+  const enemy = sim.state.battle.enemies[0];
+  assert.equal(typeof enemy.stagger, 'number');
+
+  // Verify Scan & Bestiary (note: clockwork_sentinel maps cleanly; omega_sentinel_ex ID mismatch flagged in QA_AUDIT.md)
+  sim.startBattle('zeal_sentinels');
+  const zealScan = sim.scanEnemy(0);
+  assert.equal(zealScan.ok, true);
+  assert.equal(zealScan.id, 'clockwork_sentinel');
+  const bestiary = sim.getBestiary();
+  assert.ok(Array.isArray(bestiary) && bestiary.length === 6);
+  const sentinelEntry = bestiary.find((b) => b.id === 'clockwork_sentinel');
+  assert.ok(sentinelEntry && sentinelEntry.scanned === true);
+
+  // Verify Stagger/Break threshold triggers staggered=true & status stagger
+  const zealEnemy = sim.state.battle.enemies[0];
+  zealEnemy.hp = zealEnemy.maxHp;
+  zealEnemy.stagger = 95;
+  sim.setMateriaSlot('cael', 0, 'lightning');
+  sim.state.battle.turnActor = { side: 'hero', id: 'cael' };
+  sim.executeHeroAction({ kind: 'materia' });
+  assert.equal(zealEnemy.staggered, true, 'hitting 100 stagger sets staggered=true');
+  assert.ok(zealEnemy.statuses.stagger > 0, 'stagger applies stagger status');
+
+  // Use Chrono Hourglass (party Haste + Regen)
+  sim.state.inventory.chrono_hourglass = 2;
+  sim.state.battle.turnActor = { side: 'hero', id: 'lyra' };
+  const itemRes = sim.useItem('chrono_hourglass', 'cael');
+  assert.equal(itemRes.ok, true);
+  assert.ok(cael.statuses.haste > 0, 'chrono_hourglass grants haste');
+
+  // Timed Active Parry
+  sim.state.parryWindow = { active: true, t: 0.42, duration: 0.85, enemyId: zealEnemy.id, resolved: false };
+  const parryRes = sim.triggerParryInput();
+  assert.equal(parryRes.hit, true);
+  assert.ok(parryRes.dmgMul < 1.0, 'successful parry mitigates damage');
+
+  // Ending result & NG+
+  const ending = sim.getEndingResult();
+  assert.ok(['dawn_of_scars', 'sevenfold_balance', 'quiet_mercy'].includes(ending.id));
+
+  const gilBeforeNg = sim.state.gil;
+  const ngRes = sim.startNewGamePlus();
+  assert.equal(ngRes.ok, true);
+  assert.equal(sim.state.newGamePlusCount, 1);
+  assert.equal(sim.state.gil, gilBeforeNg, 'NG+ preserves Gil');
+  assert.equal(sim.state.ownedEquipment.has('chronoblade_ultima'), true, 'NG+ preserves forged gear');
+
+  // v3 Save/Load persistence of new fields
+  const storeMap = new Map();
+  const mockStore = {
+    getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
+    setItem: (k, v) => storeMap.set(k, String(v)),
+  };
+  sim.state.gil = 1234;
+  const saved = sim.saveChronicle(mockStore);
+  assert.equal(saved.ok, true);
+  sim.state.gil = 1;
+  sim.state.newGamePlusCount = 0;
+  const loaded = sim.loadChronicle(mockStore);
+  assert.equal(loaded.ok, true);
+  assert.equal(sim.state.gil, 1234);
+  assert.equal(sim.state.newGamePlusCount, 1);
+  assert.equal(sim.state.ownedEquipment.has('chronoblade_ultima'), true);
 });
 
 test('chrono-aether: zero CDN URLs and zero Three.js imports', async () => {
