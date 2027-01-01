@@ -1,8 +1,75 @@
-// CHRONO AETHER — Pure Web Audio API Orchestral JRPG Synthesizer
-// Multi-voice procedural engine with algorithmic stereo concert-hall reverb,
-// DynamicsCompressor master bus, warm detuned string pads, choir formants,
-// pipe organ drawbars, brass, reeds, harps, clockwork percussion, and layered SFX.
-// Zero external audio files, zero CDNs, 100% Node-safe.
+// CHRONO AETHER — Hybrid Symphonic OST, Japanese Voice-Over & Web Audio Synthesizer
+// Dual-deck crossfading MP3 OST playback (with graceful procedural WebAudio fallback),
+// cached single-channel Japanese VO playback with automatic smooth OST ducking,
+// plus algorithmic stereo concert-hall reverb, DynamicsCompressor master bus,
+// warm detuned string pads, choir formants, pipe organ drawbars, brass, reeds,
+// harps, clockwork percussion, and layered SFX. 100% Node-safe.
+
+const OST_TRACKS = {
+  title: './assets/ost/01-prelude-sevenfold.mp3',
+  prelude: './assets/ost/01-prelude-sevenfold.mp3',
+  zeal: './assets/ost/02-zeal-lindblum.mp3',
+  sky: './assets/ost/03-epoch-sky-sea.mp3',
+  mist: './assets/ost/04-mist-elegy.mp3',
+  magitek: './assets/ost/05-mako-ash.mp3',
+  battle: './assets/ost/06-clash-of-eras.mp3',
+  farplane: './assets/ost/07-hollow-architect.mp3',
+  ruin: './assets/ost/07-hollow-architect.mp3',
+  boss: './assets/ost/07-hollow-architect.mp3',
+  victory: './assets/ost/08-victory-dawn.mp3',
+};
+
+const SYNTH_MODE_MAP = {
+  title: 'zeal',
+  prelude: 'zeal',
+  zeal: 'zeal',
+  sky: 'zeal',
+  mist: 'mist',
+  magitek: 'magitek',
+  farplane: 'farplane',
+  battle: 'battle',
+  ruin: 'ruin',
+  boss: 'ruin',
+  victory: 'zeal',
+};
+
+const OST_CROSSFADE_MS = 1100;
+const OST_DUCK_RATIO = 0.38;
+const OST_DUCK_DOWN_MS = 180;
+const OST_DUCK_UP_MS = 420;
+const DEFAULT_MUSIC_VOLUME = 0.72;
+const DEFAULT_VOICE_VOLUME = 0.95;
+
+function clamp01(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(1, n));
+}
+
+function nowMs() {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
+function resolveVoiceUrl(voiceId) {
+  const raw = String(voiceId || '').trim();
+  if (!raw) return '';
+  if (/^(https?:\/\/|\/|\.\/|\.\.\/)/.test(raw)) return raw;
+  return raw.toLowerCase().endsWith('.mp3')
+    ? `./assets/voice/${raw}`
+    : `./assets/voice/${raw}.mp3`;
+}
+
+function resolveOstUrl(modeOrUrl) {
+  const key = String(modeOrUrl || '').trim();
+  if (!key) return null;
+  if (OST_TRACKS[key]) return { mode: key, url: OST_TRACKS[key] };
+  if (/^(https?:\/\/|\/|\.\/|\.\.\/)/.test(key) || /\.(mp3|ogg|m4a|wav)$/i.test(key)) {
+    return { mode: key, url: key };
+  }
+  return null;
+}
 
 const SCALES = {
   zeal: [261.63, 293.66, 329.63, 369.99, 392.00, 440.00, 493.88, 523.25],     // C Lydian
@@ -183,9 +250,450 @@ export function createChronoAudio() {
 
   let muted = false;
   let mode = 'zeal';
+  let musicMode = 'zeal';
   let timer = null;
   let step = 0;
   const TARGET_MASTER = 0.42;
+
+  // ---- Hybrid HTMLAudioElement OST & Voice-Over State (100% Node-safe) ----
+  const hasHtmlAudio = typeof window !== 'undefined' && typeof Audio !== 'undefined';
+  let musicVolume = DEFAULT_MUSIC_VOLUME;
+  let voiceVolume = DEFAULT_VOICE_VOLUME;
+  let voiceEnabled = true;
+
+  let ostActive = false;
+  let ostBlockedByAutoplay = false;
+  let ostToken = 0;
+  let activeDeckIdx = -1;
+  const failedOstUrls = new Set();
+
+  let duckFactor = 1.0;
+  let duckFrom = 1.0;
+  let duckTo = 1.0;
+  let duckStartMs = 0;
+  let duckDurMs = 0;
+
+  let animFrameId = null;
+  let animTimerId = null;
+  let disposed = false;
+
+  const decks = hasHtmlAudio ? [createDeck(), createDeck()] : [];
+
+  const voiceCache = new Map();
+  let activeVoice = null;
+  let voiceToken = 0;
+
+  function createDeck() {
+    const el = new Audio();
+    el.preload = 'auto';
+    el.loop = true;
+    el.volume = 0;
+    const deck = {
+      el,
+      mode: null,
+      url: null,
+      token: 0,
+      fadeWeight: 0,
+      fadeFrom: 0,
+      fadeTo: 0,
+      fadeStartMs: 0,
+      fadeDurMs: 0,
+      onError: null,
+    };
+    deck.onError = () => {
+      if (disposed || !deck.url) return;
+      const failedUrl = deck.url;
+      failedOstUrls.add(failedUrl);
+      if (deck.token === ostToken) {
+        ostActive = false;
+        ostBlockedByAutoplay = false;
+        activeDeckIdx = -1;
+        deck.fadeWeight = 0;
+        deck.fadeFrom = 0;
+        deck.fadeTo = 0;
+        deck.fadeDurMs = 0;
+        try {
+          deck.el.pause();
+          deck.el.volume = 0;
+        } catch {
+          // Ignore pause/volume errors
+        }
+        // Seamlessly fall back to procedural WebAudio synthesizer
+        if (ctx && !timer) startLoop();
+      }
+    };
+    try {
+      el.addEventListener('error', deck.onError);
+    } catch {
+      // Ignore if environment lacks addEventListener
+    }
+    return deck;
+  }
+
+  function applyDeckVolume(deck) {
+    if (!deck || !deck.el) return;
+    const targetVol = muted ? 0 : clamp01(deck.fadeWeight * musicVolume * duckFactor);
+    try {
+      deck.el.muted = muted;
+      deck.el.volume = targetVol;
+    } catch {
+      // Ignore volume assignment errors on restricted environments
+    }
+  }
+
+  function applyAllDeckVolumes() {
+    for (const d of decks) applyDeckVolume(d);
+  }
+
+  function cancelFadeTick() {
+    if (animFrameId != null) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(animFrameId);
+      animFrameId = null;
+    }
+    if (animTimerId != null) {
+      clearTimeout(animTimerId);
+      animTimerId = null;
+    }
+  }
+
+  function scheduleFadeTick() {
+    if (disposed || !hasHtmlAudio || animFrameId != null || animTimerId != null) return;
+    if (typeof requestAnimationFrame === 'function') {
+      animFrameId = requestAnimationFrame(() => {
+        animFrameId = null;
+        stepAudioFades();
+      });
+    } else {
+      animTimerId = setTimeout(() => {
+        animTimerId = null;
+        stepAudioFades();
+      }, 16);
+    }
+  }
+
+  function stepAudioFades() {
+    if (disposed || !hasHtmlAudio) return;
+    const tNow = nowMs();
+    let busy = false;
+
+    // Smooth OST ducking envelope
+    if (duckDurMs > 0) {
+      const u = Math.min(1, Math.max(0, (tNow - duckStartMs) / duckDurMs));
+      const ease = u * u * (3 - 2 * u);
+      duckFactor = duckFrom + (duckTo - duckFrom) * ease;
+      if (u >= 1) {
+        duckFactor = duckTo;
+        duckDurMs = 0;
+      } else {
+        busy = true;
+      }
+    } else {
+      duckFactor = duckTo;
+    }
+
+    // Dual-deck crossfade envelopes
+    for (const d of decks) {
+      if (d.fadeDurMs > 0) {
+        const u = Math.min(1, Math.max(0, (tNow - d.fadeStartMs) / d.fadeDurMs));
+        const ease = u * u * (3 - 2 * u);
+        d.fadeWeight = d.fadeFrom + (d.fadeTo - d.fadeFrom) * ease;
+        if (u >= 1) {
+          d.fadeWeight = d.fadeTo;
+          d.fadeDurMs = 0;
+          if (d.fadeTo === 0) {
+            try { d.el.pause(); } catch { /* ignore */ }
+          }
+        } else {
+          busy = true;
+        }
+      } else {
+        d.fadeWeight = d.fadeTo;
+      }
+      applyDeckVolume(d);
+    }
+
+    if (busy) scheduleFadeTick();
+  }
+
+  function setDuckTarget(target, durMs) {
+    if (!hasHtmlAudio) return;
+    const next = Math.max(OST_DUCK_RATIO, Math.min(1.0, target));
+    if (Math.abs(duckTo - next) < 0.001 && Math.abs(duckFactor - next) < 0.001) return;
+    duckFrom = duckFactor;
+    duckTo = next;
+    duckStartMs = nowMs();
+    duckDurMs = Math.max(16, durMs);
+    scheduleFadeTick();
+  }
+
+  function startDeckFade(deck, toWeight, durMs) {
+    deck.fadeFrom = deck.fadeWeight;
+    deck.fadeTo = clamp01(toWeight);
+    deck.fadeStartMs = nowMs();
+    if (durMs <= 0) {
+      deck.fadeWeight = deck.fadeTo;
+      deck.fadeDurMs = 0;
+      applyDeckVolume(deck);
+      if (deck.fadeTo === 0) {
+        try { deck.el.pause(); } catch { /* ignore */ }
+      }
+    } else {
+      deck.fadeDurMs = durMs;
+      scheduleFadeTick();
+    }
+  }
+
+  function stopVoice({ restoreDuck = true } = {}) {
+    voiceToken++;
+    if (activeVoice) {
+      const { el, onEnd, onErr } = activeVoice;
+      activeVoice = null;
+      try {
+        if (onEnd) el.removeEventListener('ended', onEnd);
+        if (onErr) el.removeEventListener('error', onErr);
+      } catch {
+        // Ignore listener removal errors
+      }
+      try {
+        el.pause();
+        el.currentTime = 0;
+      } catch {
+        // Ignore pause/seek errors
+      }
+    }
+    if (restoreDuck) {
+      setDuckTarget(1.0, OST_DUCK_UP_MS);
+    }
+  }
+
+  function playVoice(voiceId, opts = {}) {
+    if (disposed || !hasHtmlAudio || !voiceEnabled || muted) {
+      stopVoice({ restoreDuck: true });
+      return false;
+    }
+    const url = resolveVoiceUrl(voiceId);
+    if (!url) {
+      stopVoice({ restoreDuck: true });
+      return false;
+    }
+
+    // Single-channel clean interruption (defer duck restore so back-to-back clips stay smoothly ducked)
+    stopVoice({ restoreDuck: false });
+
+    let entry = voiceCache.get(voiceId);
+    if (!entry) {
+      const el = new Audio(url);
+      el.preload = 'auto';
+      el.loop = false;
+      entry = { el, url, failed: false };
+      voiceCache.set(voiceId, entry);
+    }
+    if (entry.failed) {
+      setDuckTarget(1.0, OST_DUCK_UP_MS);
+      if (typeof opts.onError === 'function') opts.onError(new Error('Voice clip previously failed to load'));
+      return false;
+    }
+
+    const myToken = ++voiceToken;
+    const { el } = entry;
+    const volScale = opts.volume != null ? clamp01(opts.volume) : 1;
+    try {
+      el.muted = muted;
+      el.volume = muted ? 0 : clamp01(voiceVolume * volScale);
+      el.currentTime = 0;
+    } catch {
+      // Ignore seek/volume errors on unloaded audio
+    }
+
+    const cleanup = () => {
+      if (myToken !== voiceToken) return;
+      stopVoice({ restoreDuck: true });
+    };
+
+    const onEnd = () => {
+      if (myToken !== voiceToken) return;
+      cleanup();
+      if (typeof opts.onEnd === 'function') opts.onEnd();
+    };
+
+    const onErr = (err) => {
+      if (myToken !== voiceToken) return;
+      entry.failed = true;
+      cleanup();
+      if (typeof opts.onError === 'function') opts.onError(err);
+    };
+
+    activeVoice = { el, onEnd, onErr, voiceId, volScale };
+    try {
+      el.addEventListener('ended', onEnd);
+      el.addEventListener('error', onErr);
+    } catch {
+      // Ignore listener errors
+    }
+
+    // Smoothly duck OST volume to 0.38 × targetOstVol while voice plays
+    setDuckTarget(OST_DUCK_RATIO, OST_DUCK_DOWN_MS);
+
+    let playResult = null;
+    try {
+      playResult = el.play();
+    } catch (err) {
+      cleanup();
+      if (typeof opts.onError === 'function') opts.onError(err);
+      return false;
+    }
+
+    if (playResult && typeof playResult.then === 'function') {
+      playResult.catch((err) => {
+        if (myToken !== voiceToken) return;
+        const name = err && err.name;
+        if (name !== 'AbortError' && name !== 'NotAllowedError') {
+          entry.failed = true;
+        }
+        cleanup();
+        if (typeof opts.onError === 'function') opts.onError(err);
+      });
+    }
+    return true;
+  }
+
+  function playOstTrack(modeOrUrl, opts = {}) {
+    const resolved = resolveOstUrl(modeOrUrl);
+    if (!resolved) return false;
+
+    const { mode: trackMode, url } = resolved;
+    const isVictory = trackMode === 'victory' || /08-victory-dawn\.mp3$/i.test(url);
+    const loop = opts.loop != null ? Boolean(opts.loop) : !isVictory;
+    const fadeMs = opts.fadeMs != null ? Math.max(0, Number(opts.fadeMs) || 0) : OST_CROSSFADE_MS;
+
+    if (disposed || !hasHtmlAudio || decks.length < 2) return false;
+
+    if (failedOstUrls.has(url)) {
+      ostActive = false;
+      if (ctx && !timer) startLoop();
+      return false;
+    }
+
+    const currentDeck = activeDeckIdx >= 0 ? decks[activeDeckIdx] : null;
+    if (currentDeck && currentDeck.url === url && !opts.restart) {
+      currentDeck.el.loop = loop;
+      if (!currentDeck.el.paused && !currentDeck.el.ended) {
+        if (currentDeck.fadeTo < 1) startDeckFade(currentDeck, 1, fadeMs);
+        ostActive = true;
+        ostBlockedByAutoplay = false;
+        return true;
+      }
+      // Same track was paused (e.g., blocked by autoplay) — retry play in place
+      const retryToken = ++ostToken;
+      currentDeck.token = retryToken;
+      let p = null;
+      try { p = currentDeck.el.play(); } catch { p = null; }
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          if (retryToken !== ostToken || disposed) return;
+          ostActive = true;
+          ostBlockedByAutoplay = false;
+          startDeckFade(currentDeck, 1, Math.min(fadeMs, 450));
+        }).catch((err) => {
+          if (retryToken !== ostToken || disposed) return;
+          const name = err && err.name;
+          if (name === 'AbortError') return;
+          if (name === 'NotAllowedError') {
+            ostBlockedByAutoplay = true;
+            ostActive = false;
+            return;
+          }
+          failedOstUrls.add(url);
+          ostActive = false;
+          if (ctx && !timer) startLoop();
+        });
+      }
+      return true;
+    }
+
+    const nextIdx = activeDeckIdx === 0 ? 1 : 0;
+    const outDeck = activeDeckIdx >= 0 ? decks[activeDeckIdx] : null;
+    const inDeck = decks[nextIdx];
+    const myToken = ++ostToken;
+
+    inDeck.mode = trackMode;
+    inDeck.url = url;
+    inDeck.token = myToken;
+    inDeck.el.loop = loop;
+    inDeck.el.muted = muted;
+
+    try {
+      if (inDeck.el.getAttribute('src') !== url) {
+        inDeck.el.src = url;
+        inDeck.el.load();
+      }
+      inDeck.el.currentTime = 0;
+    } catch {
+      // Ignore src/seek edge cases
+    }
+
+    inDeck.fadeWeight = 0;
+    inDeck.fadeFrom = 0;
+    inDeck.fadeTo = 0;
+    inDeck.fadeDurMs = 0;
+    applyDeckVolume(inDeck);
+
+    // Start crossfade immediately; if play fails/errors, revert cleanly to synth
+    if (outDeck && outDeck !== inDeck) {
+      startDeckFade(outDeck, 0, fadeMs);
+    }
+
+    let playPromise = null;
+    try {
+      playPromise = inDeck.el.play();
+    } catch (err) {
+      const name = err && err.name;
+      if (name === 'NotAllowedError') {
+        ostBlockedByAutoplay = true;
+        ostActive = false;
+        activeDeckIdx = nextIdx;
+        return false;
+      }
+      failedOstUrls.add(url);
+      ostActive = false;
+      if (ctx && !timer) startLoop();
+      return false;
+    }
+
+    activeDeckIdx = nextIdx;
+    ostActive = true;
+    ostBlockedByAutoplay = false;
+    startDeckFade(inDeck, 1, fadeMs);
+
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise.then(() => {
+        if (myToken !== ostToken || disposed) return;
+        ostActive = true;
+        ostBlockedByAutoplay = false;
+      }).catch((err) => {
+        if (myToken !== ostToken || disposed) return;
+        const name = err && err.name;
+        if (name === 'AbortError') return;
+        if (name === 'NotAllowedError') {
+          ostBlockedByAutoplay = true;
+          ostActive = false;
+          startDeckFade(inDeck, 0, 0);
+          return;
+        }
+        failedOstUrls.add(url);
+        ostActive = false;
+        startDeckFade(inDeck, 0, 0);
+        if (outDeck && outDeck !== inDeck && outDeck.url && !failedOstUrls.has(outDeck.url)) {
+          // Restore previous working OST? Prefer clean synth fallback for the requested mode
+          try { outDeck.el.pause(); } catch { /* ignore */ }
+        }
+        activeDeckIdx = -1;
+        if (ctx && !timer) startLoop();
+      });
+    }
+
+    return true;
+  }
 
   function ensureGraph() {
     if (ctx) return true;
@@ -300,12 +808,17 @@ export function createChronoAudio() {
   }
 
   function unlock() {
-    if (!ensureGraph()) return false;
-    if (ctx.state === 'suspended') {
+    const ok = ensureGraph();
+    if (ok && ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
-    if (!timer) startLoop();
-    return true;
+    if (ok && !timer) startLoop();
+    // Retry OST playback if it was deferred solely due to browser autoplay policy.
+    // Never touch or interrupt an already-playing OST deck or HTMLAudioElement voice clip.
+    if (hasHtmlAudio && ostBlockedByAutoplay && !ostActive && musicMode) {
+      playOstTrack(musicMode);
+    }
+    return ok;
   }
 
   function canPlay() {
@@ -775,7 +1288,7 @@ export function createChronoAudio() {
   // ---- Era-Adaptive Procedural Sequencer ----
 
   function tick() {
-    if (!ctx || muted || ctx.state !== 'running') return;
+    if (!ctx || muted || ostActive || ctx.state !== 'running') return;
     const s = step++;
     const p = s % 32;
     const bar = Math.floor(p / 8);
@@ -954,12 +1467,25 @@ export function createChronoAudio() {
     timer = setInterval(tick, ms);
   }
 
+  function setMusicMode(nextMode, opts = {}) {
+    const key = String(nextMode || 'zeal').trim();
+    const mappedSynth = SYNTH_MODE_MAP[key] || (SCALES[key] ? key : 'zeal');
+    const changedMusic = key !== musicMode;
+    musicMode = OST_TRACKS[key] ? key : mappedSynth;
+
+    if (mappedSynth !== mode) {
+      mode = mappedSynth;
+      step = 0;
+      if (timer) startLoop();
+    }
+
+    if (hasHtmlAudio && (changedMusic || opts.force || !ostActive)) {
+      playOstTrack(musicMode, opts);
+    }
+  }
+
   function setMode(nextMode) {
-    const target = SCALES[nextMode] ? nextMode : 'zeal';
-    if (target === mode) return;
-    mode = target;
-    step = 0;
-    if (timer) startLoop();
+    setMusicMode(nextMode);
   }
 
   // ---- Layered Combat Foley & UI SFX ----
@@ -1164,10 +1690,46 @@ export function createChronoAudio() {
     }
   }
 
+  function victoryFanfare(opts = {}) {
+    if (opts && opts.useOst) {
+      setMusicMode('victory');
+      return;
+    }
+    sfx('fanfare');
+  }
+
   return {
     unlock,
     setMode,
+    setMusicMode,
+    playOstTrack,
+    playVoice,
+    stopVoice,
+    victoryFanfare,
     sfx,
+    setVoiceEnabled(enabled) {
+      voiceEnabled = Boolean(enabled);
+      if (!voiceEnabled) stopVoice({ restoreDuck: true });
+    },
+    isVoiceEnabled: () => voiceEnabled,
+    setMusicVolume(v) {
+      musicVolume = clamp01(v);
+      applyAllDeckVolumes();
+    },
+    getMusicVolume: () => musicVolume,
+    setVoiceVolume(v) {
+      voiceVolume = clamp01(v);
+      if (activeVoice && activeVoice.el) {
+        try {
+          activeVoice.el.volume = muted ? 0 : clamp01(voiceVolume * (activeVoice.volScale ?? 1));
+        } catch {
+          // Ignore volume errors
+        }
+      }
+    },
+    getVoiceVolume: () => voiceVolume,
+    getMusicMode: () => musicMode,
+    isOstActive: () => ostActive,
     setMuted(m) {
       muted = Boolean(m);
       if (master && ctx) {
@@ -1178,9 +1740,43 @@ export function createChronoAudio() {
           master.gain.value = target;
         }
       }
+      applyAllDeckVolumes();
+      if (activeVoice && activeVoice.el) {
+        try {
+          activeVoice.el.muted = muted;
+          activeVoice.el.volume = muted ? 0 : clamp01(voiceVolume * (activeVoice.volScale ?? 1));
+        } catch {
+          // Ignore mute/volume errors
+        }
+      }
     },
     isMuted: () => muted,
     dispose() {
+      disposed = true;
+      cancelFadeTick();
+      stopVoice({ restoreDuck: false });
+      for (const entry of voiceCache.values()) {
+        try {
+          entry.el.pause();
+          entry.el.removeAttribute('src');
+          entry.el.load();
+        } catch {
+          // Ignore teardown errors
+        }
+      }
+      voiceCache.clear();
+      for (const d of decks) {
+        try {
+          if (d.onError) d.el.removeEventListener('error', d.onError);
+          d.el.pause();
+          d.el.removeAttribute('src');
+          d.el.load();
+        } catch {
+          // Ignore teardown errors
+        }
+      }
+      ostActive = false;
+      activeDeckIdx = -1;
       if (timer) clearInterval(timer);
       timer = null;
       try {

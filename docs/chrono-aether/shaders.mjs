@@ -32,6 +32,8 @@ uniform float uExposure;
 uniform vec3 uTint;
 uniform vec3 uFogColor;
 uniform float uTime;
+uniform float uMistAmt;
+uniform float uZoom;
 out vec4 fragColor;
 
 float hash21(vec2 p) {
@@ -53,20 +55,21 @@ float vnoise(vec2 p) {
 
 void main() {
   vec2 uv = vec2(
-    clamp((vUv.x - 0.5) * 0.86 + 0.5 + uParallaxX, 0.002, 0.998),
-    clamp((vUv.y - 0.5) * 0.90 + 0.52 + uParallaxY, 0.002, 0.998)
+    clamp((vUv.x - 0.5) * mix(0.86, 1.0, uZoom) + 0.5 + uParallaxX, 0.002, 0.998),
+    clamp((vUv.y - 0.5) * mix(0.90, 1.0, uZoom) + mix(0.52, 0.50, uZoom) + uParallaxY, 0.002, 0.998)
   );
   vec3 colA = pow(max(texture(uTexA, uv).rgb, vec3(0.0)), vec3(2.2));
   vec3 colB = pow(max(texture(uTexB, uv).rgb, vec3(0.0)), vec3(2.2));
   vec3 col = mix(colA, colB, clamp(uMix, 0.0, 1.0)) * uTint * uExposure;
 
-  // Soft drifting atmospheric horizon mist blending sky into terrace edge
-  float mistLayer = vnoise(vec2(vUv.x * 4.5 + uTime * 0.028, vUv.y * 6.0));
-  float horizonBand = exp(-pow((vUv.y - 0.24) * 5.2, 2.0));
-  col = mix(col, uFogColor * 0.94, horizonBand * (0.22 + 0.18 * mistLayer));
-
-  float floorFade = smoothstep(0.0, 0.22, vUv.y);
-  col = mix(uFogColor * 0.78, col, 0.30 + 0.70 * floorFade);
+  // Soft drifting atmospheric horizon mist blending sky into terrace edge (disabled for fixed-camera pre-rendered scenes)
+  if (uMix >= -1.0) {
+    float mistLayer = vnoise(vec2(vUv.x * 4.5 + uTime * 0.028, vUv.y * 6.0));
+    float horizonBand = exp(-pow((vUv.y - 0.24) * 5.2, 2.0));
+    col = mix(col, uFogColor * 0.94, horizonBand * (0.22 + 0.18 * mistLayer) * uMistAmt);
+    float floorFade = smoothstep(0.0, 0.22, vUv.y);
+    col = mix(uFogColor * 0.78, col, 1.0 - (0.70 * (1.0 - floorFade)) * uMistAmt);
+  }
 
   // Subtle living atmospheric radiance near upper sky
   float shimmer = 0.97 + 0.03 * sin(uTime * 1.15 + vUv.x * 7.5 + vUv.y * 4.2);
@@ -618,5 +621,149 @@ void main() {
   float energy = edgeMask * twinkle * uBoost * (0.38 + 0.62 * softY) * (0.62 - 0.16 * vBokeh) * vNearFade;
 
   fragColor = vec4(col * energy, 1.0);
+}
+`;
+
+// Transparent Real-Time Shadow-Catcher & Dynamic Light-Pool Ground for Fixed-Camera Pre-Rendered Zones
+// Keeps the painted cobblestone streets, mahogany decks & flooded catwalks 100% visible while
+// anchoring every 3D RigMesh-3D character, NPC, chest & exit beacon with grounded shadows & glow!
+export const SHADOW_CATCHER_VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNorm;
+layout(location = 2) in vec2 aUv;
+uniform mat4 uViewProj;
+out vec3 vPosW;
+void main() {
+  vPosW = aPos;
+  gl_Position = uViewProj * vec4(aPos, 1.0);
+}
+`;
+
+export const SHADOW_CATCHER_FRAG = `#version 300 es
+precision highp float;
+in vec3 vPosW;
+uniform vec4 uShadows[16];     // (x, z, radius, alpha)
+uniform vec4 uPools[8];        // (x, z, radius, intensity) — exit beacons, draw points, chests
+uniform vec3 uPoolCols[8];     // linear RGB color of each ground pool
+uniform float uTime;
+out vec4 fragColor;
+
+void main() {
+  vec2 xz = vPosW.xz;
+
+  // Grounded multi-lobe elliptical contact shadows beneath every hero, NPC, enemy & chest
+  float occ = 0.0;
+  for (int i = 0; i < 16; i++) {
+    vec4 s = uShadows[i];
+    if (s.w <= 0.01) continue;
+    vec2 dd = (xz - s.xy) / max(s.z, 0.12);
+    float sd2 = dot(dd, dd);
+    float core = exp(-sd2 * 7.2) * 0.56;
+    float soft = exp(-sd2 * 1.9) * 0.28;
+    occ = max(occ, clamp(core + soft, 0.0, 0.85) * s.w);
+  }
+
+  // Luminous interactive ground rings & pools (exit chevrons, Draw Points, Relic Chests)
+  vec3 glow = vec3(0.0);
+  float glowA = 0.0;
+  for (int i = 0; i < 8; i++) {
+    vec4 p = uPools[i];
+    if (p.w <= 0.01) continue;
+    float d = length(xz - p.xy) / max(p.z, 0.15);
+    float disc = exp(-d * d * 2.4) * 0.34;
+    float ring = exp(-pow((d - 0.78) * 10.0, 2.0)) * (0.65 + 0.35 * sin(uTime * 3.0 + float(i) * 1.7));
+    float amt = (disc + ring) * p.w;
+    glow += uPoolCols[i] * amt;
+    glowA = max(glowA, clamp(amt * 0.65, 0.0, 0.72));
+  }
+
+  float outA = max(occ * 0.72, glowA);
+  if (outA < 0.006) discard;
+  vec3 outCol = mix(vec3(0.02, 0.03, 0.08), glow, clamp(glowA / max(outA, 1e-4), 0.0, 1.0));
+  fragColor = vec4(outCol, outA);
+}
+`;
+
+// Skies of Arcadia 3D Sky-Sea Overworld Shader: endless golden-azure cloud ocean below floating islands
+export const SKY_SEA_VERT = `#version 300 es
+precision highp float;
+out vec2 vUv;
+void main() {
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  vUv = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.9999, 1.0);
+}
+`;
+
+export const SKY_SEA_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform float uTime;
+uniform float uShipYaw;
+uniform vec2 uShipPos;
+uniform vec3 uCamPos;
+uniform mat4 uInvViewProj;
+out vec4 fragColor;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.56);
+  return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * vnoise(p);
+    p *= 2.05;
+    a *= 0.5;
+  }
+  return v;
+}
+
+void main() {
+  vec4 ndc = vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+  vec4 wp = uInvViewProj * ndc;
+  vec3 dir = normalize(wp.xyz / max(wp.w, 1e-5) - uCamPos);
+
+  // Sunlit Skies of Arcadia sky dome
+  vec3 sunDir = normalize(vec3(0.42, 0.44, -0.78));
+  float sunAmt = max(dot(dir, sunDir), 0.0);
+  vec3 zenith = vec3(0.08, 0.30, 0.78);
+  vec3 horizon = vec3(0.76, 0.88, 0.98);
+  vec3 warmGlow = vec3(1.15, 0.82, 0.44);
+  vec3 col = mix(horizon, zenith, pow(clamp(dir.y * 1.4, 0.0, 1.0), 0.65));
+  col += warmGlow * pow(sunAmt, 6.0) * 0.45 + vec3(1.6, 1.45, 1.1) * pow(sunAmt, 128.0);
+
+  // Scrolling endless sea of golden-white clouds beneath the airship!
+  if (dir.y < -0.02) {
+    float t = (-12.0 - uCamPos.y) / min(dir.y, -0.02);
+    vec2 cloudP = (uCamPos.xz + dir.xz * t) * 0.032 + uShipPos * 0.008 + vec2(uTime * 0.025, uTime * 0.014);
+    float c1 = fbm(cloudP);
+    float c2 = fbm(cloudP * 2.1 - vec2(uTime * 0.03, 0.0));
+    float cloud = smoothstep(0.30, 0.78, c1 * 0.72 + c2 * 0.28);
+    vec3 cloudShadow = vec3(0.28, 0.42, 0.68);
+    vec3 cloudLit = mix(vec3(0.95, 0.96, 1.0), vec3(1.12, 0.95, 0.72), pow(sunAmt, 2.0) * 0.65);
+    vec3 seaCol = mix(cloudShadow, cloudLit, cloud);
+    float distFade = exp(-max(t, 0.0) * 0.0042);
+    col = mix(horizon * 0.92, seaCol, clamp(distFade, 0.0, 1.0));
+  } else {
+    // High wispy sky clouds
+    vec2 skyP = dir.xz / (dir.y + 0.28) * 1.1 + vec2(uTime * 0.015, 0.0);
+    float wisp = smoothstep(0.48, 0.85, fbm(skyP));
+    col = mix(col, vec3(1.0, 0.96, 0.90), wisp * 0.34 * smoothstep(0.0, 0.25, dir.y));
+  }
+
+  fragColor = vec4(max(col, vec3(0.0)), 1.0);
 }
 `;

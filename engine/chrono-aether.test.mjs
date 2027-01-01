@@ -60,19 +60,25 @@ test('chrono-aether: all GLSL ES 3.00 shaders start with #version 300 es and hav
   assert.match(shaders.SWARM_FRAG, /precision\s+highp\s+int\s*;/);
 });
 
-test('chrono-aether: all 14 transparent character PNGs and 5 optimized panorama JPEGs are valid and < 7 MB total', async () => {
+test('chrono-aether: all 22 transparent character PNGs (11 dual-view actors), 12 scene/panorama JPEGs, 64 JP voice MP3s & 8 symphonic OST MP3s are valid', async () => {
   const charPngs = [
-    // Front views (6)
-    'ca-cael-front.png', 'ca-lyra-front.png', 'ca-vivi-front.png', 'ca-garnet-front.png',
-    'ca-lavos-front.png', 'ca-magitek-front.png',
-    // Dual-view back views (6)
-    'ca-cael-back.png', 'ca-lyra-back.png', 'ca-vivi-back.png', 'ca-garnet-back.png',
-    'ca-lavos-back.png', 'ca-magitek-back.png',
-    // Bahamut-Chronos 26-bone winged summon (2)
+    'ca-cael-front.png', 'ca-cael-back.png',
+    'ca-lyra-front.png', 'ca-lyra-back.png',
+    'ca-vivi-front.png', 'ca-vivi-back.png',
+    'ca-garnet-front.png', 'ca-garnet-back.png',
+    'ca-melchior-front.png', 'ca-melchior-back.png',
+    'ca-mog-front.png', 'ca-mog-back.png',
+    'ca-sentinel-front.png', 'ca-sentinel-back.png',
+    'ca-wraith-front.png', 'ca-wraith-back.png',
+    'ca-magitek-front.png', 'ca-magitek-back.png',
+    'ca-lavos-front.png', 'ca-lavos-back.png',
     'ca-bahamut-front.png', 'ca-bahamut-back.png',
   ];
   const bgJpgs = [
     'ca-bg-1000.jpg', 'ca-bg-600.jpg', 'ca-bg-1999.jpg', 'ca-bg-inf.jpg', 'ca-bg-ruin.jpg',
+    'ca-scene-zeal-plaza.jpg', 'ca-scene-epoch-deck.jpg', 'ca-scene-mist-village.jpg',
+    'ca-scene-esper-sanctuary.jpg', 'ca-scene-midgar-slums.jpg', 'ca-scene-mako-core.jpg',
+    'ca-scene-farplane-steps.jpg',
   ];
   const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const jpgSig = Buffer.from([0xff, 0xd8, 0xff]);
@@ -89,17 +95,73 @@ test('chrono-aether: all 14 transparent character PNGs and 5 optimized panorama 
     assert.deepEqual(buf.subarray(0, 3), jpgSig, `${name}: invalid JPEG header`);
   }
 
-  // Verify total docs/assets/ca-* payload is strictly under 7 MB
   const entries = await fs.readdir(assetsDir);
   const caFiles = entries.filter((f) => f.startsWith('ca-'));
-  assert.equal(caFiles.length, 19, `expected 19 ca-* assets, got ${caFiles.length}: ${caFiles.join(', ')}`);
+  assert.equal(caFiles.length, 34, `expected 34 ca-* assets, got ${caFiles.length}: ${caFiles.join(', ')}`);
   let totalBytes = 0;
   for (const f of caFiles) {
     const st = await fs.stat(path.join(assetsDir, f));
     totalBytes += st.size;
   }
-  const sevenMb = 7 * 1024 * 1024;
-  assert.ok(totalBytes < sevenMb, `docs/assets/ca-* payload ${totalBytes} B must be < 7 MB (${sevenMb} B)`);
+  assert.ok(totalBytes < 12 * 1024 * 1024, `docs/assets/ca-* payload ${totalBytes} B must be < 12 MB`);
+
+  // Verify 64 studio-mastered Japanese voice-over clips & manifest
+  const { VOICE_MANIFEST, getVoiceEntry } = await import('../docs/chrono-aether/voice-manifest.mjs');
+  const voiceKeys = Object.keys(VOICE_MANIFEST);
+  assert.equal(voiceKeys.length, 64, `expected 64 JP voice entries, got ${voiceKeys.length}`);
+  assert.equal(getVoiceEntry('nonexistent_id'), null);
+  for (const key of voiceKeys) {
+    const v = VOICE_MANIFEST[key];
+    assert.ok(v.jp && v.en && v.speaker && v.url.startsWith('./assets/voice/'), `invalid voice entry ${key}`);
+    const st = await fs.stat(path.join(assetsDir, 'voice', `${key}.mp3`));
+    assert.ok(st.size > 2048, `voice MP3 ${key}.mp3 too small: ${st.size} B`);
+  }
+
+  // Verify 8 mastered symphonic OST MP3s
+  const ostTracks = [
+    '01-prelude-sevenfold.mp3', '02-zeal-lindblum.mp3', '03-epoch-sky-sea.mp3',
+    '04-mist-elegy.mp3', '05-mako-ash.mp3', '06-clash-of-eras.mp3',
+    '07-hollow-architect.mp3', '08-victory-dawn.mp3',
+  ];
+  for (const t of ostTracks) {
+    const st = await fs.stat(path.join(assetsDir, 'ost', t));
+    assert.ok(st.size > 100_000, `OST track ${t} too small: ${st.size} B`);
+  }
+});
+
+test('chrono-aether: interconnected 8 zones, Skies of Arcadia sky-map, 6 chapters, 4 side quests & voiced cutscenes', async () => {
+  assert.equal(Object.keys(data.ZONES).length, 8);
+  assert.equal(data.SKY_ISLANDS.length, 4);
+  assert.equal(data.SKY_DISCOVERIES.length, 5);
+  assert.equal(data.MAIN_CHAPTERS.length, 6);
+  assert.equal(data.SIDE_QUESTS.length, 4);
+  let chestCount = 0, drawCount = 0;
+  for (const z of Object.values(data.ZONES)) {
+    chestCount += (z.chests || []).length;
+    drawCount += (z.drawPoints || []).length;
+  }
+  assert.equal(chestCount, 14, 'expected 14 treasure chests across zones');
+  assert.equal(drawCount, 8, 'expected 8 Draw Points across zones');
+
+  const vaektorWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor.wasm'));
+  const xlWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor-xl-simd.wasm'));
+  const sim = await createChronoSim({ vaektorWasmBytes: vaektorWasm, xlWasmBytes: xlWasm });
+  sim.startNewChronicle();
+  assert.equal(sim.enterZone('epoch_deck'), true);
+  assert.equal(sim.state.zoneId, 'epoch_deck');
+  assert.equal(sim.enterSkyMap('epoch_deck'), true);
+  assert.equal(sim.state.mode, 'sky_map');
+  for (const d of data.SKY_DISCOVERIES) {
+    assert.equal(sim.claimSkyDiscovery(d.id).ok, true);
+  }
+  assert.equal(sim.state.discoveredLandmarks.size, 5);
+  assert.equal(sim.state.sideQuests.seven_skies, 'completed');
+  const journal = sim.getJournalData();
+  assert.equal(journal.discoveredCount, 5);
+  assert.equal(journal.chestsTotal, 14);
+  assert.equal(sim.dockAtIsland('zeal_lindblum'), true);
+  assert.equal(sim.startCutscene('ch6_farplane_vigil'), true);
+  assert.ok(sim.state.lastVoiceEvent && sim.state.lastVoiceEvent.voiceId === 'story_ch6_farplane_camp');
 });
 
 test('chrono-aether: procedural PBR texture library generates valid RGBA8 sets', () => {

@@ -38,7 +38,32 @@ import {
   NPCS_BY_ERA,
   INTERACTABLES_BY_ERA,
   ENCOUNTERS,
+  ZONES,
+  SKY_ISLANDS,
+  SKY_DISCOVERIES,
+  MAIN_CHAPTERS,
+  SIDE_QUESTS,
+  CUTSCENES,
 } from './story-data.mjs';
+
+const ERA_PRIMARY_ZONE = Object.freeze({
+  '1000': 'zeal_plaza',
+  '600': 'mist_village',
+  '1999': 'midgar_slums',
+  'inf': 'end_of_time',
+});
+const CHAPTER_NUMBER_BY_ID = Object.freeze(
+  Object.fromEntries(MAIN_CHAPTERS.map((c) => [c.id, c.number]))
+);
+const SKY_LIMIT = 40;
+const SKY_MAX_SPEED = 14.5;
+const SKY_ACCEL = 22.0;
+const SKY_DRAG = 3.6;
+const SKY_DOCK_RADIUS = 6.2;
+const ZONE_EXIT_RADIUS = 2.4;
+const ZONE_INTERACT_RADIUS = 2.6;
+const ZONE_CHEST_TOTAL = 14;
+const HURT_VOICE_COOLDOWN = 2.5;
 
 const MAX_SWARM_COUNT = 2048;
 const MIN_SWARM_COUNT = 256;
@@ -432,9 +457,25 @@ export async function createChronoSim(opts = {}) {
   let decodedReplayCount = 0;
 
   const state = {
-    mode: 'title', // 'title' | 'explore' | 'battle' | 'victory' | 'defeat'
+    mode: 'title', // 'title' | 'explore' | 'sky_map' | 'battle' | 'victory' | 'defeat'
     time: 0,
     eraId: '1000',
+    zoneId: 'zeal_plaza',
+    shipX: 0,
+    shipZ: 0,
+    shipYaw: 0,
+    shipSpeed: 0,
+    discoveredLandmarks: new Set(),
+    revealedLandmarks: new Set(),
+    seenCutscenes: new Set(),
+    activeCutscene: null, // { id, beats, index, onComplete }
+    chapter: 1,
+    sideQuests: Object.fromEntries(SIDE_QUESTS.map((q) => [q.id, 'available'])),
+    bonds: { cael: 1, lyra: 1, vivi: 1, garnet: 1 },
+    lastVoiceEvent: null, // { id, voiceId, speaker, jp, en, seq }
+    voiceSeq: 0,
+    nearbyExit: null,
+    moveTarget: null,
     playerX: 0,
     playerZ: 7.2,
     playerYaw: Math.PI,
@@ -499,9 +540,318 @@ export async function createChronoSim(opts = {}) {
     stats: { turnsTaken: 0, crits: 0, partsBroken: 0, techsUsed: 0, maxHit: 0 },
   };
 
+  let lastHurtVoiceTime = -10;
+
   function emitEvent(type, data = {}) {
     state.events.push({ type, t: state.time, ...data });
     if (state.events.length > 60) state.events.shift();
+  }
+
+  function emitVoice(voiceId, meta = {}) {
+    if (!voiceId) return null;
+    state.voiceSeq += 1;
+    const evt = {
+      id: voiceId,
+      voiceId,
+      speaker: meta.speaker || null,
+      jp: meta.jp || null,
+      en: meta.en || null,
+      seq: state.voiceSeq,
+    };
+    state.lastVoiceEvent = evt;
+    emitEvent('voice', { voiceId, seq: state.voiceSeq });
+    return evt;
+  }
+
+  function getCurrentZone() {
+    return ZONES[state.zoneId] || ZONES.zeal_plaza;
+  }
+
+  function clampToZone(zone, x, z) {
+    const b = zone?.walkBounds;
+    if (b) {
+      return [clamp(x, b.xMin, b.xMax), clamp(z, b.zMin, b.zMax)];
+    }
+    return clampToWalkable(world, x, z, WALK_CLAMP_OPTS);
+  }
+
+  function findNearbyExit(zone) {
+    const exits = zone?.exits || [];
+    let best = null;
+    let bestDist = ZONE_EXIT_RADIUS;
+    for (const ex of exits) {
+      const d = Math.hypot(state.playerX - ex.x, state.playerZ - ex.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = ex;
+      }
+    }
+    return best;
+  }
+
+  function findNearbySkyIsland() {
+    let best = null;
+    let bestDist = Infinity;
+    for (const isl of SKY_ISLANDS) {
+      const d = Math.hypot(state.shipX - isl.x, state.shipZ - isl.z);
+      const rad = Math.max(SKY_DOCK_RADIUS, (isl.radius || 5) + 1.8);
+      if (d < rad && d < bestDist) {
+        bestDist = d;
+        best = isl;
+      }
+    }
+    return best;
+  }
+
+  function findNearbySkyDiscovery() {
+    let best = null;
+    let bestDist = Infinity;
+    for (const disc of SKY_DISCOVERIES) {
+      if (state.discoveredLandmarks.has(disc.id)) continue;
+      const d = Math.hypot(state.shipX - disc.x, state.shipZ - disc.z);
+      const rad = disc.discoverRadius || 5.5;
+      if (d < rad && d < bestDist) {
+        bestDist = d;
+        best = disc;
+      }
+    }
+    return best;
+  }
+
+  function getSkyState() {
+    return {
+      shipX: state.shipX,
+      shipZ: state.shipZ,
+      shipYaw: state.shipYaw,
+      shipSpeed: state.shipSpeed,
+      islands: SKY_ISLANDS,
+      discoveries: SKY_DISCOVERIES.map((d) => ({
+        ...d,
+        discovered: state.discoveredLandmarks.has(d.id),
+        revealed: state.revealedLandmarks.has(d.id) || state.discoveredLandmarks.has(d.id),
+      })),
+      nearbyIsland: findNearbySkyIsland(),
+      nearbyDiscovery: findNearbySkyDiscovery(),
+      discoveredCount: state.discoveredLandmarks.size,
+      totalDiscoveries: SKY_DISCOVERIES.length,
+    };
+  }
+
+  function startCutscene(cutsceneId, onComplete = null) {
+    const beats = CUTSCENES[cutsceneId];
+    if (!beats || beats.length === 0) return false;
+    state.activeCutscene = {
+      id: cutsceneId,
+      beats,
+      index: 0,
+      onComplete: typeof onComplete === 'function' ? onComplete : null,
+    };
+    state.seenCutscenes.add(cutsceneId);
+    state.dialogue = null;
+    const first = beats[0];
+    emitVoice(first.voiceId, first);
+    emitEvent('cutscene_start', { id: cutsceneId });
+    return true;
+  }
+
+  function startSideQuest(questId) {
+    const q = SIDE_QUESTS.find((s) => s.id === questId);
+    if (!q) return false;
+    if (state.sideQuests[questId] && state.sideQuests[questId] !== 'available') return false;
+    state.sideQuests[questId] = 'active';
+    emitEvent('quest_start', { questId, title: q.title });
+    return true;
+  }
+
+  function completeSideQuest(questId) {
+    const q = SIDE_QUESTS.find((s) => s.id === questId);
+    if (!q || state.sideQuests[questId] === 'completed') return false;
+    state.sideQuests[questId] = 'completed';
+    applyReward(q.reward || {});
+    const charLower = (q.character || '').toLowerCase();
+    for (const heroId of Object.keys(state.bonds)) {
+      if (charLower.includes(heroId)) state.bonds[heroId] += 1;
+    }
+    addPopup(`QUEST CLEAR: ${q.title}`, state.playerX, 2.5, state.playerZ, '#fde047', 'lg');
+    emitEvent('quest_complete', { questId, title: q.title });
+    return true;
+  }
+
+  function advanceCutscene(choiceIdx = null) {
+    const ac = state.activeCutscene;
+    if (!ac) return null;
+    const curBeat = ac.beats[ac.index];
+    if (curBeat?.choices && curBeat.choices.length > 0 && choiceIdx !== null && choiceIdx !== undefined) {
+      const ch = curBeat.choices[clamp(choiceIdx, 0, curBeat.choices.length - 1)];
+      if (ch) {
+        applyReward(ch.reward || {});
+        if (curBeat.actorId && Object.prototype.hasOwnProperty.call(state.bonds, curBeat.actorId)) {
+          state.bonds[curBeat.actorId] += 1;
+        }
+        emitEvent('cutscene_choice', { id: ac.id, choice: ch.label });
+      }
+    }
+    ac.index += 1;
+    if (ac.index < ac.beats.length) {
+      const nextBeat = ac.beats[ac.index];
+      emitVoice(nextBeat.voiceId, nextBeat);
+      return { done: false, beat: nextBeat, index: ac.index, total: ac.beats.length };
+    }
+    const doneId = ac.id;
+    const cb = ac.onComplete;
+    state.activeCutscene = null;
+
+    for (const sq of SIDE_QUESTS) {
+      if (sq.startCutscene === doneId && state.sideQuests[sq.id] === 'available') {
+        startSideQuest(sq.id);
+      } else if (sq.endCutscene === doneId && state.sideQuests[sq.id] !== 'completed') {
+        completeSideQuest(sq.id);
+      }
+    }
+    for (const ch of MAIN_CHAPTERS) {
+      if (ch.cutsceneId === doneId && ch.number > state.chapter) {
+        state.chapter = ch.number;
+      }
+    }
+    if (cb) cb(doneId);
+    emitEvent('cutscene_end', { id: doneId });
+    return { done: true, id: doneId };
+  }
+
+  function enterZone(zoneId, spawnOverride = null) {
+    if (zoneId === 'sky_map') {
+      return enterSkyMap(state.zoneId);
+    }
+    const zone = ZONES[zoneId];
+    if (!zone) return false;
+    state.zoneId = zoneId;
+    state.eraId = zone.eraId;
+    const sp = Array.isArray(spawnOverride) && spawnOverride.length >= 2 ? spawnOverride : zone.spawn;
+    const [sx, sz] = clampToZone(zone, sp[0], sp[1]);
+    state.playerX = sx;
+    state.playerZ = sz;
+    state.playerYaw = Math.PI;
+    state.trail = [
+      { x: state.playerX, z: state.playerZ, yaw: Math.PI },
+      { x: state.playerX, z: state.playerZ + 1.0, yaw: Math.PI },
+      { x: state.playerX, z: state.playerZ + 2.0, yaw: Math.PI },
+    ];
+    state.mode = 'explore';
+    state.moveTarget = null;
+    state.dialogue = null;
+    state.nearbyExit = findNearbyExit(zone);
+    state.flash = 0.45;
+    state.flashColor = [0.76, 0.90, 1.0];
+
+    const eraIdx = ERA_ORDER.indexOf(zone.eraId);
+    if (eraIdx > state.quest.mainStageIdx) {
+      state.quest = applyQuestEvent(state.quest, { type: 'main_advance', amount: eraIdx - state.quest.mainStageIdx }).state;
+    }
+    const chNum = zone.chapterId ? (CHAPTER_NUMBER_BY_ID[zone.chapterId] || 0) : 0;
+    if (chNum > state.chapter) state.chapter = chNum;
+
+    const entryChapter = MAIN_CHAPTERS.find((c) => c.zoneId === zoneId && c.cutsceneId && CUTSCENES[c.cutsceneId]);
+    if (entryChapter && !state.seenCutscenes.has(entryChapter.cutsceneId)) {
+      startCutscene(entryChapter.cutsceneId);
+    }
+    emitEvent('zone', { zoneId, eraId: state.eraId });
+    return true;
+  }
+
+  function enterSkyMap(fromZoneId = null) {
+    state.mode = 'sky_map';
+    state.moveTarget = null;
+    state.dialogue = null;
+    state.activeCutscene = null;
+    state.nearbyExit = null;
+    state.shipSpeed = 0;
+
+    if (fromZoneId) {
+      const fromZone = ZONES[fromZoneId];
+      const matchIsland = SKY_ISLANDS.find((isl) => isl.zoneId === fromZoneId)
+        || (fromZone ? SKY_ISLANDS.find((isl) => ZONES[isl.zoneId]?.eraId === fromZone.eraId) : null);
+      if (matchIsland) {
+        const len = Math.hypot(matchIsland.x, matchIsland.z) || 1;
+        state.shipX = clamp(matchIsland.x - (matchIsland.x / len) * 6.5, -SKY_LIMIT, SKY_LIMIT);
+        state.shipZ = clamp(matchIsland.z - (matchIsland.z / len) * 6.5, -SKY_LIMIT, SKY_LIMIT);
+        state.shipYaw = Math.atan2(-state.shipX, -state.shipZ);
+      }
+    }
+
+    if (!state.seenCutscenes.has('sky_launch_voice')) {
+      state.seenCutscenes.add('sky_launch_voice');
+      const launchBeat = CUTSCENES.ch2_epoch_launch?.[0];
+      emitVoice('story_ch2_garnet_sky', launchBeat || { speaker: 'Garnet-Locke' });
+    }
+    state.flash = 0.52;
+    state.flashColor = [0.68, 0.88, 1.0];
+    emitEvent('sky_enter', { fromZoneId });
+    return true;
+  }
+
+  function dockAtIsland(islandId) {
+    const isl = SKY_ISLANDS.find((i) => i.id === islandId || i.zoneId === islandId);
+    if (!isl) return false;
+    state.shipSpeed = 0;
+    return enterZone(isl.zoneId);
+  }
+
+  function claimSkyDiscovery(discoveryId) {
+    const disc = SKY_DISCOVERIES.find((d) => d.id === discoveryId);
+    if (!disc || state.discoveredLandmarks.has(discoveryId)) {
+      return { ok: false, reason: 'ALREADY_DISCOVERED_OR_MISSING' };
+    }
+    state.discoveredLandmarks.add(discoveryId);
+    state.revealedLandmarks.add(discoveryId);
+    applyReward(disc.reward || {});
+    emitVoice(disc.voiceId || 'sky_discovery_ping', {
+      speaker: 'Epoch Navigator',
+      jp: disc.name,
+      en: disc.lore,
+    });
+    addPopup(`CHARTED: ${disc.name}`, state.shipX, 2.8, state.shipZ, '#fde047', 'lg');
+    emitEvent('sky_discovery', {
+      id: discoveryId,
+      name: disc.name,
+      count: state.discoveredLandmarks.size,
+      total: SKY_DISCOVERIES.length,
+    });
+    if (state.sideQuests.seven_skies === 'available') {
+      startSideQuest('seven_skies');
+    }
+    if (state.discoveredLandmarks.size >= SKY_DISCOVERIES.length && state.sideQuests.seven_skies !== 'completed') {
+      completeSideQuest('seven_skies');
+    }
+    return {
+      ok: true,
+      discovery: disc,
+      count: state.discoveredLandmarks.size,
+      total: SKY_DISCOVERIES.length,
+    };
+  }
+
+  function getJournalData() {
+    return {
+      chapter: state.chapter,
+      chapters: MAIN_CHAPTERS.map((c) => ({
+        ...c,
+        completed: c.number < state.chapter,
+        current: c.number === state.chapter,
+      })),
+      sideQuests: SIDE_QUESTS.map((q) => ({
+        ...q,
+        status: state.sideQuests[q.id] || 'available',
+      })),
+      discoveries: SKY_DISCOVERIES.map((d) => ({
+        ...d,
+        discovered: state.discoveredLandmarks.has(d.id),
+        revealed: state.revealedLandmarks.has(d.id) || state.discoveredLandmarks.has(d.id),
+      })),
+      discoveredCount: state.discoveredLandmarks.size,
+      chestsOpened: state.openedChests.size,
+      chestsTotal: ZONE_CHEST_TOTAL,
+      bonds: { ...state.bonds },
+    };
   }
 
   function addPopup(text, x, y, z, color = '#ffffff', size = 'md') {
@@ -664,6 +1014,20 @@ export async function createChronoSim(opts = {}) {
   function startNewChronicle() {
     state.mode = 'explore';
     state.eraId = '1000';
+    state.zoneId = 'zeal_plaza';
+    state.shipX = 0;
+    state.shipZ = 0;
+    state.shipYaw = 0;
+    state.shipSpeed = 0;
+    state.chapter = 1;
+    state.activeCutscene = null;
+    state.seenCutscenes = new Set();
+    state.discoveredLandmarks = new Set();
+    state.revealedLandmarks = new Set();
+    state.sideQuests = Object.fromEntries(SIDE_QUESTS.map((q) => [q.id, 'available']));
+    state.bonds = { cael: 1, lyra: 1, vivi: 1, garnet: 1 };
+    state.nearbyExit = null;
+    state.moveTarget = null;
     state.playerX = ERAS['1000'].spawn[0];
     state.playerZ = ERAS['1000'].spawn[1];
     state.playerYaw = Math.PI;
@@ -693,6 +1057,9 @@ export async function createChronoSim(opts = {}) {
   function shiftEra(nextEraId) {
     if (!ERAS[nextEraId]) return false;
     state.eraId = nextEraId;
+    state.zoneId = ERA_PRIMARY_ZONE[nextEraId] || 'zeal_plaza';
+    state.moveTarget = null;
+    state.nearbyExit = null;
     state.playerX = ERAS[nextEraId].spawn[0];
     state.playerZ = ERAS[nextEraId].spawn[1];
     state.playerYaw = Math.PI;
@@ -710,7 +1077,7 @@ export async function createChronoSim(opts = {}) {
     }
     const eraAte = ATE_EVENTS.find((a) => a.era === nextEraId && !state.seenAtes.has(a.id));
     if (eraAte) triggerAte(eraAte.id);
-    emitEvent('era', { eraId: nextEraId });
+    emitEvent('era', { eraId: nextEraId, zoneId: state.zoneId });
     return true;
   }
 
@@ -830,15 +1197,113 @@ export async function createChronoSim(opts = {}) {
     return true;
   }
 
+  function isSideQuestReady(questId) {
+    if (questId === 'seven_skies') return state.discoveredLandmarks.size >= SKY_DISCOVERIES.length;
+    if (questId === 'furnace_children') return state.openedChests.has('chest_mc_capacitor');
+    if (questId === 'unsent_letter') return state.zoneId === 'esper_sanctuary' || state.seenCutscenes.has('ch4_esper_revelation');
+    if (questId === 'first_trigger') return state.stats.crits >= 1;
+    return false;
+  }
+
+  function openChestItem(it) {
+    state.openedChests.add(it.id);
+    applyReward(it.reward || {});
+    emitVoice('chest_rare', { speaker: it.label });
+    addPopup('RELIC FOUND!', it.x, 1.8, it.z, '#fde047', 'lg');
+    state.dialogue = {
+      speaker: it.label,
+      lines: ['Acquired Chrono Relic! Check PARTY menu to equip Materia, Esper, or Sphere Grid nodes.'],
+      idx: 0,
+    };
+    emitEvent('chest', { id: it.id });
+    return { kind: 'chest', item: it };
+  }
+
+  function drainDrawItem(it) {
+    state.drainedPoints.add(it.id);
+    state.spellStock[it.spell] = Math.min(100, (state.spellStock[it.spell] || 0) + (it.amount || 10));
+    statsVersion++;
+    state.quest = applyQuestEvent(state.quest, { type: 'draw', id: it.id }).state;
+    addPopup(`+${it.amount} ${JUNCTION_SPELLS[it.spell]?.name || it.spell}`, it.x, 1.8, it.z, '#38bdf8', 'lg');
+    emitEvent('draw', { id: it.id, spell: it.spell, amount: it.amount || 10 });
+    return { kind: 'draw', item: it };
+  }
+
   function tryInteract() {
+    if (state.mode === 'sky_map') {
+      const nearDisc = findNearbySkyDiscovery();
+      if (nearDisc) {
+        const res = claimSkyDiscovery(nearDisc.id);
+        return { kind: 'sky_discovery', ...res };
+      }
+      const nearIsl = findNearbySkyIsland();
+      if (nearIsl) {
+        dockAtIsland(nearIsl.id);
+        return { kind: 'dock', island: nearIsl, zoneId: nearIsl.zoneId };
+      }
+      return null;
+    }
     if (state.mode !== 'explore') return null;
+    if (state.activeCutscene) {
+      const stepRes = advanceCutscene();
+      return { kind: 'cutscene_step', ...stepRes };
+    }
     if (state.dialogue) {
       state.dialogue.idx += 1;
       if (state.dialogue.idx >= state.dialogue.lines.length) state.dialogue = null;
       return { kind: 'dialogue_step' };
     }
+
+    const zone = ZONES[state.zoneId];
+    if (zone) {
+      // 1. Zone exits
+      const ex = findNearbyExit(zone);
+      if (ex) {
+        if (ex.kind === 'sky' || ex.to === 'sky_map') {
+          enterSkyMap(state.zoneId);
+        } else {
+          enterZone(ex.to);
+        }
+        return { kind: 'exit', exit: ex };
+      }
+      // 2. Zone chests & Draw Points
+      for (const it of (zone.chests || [])) {
+        if (!state.openedChests.has(it.id) && Math.hypot(state.playerX - it.x, state.playerZ - it.z) < ZONE_INTERACT_RADIUS) {
+          return openChestItem(it);
+        }
+      }
+      for (const it of (zone.drawPoints || [])) {
+        if (!state.drainedPoints.has(it.id) && Math.hypot(state.playerX - it.x, state.playerZ - it.z) < ZONE_INTERACT_RADIUS) {
+          return drainDrawItem(it);
+        }
+      }
+      // 3. Zone NPCs (prefer voiced cutscenes & side quests)
+      for (const npc of (zone.npcs || [])) {
+        if (Math.hypot(state.playerX - npc.x, state.playerZ - npc.z) < ZONE_INTERACT_RADIUS) {
+          const linkedSq = SIDE_QUESTS.find((q) => q.startCutscene === npc.cutsceneId);
+          if (linkedSq && state.sideQuests[linkedSq.id] === 'active' && isSideQuestReady(linkedSq.id) && CUTSCENES[linkedSq.endCutscene]) {
+            startCutscene(linkedSq.endCutscene);
+            return { kind: 'npc', npc, cutsceneId: linkedSq.endCutscene };
+          }
+          if (npc.cutsceneId && CUTSCENES[npc.cutsceneId]) {
+            startCutscene(npc.cutsceneId);
+            return { kind: 'npc', npc, cutsceneId: npc.cutsceneId };
+          }
+          state.dialogue = { speaker: npc.name, role: npc.role, lines: npc.lines.slice(), idx: 0 };
+          return { kind: 'npc', npc };
+        }
+      }
+      // 4. Zone encounter trigger
+      if (zone.encounterId && zone.enemyPos && !state.defeatedEncounters.has(zone.encounterId)) {
+        if (Math.hypot(state.playerX - zone.enemyPos[0], state.playerZ - zone.enemyPos[1]) < ZONE_INTERACT_RADIUS + 0.4) {
+          startBattle(zone.encounterId);
+          return { kind: 'battle', encounterId: zone.encounterId };
+        }
+      }
+    }
+
     const era = ERAS[state.eraId];
-    // 1. Chrono-Gate?
+    // Legacy fallback: 1. Chrono-Gate?
     if (Math.hypot(state.playerX - era.gatePos[0], state.playerZ - era.gatePos[1]) < 3.4) {
       const nextIdx = (ERA_ORDER.indexOf(state.eraId) + 1) % ERA_ORDER.length;
       shiftEra(ERA_ORDER[nextIdx]);
@@ -856,20 +1321,10 @@ export async function createChronoSim(opts = {}) {
     for (const it of items) {
       if (Math.hypot(state.playerX - it.x, state.playerZ - it.z) < 2.8) {
         if (it.kind === 'chest' && !state.openedChests.has(it.id)) {
-          state.openedChests.add(it.id);
-          applyReward(it.reward || {});
-          addPopup('RELIC FOUND!', it.x, 1.8, it.z, '#fde047', 'lg');
-          state.dialogue = { speaker: it.label, lines: ['Acquired Chrono Relic! Check PARTY menu to equip Materia, Esper, or Sphere Grid nodes.'], idx: 0 };
-          emitEvent('chest', { id: it.id });
-          return { kind: 'chest', item: it };
+          return openChestItem(it);
         }
         if (it.kind === 'draw' && !state.drainedPoints.has(it.id)) {
-          state.drainedPoints.add(it.id);
-          state.spellStock[it.spell] = Math.min(100, (state.spellStock[it.spell] || 0) + (it.amount || 10));
-          statsVersion++;
-          state.quest = applyQuestEvent(state.quest, { type: 'draw', id: it.id }).state;
-          addPopup(`+${it.amount} ${JUNCTION_SPELLS[it.spell]?.name || it.spell}`, it.x, 1.8, it.z, '#38bdf8', 'lg');
-          return { kind: 'draw', item: it };
+          return drainDrawItem(it);
         }
       }
     }
@@ -877,6 +1332,10 @@ export async function createChronoSim(opts = {}) {
     const npcs = NPCS_BY_ERA[state.eraId] || [];
     for (const npc of npcs) {
       if (Math.hypot(state.playerX - npc.x, state.playerZ - npc.z) < 3.0) {
+        if (npc.cutsceneId && CUTSCENES[npc.cutsceneId]) {
+          startCutscene(npc.cutsceneId);
+          return { kind: 'npc', npc, cutsceneId: npc.cutsceneId };
+        }
         state.dialogue = { speaker: npc.name, role: npc.role, lines: npc.lines.slice(), idx: 0 };
         return { kind: 'npc', npc };
       }
@@ -920,8 +1379,13 @@ export async function createChronoSim(opts = {}) {
     state.replaying = false;
     state.replayTime = 0;
     state.dialogue = null;
+    state.activeCutscene = null;
+    state.nearbyExit = null;
     state.battleLog = [preemptive ? `PREEMPTIVE STRIKE! ${enc.name} caught off guard!` : `${enc.name} engages!`];
     state.replayPoses = [];
+    if (enc.isBoss) {
+      emitVoice('lavos_intro', { speaker: 'Lavos-Sin' });
+    }
 
     const enemies = enc.enemies.map((e) => ({
       ...e,
@@ -1132,6 +1596,7 @@ export async function createChronoSim(opts = {}) {
         },
       ]);
       state.cutsceneTime = 0;
+      emitVoice('lavos_ruin_phase', { speaker: 'Lavos-Sin' });
       emitEvent('phase_ruin');
     }
   }
@@ -1177,6 +1642,9 @@ export async function createChronoSim(opts = {}) {
         if (part.id === 'wing_chrono') {
           enemy.slowed = true;
           enemy.ct += 55;
+        }
+        if (enemy.kind === 'boss') {
+          emitVoice('lavos_wing_break', { speaker: 'Lavos-Sin' });
         }
         emitEvent('part_break', { partId: part.id, side: state.brokenWingSide });
       }
@@ -1322,6 +1790,7 @@ export async function createChronoSim(opts = {}) {
       state.spellVortexTimer = 1.5;
       state.flash = 0.8;
       state.flashColor = state.spellVortexColor.slice();
+      emitVoice(`tech_${tech.id}`, { speaker: `${hA.name} & ${hB.name}` });
       logBattle(`DUAL TECH: ${tech.name}!`);
     } else if (action.kind === 'triple_tech') {
       const tech = TRIPLE_TECHS.find((t) => t.id === action.techId);
@@ -1364,6 +1833,7 @@ export async function createChronoSim(opts = {}) {
       state.flash = 0.95;
       state.traumaShake = 0.85;
       state.flashColor = [1.0, 0.95, 0.65];
+      emitVoice(`tech_${tech.id}`, { speaker: hero.name });
       logBattle(`TRIPLE TECH: ${tech.name}!`);
     } else if (action.kind === 'swap') {
       swapActiveHero(action.activeIdx ?? state.activeIds.indexOf(hero.id), action.reserveId ?? state.reserveId);
@@ -1390,6 +1860,8 @@ export async function createChronoSim(opts = {}) {
         state.flash = 0.9;
         state.flashColor = [0.82, 0.62, 1.0];
         state.cutsceneBanner = { title: esp.name.toUpperCase(), name: esp.summonTitle, color: esp.color, timer: 2.6 };
+        const summonVoice = hero.id === 'lyra' && esp.id === 'bahamut' ? 'lyra_bahamut_call' : `${hero.id}_${sk.id}`;
+        emitVoice(summonVoice, { speaker: hero.name });
         for (const en of getAliveEnemies()) {
           applyDamageToEnemy(en, hs.mag * 5.8 * esp.summonPower, { element: esp.element, isCrit: true, partMul: 1.45, partIdx: en === targetEnemy ? partIdx : -1 });
         }
@@ -1411,6 +1883,7 @@ export async function createChronoSim(opts = {}) {
         }
         setSpellElement('holy');
         state.spellVortexTimer = 1.0;
+        emitVoice(`${hero.id}_${sk.id}`, { speaker: hero.name });
         addPopup(`+${amt}`, 0, 2.2, 3.0, '#4ade80', 'lg');
         logBattle(`${hero.name} sings ${sk.name}! Party healed +${amt}!`);
       } else if (sk.kind === 'haste') {
@@ -1419,6 +1892,7 @@ export async function createChronoSim(opts = {}) {
         for (const en of getAliveEnemies()) en.slowed = true;
         setSpellElement('chrono');
         state.spellVortexTimer = 1.2;
+        emitVoice(`${hero.id}_${sk.id}`, { speaker: hero.name });
         addPopup('HASTE / SLOW', 0, 2.4, 2.0, '#c084fc', 'lg');
         logBattle(`${hero.name} casts Time-Warp! Party Hasted, Foes Slowed!`);
       } else {
@@ -1430,6 +1904,7 @@ export async function createChronoSim(opts = {}) {
         const targets = sk.aoe ? getAliveEnemies() : [targetEnemy];
         const hits = sk.hits || 1;
         const elem = sk.element || (hero.id === 'cael' ? magicMat?.element : null) || null;
+        emitVoice(`${hero.id}_${sk.id}`, { speaker: hero.name });
         if (elem) {
           setSpellElement(elem);
           if (sk.kind === 'magic' || sk.kind === 'limit' || sk.aoe) state.spellVortexTimer = Math.max(state.spellVortexTimer, 1.15);
@@ -1497,6 +1972,7 @@ export async function createChronoSim(opts = {}) {
 
     if (hit) {
       tw.hitsLanded = (tw.hitsLanded || 0) + 1;
+      emitVoice('cael_gunblade_crit', { speaker: 'Cael' });
       if (totalHits > 1) {
         const hero = getHeroById(tw.heroId);
         const hs = computeHeroStats(hero);
@@ -1562,6 +2038,7 @@ export async function createChronoSim(opts = {}) {
       state.flash = 0.68;
       state.flashColor = [1.0, 0.25, 0.14];
       state.cutsceneBanner = { title: 'LAVOS-SIN', name: reactorAlive ? 'MAKO-MEGAFLARE' : 'HOLLOW NOVA', color: '#fb7185', timer: 1.4 };
+      emitVoice('lavos_ultimate', { speaker: 'Lavos-Sin' });
       addPopup(`-${dmg}`, 0, 2.2, 3.0, '#fb7185', 'xl');
       logBattle(`Lavos-Sin unleashes ${reactorAlive ? 'Mako-Megaflare' : 'weakened Hollow Nova'}!`);
     } else if (isBoss && pendulumAlive && Math.random() < 0.45) {
@@ -1575,6 +2052,10 @@ export async function createChronoSim(opts = {}) {
       victim.hp = Math.max(0, victim.hp - taken);
       victim.hurtAnim = 0.42;
       victim.limit = clamp(victim.limit + 18, 0, 100);
+      if (state.time - lastHurtVoiceTime >= HURT_VOICE_COOLDOWN) {
+        lastHurtVoiceTime = state.time;
+        emitVoice(`${victim.id}_hurt`, { speaker: victim.name });
+      }
       addPopup(`-${taken}`, 0, 2.0, 3.2, '#f87171', 'md');
       logBattle(`${enemy.name} strikes ${victim.name} for ${taken}!`);
     }
@@ -1626,8 +2107,11 @@ export async function createChronoSim(opts = {}) {
       state.victoryReceipt = signSe3Receipt(payload, seedHex);
       state.receiptValid = verifySe3Receipt(state.victoryReceipt).valid;
       state.mode = 'victory';
+      emitVoice('lavos_defeat', { speaker: 'Lavos-Sin' });
       emitEvent('victory', { boss: true, receiptValid: state.receiptValid });
     } else {
+      const leadHeroId = state.activeIds[0] || 'cael';
+      emitVoice(`${leadHeroId}_victory`, { speaker: getHeroById(leadHeroId)?.name || 'Cael' });
       addPopup('VICTORY!', 0, 2.8, 0, '#fde047', 'xl');
       state.battle = null;
       state.mode = 'explore';
@@ -1699,9 +2183,18 @@ export async function createChronoSim(opts = {}) {
     const store = storage || (typeof globalThis !== 'undefined' ? globalThis.localStorage : null);
     if (!store || typeof store.setItem !== 'function') return { ok: false, reason: 'NO_STORAGE' };
     const payload = {
-      version: 1,
+      version: 2,
       savedAt: Date.now(),
       eraId: state.eraId,
+      zoneId: state.zoneId,
+      shipX: state.shipX,
+      shipZ: state.shipZ,
+      shipYaw: state.shipYaw,
+      chapter: state.chapter,
+      sideQuests: { ...state.sideQuests },
+      discoveredLandmarks: Array.from(state.discoveredLandmarks),
+      bonds: { ...state.bonds },
+      seenCutscenes: Array.from(state.seenCutscenes),
       playerX: state.playerX,
       playerZ: state.playerZ,
       playerYaw: state.playerYaw,
@@ -1762,6 +2255,35 @@ export async function createChronoSim(opts = {}) {
     }
     const p = envelope.payload;
     if (ERAS[p.eraId]) state.eraId = p.eraId;
+    if (typeof p.zoneId === 'string' && ZONES[p.zoneId]) {
+      state.zoneId = p.zoneId;
+    } else {
+      state.zoneId = ERA_PRIMARY_ZONE[state.eraId] || 'zeal_plaza';
+    }
+    if (Number.isFinite(p.shipX)) state.shipX = clamp(p.shipX, -SKY_LIMIT, SKY_LIMIT);
+    if (Number.isFinite(p.shipZ)) state.shipZ = clamp(p.shipZ, -SKY_LIMIT, SKY_LIMIT);
+    if (Number.isFinite(p.shipYaw)) state.shipYaw = p.shipYaw;
+    if (Number.isFinite(p.chapter)) state.chapter = clamp(Math.round(p.chapter), 1, MAIN_CHAPTERS.length);
+    if (p.sideQuests && typeof p.sideQuests === 'object') {
+      const nextSq = Object.fromEntries(SIDE_QUESTS.map((q) => [q.id, 'available']));
+      for (const [k, v] of Object.entries(p.sideQuests)) {
+        if (k in nextSq && (v === 'available' || v === 'active' || v === 'completed')) nextSq[k] = v;
+      }
+      state.sideQuests = nextSq;
+    }
+    if (Array.isArray(p.discoveredLandmarks)) {
+      state.discoveredLandmarks = new Set(p.discoveredLandmarks);
+      state.revealedLandmarks = new Set(p.discoveredLandmarks);
+    }
+    if (p.bonds && typeof p.bonds === 'object') {
+      state.bonds = { ...state.bonds, ...p.bonds };
+    }
+    if (Array.isArray(p.seenCutscenes)) {
+      state.seenCutscenes = new Set(p.seenCutscenes);
+    }
+    state.activeCutscene = null;
+    state.nearbyExit = null;
+    state.moveTarget = null;
     if (Number.isFinite(p.playerX)) state.playerX = p.playerX;
     if (Number.isFinite(p.playerZ)) state.playerZ = p.playerZ;
     if (Number.isFinite(p.playerYaw)) state.playerYaw = p.playerYaw;
@@ -1852,17 +2374,17 @@ export async function createChronoSim(opts = {}) {
       if (h.hurtAnim > 0) h.hurtAnim = h.hurtAnim > dt ? h.hurtAnim - dt : 0;
     }
 
-    if (state.mode === 'explore' && !state.dialogue) {
+    if (state.mode === 'explore' && !state.dialogue && !state.activeCutscene) {
       const mx = input.moveX || 0;
       const mz = input.moveZ || 0;
       const mag = Math.hypot(mx, mz);
       state.moving = mag > 0.08;
+      const zone = ZONES[state.zoneId];
       if (state.moving) {
         const speed = 6.2;
         const nx = state.playerX + (mx / Math.max(1, mag)) * speed * dt;
         const nz = state.playerZ + (mz / Math.max(1, mag)) * speed * dt;
-        const clamped = clampToWalkable(world, nx, nz, WALK_CLAMP_OPTS);
-        // Keep out of deepest pond center slightly unless crossing bridge
+        const clamped = clampToZone(zone, nx, nz);
         state.playerX = clamped[0];
         state.playerZ = clamped[1];
         state.playerYaw = Math.atan2(mx, mz);
@@ -1872,11 +2394,53 @@ export async function createChronoSim(opts = {}) {
           if (state.trail.length > 24) state.trail.pop();
         }
       }
+      state.nearbyExit = zone ? findNearbyExit(zone) : null;
       // Subtle auto-engage if player walks directly into an undefeated encounter
-      const era = ERAS[state.eraId];
-      if (era.encounterId && !state.defeatedEncounters.has(era.encounterId)) {
-        if (Math.hypot(state.playerX - era.encounterPos[0], state.playerZ - era.encounterPos[1]) < 2.2) {
-          startBattle(era.encounterId);
+      if (zone && zone.encounterId && zone.enemyPos && !state.defeatedEncounters.has(zone.encounterId)) {
+        if (Math.hypot(state.playerX - zone.enemyPos[0], state.playerZ - zone.enemyPos[1]) < 1.65) {
+          startBattle(zone.encounterId);
+        }
+      } else {
+        const era = ERAS[state.eraId];
+        if (era.encounterId && !state.defeatedEncounters.has(era.encounterId)) {
+          if (Math.hypot(state.playerX - era.encounterPos[0], state.playerZ - era.encounterPos[1]) < 2.2) {
+            startBattle(era.encounterId);
+          }
+        }
+      }
+    }
+
+    if (state.mode === 'sky_map') {
+      const mx = input.moveX || 0;
+      const mz = input.moveZ || 0;
+      const mag = Math.hypot(mx, mz);
+      state.moving = mag > 0.08;
+      if (state.moving) {
+        const dirX = mx / Math.max(1, mag);
+        const dirZ = mz / Math.max(1, mag);
+        const targetYaw = Math.atan2(dirX, dirZ);
+        let diff = targetYaw - state.shipYaw;
+        while (diff > Math.PI) diff -= TWO_PI;
+        while (diff < -Math.PI) diff += TWO_PI;
+        state.shipYaw += diff * Math.min(1, dt * 6.5);
+        state.shipSpeed = Math.min(SKY_MAX_SPEED, state.shipSpeed + SKY_ACCEL * dt);
+        state.shipX = clamp(state.shipX + Math.sin(state.shipYaw) * state.shipSpeed * dt, -SKY_LIMIT, SKY_LIMIT);
+        state.shipZ = clamp(state.shipZ + Math.cos(state.shipYaw) * state.shipSpeed * dt, -SKY_LIMIT, SKY_LIMIT);
+      } else {
+        state.shipSpeed = Math.max(0, state.shipSpeed - SKY_DRAG * SKY_MAX_SPEED * 0.25 * dt);
+        if (state.shipSpeed > 0.05) {
+          state.shipX = clamp(state.shipX + Math.sin(state.shipYaw) * state.shipSpeed * dt, -SKY_LIMIT, SKY_LIMIT);
+          state.shipZ = clamp(state.shipZ + Math.cos(state.shipYaw) * state.shipSpeed * dt, -SKY_LIMIT, SKY_LIMIT);
+        }
+      }
+      // Auto-reveal sparkle when passing near undiscovered Sky-Sea landmarks
+      for (const disc of SKY_DISCOVERIES) {
+        if (!state.discoveredLandmarks.has(disc.id)) {
+          const d = Math.hypot(state.shipX - disc.x, state.shipZ - disc.z);
+          if (d < (disc.discoverRadius || 5.5) * 1.5 && !state.revealedLandmarks.has(disc.id)) {
+            state.revealedLandmarks.add(disc.id);
+            emitEvent('sky_reveal', { id: disc.id, name: disc.name });
+          }
         }
       }
     }
@@ -2098,7 +2662,39 @@ export async function createChronoSim(opts = {}) {
   }
 
   function getNearbyPrompt() {
-    if (state.mode !== 'explore' || state.dialogue) return null;
+    if (state.mode === 'sky_map') {
+      const nearDisc = findNearbySkyDiscovery();
+      if (nearDisc) return `[E] Chart Discovery: ${nearDisc.name}`;
+      const nearIsl = findNearbySkyIsland();
+      if (nearIsl) return `[E] Dock at ${nearIsl.name} (${nearIsl.year})`;
+      return null;
+    }
+    if (state.mode !== 'explore' || state.dialogue || state.activeCutscene) return null;
+    const zone = ZONES[state.zoneId];
+    if (zone) {
+      const ex = findNearbyExit(zone);
+      if (ex) return `[E] ${ex.label}`;
+      for (const it of (zone.chests || [])) {
+        if (!state.openedChests.has(it.id) && Math.hypot(state.playerX - it.x, state.playerZ - it.z) < ZONE_INTERACT_RADIUS) {
+          return `[E] Open ${it.label}`;
+        }
+      }
+      for (const it of (zone.drawPoints || [])) {
+        if (!state.drainedPoints.has(it.id) && Math.hypot(state.playerX - it.x, state.playerZ - it.z) < ZONE_INTERACT_RADIUS) {
+          return `[E] Draw from ${it.label}`;
+        }
+      }
+      for (const npc of (zone.npcs || [])) {
+        if (Math.hypot(state.playerX - npc.x, state.playerZ - npc.z) < ZONE_INTERACT_RADIUS) {
+          return `[E] Speak with ${npc.name}`;
+        }
+      }
+      if (zone.encounterId && zone.enemyPos && !state.defeatedEncounters.has(zone.encounterId)) {
+        if (Math.hypot(state.playerX - zone.enemyPos[0], state.playerZ - zone.enemyPos[1]) < ZONE_INTERACT_RADIUS + 0.4) {
+          return `[E] Engage ${ENCOUNTERS[zone.encounterId]?.name || zone.encounterId}`;
+        }
+      }
+    }
     const era = ERAS[state.eraId];
     if (Math.hypot(state.playerX - era.gatePos[0], state.playerZ - era.gatePos[1]) < 3.4) {
       const nextEra = ERAS[ERA_ORDER[(ERA_ORDER.indexOf(state.eraId) + 1) % ERA_ORDER.length]];
@@ -2135,6 +2731,18 @@ export async function createChronoSim(opts = {}) {
     startNewChronicle,
     startBossShowcase,
     shiftEra,
+    enterZone,
+    enterSkyMap,
+    dockAtIsland,
+    claimSkyDiscovery,
+    startCutscene,
+    advanceCutscene,
+    startSideQuest,
+    completeSideQuest,
+    getJournalData,
+    getCurrentZone,
+    getSkyState,
+    emitVoice,
     tryInteract,
     startBattle,
     executeHeroAction,
@@ -2162,6 +2770,10 @@ export async function createChronoSim(opts = {}) {
       return {
         mode: state.mode,
         eraId: state.eraId,
+        zoneId: state.zoneId,
+        chapter: state.chapter,
+        discoveredCount: state.discoveredLandmarks.size,
+        voiceSeq: state.voiceSeq,
         styleRank: state.styleRank,
         styleScore: state.styleScore,
         usingVaektorWasm,

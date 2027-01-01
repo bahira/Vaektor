@@ -1261,6 +1261,130 @@ function computeFastHeightMap(data, w, h) {
   return out;
 }
 
+/**
+ * Aligns a back-view RGBA silhouette vertically (head-to-boot span) and horizontally (centerline)
+ * onto the front-view RGBA foreground bounding box to eliminate 90° side-profile drift.
+ */
+function alignBackImageToFront(frontImg, backImg, alphaThreshold = 24) {
+  const measureBox = (img) => {
+    const { width: w, height: h, data } = img;
+    let yTop = h, yBot = -1, xMin = w, xMax = -1, sumX = 0, cnt = 0;
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        if (data[(row + x) * 4 + 3] <= alphaThreshold) continue;
+        if (y < yTop) yTop = y;
+        if (y > yBot) yBot = y;
+        if (x < xMin) xMin = x;
+        if (x > xMax) xMax = x;
+        sumX += x;
+        cnt++;
+      }
+    }
+    return cnt > 0 && yBot > yTop ? { yTop, yBot, hSpan: yBot - yTop, cx: sumX / cnt, xMin, xMax } : null;
+  };
+  const fb = measureBox(frontImg);
+  const bb = measureBox(backImg);
+  if (!fb || !bb) return backImg;
+  const dw = frontImg.width, dh = frontImg.height;
+  const out = new Uint8ClampedArray(dw * dh * 4);
+  const scaleY = bb.hSpan / Math.max(1, fb.hSpan);
+  // Keep uniform aspect scaling centered horizontally on front's centerline
+  const scaleX = scaleY * (backImg.height / Math.max(1, dh)) * (dw / Math.max(1, backImg.width)) > 0
+    ? (bb.hSpan / Math.max(1, fb.hSpan))
+    : 1;
+  const bw = backImg.width, bh = backImg.height, bd = backImg.data;
+  for (let y = 0; y < dh; y++) {
+    const sy = Math.round(bb.yTop + (y - fb.yTop) * scaleY);
+    if (sy < 0 || sy >= bh) continue;
+    for (let x = 0; x < dw; x++) {
+      const sx = Math.round(bb.cx + (x - fb.cx) * scaleX);
+      if (sx < 0 || sx >= bw) continue;
+      const so = (sy * bw + sx) * 4;
+      const doff = (y * dw + x) * 4;
+      out[doff] = bd[so];
+      out[doff + 1] = bd[so + 1];
+      out[doff + 2] = bd[so + 2];
+      out[doff + 3] = bd[so + 3];
+    }
+  }
+  return { width: dw, height: dh, data: out };
+}
+
+/**
+ * Bleeds opaque silhouette RGB outward into transparent pixels to prevent dark/white
+ * bilinear or mipmap border fringes on articulated character cutouts.
+ */
+function alphaDilateRGBA(img, passes = 4, alphaThreshold = 24) {
+  const { width: w, height: h } = img;
+  const data = new Uint8ClampedArray(img.data);
+  const n = w * h;
+  const filled = new Uint8Array(n);
+  for (let i = 0; i < n; i++) filled[i] = data[i * 4 + 3] > alphaThreshold ? 1 : 0;
+  for (let pass = 0; pass < passes; pass++) {
+    const next = new Uint8ClampedArray(data);
+    const nextFilled = new Uint8Array(filled);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const i = row + x;
+        if (filled[i]) continue;
+        let rs = 0, gs = 0, bs = 0, c = 0;
+        if (x > 0 && filled[i - 1]) { const o = (i - 1) * 4; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
+        if (x + 1 < w && filled[i + 1]) { const o = (i + 1) * 4; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
+        if (y > 0 && filled[i - w]) { const o = (i - w) * 4; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
+        if (y + 1 < h && filled[i + w]) { const o = (i + w) * 4; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
+        if (c > 0) {
+          const o = i * 4;
+          next[o] = (rs / c) | 0;
+          next[o + 1] = (gs / c) | 0;
+          next[o + 2] = (bs / c) | 0;
+          nextFilled[i] = 1;
+        }
+      }
+    }
+    data.set(next);
+    filled.set(nextFilled);
+  }
+  return { width: w, height: h, data };
+}
+
+/**
+ * Gently harmonizes the outer 3px rim of the back tile toward the mirrored front rim
+ * so 90° side-profile lighting transitions smoothly across the z=0 seam.
+ */
+function harmonizeSideRim(frontTile, backTile, alphaThreshold = 24) {
+  const { width: w, height: h } = backTile;
+  const fd = frontTile.data, bd = backTile.data;
+  const out = new Uint8ClampedArray(bd);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = row + x;
+      const o = i * 4;
+      if (bd[o + 3] <= alphaThreshold) continue;
+      // Check distance up to 3px to silhouette edge
+      let isRim = false;
+      for (let d = 1; d <= 3 && !isRim; d++) {
+        if (x - d < 0 || bd[(i - d) * 4 + 3] <= alphaThreshold
+          || x + d >= w || bd[(i + d) * 4 + 3] <= alphaThreshold
+          || y - d < 0 || bd[(i - d * w) * 4 + 3] <= alphaThreshold
+          || y + d >= h || bd[(i + d * w) * 4 + 3] <= alphaThreshold) {
+          isRim = true;
+        }
+      }
+      if (!isRim) continue;
+      const fx = w - 1 - x;
+      const fo = (row + fx) * 4;
+      if (fd[fo + 3] <= alphaThreshold) continue;
+      out[o] = (bd[o] * 0.75 + fd[fo] * 0.25) | 0;
+      out[o + 1] = (bd[o + 1] * 0.75 + fd[fo + 1] * 0.25) | 0;
+      out[o + 2] = (bd[o + 2] * 0.75 + fd[fo + 2] * 0.25) | 0;
+    }
+  }
+  return { width: w, height: h, data: out };
+}
+
 export function buildDualViewPBRAtlas(frontInput, backInput = null, opts = {}) {
   const texCap = Math.max(256, opts.maxTexSize ?? opts.atlasTileHeight ?? 512);
   let frontSrc = imageSourceToRGBA(frontInput, texCap);
@@ -1278,9 +1402,13 @@ export function buildDualViewPBRAtlas(frontInput, backInput = null, opts = {}) {
   const maxDim = clamp(Math.round(opts.atlasTileHeight ?? 512), 64, 512);
   const texH = aspect <= 1 ? maxDim : Math.max(64, Math.round(maxDim / aspect));
   const texW = aspect <= 1 ? Math.max(64, Math.round(maxDim * aspect)) : maxDim;
+  const alphaThr = opts.alphaThreshold ?? 32;
 
-  const frontTile = resampleRGBA(frontSrc, texW, texH);
-  const backTile = backSrc ? resampleRGBA(backSrc, texW, texH) : synthesizeBackFromFront(frontTile);
+  const frontRes = resampleRGBA(frontSrc, texW, texH);
+  const backRaw = backSrc ? alignBackImageToFront(frontRes, resampleRGBA(backSrc, texW, texH), alphaThr) : synthesizeBackFromFront(frontRes);
+  const backHarm = hasBackView ? harmonizeSideRim(frontRes, backRaw, alphaThr) : backRaw;
+  const frontTile = alphaDilateRGBA(frontRes, 4, alphaThr);
+  const backTile = alphaDilateRGBA(backHarm, 4, alphaThr);
 
   const atlasW = texW * 2;
   const atlasH = texH;
