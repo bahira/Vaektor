@@ -250,45 +250,45 @@ const CHAR_DEFS = [
   {
     id: 'cael', name: 'Cael', url: './assets/ca-cael-front.png', backUrl: './assets/ca-cael-back.png',
     skeletonType: 'humanoid', targetH: 1.92, res: 96,
-    roughness: 0.72, metallic: 0.06, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.36, thickness: 0.14, normalStrength: 1.32,
-    rimCol: [0.22, 0.36, 0.56], sss: 0.12, sssCol: [0.95, 0.44, 0.30], sheen: 0.10,
+    roughness: 0.72, metallic: 0.06, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.36, thickness: 0.14, normalStrength: 0.65,
+    rimCol: [0.22, 0.36, 0.56], sss: 0.0, sssCol: [0.95, 0.44, 0.30], sheen: 0.08,
   },
   {
     id: 'lyra', name: 'Lyra', url: './assets/ca-lyra-front.png', backUrl: './assets/ca-lyra-back.png',
     skeletonType: 'humanoid', targetH: 1.82, res: 92,
-    roughness: 0.74, metallic: 0.04, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.34, thickness: 0.14, normalStrength: 1.24,
-    rimCol: [0.26, 0.48, 0.52], sss: 0.12, sssCol: [0.96, 0.46, 0.34], sheen: 0.16,
+    roughness: 0.74, metallic: 0.04, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.34, thickness: 0.14, normalStrength: 0.65,
+    rimCol: [0.26, 0.48, 0.52], sss: 0.0, sssCol: [0.96, 0.46, 0.34], sheen: 0.12,
   },
   {
     id: 'vivi', name: 'Vivi-Lucca', url: './assets/ca-vivi-front.png', backUrl: './assets/ca-vivi-back.png',
     skeletonType: 'humanoid', targetH: 1.62, res: 92,
-    roughness: 0.78, metallic: 0.05, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.38, thickness: 0.15, normalStrength: 1.30,
-    rimCol: [0.54, 0.38, 0.16], sss: 0.0, sssCol: [0.90, 0.58, 0.24], sheen: 0.14,
+    roughness: 0.78, metallic: 0.05, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.38, thickness: 0.15, normalStrength: 0.65,
+    rimCol: [0.54, 0.38, 0.16], sss: 0.0, sssCol: [0.90, 0.58, 0.24], sheen: 0.12,
   },
   {
     id: 'garnet', name: 'Garnet-Locke', url: './assets/ca-garnet-front.png', backUrl: './assets/ca-garnet-back.png',
     skeletonType: 'humanoid', targetH: 1.86, res: 86,
-    roughness: 0.70, metallic: 0.07, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.35, thickness: 0.14, normalStrength: 1.28,
-    rimCol: [0.22, 0.44, 0.36], sss: 0.12, sssCol: [0.94, 0.44, 0.30], sheen: 0.10,
+    roughness: 0.70, metallic: 0.07, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.35, thickness: 0.14, normalStrength: 0.65,
+    rimCol: [0.22, 0.44, 0.36], sss: 0.0, sssCol: [0.94, 0.44, 0.30], sheen: 0.08,
   },
   {
     id: 'magitek', name: 'Magitek Vanguard', url: './assets/ca-magitek-front.png', backUrl: './assets/ca-magitek-back.png',
     skeletonType: 'humanoid', targetH: 2.38, res: 88,
-    roughness: 0.40, metallic: 0.62, depthRatio: 0.76, maxChordRatio: 0.24, depthScale: 0.42, thickness: 0.16, normalStrength: 1.60,
+    roughness: 0.40, metallic: 0.62, depthRatio: 0.76, maxChordRatio: 0.24, depthScale: 0.42, thickness: 0.16, normalStrength: 1.05,
     rimCol: [0.16, 0.52, 0.42], sss: 0.0, sssCol: [0.2, 0.8, 0.5], sheen: 0.08,
   },
   {
     id: 'lavos', name: 'Lavos-Sin', url: './assets/ca-lavos-front.png', backUrl: './assets/ca-lavos-back.png',
     skeletonType: 'winged', targetH: 3.45, res: 100,
-    roughness: 0.38, metallic: 0.60, depthRatio: 0.76, maxChordRatio: 0.22, depthScale: 0.44, thickness: 0.16, normalStrength: 1.72,
-    rimCol: [0.68, 0.42, 0.18], sss: 0.0, sssCol: [0.9, 0.3, 0.2], sheen: 0.14,
+    roughness: 0.38, metallic: 0.60, depthRatio: 0.76, maxChordRatio: 0.22, depthScale: 0.44, thickness: 0.16, normalStrength: 1.05,
+    rimCol: [0.68, 0.42, 0.18], sss: 0.0, sssCol: [0.9, 0.3, 0.2], sheen: 0.12,
   },
   {
     id: 'bahamut', name: 'Bahamut-Chronos', url: './assets/ca-bahamut-front.png', backUrl: './assets/ca-bahamut-back.png',
     optional: true,
     skeletonType: 'winged', targetH: 4.85, res: 100,
-    roughness: 0.36, metallic: 0.64, depthRatio: 0.76, maxChordRatio: 0.22, depthScale: 0.44, thickness: 0.16, normalStrength: 1.76,
-    rimCol: [0.28, 0.86, 1.0], sss: 0.0, sssCol: [0.3, 0.78, 1.0], sheen: 0.16,
+    roughness: 0.36, metallic: 0.64, depthRatio: 0.76, maxChordRatio: 0.22, depthScale: 0.44, thickness: 0.16, normalStrength: 1.05,
+    rimCol: [0.28, 0.86, 1.0], sss: 0.0, sssCol: [0.3, 0.78, 1.0], sheen: 0.14,
   },
 ];
 
@@ -475,22 +475,24 @@ export function createChronoRenderer(canvas) {
   gl.bindVertexArray(null);
   const swarmIdxCount = bokehQuadIdx.length;
 
-  // Ornate Architectural & Living-World Instanced Meshes (ZERO chunky cyan octagon daisMesh!)
+  // Sunlit Classical Travertine/Marble Architectural & Living-World Instanced Meshes
   const ARCH_BASE = {
-    colored: true, hdr: true, envMode: 1,
-    sunCol: [1.08, 0.90, 0.68], keyDir: [0.36, 0.84, 0.40],
-    fillCol: [0.30, 0.46, 0.72], fillDir: [-0.48, 0.34, -0.44],
-    fogCol: [0.06, 0.08, 0.14], fogDensity: 0.020,
+    colored: true, hdr: true, envMode: 3,
+    sunCol: [1.65, 1.48, 1.24], keyDir: [0.36, 0.84, 0.40],
+    fillCol: [0.62, 0.78, 1.05], fillDir: [-0.48, 0.34, -0.44],
+    fogCol: [0.18, 0.20, 0.26], fogDensity: 0.016,
   };
-  const pillarMesh = createInstancedMesh(gl, geoFlutedColumn(0.31, 0.39, 4.15, 16, 4), 12, { ...ARCH_BASE, detailMode: 1, metalness: 0.08, roughness: 0.62 });
-  const basePlinthMesh = createInstancedMesh(gl, geoChamferBox(1.52, 0.28, 1.52, 0.06), 12, { ...ARCH_BASE, detailMode: 1, metalness: 0.14, roughness: 0.58 });
-  const stepBaseMesh = createInstancedMesh(gl, geoCylinderY(0.46, 0.58, 0.24, 18, true, 0), 12, { ...ARCH_BASE, detailMode: 1, metalness: 0.18, roughness: 0.52 });
-  const capitalRingMesh = createInstancedMesh(gl, geoCylinderY(0.56, 0.33, 0.32, 18, true, 0), 12, { ...ARCH_BASE, detailMode: 1, metalness: 0.24, roughness: 0.48 });
-  const plinthMesh = createInstancedMesh(gl, geoChamferBox(1.22, 0.26, 1.22, 0.05), 16, { ...ARCH_BASE, detailMode: 1, metalness: 0.28, roughness: 0.46 });
-  const brazierBowlMesh = createInstancedMesh(gl, geoBrazierBowl(0.42, 0.18, 0.28, 18), 10, { ...ARCH_BASE, detailMode: 1, metalness: 0.78, roughness: 0.32 });
+  const pillarMesh = createInstancedMesh(gl, geoFlutedColumn(0.31, 0.39, 4.15, 16, 4), 12, { ...ARCH_BASE, detailMode: 6, metalness: 0.06, roughness: 0.56 });
+  const basePlinthMesh = createInstancedMesh(gl, geoChamferBox(1.52, 0.28, 1.52, 0.06), 12, { ...ARCH_BASE, detailMode: 6, metalness: 0.10, roughness: 0.54 });
+  const stepBaseMesh = createInstancedMesh(gl, geoCylinderY(0.46, 0.58, 0.24, 18, true, 0), 12, { ...ARCH_BASE, detailMode: 6, metalness: 0.14, roughness: 0.50 });
+  const capitalRingMesh = createInstancedMesh(gl, geoCylinderY(0.56, 0.33, 0.32, 18, true, 0), 12, { ...ARCH_BASE, detailMode: 6, metalness: 0.18, roughness: 0.46 });
+  const plinthMesh = createInstancedMesh(gl, geoChamferBox(1.22, 0.26, 1.22, 0.05), 16, { ...ARCH_BASE, detailMode: 6, metalness: 0.20, roughness: 0.44 });
+  const brazierBowlMesh = createInstancedMesh(gl, geoBrazierBowl(0.42, 0.18, 0.28, 18), 10, { ...ARCH_BASE, detailMode: 0, metalness: 0.80, roughness: 0.28 });
   const brazierGemMesh = createInstancedMesh(gl, geoSphere(0.18, 10, 14), 24, { ...ARCH_BASE, detailMode: 5, metalness: 0.0, roughness: 0.1 });
   const haloRingMesh = createInstancedMesh(gl, geoTorusRing(1.85, 0.048, 48, 10), 28, { ...ARCH_BASE, detailMode: 5, metalness: 0.35, roughness: 0.18 });
-  const hiltMesh = createInstancedMesh(gl, geoCylinder(0.024, 0.030, 0.32, 14, true, 0.02), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.90, roughness: 0.22 });
+  const hiltMesh = createInstancedMesh(gl, geoCylinder(0.024, 0.030, 0.30, 14, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.78, roughness: 0.34 });
+  const gunbladeGuardMesh = createInstancedMesh(gl, geoChamferBox(0.16, 0.08, 0.13, 0.015), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.86, roughness: 0.24 });
+  const gunbladeBladeMesh = createInstancedMesh(gl, geoChamferBox(0.072, 0.018, 1.26, 0.006), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.92, roughness: 0.16 });
   const chestBaseMesh = createInstancedMesh(gl, geoChamferBox(0.92, 0.48, 0.62, 0.05), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.44, roughness: 0.38 });
   const chestLidMesh = createInstancedMesh(gl, geoChamferBox(0.96, 0.22, 0.66, 0.06), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.70, roughness: 0.26 });
   const crystalMesh = createInstancedMesh(gl, geoOctaCore(0.32), 40, { ...ARCH_BASE, detailMode: 5, metalness: 0.12, roughness: 0.10 });
@@ -641,16 +643,20 @@ export function createChronoRenderer(canvas) {
   const drawStateOpts = {
     pose: poseBuf7, scale: 1, keyPos: keyPosBuf, keyCol: keyColBuf,
     fillPos: fillPosBuf, fillCol: fillColBuf, rimCol: rimColBuf,
-    normalScale: 1.05, sss: 0, sssCol: [0.95, 0.44, 0.30], sheen: 0.1,
+    normalScale: 0.42, sss: 0, sssCol: [0.95, 0.44, 0.30], sheen: 0.1,
+    emissiveScale: 1.35, ambientSky: new Float32Array([0.62, 0.70, 0.84]),
+    ambientGround: new Float32Array([0.36, 0.30, 0.24]), ambientStrength: 0.85,
   };
 
-  // Constant static colors
-  const COL_COL_LIGHT = [0.60, 0.57, 0.52];
-  const COL_COL_1999 = [0.34, 0.37, 0.40];
-  const COL_COL_INF = [0.24, 0.23, 0.30];
-  const COL_BRONZE_BOWL = [0.28, 0.20, 0.12];
-  const COL_GATE_PILLAR = [0.36, 0.38, 0.44];
-  const COL_HILT = [0.76, 0.78, 0.84];
+  // Constant static colors (warm sunlit classical travertine / marble!)
+  const COL_COL_LIGHT = [0.88, 0.84, 0.76];
+  const COL_COL_1999 = [0.54, 0.56, 0.60];
+  const COL_COL_INF = [0.44, 0.42, 0.52];
+  const COL_BRONZE_BOWL = [0.64, 0.48, 0.24];
+  const COL_GATE_PILLAR = [0.84, 0.80, 0.72];
+  const COL_HILT = [0.24, 0.20, 0.18];
+  const COL_GB_GUARD = [0.68, 0.54, 0.30];
+  const COL_GB_BLADE = [0.86, 0.90, 0.95];
   const COL_SKIN_HEAD = [0.92, 0.82, 0.74];
   const COL_CHEST_OPEN = [0.16, 0.12, 0.09];
   const COL_CHEST_SHUT = [0.42, 0.20, 0.09];
@@ -908,100 +914,90 @@ export function createChronoRenderer(canvas) {
 
     if (clip === 'idle') {
       if (actorId === 'cael') {
-        // Relaxed heroic swordsman Gunblade guard (arms lowered/forward, NOT stiff A-pose!)
-        ov.headYaw = -0.06 + sway * 0.04;
-        ov.torsoTwist = 0.14;
-        ov.rArmRaise = -0.24;
-        ov.lArmRaise = -0.36;
-        ov.legStride = 0.12;
-      } else if (actorId === 'lyra') {
-        // Graceful summoner poise
-        ov.headYaw = 0.10 + sway * 0.05;
-        ov.torsoTwist = -0.10;
-        ov.rArmRaise = -0.30;
-        ov.lArmRaise = -0.26;
-        ov.legStride = -0.08;
-      } else if (actorId === 'vivi') {
-        // Expressive FFIX black mage stance
-        ov.headYaw = -0.12 + Math.sin(t * 1.9) * 0.09;
-        ov.torsoTwist = 0.08;
-        ov.rArmRaise = -0.22;
-        ov.lArmRaise = -0.28;
+        // Relaxed heroic swordsman Gunblade guard (sampleArticulatedPose already lowers arms!)
+        ov.headYaw = -0.05 + sway * 0.03;
+        ov.torsoTwist = 0.12;
+        ov.rArmRaise = 0.0;
+        ov.lArmRaise = 0.0;
         ov.legStride = 0.10;
-      } else if (actorId === 'garnet') {
-        // Agile guard stance
+      } else if (actorId === 'lyra') {
         ov.headYaw = 0.08 + sway * 0.04;
-        ov.torsoTwist = -0.14;
-        ov.rArmRaise = -0.28;
-        ov.lArmRaise = -0.28;
-        ov.legStride = 0.18;
+        ov.torsoTwist = -0.08;
+        ov.rArmRaise = 0.0;
+        ov.lArmRaise = 0.0;
+        ov.legStride = -0.06;
+      } else if (actorId === 'vivi') {
+        ov.headYaw = -0.10 + Math.sin(t * 1.9) * 0.08;
+        ov.torsoTwist = 0.06;
+        ov.rArmRaise = 0.0;
+        ov.lArmRaise = 0.0;
+        ov.legStride = 0.08;
+      } else if (actorId === 'garnet') {
+        ov.headYaw = 0.06 + sway * 0.04;
+        ov.torsoTwist = -0.10;
+        ov.rArmRaise = 0.0;
+        ov.lArmRaise = 0.0;
+        ov.legStride = 0.14;
       } else if (actorId === 'magitek') {
         ov.headYaw = Math.sin(t * 0.8) * 0.08;
-        ov.torsoTwist = -0.06;
-        ov.rArmRaise = -0.22;
-        ov.lArmRaise = -0.22;
-        ov.legStride = 0.08;
+        ov.torsoTwist = -0.05;
+        ov.rArmRaise = 0.0;
+        ov.lArmRaise = 0.0;
+        ov.legStride = 0.06;
       } else {
-        ov.headYaw = Math.sin(t * 0.75) * 0.09;
-        ov.torsoTwist = Math.sin(t * 0.55) * 0.06;
-        ov.rArmRaise = -0.16;
-        ov.lArmRaise = -0.16;
+        ov.headYaw = Math.sin(t * 0.75) * 0.08;
+        ov.torsoTwist = Math.sin(t * 0.55) * 0.05;
+        ov.rArmRaise = 0.0;
+        ov.lArmRaise = 0.0;
         ov.legStride = 0.0;
       }
     } else {
-      // Lighter relaxation during walk/combat so swings remain dynamic
       ov.headYaw = 0; ov.torsoTwist = 0;
-      ov.rArmRaise = actorId === 'lavos' || actorId === 'bahamut' ? -0.12 : -0.16;
-      ov.lArmRaise = actorId === 'lavos' || actorId === 'bahamut' ? -0.12 : -0.18;
-      ov.legStride = 0;
+      ov.rArmRaise = 0; ov.lArmRaise = 0; ov.legStride = 0;
     }
 
     const basePose = sampleArticulatedPose(entry.rig, clip, t, ov, entry.scratch);
     const tw = entry.scratch.twists;
 
-    // Fine anatomical joint polish (elbow forward bends, contrapposto, live 26b wing beats!)
+    // Fine anatomical joint polish (complementing relaxed base arms — ZERO torso clipping!)
     if (clip === 'idle') {
       if (actorId === 'cael') {
-        addBoneTrans(tw, 0, 0, -0.018, 0, n);
-        addBoneRot(tw, 0, 0.03, 0, -0.025, n);
-        addBoneRot(tw, 1, 0.05, 0.05, 0.02, n);
-        addBoneRot(tw, 5, 0, 0, -0.07, n);              // lShoulder down
-        addBoneRot(tw, 6, -0.14 + breath * 0.02, 0, -0.14, n); // lUpperArm relaxed
-        addBoneRot(tw, 7, -0.44 - breath * 0.03, 0, 0, n);     // lForearm bent forward
-        addBoneRot(tw, 9, 0, 0, 0.08, n);               // rShoulder down
-        addBoneRot(tw, 10, -0.46, -0.10, 0.14, n);      // rUpperArm Gunblade forward guard
-        addBoneRot(tw, 11, -0.68 + breath * 0.03, 0, 0, n);    // rForearm poised
-        addBoneRot(tw, 14, 0.10, 0, 0, n);              // soft knee bend
-        addBoneRot(tw, 17, 0.12, 0, 0, n);
+        addBoneTrans(tw, 0, 0, -0.014, 0, n);
+        addBoneRot(tw, 0, 0.02, 0, -0.02, n);
+        addBoneRot(tw, 1, 0.04, 0.04, 0.015, n);
+        addBoneRot(tw, 6, -0.12 + breath * 0.02, 0, -0.04, n);
+        addBoneRot(tw, 7, -0.26 - breath * 0.02, 0, 0, n);
+        addBoneRot(tw, 10, -0.34, -0.08, -0.06, n);
+        addBoneRot(tw, 11, -0.46 + breath * 0.02, 0, 0, n);
+        addBoneRot(tw, 14, 0.08, 0, 0, n);
+        addBoneRot(tw, 17, 0.10, 0, 0, n);
       } else if (actorId === 'lyra') {
-        addBoneRot(tw, 4, -0.02, 0, -0.035 + sway * 0.02, n);
-        addBoneRot(tw, 5, 0, 0, -0.08, n);
-        addBoneRot(tw, 6, -0.24, 0, -0.18, n);
-        addBoneRot(tw, 7, -0.58 + breath * 0.04, 0, 0, n);
-        addBoneRot(tw, 9, 0, 0, 0.08, n);
-        addBoneRot(tw, 10, -0.18, 0, 0.20, n);
-        addBoneRot(tw, 11, -0.46 - breath * 0.03, 0, 0, n);
+        addBoneRot(tw, 4, -0.02, 0, -0.025 + sway * 0.018, n);
+        addBoneRot(tw, 6, -0.18, 0, -0.04, n);
+        addBoneRot(tw, 7, -0.34 + breath * 0.03, 0, 0, n);
+        addBoneRot(tw, 10, -0.16, 0, 0.04, n);
+        addBoneRot(tw, 11, -0.28 - breath * 0.02, 0, 0, n);
       } else if (actorId === 'vivi') {
-        addBoneRot(tw, 1, 0.06, 0, 0, n);
-        addBoneRot(tw, 2, 0.05, 0, sway * 0.03, n);
-        addBoneRot(tw, 6, -0.26 + breath * 0.04, 0, -0.16, n);
-        addBoneRot(tw, 7, -0.60, 0, 0, n);
-        addBoneRot(tw, 10, -0.34 - breath * 0.04, 0, 0.18, n);
-        addBoneRot(tw, 11, -0.70, 0, 0, n);
+        addBoneRot(tw, 1, 0.04, 0, 0, n);
+        addBoneRot(tw, 2, 0.03, 0, sway * 0.025, n);
+        addBoneRot(tw, 6, -0.16 + breath * 0.03, 0, -0.02, n);
+        addBoneRot(tw, 7, -0.36, 0, 0, n);
+        addBoneRot(tw, 10, -0.22 - breath * 0.03, 0, 0.02, n);
+        addBoneRot(tw, 11, -0.40, 0, 0, n);
       } else if (actorId === 'garnet') {
-        addBoneTrans(tw, 0, 0, -0.03, 0, n);
-        addBoneRot(tw, 1, 0.06, 0, 0, n);
-        addBoneRot(tw, 6, -0.32, 0, -0.18, n);
-        addBoneRot(tw, 7, -0.62, 0, 0, n);
-        addBoneRot(tw, 10, -0.28, 0, 0.16, n);
-        addBoneRot(tw, 11, -0.56, 0, 0, n);
-        addBoneRot(tw, 14, 0.18, 0, 0, n);
-        addBoneRot(tw, 17, 0.16, 0, 0, n);
+        addBoneTrans(tw, 0, 0, -0.02, 0, n);
+        addBoneRot(tw, 1, 0.05, 0, 0, n);
+        addBoneRot(tw, 6, -0.22, 0, -0.04, n);
+        addBoneRot(tw, 7, -0.42, 0, 0, n);
+        addBoneRot(tw, 10, -0.20, 0, 0.04, n);
+        addBoneRot(tw, 11, -0.38, 0, 0, n);
+        addBoneRot(tw, 14, 0.14, 0, 0, n);
+        addBoneRot(tw, 17, 0.12, 0, 0, n);
       } else if (actorId === 'magitek') {
-        addBoneRot(tw, 6, -0.12, 0, -0.12, n);
-        addBoneRot(tw, 7, -0.32, 0, 0, n);
-        addBoneRot(tw, 10, -0.12, 0, 0.12, n);
-        addBoneRot(tw, 11, -0.32, 0, 0, n);
+        addBoneRot(tw, 6, -0.10, 0, -0.04, n);
+        addBoneRot(tw, 7, -0.24, 0, 0, n);
+        addBoneRot(tw, 10, -0.10, 0, 0.04, n);
+        addBoneRot(tw, 11, -0.24, 0, 0, n);
       }
     } else if (clip === 'walk' && (actorId === 'lyra' || actorId === 'vivi')) {
       // Moderate hip swing for skirt/robe wearers so fabric glides smoothly
@@ -1100,8 +1096,9 @@ export function createChronoRenderer(canvas) {
         tmpEye[0] = Math.sin(sp * Math.PI) * 1.45; tmpEye[1] = 2.15; tmpEye[2] = 10.6;
         tmpTarget[0] = 0; tmpTarget[1] = 2.45; tmpTarget[2] = -2.0;
       } else {
-        tmpEye[0] = 1.80 + Math.sin(t * 0.36) * 0.44; tmpEye[1] = 2.48; tmpEye[2] = 8.45;
-        tmpTarget[0] = 0; tmpTarget[1] = 1.52; tmpTarget[2] = -1.6;
+        // Dramatic off-axis 3/4 JRPG battle camera showing heroes squared up to the boss!
+        tmpEye[0] = 3.6 + Math.sin(t * 0.28) * 0.35; tmpEye[1] = 2.25; tmpEye[2] = 7.2;
+        tmpTarget[0] = -0.2; tmpTarget[1] = 1.65; tmpTarget[2] = -1.2;
       }
     } else {
       tmpEye[0] = sim.state.playerX * 0.42; tmpEye[1] = 3.25; tmpEye[2] = sim.state.playerZ + 6.95;
@@ -1349,23 +1346,37 @@ export function createChronoRenderer(canvas) {
         const id = ids[i];
         const h = sim.getHeroById(id);
         const lunge = h.atkAnim > 0 ? Math.sin(h.atkAnim * Math.PI * 1.8) * 1.35 : 0;
-        const [bx, bz, yaw] = HERO_BATTLE_SLOTS[i];
+        const [bx, bz] = HERO_BATTLE_SLOTS[i];
         const s = heroSlotsBuf[heroCount++];
-        s.id = id; s.x = bx; s.z = bz - lunge; s.yaw = yaw;
+        s.id = id; s.x = bx; s.z = bz - lunge;
+        // Face heroes directly TOWARD the enemy/boss at (0, -3.5)!
+        s.yaw = Math.atan2(0 - bx, -3.5 - bz);
         s.clip = h.atkAnim > 0 ? 'combat' : 'idle'; s.hero = h;
       }
     } else {
       const ids = sim.state.activeIds;
       const trail = sim.state.trail;
+      const leadYaw = sim.state.playerYaw;
+      const rightX = Math.cos(leadYaw), rightZ = -Math.sin(leadYaw);
+      const fwdX = Math.sin(leadYaw), fwdZ = Math.cos(leadYaw);
       for (let i = 0; i < ids.length && i < 3; i++) {
         const id = ids[i];
         const h = sim.getHeroById(id);
         const tr = trail[Math.min(trail.length - 1, i * 4)];
         const s = heroSlotsBuf[heroCount++];
         s.id = id;
-        s.x = tr ? tr.x : sim.state.playerX;
-        s.z = tr ? tr.z : sim.state.playerZ + i * 1.1;
-        s.yaw = tr ? tr.yaw : sim.state.playerYaw;
+        if (i === 0) {
+          s.x = tr ? tr.x : sim.state.playerX;
+          s.z = tr ? tr.z : sim.state.playerZ;
+          s.yaw = tr ? tr.yaw : leadYaw;
+        } else {
+          // Staggered classic JRPG V-formation so followers never stack or clip!
+          const side = i === 1 ? -1.05 : 1.05;
+          const back = i === 1 ? 1.30 : 1.50;
+          s.x = sim.state.playerX + rightX * side - fwdX * back;
+          s.z = sim.state.playerZ + rightZ * side - fwdZ * back;
+          s.yaw = tr ? tr.yaw : leadYaw;
+        }
         s.clip = sim.state.moving ? 'walk' : 'idle'; s.hero = h;
       }
     }
@@ -1569,12 +1580,14 @@ export function createChronoRenderer(canvas) {
       packInst(brazierGemMesh, gemN++, 0, 0, 0, 1, px, 5.48 + bob, pz, 0.86 + flk * 0.22, 1.0, 0.44 * flk, 0.08, 1.75 * flk);
     }
 
-    // BVH-culled floating lantern gems
-    for (let k = 0; k < culled.visibleIndices.length; k++) {
-      const prop = cache.props[culled.visibleIndices[k]];
-      if (!prop || prop.kind !== 'lantern') continue;
-      if (gemN < 24) {
-        packInst(brazierGemMesh, gemN++, 0, 0, 0, 1, prop.x, 2.15 + Math.sin(t * 2.8 + k) * 0.09, prop.z, 0.52, 1.0, 0.55, 0.18, 1.05);
+    // BVH-culled floating lantern gems (skip during battle so none park right in front of the lens!)
+    if (!isBattle) {
+      for (let k = 0; k < culled.visibleIndices.length; k++) {
+        const prop = cache.props[culled.visibleIndices[k]];
+        if (!prop || prop.kind !== 'lantern') continue;
+        if (gemN < 24) {
+          packInst(brazierGemMesh, gemN++, 0, 0, 0, 1, prop.x, 2.15 + Math.sin(t * 2.8 + k) * 0.09, prop.z, 0.52, 1.0, 0.55, 0.18, 1.05);
+        }
       }
     }
 
@@ -1732,23 +1745,37 @@ export function createChronoRenderer(canvas) {
       poseBuf7[0] = tmpQ[0]; poseBuf7[1] = tmpQ[1]; poseBuf7[2] = tmpQ[2]; poseBuf7[3] = tmpQ[3];
       poseBuf7[4] = hp.x; poseBuf7[5] = entry.groundY; poseBuf7[6] = hp.z;
 
-      // Warm golden sun key + cool sky bounce fill for filmic figure-ground separation
-      keyPosBuf[0] = hp.x - 2.2; keyPosBuf[1] = 3.6; keyPosBuf[2] = hp.z + 3.0;
-      if (eraId === '1000') { keyColBuf[0] = 1.24; keyColBuf[1] = 1.06; keyColBuf[2] = 0.82; }
-      else if (eraId === 'inf') { keyColBuf[0] = 1.18; keyColBuf[1] = 0.96; keyColBuf[2] = 0.78; }
-      else { keyColBuf[0] = 1.04; keyColBuf[1] = 1.00; keyColBuf[2] = 0.94; }
+      // Warm golden key + sky bounce fill + era-calibrated hemisphere IBL for vivid, crisp actors
+      keyPosBuf[0] = hp.x - 2.2; keyPosBuf[1] = 3.8; keyPosBuf[2] = hp.z + 3.2;
+      if (eraId === '1000') {
+        keyColBuf[0] = 2.40; keyColBuf[1] = 2.15; keyColBuf[2] = 1.85;
+        drawStateOpts.ambientSky[0] = 0.62; drawStateOpts.ambientSky[1] = 0.70; drawStateOpts.ambientSky[2] = 0.84;
+        drawStateOpts.ambientGround[0] = 0.36; drawStateOpts.ambientGround[1] = 0.30; drawStateOpts.ambientGround[2] = 0.24;
+        drawStateOpts.ambientStrength = 0.85;
+      } else if (eraId === 'inf') {
+        keyColBuf[0] = 2.25; keyColBuf[1] = 1.98; keyColBuf[2] = 1.78;
+        drawStateOpts.ambientSky[0] = 0.46; drawStateOpts.ambientSky[1] = 0.48; drawStateOpts.ambientSky[2] = 0.72;
+        drawStateOpts.ambientGround[0] = 0.28; drawStateOpts.ambientGround[1] = 0.22; drawStateOpts.ambientGround[2] = 0.36;
+        drawStateOpts.ambientStrength = 0.75;
+      } else {
+        keyColBuf[0] = 2.15; keyColBuf[1] = 2.02; keyColBuf[2] = 1.88;
+        drawStateOpts.ambientSky[0] = 0.48; drawStateOpts.ambientSky[1] = 0.56; drawStateOpts.ambientSky[2] = 0.68;
+        drawStateOpts.ambientGround[0] = 0.26; drawStateOpts.ambientGround[1] = 0.24; drawStateOpts.ambientGround[2] = 0.26;
+        drawStateOpts.ambientStrength = 0.70;
+      }
       fillPosBuf[0] = hp.x + 2.4; fillPosBuf[1] = 2.6; fillPosBuf[2] = hp.z - 1.8;
-      fillColBuf[0] = 0.30 + theme.accent[0] * 0.16;
-      fillColBuf[1] = 0.44 + theme.accent[1] * 0.16;
-      fillColBuf[2] = 0.72 + theme.accent[2] * 0.18;
+      fillColBuf[0] = 0.85 + theme.accent[0] * 0.22;
+      fillColBuf[1] = 1.02 + theme.accent[1] * 0.22;
+      fillColBuf[2] = 1.28 + theme.accent[2] * 0.22;
       if (summonOn) { rimColBuf[0] = 0.34; rimColBuf[1] = 0.88; rimColBuf[2] = 1.0; }
       else { rimColBuf[0] = entry.def.rimCol[0]; rimColBuf[1] = entry.def.rimCol[1]; rimColBuf[2] = entry.def.rimCol[2]; }
 
       drawStateOpts.scale = entry.scale;
-      drawStateOpts.normalScale = 1.04;
-      drawStateOpts.sss = entry.def.sss;
+      drawStateOpts.normalScale = 0.42;
+      drawStateOpts.sss = 0.0;
       drawStateOpts.sssCol = entry.def.sssCol;
       drawStateOpts.sheen = entry.def.sheen;
+      drawStateOpts.emissiveScale = 1.35;
       entry.skinned.draw(cam, pose.skinDualQuats, entry.texBundle, drawStateOpts);
       frameDrawCalls++; frameTris += entry.tris;
 
@@ -1757,17 +1784,23 @@ export function createChronoRenderer(canvas) {
         const atkBoost = hp.hero.atkAnim > 0 ? 1.0 : 0.0;
         rotYVecInto(-0.38 + atkBoost * 0.62, 0.44 - atkBoost * 0.34, 0.74 + atkBoost * 0.18, hp.yaw, tmpDir);
         norm3Into(tmpDir[0], tmpDir[1], tmpDir[2], tmpDir);
-        kBladeS[0] = tmpHand[0] + tmpDir[0] * 0.08; kBladeS[1] = tmpHand[1] + tmpDir[1] * 0.08; kBladeS[2] = tmpHand[2] + tmpDir[2] * 0.08;
-        kBladeE[0] = tmpHand[0] + tmpDir[0] * 1.46; kBladeE[1] = tmpHand[1] + tmpDir[1] * 1.46; kBladeE[2] = tmpHand[2] + tmpDir[2] * 1.46;
+        kBladeS[0] = tmpHand[0] + tmpDir[0] * 0.14; kBladeS[1] = tmpHand[1] + tmpDir[1] * 0.14; kBladeS[2] = tmpHand[2] + tmpDir[2] * 0.14;
+        kBladeE[0] = tmpHand[0] + tmpDir[0] * 1.40; kBladeE[1] = tmpHand[1] + tmpDir[1] * 1.40; kBladeE[2] = tmpHand[2] + tmpDir[2] * 1.40;
         qXYZWFromZToDirInto(tmpDir[0], tmpDir[1], tmpDir[2], tmpQ3);
-        packInst(
-          hiltMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
-          tmpHand[0] - tmpDir[0] * 0.02, tmpHand[1] - tmpDir[1] * 0.02, tmpHand[2] - tmpDir[2] * 0.02,
-          1.0, COL_HILT[0], COL_HILT[1], COL_HILT[2],
-        );
-        hiltMesh.upload(1);
-        hiltMesh.draw(1, cam, t);
-        frameDrawCalls++; frameTris += 56;
+        // Sculpted 3-part metallic 3D Gunblade: grip hilt + bronze revolver crossguard + steel broadsword blade!
+        packInst(hiltMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
+          tmpHand[0] - tmpDir[0] * 0.04, tmpHand[1] - tmpDir[1] * 0.04, tmpHand[2] - tmpDir[2] * 0.04,
+          1.0, COL_HILT[0], COL_HILT[1], COL_HILT[2]);
+        hiltMesh.upload(1); hiltMesh.draw(1, cam, t);
+        packInst(gunbladeGuardMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
+          tmpHand[0] + tmpDir[0] * 0.13, tmpHand[1] + tmpDir[1] * 0.13, tmpHand[2] + tmpDir[2] * 0.13,
+          1.0, COL_GB_GUARD[0], COL_GB_GUARD[1], COL_GB_GUARD[2]);
+        gunbladeGuardMesh.upload(1); gunbladeGuardMesh.draw(1, cam, t);
+        packInst(gunbladeBladeMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
+          tmpHand[0] + tmpDir[0] * 0.78, tmpHand[1] + tmpDir[1] * 0.78, tmpHand[2] + tmpDir[2] * 0.78,
+          1.0, COL_GB_BLADE[0], COL_GB_BLADE[1], COL_GB_BLADE[2]);
+        gunbladeBladeMesh.upload(1); gunbladeBladeMesh.draw(1, cam, t);
+        frameDrawCalls += 3; frameTris += 144;
         bladeDrawn = true;
       }
     }
@@ -1784,15 +1817,19 @@ export function createChronoRenderer(canvas) {
       poseBuf7[0] = tmpQ[0]; poseBuf7[1] = tmpQ[1]; poseBuf7[2] = tmpQ[2]; poseBuf7[3] = tmpQ[3];
       poseBuf7[4] = ep.x; poseBuf7[5] = ep.y + entry.groundY * ep.scaleMul; poseBuf7[6] = ep.z;
       keyPosBuf[0] = ep.x + 2.0; keyPosBuf[1] = 4.6; keyPosBuf[2] = ep.z + 3.2;
-      keyColBuf[0] = 1.24 + ruinTint * 0.55; keyColBuf[1] = 1.02 - ruinTint * 0.40; keyColBuf[2] = 0.84 - ruinTint * 0.48;
+      keyColBuf[0] = 2.65 + ruinTint * 0.85; keyColBuf[1] = 2.25 - ruinTint * 0.55; keyColBuf[2] = 1.92 - ruinTint * 0.65;
       fillPosBuf[0] = ep.x - 2.8; fillPosBuf[1] = 2.8; fillPosBuf[2] = ep.z + 1.4;
-      fillColBuf[0] = 0.34 + ruinTint * 0.42; fillColBuf[1] = 0.52 - ruinTint * 0.22; fillColBuf[2] = 0.84 - ruinTint * 0.50;
+      fillColBuf[0] = 0.82 + ruinTint * 0.60; fillColBuf[1] = 1.05 - ruinTint * 0.30; fillColBuf[2] = 1.42 - ruinTint * 0.55;
       if (ruinTint > 0.2) { rimColBuf[0] = 1.0; rimColBuf[1] = 0.28; rimColBuf[2] = 0.14; }
       else { rimColBuf[0] = entry.def.rimCol[0]; rimColBuf[1] = entry.def.rimCol[1]; rimColBuf[2] = entry.def.rimCol[2]; }
       drawStateOpts.scale = s;
-      drawStateOpts.normalScale = 1.15;
+      drawStateOpts.normalScale = 0.72;
       drawStateOpts.sss = 0.0;
       drawStateOpts.sheen = entry.def.sheen;
+      drawStateOpts.emissiveScale = 1.55;
+      drawStateOpts.ambientSky[0] = 0.56; drawStateOpts.ambientSky[1] = 0.56; drawStateOpts.ambientSky[2] = 0.82;
+      drawStateOpts.ambientGround[0] = 0.30; drawStateOpts.ambientGround[1] = 0.24; drawStateOpts.ambientGround[2] = 0.38;
+      drawStateOpts.ambientStrength = 0.82;
       entry.skinned.draw(cam, pose.skinDualQuats, entry.texBundle, drawStateOpts);
       frameDrawCalls++; frameTris += entry.tris;
     }
@@ -1807,16 +1844,17 @@ export function createChronoRenderer(canvas) {
         poseBuf7[0] = tmpQ[0]; poseBuf7[1] = tmpQ[1]; poseBuf7[2] = tmpQ[2]; poseBuf7[3] = tmpQ[3];
         poseBuf7[4] = fieldEnemyBuf.x; poseBuf7[5] = fieldEnemyBuf.y + entry.groundY * fieldEnemyBuf.scaleMul; poseBuf7[6] = fieldEnemyBuf.z;
         keyPosBuf[0] = fieldEnemyBuf.x + 2.0; keyPosBuf[1] = 4.0; keyPosBuf[2] = fieldEnemyBuf.z + 2.8;
-        if (fieldEnemyBuf.isBossEra) { keyColBuf[0] = 1.24; keyColBuf[1] = 0.98; keyColBuf[2] = 0.80; }
-        else { keyColBuf[0] = 1.06; keyColBuf[1] = 1.04; keyColBuf[2] = 0.94; }
+        if (fieldEnemyBuf.isBossEra) { keyColBuf[0] = 2.45; keyColBuf[1] = 2.05; keyColBuf[2] = 1.75; }
+        else { keyColBuf[0] = 2.25; keyColBuf[1] = 2.15; keyColBuf[2] = 1.95; }
         fillPosBuf[0] = fieldEnemyBuf.x - 2.2; fillPosBuf[1] = 2.4; fillPosBuf[2] = fieldEnemyBuf.z + 1.2;
-        if (fieldEnemyBuf.isBossEra) { fillColBuf[0] = 0.52; fillColBuf[1] = 0.30; fillColBuf[2] = 0.78; }
-        else { fillColBuf[0] = 0.24; fillColBuf[1] = 0.58; fillColBuf[2] = 0.56; }
+        if (fieldEnemyBuf.isBossEra) { fillColBuf[0] = 0.90; fillColBuf[1] = 0.65; fillColBuf[2] = 1.25; }
+        else { fillColBuf[0] = 0.72; fillColBuf[1] = 1.02; fillColBuf[2] = 1.15; }
         rimColBuf[0] = entry.def.rimCol[0]; rimColBuf[1] = entry.def.rimCol[1]; rimColBuf[2] = entry.def.rimCol[2];
         drawStateOpts.scale = entry.scale * fieldEnemyBuf.scaleMul;
-        drawStateOpts.normalScale = 1.15;
+        drawStateOpts.normalScale = 0.72;
         drawStateOpts.sss = 0.0;
         drawStateOpts.sheen = entry.def.sheen;
+        drawStateOpts.emissiveScale = 1.45;
         entry.skinned.draw(cam, pose.skinDualQuats, entry.texBundle, drawStateOpts);
         frameDrawCalls++; frameTris += entry.tris;
       }
@@ -1836,14 +1874,15 @@ export function createChronoRenderer(canvas) {
       poseBuf7[0] = tmpQ[0]; poseBuf7[1] = tmpQ[1]; poseBuf7[2] = tmpQ[2]; poseBuf7[3] = tmpQ[3];
       poseBuf7[4] = bx; poseBuf7[5] = by; poseBuf7[6] = bz;
       keyPosBuf[0] = bx + 2.5; keyPosBuf[1] = by + 3.2; keyPosBuf[2] = bz + 3.8;
-      keyColBuf[0] = 1.50; keyColBuf[1] = 1.28; keyColBuf[2] = 0.78;
+      keyColBuf[0] = 2.75; keyColBuf[1] = 2.38; keyColBuf[2] = 1.72;
       fillPosBuf[0] = bx - 3.0; fillPosBuf[1] = by + 1.8; fillPosBuf[2] = bz + 2.4;
-      fillColBuf[0] = 0.32; fillColBuf[1] = 0.88; fillColBuf[2] = 1.22;
+      fillColBuf[0] = 0.72; fillColBuf[1] = 1.22; fillColBuf[2] = 1.68;
       rimColBuf[0] = 0.26; rimColBuf[1] = 0.94; rimColBuf[2] = 1.0;
       drawStateOpts.scale = entry.scale * (0.72 + Math.sin(sp * Math.PI) * 0.36);
-      drawStateOpts.normalScale = 1.24;
+      drawStateOpts.normalScale = 0.72;
       drawStateOpts.sss = 0.0;
-      drawStateOpts.sheen = 0.20;
+      drawStateOpts.sheen = 0.16;
+      drawStateOpts.emissiveScale = 1.65;
       entry.skinned.draw(cam, pose.skinDualQuats, entry.texBundle, drawStateOpts);
       frameDrawCalls++; frameTris += entry.tris;
     }
@@ -1855,8 +1894,8 @@ export function createChronoRenderer(canvas) {
     drawLightCone(-2.2, 8.6, 2.0, 0.35, 2.8, 8.8, COL_CONE_SKY, 0.08, t);
 
     if (isExplore) {
-      drawPortalDisc(gx, 2.35, gz, eraId === 'inf' ? Math.PI : 0, 1.98, COL_PORTAL_A, COL_PORTAL_B, 1.12, t);
-      drawLightCone(gx, 10.6, gz, 0.55, 2.65, 10.8, COL_SUMMON_CYAN, 0.22, t);
+      drawPortalDisc(gx, 2.35, gz, eraId === 'inf' ? Math.PI : 0, 1.98, COL_PORTAL_A, COL_PORTAL_B, 0.56, t);
+      drawLightCone(gx, 10.6, gz, 0.55, 2.65, 10.8, COL_SUMMON_CYAN, 0.14, t);
       if (exploreInteractables) {
         for (let i = 0; i < exploreInteractables.length; i++) {
           const it = exploreInteractables[i];
@@ -1875,9 +1914,10 @@ export function createChronoRenderer(canvas) {
       drawLightCone(0, 11.4, -2.5, 0.42, 2.4, 11.6, COL_SUMMON_GOLD, 0.32 * flare, t);
     }
 
-    // 6. HDR Plasma Gunblade + Motion Trail
+    // 6. Subtle Materia Edge Sheen + Attack Swing Motion Trail over sculpted metallic Gunblade
     if (bladeDrawn) {
-      if (hasPrevBlade && cael.atkAnim > 0.05) {
+      const attacking = cael.atkAnim > 0.05;
+      if (hasPrevBlade && attacking) {
         drawSaberQuad(
           kBladeS[0], kBladeS[1], kBladeS[2],
           kBladeE[0], kBladeE[1], kBladeE[2],
@@ -1886,7 +1926,7 @@ export function createChronoRenderer(canvas) {
           bladeRgb, COL_WHITE, 0.86, true, t,
         );
       }
-      drawSaberBlade(kBladeS, kBladeE, bladeRgb, 0.13, 0.94, t);
+      drawSaberBlade(kBladeS, kBladeE, bladeRgb, attacking ? 0.13 : 0.048, attacking ? 1.05 : 0.42, t);
       prevBladeStart[0] = kBladeS[0]; prevBladeStart[1] = kBladeS[1]; prevBladeStart[2] = kBladeS[2];
       prevBladeEnd[0] = kBladeE[0]; prevBladeEnd[1] = kBladeE[1]; prevBladeEnd[2] = kBladeE[2];
       hasPrevBlade = true;
@@ -2026,7 +2066,8 @@ export function createChronoRenderer(canvas) {
     postEndOpts.fog.time = t;
     postEndOpts.dof.enabled = qCfg.dof && (isTitle || isBattle) && cameraMode === 'director';
     postEndOpts.dof.focusDist = summonOn ? 10.6 : 8.5;
-    postEndOpts.dof.aperture = isTitle ? 1.05 : 0.72;
+    postEndOpts.dof.aperture = isTitle ? 0.22 : 0.45;
+    postEndOpts.dof.maxBlur = 0.65;
     postEndOpts.exposure = eraId === '1000' ? 1.05 : 1.10;
     postEndOpts.bloomTight = qCfg.bloomTight;
     postEndOpts.bloomWide = qCfg.bloomWide;

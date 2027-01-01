@@ -289,29 +289,75 @@ export function detectHumanoidLandmarks(mask, w, h, opts = {}) {
     rowInfoRaw[y] = rowRuns(mask, w, y, 0);
   }
 
-  // 1. Neck Y: narrowest single central run in yRel [0.10, 0.24]
-  let neckY = yTop + Math.round(fgH * 0.16);
-  let neckMinW = Infinity;
-  for (let y = yTop + Math.round(fgH * 0.10); y <= Math.min(yBot, yTop + Math.round(fgH * 0.24)); y++) {
+  // 1. Neck Y: scan [0.05, 0.38] tracking running peak width of the central run.
+  //    Pick the FIRST narrowest valley (<= 0.78 * peakW) before widening again for the shoulders.
+  //    Works on BOTH normal humanoids (stops at neck above shoulders!) AND tall wizard hats (skips cone & stops under brim!).
+  //    Long shoulder-length hair (no sharp pinch until waist) is distinguished from conical hats via crownW / brimW ratio.
+  const getCenterRunW = (y) => {
     const runs = rowInfo[y];
-    if (!runs || runs.length === 0) continue;
+    if (!runs || runs.length === 0) return Infinity;
     const center = runs.reduce((best, r) => {
       const dm = Math.abs((r[0] + r[1]) * 0.5 - cxPx);
       return dm < best.dm ? { r, dm } : best;
     }, { r: runs[0], dm: Infinity }).r;
-    const rw = center[1] - center[0] + 1;
-    if (rw < neckMinW) { neckMinW = rw; neckY = y; }
+    return center[1] - center[0] + 1;
+  };
+  let neckY = yTop + Math.round(fgH * 0.16);
+  let neckMinW = Infinity;
+  let runningPeakW = 0;
+  let inValley = false;
+  let valleyMinW = Infinity;
+  let valleyMinY = neckY;
+  const crownW = getCenterRunW(yTop + Math.round(fgH * 0.06));
+  const scanStart = yTop + Math.round(fgH * 0.05);
+  const scanEnd = Math.min(yBot, yTop + Math.round(fgH * 0.38));
+  for (let y = scanStart; y <= scanEnd; y++) {
+    const rw = getCenterRunW(y);
+    if (!Number.isFinite(rw)) continue;
+    if (!inValley) {
+      if (rw > runningPeakW) {
+        runningPeakW = rw;
+      } else if (runningPeakW >= 4 && y >= yTop + Math.round(fgH * 0.11) && rw <= runningPeakW * 0.78) {
+        inValley = true;
+        valleyMinW = rw;
+        valleyMinY = y;
+      }
+    } else {
+      if (rw < valleyMinW) {
+        valleyMinW = rw;
+        valleyMinY = y;
+      } else if (rw >= valleyMinW * 1.22) {
+        break;
+      }
+    }
+  }
+  const isPointyHat = Number.isFinite(crownW) && runningPeakW > 0
+    && crownW < runningPeakW * 0.30
+    && valleyMinW <= runningPeakW * 0.52;
+  if (inValley && (valleyMinY - yTop <= fgH * 0.24 || isPointyHat)) {
+    neckY = valleyMinY;
+    neckMinW = valleyMinW;
+  } else {
+    // Normal head / long shoulder-length hair without a sharp pinch before y=0.24: stay strictly in neck band [0.13, 0.22]
+    let bestY = yTop + Math.round(fgH * 0.18);
+    let bestW = Infinity;
+    for (let y = yTop + Math.round(fgH * 0.13); y <= Math.min(yBot, yTop + Math.round(fgH * 0.22)); y++) {
+      const rw = getCenterRunW(y);
+      if (rw < bestW) { bestW = rw; bestY = y; }
+    }
+    neckY = bestY;
+    neckMinW = bestW;
   }
 
-  // 2. Shoulder Y: where torso/deltoid width swells past 1.65x neck width
-  let shoulderY = yTop + Math.round(fgH * 0.22);
+  // 2. Shoulder Y: where torso/deltoid width swells past 1.45x neck width below neckY
+  let shoulderY = Math.min(yBot, neckY + Math.round(fgH * 0.04));
   let shoulderHalfW = fgW * 0.24;
   const neckW = Number.isFinite(neckMinW) && neckMinW > 0 ? neckMinW : fgW * 0.16;
-  for (let y = neckY; y <= Math.min(yBot, yTop + Math.round(fgH * 0.30)); y++) {
+  for (let y = neckY; y <= Math.min(yBot, neckY + Math.round(fgH * 0.14)); y++) {
     const runs = rowInfo[y];
     if (!runs || runs.length === 0) continue;
     const span = runs[runs.length - 1][1] - runs[0][0] + 1;
-    if (span >= neckW * 1.65) {
+    if (span >= neckW * 1.45) {
       shoulderY = Math.min(yBot, y + Math.round(fgH * 0.025));
       // Guard against T-pose wingspans inflating shoulderHalfW past the deltoid cap
       const maxSh = span > fgW * 0.65 ? fgW * 0.24 : fgW * 0.27;
@@ -321,11 +367,11 @@ export function detectHumanoidLandmarks(mask, w, h, opts = {}) {
     }
   }
 
-  // 3. Armpit Y: first row in [0.24, 0.44] where 3 distinct runs appear (rArm, torso, lArm)
-  let armpitY = yTop + Math.round(fgH * 0.32);
+  // 3. Armpit Y: first row in [shoulderY+2 .. 0.54] where 3 distinct runs appear (rArm, torso, lArm)
+  let armpitY = Math.min(yBot, Math.max(shoulderY + 2, yTop + Math.round(fgH * 0.32)));
   let torsoHalfW = shoulderHalfW * 0.62;
   let foundArmpit = false;
-  for (let y = yTop + Math.round(fgH * 0.24); y <= Math.min(yBot, yTop + Math.round(fgH * 0.44)); y++) {
+  for (let y = Math.max(shoulderY + 2, yTop + Math.round(fgH * 0.24)); y <= Math.min(yBot, yTop + Math.round(fgH * 0.54)); y++) {
     const runs = rowInfo[y];
     if (runs && runs.length >= 3) {
       const mid = runs.reduce((best, r) => {
@@ -556,7 +602,8 @@ export function detectHumanoidLandmarks(mask, w, h, opts = {}) {
   const armpitRel = (armpitY - yTop) / fgH;
   const crotchRel = (crotchY - yTop) / fgH;
   // Place hip joints above crotchY inside the inguinal socket so full upper thighs swing cleanly
-  const hipRel = clamp(Math.min(crotchRel - 0.032, (hipY - yTop) / fgH + 0.025), shoulderRel + 0.14, crotchRel - 0.015);
+  const hipLo = Math.min(shoulderRel + 0.14, crotchRel - 0.025);
+  const hipRel = clamp(Math.min(crotchRel - 0.032, (hipY - yTop) / fgH + 0.025), hipLo, crotchRel - 0.015);
   const pelvisRel = clamp(hipRel - 0.025, 0.38, 0.54);
   const spineRel = pelvisRel - (pelvisRel - shoulderRel) * 0.36;
   const chestRel = pelvisRel - (pelvisRel - shoulderRel) * 0.72;
@@ -1228,7 +1275,7 @@ export function buildDualViewPBRAtlas(frontInput, backInput = null, opts = {}) {
   }
   const hasBackView = Boolean(backSrc);
   const aspect = frontSrc.width / Math.max(1, frontSrc.height);
-  const maxDim = clamp(Math.round(opts.atlasTileHeight ?? 384), 64, 512);
+  const maxDim = clamp(Math.round(opts.atlasTileHeight ?? 512), 64, 512);
   const texH = aspect <= 1 ? maxDim : Math.max(64, Math.round(maxDim / aspect));
   const texW = aspect <= 1 ? Math.max(64, Math.round(maxDim * aspect)) : maxDim;
 
@@ -2211,9 +2258,8 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
         const checkNb = (ni) => {
           if (pMask[ni] || !mask[ni]) return;
           const nbP = partMap[ni];
+          // ONLY exempt the bridged lower-garment midline (lLeg<->rLeg); head/torso/leg cuts taper smoothly to z=0 into joint caps!
           if (isLegPart && legBridgePx[i] && nbP === sibPart && legBridgePx[ni]) hitBridge = true;
-          // Waist (torso<->leg) & neck (head<->torso) use soft tuck instead of wasp-pinch!
-          else if ((p === 2 && (nbP === 1 || nbP === 5 || nbP === 6)) || ((p === 1 || isLegPart) && nbP === 2)) hitBridge = true;
           else hitHard = true;
         };
         if (x > 0) checkNb(i - 1);
@@ -2239,7 +2285,7 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
       if (y > 0 && pMask[idx - w] && cutDistBuf[idx - w] === 255) { cutDistBuf[idx - w] = nd; bfsQueue[qTail++] = idx - w; }
       if (y + 1 < h && pMask[idx + w] && cutDistBuf[idx + w] === 255) { cutDistBuf[idx + w] = nd; bfsQueue[qTail++] = idx + w; }
     }
-    if (isLegPart || p === 1 || p === 2) {
+    if (isLegPart) {
       for (let i = 0; i < w * h; i++) if (bridgeDistBuf[i] === 0) bfsQueue[bqTail++] = i;
       while (bqHead < bqTail) {
         const idx = bfsQueue[bqHead++];
@@ -2267,7 +2313,7 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
         if (!pMask[i]) continue;
         const isEdge = x === 0 || y === 0 || x === w - 1 || y === h - 1
           || !pMask[i - 1] || !pMask[i + 1] || !pMask[i - w] || !pMask[i + w];
-        const isBridgeSeam = isEdge && (isLegPart || p === 1 || p === 2) && bridgeDistBuf[i] === 0 && cutDistBuf[i] !== 0;
+        const isBridgeSeam = isEdge && isLegPart && bridgeDistBuf[i] === 0 && cutDistBuf[i] > 1;
         pEdge[i] = isEdge ? 1 : 0;
         if (isEdge && !isBridgeSeam) {
           pThick[i] = 0.0;
@@ -2288,10 +2334,9 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
           const cd = cutDistBuf[i];
           const bd = bridgeDistBuf[i];
           const hardBevel = cd < CUT_BEVEL.length ? CUT_BEVEL[cd] : 1.0;
-          const bridgeBevel = (isLegPart || p === 1 || p === 2) && bd < BRIDGE_BEVEL.length ? BRIDGE_BEVEL[bd] : 1.0;
-          // Bridged garment midline, neck & waist seams stay full and continuous (no pinched V-canyon!)
-          const bevel = isBridgeSeam ? 0.86 : Math.min(hardBevel, bridgeBevel);
-          // Slight inward z-offset for torso prevents z-fighting; sibling overlap tucked 0.97x
+          const bridgeBevel = isLegPart && bd < BRIDGE_BEVEL.length ? BRIDGE_BEVEL[bd] : 1.0;
+          // Bridged garment midline stays full and continuous (no pinched V-canyon!) while respecting air/cut edges
+          const bevel = isBridgeSeam ? Math.min(hardBevel, 0.86) : Math.min(hardBevel, bridgeBevel);
           const isOverlapSib = isLegPart && partMap[i] === sibPart && legBridgePx[i];
           const zBias = p === 2 ? 0.94 : (p === 1 ? 1.02 : (isOverlapSib ? 0.97 : 1.00));
           pThick[i] = halfThick[i] * zBias * bevel;
@@ -2872,10 +2917,10 @@ export function sampleArticulatedPose(rig, clipName = 'idle', timeSec = 0, overr
     rot(2, s * 0.032 * heavy, 0, 0);
     rot(3, -s * 0.012, s2 * 0.045, 0);
     rot(4, -s * 0.022, s2 * 0.085, c * 0.018);
-    // Subtle heroic guard breathing
-    rot(6, 0.06 + s * 0.035 * heavy, 0, 0.06 + c * 0.025 * heavy);
+    // Subtle heroic guard breathing (lower arms naturally from 45 deg A-pose: -rz drops lArm, +rz drops rArm!)
+    rot(6, 0.05 + s * 0.03 * heavy, 0, -0.34 + c * 0.02 * heavy);
     rot(7, -0.22 - s * 0.04 * heavy, 0, 0);
-    rot(10, 0.06 - s * 0.035 * heavy, 0, -0.06 - c * 0.025 * heavy);
+    rot(10, 0.05 - s * 0.03 * heavy, 0, 0.34 - c * 0.02 * heavy);
     rot(11, -0.22 + s * 0.04 * heavy, 0, 0);
     rot(13, -0.03, 0, 0);
     rot(16, 0.03, 0, 0);
@@ -2900,9 +2945,9 @@ export function sampleArticulatedPose(rig, clipName = 'idle', timeSec = 0, overr
     rot(16, s * 0.52 * stride, 0, 0);
     rot(17, (Math.max(0, -c) * 0.78 + Math.max(0, s) * 0.16 + Math.max(0, c) * 0.08) * stride, 0, 0);
     rot(18, s * 0.20 * stride - Math.max(0, -c) * 0.24 * stride, 0, 0);
-    rot(6, s * 0.48 * stride, 0, 0.08);
+    rot(6, s * 0.48 * stride, 0, -0.40);
     rot(7, -0.34 - Math.max(0, -s) * 0.40 * stride, 0, 0);
-    rot(10, -s * 0.48 * stride, 0, -0.08);
+    rot(10, -s * 0.48 * stride, 0, 0.40);
     rot(11, -0.34 - Math.max(0, s) * 0.40 * stride, 0, 0);
   } else if (clipName === 'combat') {
     // True diagonal overhead -> cross-body slash to +X (front-left), strictly periodic on T = 1.25s

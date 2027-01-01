@@ -506,15 +506,15 @@ void main() {
 
   float rim = exp(-pow((r - 0.88) * 14.0, 2.0));
   float core = exp(-r * r * 6.5);
-  float shimmer = 0.86 + 0.14 * sin(uTime * 4.4 + r * 18.0 + hash21(floor(d * 8.0)));
+  float shimmer = 0.88 + 0.12 * sin(uTime * 4.4 + r * 18.0 + hash21(floor(d * 8.0)));
   float edgeFade = smoothstep(1.0, 0.76, r);
 
-  vec3 col = mix(uColorB, uColorA, spiral) * (0.45 + spiral * 1.12);
-  col += uColorA * (rim * 1.75 + clockTicks * 1.05);
-  col += vec3(0.95, 0.98, 1.0) * core * 1.48;
+  vec3 col = mix(uColorB, uColorA, spiral) * (0.30 + spiral * 0.88);
+  col += uColorA * (rim * 0.95 + clockTicks * 0.85);
+  col += vec3(0.88, 0.95, 1.0) * core * 0.36;
   col *= edgeFade * shimmer * uIntensity;
 
-  fragColor = vec4(col, edgeFade * 0.92);
+  fragColor = vec4(col, edgeFade * 0.88);
 }
 `;
 
@@ -539,18 +539,20 @@ out float vSeed;
 out float vHeight;
 out float vBokeh;
 out float vWarmth;
+out float vNearFade;
 
 void main() {
   float seed = float(gl_InstanceID & 255) / 255.0;
   float seedB = float((gl_InstanceID * 37) & 255) / 255.0;
 
-  // Soft distance-aware optical bokeh expansion (closer & distant motes blur wider like cinema lens)
+  // Soft distance-aware optical bokeh expansion; fade out motes right in front of the camera lens!
   vec3 center = aPosScale.xyz;
   center.y += sin(uTime * 0.85 + seed * 25.13) * 0.14;
   float dist = length(center - uCamPos);
+  float nearFade = smoothstep(2.0, 4.8, dist);
   float coc = clamp(abs(dist - 8.5) / 14.0, 0.0, 1.0);
   float sizeVar = 0.72 + 0.88 * seedB;
-  float radius = max(0.035, aPosScale.w * uSizeMul * sizeVar * (1.0 + coc * 1.25));
+  float radius = max(0.035, aPosScale.w * uSizeMul * sizeVar * (1.0 + coc * 0.85));
 
   // Strictly camera-facing billboard quad (zero spinning triangle edges!)
   vec3 wp = center + (uCamRight * aPos.x + uCamUp * aPos.y) * radius;
@@ -560,6 +562,7 @@ void main() {
   vHeight = clamp(center.y / 8.5, 0.0, 1.0);
   vBokeh = coc;
   vWarmth = seedB;
+  vNearFade = nearFade;
   gl_Position = uViewProj * vec4(wp, 1.0);
 }
 `;
@@ -572,6 +575,7 @@ in float vSeed;
 in float vHeight;
 in float vBokeh;
 in float vWarmth;
+in float vNearFade;
 
 uniform vec3 uColorA;
 uniform vec3 uColorB;
@@ -599,7 +603,7 @@ void main() {
   // Gentle organic shimmer & vertical height fade
   float twinkle = 0.64 + 0.36 * sin(uTime * (1.8 + vWarmth * 1.6) + vSeed * 43.9);
   float softY = smoothstep(0.0, 0.28, vHeight) * smoothstep(1.0, 0.68, vHeight);
-  float energy = edgeMask * twinkle * uBoost * (0.38 + 0.62 * softY) * (0.62 - 0.16 * vBokeh);
+  float energy = edgeMask * twinkle * uBoost * (0.38 + 0.62 * softY) * (0.62 - 0.16 * vBokeh) * vNearFade;
 
   fragColor = vec4(col * energy, 1.0);
 }

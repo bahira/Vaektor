@@ -1435,6 +1435,18 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
         col += vec3(0.45, 1.15, 1.55) * rimStrip * blurMix * 0.65;
         col += vec3(0.04, 0.14, 0.16) * floorBounce;
         return col;
+      #elif ENV_MODE == 3
+        // Sunlit Classical Daylight Sky: ivory-blue zenith, golden horizon, warm travertine bounce
+        float skyT = clamp(dir.y, 0.0, 1.0);
+        vec3 zenithCol = vec3(0.42, 0.58, 0.82);
+        vec3 horizonCol = vec3(0.95, 0.84, 0.66);
+        vec3 bounceCol = vec3(0.38, 0.32, 0.24);
+        vec3 sky = mix(horizonCol, zenithCol, pow(skyT, 0.55));
+        float groundT = smoothstep(0.08, -0.55, dir.y);
+        vec3 col = mix(sky, bounceCol, groundT);
+        float sunAmt = pow(max(dot(dir, normalize(uKeyDir)), 0.0), sharp * 1.2);
+        col += vec3(2.8, 2.45, 1.9) * sunAmt * (1.0 - rough * 0.65);
+        return col;
       #else
         // Deep Cosmic Dual-Temp Specular Sky
         float up = smoothstep(-0.6, 0.85, dir.y);
@@ -1530,6 +1542,16 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
         rough = mix(0.36, 0.18, weave);
         metal = 0.44;
         N = perturbNormal(N, vPosW, weave, 0.07 * aaFade);
+      #elif DETAIL_MODE == 6
+        // Classical honed travertine / veined marble (zero dark sci-fi grid tiles!)
+        float w1 = vnoise3(vLocalPos * 1.8 + vec3(0.4, 1.1, 0.7));
+        float w2 = vnoise3(vLocalPos * 4.2 + w1 * 1.9);
+        float vein = smoothstep(0.46, 0.56, vnoise3(vLocalPos * vec3(1.2, 2.6, 1.2) + vec3(w2 * 1.6, -w1 * 0.8, w2 * 1.2)));
+        float fine = vnoise3(vLocalPos * 11.5);
+        albedo = mix(albedo * (0.94 + 0.10 * w1), albedo * 1.12 + vec3(0.05, 0.04, 0.025), vein * 0.42);
+        albedo *= (0.97 + 0.05 * fine);
+        rough = clamp(rough + (fine - 0.5) * 0.10 - vein * 0.06, 0.24, 0.78);
+        N = perturbNormal(N, vPosW, vein * 0.08 + fine * 0.04, 0.035 * aaFade);
       #else
         // Silky brushed aerospace titanium / alloy
         float brush = vnoise3(vec3(vLocalPos.x * 6.0, vLocalPos.y * 22.0, vLocalPos.z * 6.0));
@@ -2570,15 +2592,21 @@ export function uploadTextureRGBA(gl, width, height, data, opts = {}) {
   return tex;
 }
 
+const BLACK_1X1 = new Uint8Array([0, 0, 0, 255]);
 export function createPBRTextureBundle(gl, texSet, opts = {}) {
+  const emissive = texSet.emissive
+    ? uploadTextureRGBA(gl, texSet.width, texSet.height, texSet.emissive, { srgb: true, clamp: opts.clamp })
+    : uploadTextureRGBA(gl, 1, 1, BLACK_1X1, { srgb: true, clamp: true });
   return {
     albedo: uploadTextureRGBA(gl, texSet.width, texSet.height, texSet.albedo, { srgb: true, clamp: opts.clamp }),
     normal: uploadTextureRGBA(gl, texSet.width, texSet.height, texSet.normal, { srgb: false, clamp: opts.clamp }),
     orm: uploadTextureRGBA(gl, texSet.width, texSet.height, texSet.orm, { srgb: false, clamp: opts.clamp }),
+    emissive,
     dispose() {
       gl.deleteTexture(this.albedo);
       gl.deleteTexture(this.normal);
       gl.deleteTexture(this.orm);
+      gl.deleteTexture(this.emissive);
     },
   };
 }
@@ -2594,6 +2622,11 @@ const PBR_TEX_FS = `#version 300 es
   uniform sampler2D uAlbedoMap;
   uniform sampler2D uNormalMap;
   uniform sampler2D uOrmMap;
+  uniform sampler2D uEmissiveMap;
+  uniform float uEmissiveScale;
+  uniform vec3 uAmbientSky;
+  uniform vec3 uAmbientGround;
+  uniform float uAmbientStrength;
   uniform vec3 uCamPos;
   uniform vec3 uTint;
   uniform vec3 uKeyPos;
@@ -2681,11 +2714,11 @@ const PBR_TEX_FS = `#version 300 es
     vec3 Lo = evalLight(uKeyPos, uKeyCol, N, V, albedo, rough, metal, F0)
             + evalLight(uFillPos, uFillCol, N, V, albedo, rough, metal, F0);
 
-    // Analytical rainy-night / cyber-chamber IBL reflection bounce
+    // Configurable studio/daylight hemisphere IBL reflection bounce
     vec3 R = reflect(-V, N);
     float skyF = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 iblDiff = mix(vec3(0.07, 0.06, 0.09), vec3(0.16, 0.22, 0.34), clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
-    vec3 iblSpec = mix(vec3(0.16, 0.07, 0.11), vec3(0.24, 0.42, 0.62), skyF) * (1.0 - rough * 0.78);
+    vec3 iblDiff = mix(uAmbientGround, uAmbientSky, clamp(N.y * 0.5 + 0.5, 0.0, 1.0)) * uAmbientStrength;
+    vec3 iblSpec = mix(uAmbientGround, uAmbientSky, skyF) * (1.0 - rough * 0.72) * (0.45 + 0.55 * uAmbientStrength);
     vec3 F_ibl = fresnel(NdotV, F0);
     vec3 ambient = ((1.0 - F_ibl) * (1.0 - metal) * albedo * iblDiff + F_ibl * iblSpec) * ao;
 
@@ -2715,9 +2748,10 @@ const PBR_TEX_FS = `#version 300 es
       }
       capVis = clamp(1.0 - occ * uCapShadeStrength, 0.0, 1.0);
     }
-    // Dramatic rim highlight
+    // Texture emissive map (glowing eyes, materia runes, reactor wings) + dramatic rim highlight
+    vec3 texEm = texture(uEmissiveMap, uv).rgb * uEmissiveScale;
     vec3 rim = uRimCol * pow(1.0 - NdotV, 3.6) * (0.28 + 0.55 * (1.0 - rough));
-    fragColor = vec4(ambient * mix(0.68, 1.0, capVis) + Lo * capVis + rim + uEmissive, 1.0);
+    fragColor = vec4(ambient * mix(0.68, 1.0, capVis) + Lo * capVis + rim + uEmissive + texEm, 1.0);
   }
 `;
 
@@ -2813,13 +2847,15 @@ export function createTexturedMesh(gl, mesh, opts = {}) {
   }
   const U = (n) => gl.getUniformLocation(prog, n);
   const uVP = U('uViewProj'), uPoseQ = U('uPoseQ'), uPoseT = U('uPoseT'), uScale = U('uScale');
-  const uAlb = U('uAlbedoMap'), uNrm = U('uNormalMap'), uOrm = U('uOrmMap');
+  const uAlb = U('uAlbedoMap'), uNrm = U('uNormalMap'), uOrm = U('uOrmMap'), uEmMap = U('uEmissiveMap');
+  const uEmScale = U('uEmissiveScale'), uAmbSky = U('uAmbientSky'), uAmbGnd = U('uAmbientGround'), uAmbStr = U('uAmbientStrength');
   const uCam = U('uCamPos'), uTint = U('uTint'), uKPos = U('uKeyPos'), uKCol = U('uKeyCol');
   const uFPos = U('uFillPos'), uFCol = U('uFillCol'), uRim = U('uRimCol');
   const uUvS = U('uUvScale'), uNrmS = U('uNormalScale'), uSheen = U('uSheen'), uDS = U('uDoubleSided'), uEm = U('uEmissive');
   const uSss = U('uSss'), uSssCol = U('uSssCol'), uSssDist = U('uSssDistort');
   const uCapCount = U('uCapCount'), uCapA = U('uCapA[0]'), uCapB = U('uCapB[0]');
   const uCapLDir = U('uCapLightDir'), uCapStr = U('uCapShadeStrength');
+  const fallbackEm = uploadTextureRGBA(gl, 1, 1, BLACK_1X1, { srgb: true, clamp: true });
 
   return {
     updateVertices(positions, normals) {
@@ -2844,6 +2880,11 @@ export function createTexturedMesh(gl, mesh, opts = {}) {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texBundle.albedo); gl.uniform1i(uAlb, 0);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texBundle.normal); gl.uniform1i(uNrm, 1);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texBundle.orm); gl.uniform1i(uOrm, 2);
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texBundle.emissive || fallbackEm); gl.uniform1i(uEmMap, 3);
+      gl.uniform1f(uEmScale, state.emissiveScale ?? 0.0);
+      gl.uniform3fv(uAmbSky, state.ambientSky ?? [0.16, 0.22, 0.34]);
+      gl.uniform3fv(uAmbGnd, state.ambientGround ?? [0.07, 0.06, 0.09]);
+      gl.uniform1f(uAmbStr, state.ambientStrength ?? 1.0);
       gl.uniform3fv(uCam, cam.eye);
       gl.uniform3fv(uTint, state.tint ?? [1, 1, 1]);
       gl.uniform3fv(uKPos, state.keyPos ?? [6, 9, 5]);
@@ -2881,6 +2922,7 @@ export function createTexturedMesh(gl, mesh, opts = {}) {
     },
     dispose() {
       gl.deleteBuffer(posBuf); gl.deleteBuffer(normBuf); gl.deleteBuffer(uvBuf); gl.deleteBuffer(tanBuf); gl.deleteBuffer(idxBuf);
+      gl.deleteTexture(fallbackEm);
       if (wireBuf) gl.deleteBuffer(wireBuf);
       gl.deleteVertexArray(vao); gl.deleteProgram(prog);
     },
@@ -3019,13 +3061,15 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
   const U = (n) => gl.getUniformLocation(prog, n);
   const uVP = U('uViewProj'), uBR = U('uBoneReal'), uBD = U('uBoneDual');
   const uRQ = U('uRootQuat'), uRP = U('uRootPos'), uRS = U('uRootScale'), uPE = U('uPartExplode');
-  const uAlb = U('uAlbedoMap'), uNrm = U('uNormalMap'), uOrm = U('uOrmMap');
+  const uAlb = U('uAlbedoMap'), uNrm = U('uNormalMap'), uOrm = U('uOrmMap'), uEmMap = U('uEmissiveMap');
+  const uEmScale = U('uEmissiveScale'), uAmbSky = U('uAmbientSky'), uAmbGnd = U('uAmbientGround'), uAmbStr = U('uAmbientStrength');
   const uCam = U('uCamPos'), uTint = U('uTint'), uKPos = U('uKeyPos'), uKCol = U('uKeyCol');
   const uFPos = U('uFillPos'), uFCol = U('uFillCol'), uRim = U('uRimCol');
   const uUvS = U('uUvScale'), uNrmS = U('uNormalScale'), uSheen = U('uSheen'), uDS = U('uDoubleSided'), uEm = U('uEmissive');
   const uSss = U('uSss'), uSssCol = U('uSssCol'), uSssDist = U('uSssDistort');
   const uCapCount = U('uCapCount'), uCapA = U('uCapA[0]'), uCapB = U('uCapB[0]');
   const uCapLDir = U('uCapLightDir'), uCapStr = U('uCapShadeStrength');
+  const fallbackEm = uploadTextureRGBA(gl, 1, 1, BLACK_1X1, { srgb: true, clamp: true });
 
   return {
     draw(cam, skinDualQuats, texBundle, state = {}) {
@@ -3061,6 +3105,11 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texBundle.albedo); gl.uniform1i(uAlb, 0);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texBundle.normal); gl.uniform1i(uNrm, 1);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texBundle.orm); gl.uniform1i(uOrm, 2);
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texBundle.emissive || fallbackEm); gl.uniform1i(uEmMap, 3);
+      gl.uniform1f(uEmScale, state.emissiveScale ?? 0.0);
+      gl.uniform3fv(uAmbSky, state.ambientSky ?? [0.16, 0.22, 0.34]);
+      gl.uniform3fv(uAmbGnd, state.ambientGround ?? [0.07, 0.06, 0.09]);
+      gl.uniform1f(uAmbStr, state.ambientStrength ?? 1.0);
       gl.uniform3fv(uCam, cam.eye);
       gl.uniform3fv(uTint, state.tint ?? [1, 1, 1]);
       gl.uniform3fv(uKPos, state.keyPos ?? [6, 9, 5]);
@@ -3099,6 +3148,7 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
     dispose() {
       bufs.forEach((b) => gl.deleteBuffer(b));
       gl.deleteBuffer(idxBuf);
+      gl.deleteTexture(fallbackEm);
       if (wireBuf) gl.deleteBuffer(wireBuf);
       gl.deleteVertexArray(vao);
       gl.deleteProgram(prog);

@@ -988,5 +988,29 @@ test('anatomical leg/body proportions stay cylindrical and bridged skirts avoid 
   assert.ok(peakSkirtZ > 0.05, `expected measurable skirt Z depth, got ${peakSkirtZ}`);
   assert.ok(peakSkirtZ <= 0.14 * sH, `skirt Z must not bloat (${peakSkirtZ.toFixed(4)} > ${(0.14 * sH).toFixed(4)})`);
   assert.ok(midlineZ >= 0.70 * peakSkirtZ, `skirt midline must not carve a canyon (${midlineZ.toFixed(4)} vs peak ${peakSkirtZ.toFixed(4)})`);
+
+  // 3. Tall pointy wizard hat silhouette: neck detection must sit strictly below the hat brim, not the tip!
+  const hw = 64, hh = 80;
+  const wiz = makeAPoseHumanoid(hw, hh);
+  // Shift body slightly down visually by adding a tall cone + wide brim at top [y=0..0.28*hh]
+  const wizData = new Uint8ClampedArray(hw * hh * 4);
+  for (let y = 0; y < hh; y++) {
+    const sy = Math.floor((y - hh * 0.20) / 0.80);
+    if (sy >= 0 && sy < hh) {
+      wizData.set(wiz.data.subarray(sy * hw * 4, (sy + 1) * hw * 4), y * hw * 4);
+    }
+  }
+  for (let y = 2; y <= Math.floor(hh * 0.26); y++) {
+    const t = (y - 2) / (hh * 0.24);
+    const rad = t < 0.78 ? Math.max(1, Math.round(hw * 0.14 * (t / 0.78))) : Math.round(hw * 0.30);
+    for (let x = Math.floor(hw * 0.5 - rad); x <= Math.ceil(hw * 0.5 + rad); x++) {
+      const o = (y * hw + x) * 4;
+      wizData[o] = 60; wizData[o + 1] = 68; wizData[o + 2] = 128; wizData[o + 3] = 255;
+    }
+  }
+  const wMask = new Uint8Array(hw * hh);
+  for (let i = 0; i < wMask.length; i++) wMask[i] = wizData[i * 4 + 3] > 32 ? 1 : 0;
+  const { landmarks: wLm } = detectHumanoidLandmarks(wMask, hw, hh, { srcAspect: hw / hh });
+  assert.ok(wLm.neckRel > 0.24, `expected wizard hat neckRel > 0.24 (below hat brim), got ${wLm.neckRel.toFixed(3)}`);
 });
 
