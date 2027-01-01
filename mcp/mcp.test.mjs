@@ -105,7 +105,7 @@ function createMcpClient({ framed = false, extraHeaders = [] } = {}) {
   return { request, batchRequest, notify, close };
 }
 
-test('vaektor-mcp 2025-06-18 NDJSON: 43 tools, 13 resources, 7 prompts, batch, structured errors', async () => {
+test('vaektor-mcp 2025-06-18 NDJSON: 45 tools, 13 resources, 7 prompts, batch, structured errors', async () => {
   const client = createMcpClient({ framed: false });
   try {
     const init = await client.request('initialize', {
@@ -141,9 +141,9 @@ test('vaektor-mcp 2025-06-18 NDJSON: 43 tools, 13 resources, 7 prompts, batch, s
     assert.deepEqual(batchResp[0].result, {});
     assert.deepEqual(batchResp[1].result, { resourceTemplates: [] });
 
-    // 43 tools with annotations + outputSchema
+    // 45 tools with annotations + outputSchema
     const toolsList = await client.request('tools/list');
-    assert.equal(toolsList.result.tools.length, 43);
+    assert.equal(toolsList.result.tools.length, 45);
     for (const t of toolsList.result.tools) {
       assert.equal(typeof t.title, 'string');
       assert.equal(t.annotations?.readOnlyHint, true);
@@ -759,7 +759,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   assert.ok(v.stdout.includes('3.13.0') && v.stdout.includes('2025-06-18'));
 
   const h = await execFileAsync(process.execPath, [SERVER_PATH, '--help']);
-  assert.ok(h.stdout.includes('Tools (43)'));
+  assert.ok(h.stdout.includes('Tools (45)'));
 
   const sc = await execFileAsync(process.execPath, [SERVER_PATH, '--selfcheck']);
   assert.equal(JSON.parse(sc.stdout).pass, true);
@@ -770,7 +770,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   const doc = await execFileAsync(process.execPath, [SETUP_PATH, '--doctor', '--json']);
   const report = JSON.parse(doc.stdout);
   assert.equal(report.pass, true);
-  assert.equal(report.counts.tools, 43);
+  assert.equal(report.counts.tools, 45);
   assert.equal(report.counts.resources, 13);
   assert.equal(report.counts.prompts, 7);
   assert.equal(report.framing.multiHeaderContentLength, true);
@@ -913,6 +913,80 @@ test('vaektor-mcp supports vaektor_megascans_inspect for Fab / Quixel Megascans 
     assert.ok(sc.activeChannels.includes('normal'));
     assert.ok(sc.activeChannels.includes('roughness'));
     assert.ok(sc.activeChannels.includes('ao'));
+  } finally {
+    const { stderr } = await client.close();
+    assert.equal(stderr, '');
+  }
+});
+
+test('vaektor-mcp supports vaektor_visual_oracle, vaektor_meshlet_build, Hi-Z culling & RaySynapse TS export', async () => {
+  const client = createMcpClient({ framed: false });
+  try {
+    await client.request('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'raysynapse-synergy-test', version: '1.0.0' },
+    });
+
+    const oraclePresets = await client.request('tools/call', {
+      name: 'vaektor_visual_oracle',
+      arguments: { action: 'presets', look: 'golden' },
+    });
+    assert.equal(oraclePresets.result.isError, undefined);
+    assert.equal(oraclePresets.result.structuredContent.ok, true);
+    assert.equal(oraclePresets.result.structuredContent.lookPresetIds.length, 8);
+    assert.ok(oraclePresets.result.structuredContent.presets.golden);
+
+    const oracleGround = await client.request('tools/call', {
+      name: 'vaektor_visual_oracle',
+      arguments: {
+        action: 'grounding',
+        groundY: 0,
+        items: [{ id: 'bad', x: 0, z: 0, minY: 0.5, maxY: 1.5 }],
+      },
+    });
+    assert.equal(oracleGround.result.structuredContent.ok, false);
+    assert.ok(oracleGround.result.structuredContent.grounding.codes.includes('VK-GEO-FLOATING'));
+
+    // Ortho [-5,5]x[-5,5] depth [1,20]
+    const vp = [
+      0.2, 0, 0, 0,
+      0, 0.2, 0, 0,
+      0, 0, -2 / 19, 0,
+      0, 0, -21 / 19, 1,
+    ];
+    const hiz = await client.request('tools/call', {
+      name: 'vaektor_frustum_cull',
+      arguments: {
+        viewProj: vp,
+        leafSize: 1,
+        occluders: [{ min: [-3, -3, -5], max: [3, 3, -4] }],
+        aabbs: [
+          { min: [-0.5, -0.5, -3], max: [0.5, 0.5, -2] },
+          { min: [-0.5, -0.5, -14], max: [0.5, 0.5, -12] },
+        ],
+      },
+    });
+    assert.equal(hiz.result.isError, undefined);
+    assert.deepEqual(hiz.result.structuredContent.visibleIndices, [0]);
+    assert.ok(hiz.result.structuredContent.occlusionCulledNodes >= 1);
+
+    const ml = await client.request('tools/call', {
+      name: 'vaektor_meshlet_build',
+      arguments: { shape: 'sphere', maxTris: 32, radius: 1.5, viewProj: vp, camPos: [0, 0, 6] },
+    });
+    assert.equal(ml.result.isError, undefined);
+    assert.ok(ml.result.structuredContent.clusterCount >= 8);
+    assert.ok(ml.result.structuredContent.culling.coneCulled > 0);
+    assert.equal(ml.result.structuredContent.wgslShader, 'docs/vaektor-webgpu-meshlets.wgsl');
+
+    const rs = await client.request('tools/call', {
+      name: 'vaektor_img_to_scene',
+      arguments: { preset: 'neon-crest', mode: 'extrude', resolution: 12, includeCode: false, includeRaySynapse: true, raySynapseLook: 'dusk' },
+    });
+    assert.equal(rs.result.isError, undefined);
+    assert.ok(rs.result.structuredContent.raySynapseCode?.includes('export const VAEKTOR_ASSET_MANIFEST'));
+    assert.ok(rs.result.structuredContent.raySynapseCode?.includes('look: "dusk"'));
   } finally {
     const { stderr } = await client.close();
     assert.equal(stderr, '');

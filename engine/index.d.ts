@@ -953,5 +953,192 @@ export function inspectFabMegascansBundle(input?: {
   licenseNote: string;
 }>;
 
+// --- Visual Oracle (Photometry, Grounding Audit & 8 Look Presets) ---
+export interface LookPreset {
+  readonly id: string;
+  readonly label: string;
+  readonly sunAzim: number;
+  readonly sunElev: number;
+  readonly sunColor: readonly [number, number, number];
+  readonly skyTop: readonly [number, number, number];
+  readonly skyHorizon: readonly [number, number, number];
+  readonly fogCol: readonly [number, number, number];
+  readonly fogDensity: number;
+  readonly rimCol: readonly [number, number, number];
+  readonly accentEmissive: readonly [number, number, number];
+  readonly exposure: number;
+  readonly bloomTight: number;
+  readonly bloomWide: number;
+  readonly grade: string;
+  readonly wetness: number;
+}
+export const LOOK_PRESETS: Readonly<Record<string, LookPreset>>;
+export const LOOK_PRESET_IDS: ReadonlyArray<string>;
+export function getLookPreset(id: string): LookPreset;
+export interface PhotometryReport {
+  width: number;
+  height: number;
+  sampleCount: number;
+  mean: number;
+  dark: number;
+  middle: number;
+  bright: number;
+  blackPct: number;
+  whitePct: number;
+  colorSpread: number;
+  luminanceStd: number;
+  codes: string[];
+  hints: string[];
+  pass: boolean;
+}
+export function analyzeFramePhotometry(
+  rgba: Uint8Array | Uint8ClampedArray,
+  width: number,
+  height: number,
+  opts?: { stride?: number; maxBlackPct?: number; maxWhitePct?: number; minContrast?: number; minColorSpread?: number }
+): PhotometryReport;
+export interface GroundingReport {
+  total: number;
+  groundedCount: number;
+  floating: Array<{ id: string; x: number; z: number; gap: number; groundY: number }>;
+  sunken: Array<{ id: string; x: number; z: number; penetration: number; ratio: number }>;
+  maxGap: number;
+  maxPenetration: number;
+  codes: string[];
+  hints: string[];
+  pass: boolean;
+}
+export function auditSceneGrounding(
+  items: Array<{ id?: string | number; x?: number; z?: number; minY?: number; maxY?: number; pos?: [number, number, number]; halfHeight?: number }>,
+  groundHeightFnOrNum?: number | ((x: number, z: number) => number),
+  opts?: { maxFloatGap?: number; maxSinkRatio?: number }
+): GroundingReport;
+export function evaluateVisualOracle(input?: {
+  rgba?: Uint8Array | Uint8ClampedArray | null;
+  width?: number;
+  height?: number;
+  items?: Array<{ id?: string | number; x?: number; z?: number; minY?: number; maxY?: number; pos?: [number, number, number]; halfHeight?: number }> | null;
+  groundY?: number | ((x: number, z: number) => number);
+  opts?: Record<string, unknown>;
+}): { ok: boolean; photometry: PhotometryReport | null; grounding: GroundingReport | null; codes: string[]; hints: string[] };
+
+// --- Render Passes (Analytical Capsule Body Shade) ---
+export const MAX_BODY_SHADE_CAPSULES: 16;
+export const CAPSULE_BODY_SHADE_GLSL: string;
+export interface BodyShadeCapsule {
+  a: [number, number, number];
+  b: [number, number, number];
+  radius: number;
+  softness: number;
+}
+export function fitRigCapsules(
+  rigOrSpecs: Record<string, unknown> | Array<Record<string, unknown>>,
+  opts?: { maxCapsules?: number; softness?: number; radiusScale?: number }
+): BodyShadeCapsule[];
+export function packCapsuleBuffer(
+  capsules: ReadonlyArray<BodyShadeCapsule>,
+  maxCapsules?: number
+): { count: number; capA: Float32Array; capB: Float32Array };
+export function evalCapsuleShadowAnalytical(
+  point: ArrayLike<number>,
+  lightDir: ArrayLike<number>,
+  capsules: ReadonlyArray<BodyShadeCapsule>,
+  opts?: { strength?: number }
+): number;
+
+// --- Hi-Z Depth Pyramid Occlusion Culling ---
+export interface HiZPyramid {
+  width: number;
+  height: number;
+  levels: Float32Array[];
+  widths: number[];
+  heights: number[];
+}
+export function createHiZPyramid(width?: number, height?: number): HiZPyramid;
+export function clearHiZPyramid(pyramid: HiZPyramid): void;
+export function buildHiZMips(pyramid: HiZPyramid): HiZPyramid;
+export function rasterizeOccludersToHiZ(
+  pyramid: HiZPyramid,
+  occluderAABBs: Array<{ min: ArrayLike<number>; max: ArrayLike<number> }>,
+  viewProj: ArrayLike<number>
+): HiZPyramid;
+export function testAABBHiZ(
+  pyramid: HiZPyramid,
+  min: ArrayLike<number>,
+  max: ArrayLike<number>,
+  viewProj: ArrayLike<number>,
+  bias?: number
+): boolean;
+export function cullBVHFrustumAndHiZ(
+  bvh: QuantizedBVH,
+  viewProj: ArrayLike<number>,
+  hiZPyramid?: HiZPyramid | null,
+  opts?: { bias?: number }
+): {
+  visibleIndices: Int32Array;
+  testedNodes: number;
+  culledNodes: number;
+  frustumCulledNodes: number;
+  occlusionCulledNodes: number;
+  totalItems: number;
+};
+
+// --- Spatial Meshlet Clusters & Optional WebGPU Compute ---
+export interface MeshletCluster {
+  id: number;
+  firstTri: number;
+  triCount: number;
+  firstIndex: number;
+  indexCount: number;
+  center: [number, number, number];
+  radius: number;
+  min: [number, number, number];
+  max: [number, number, number];
+  coneAxis: [number, number, number];
+  coneCutoff: number;
+  color: [number, number, number];
+}
+export interface MeshletClusterSet {
+  clusters: MeshletCluster[];
+  clusterCount: number;
+  totalTris: number;
+  maxTris: number;
+  clusterIndices: Uint16Array | Uint32Array;
+  bounds: { min: [number, number, number]; max: [number, number, number] };
+}
+export function buildMeshletClusters(
+  mesh: { positions: Float32Array; normals?: Float32Array; indices: Uint16Array | Uint32Array },
+  opts?: { maxTris?: number }
+): MeshletClusterSet;
+export function cullMeshletClusters(
+  meshletSet: MeshletClusterSet,
+  viewProj: ArrayLike<number>,
+  camPos?: ArrayLike<number>,
+  hiZPyramid?: HiZPyramid | null,
+  opts?: { backfaceCull?: boolean; hiZBias?: number }
+): {
+  visibleClusterIds: Int32Array;
+  visibleCount: number;
+  totalClusters: number;
+  visibleTris: number;
+  totalTris: number;
+  frustumCulled: number;
+  coneCulled: number;
+  hiZCulled: number;
+  cullPct: number;
+};
+export function packMeshletBuffersForGPU(meshletSet: MeshletClusterSet): {
+  count: number;
+  boundsAndCones: Float32Array;
+  drawArgs: Uint32Array;
+};
+
+// --- RaySynapse TypeScript Exporter ---
+export function exportRaySynapseTS(
+  asset: Record<string, unknown>,
+  opts?: { name?: string; look?: string; glbPath?: string; mode?: string }
+): string;
+
+
 
 

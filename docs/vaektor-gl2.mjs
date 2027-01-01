@@ -507,6 +507,57 @@ export function createPostFX(gl, opts = {}) {
     }
   `) : null;
 
+  // Optional Pass C0: Screen-Space Contact Shadows (16-step depth raymarch toward sun)
+  const csProg = depthEffects ? compileProgram(gl, FULLSCREEN_VS, `#version 300 es
+    precision highp float;
+    in vec2 vUv;
+    uniform sampler2D uScene;
+    uniform sampler2D uDepth;
+    uniform mat4 uInvViewProj;
+    uniform mat4 uViewProj;
+    uniform vec3 uSunDir;
+    uniform float uMaxDist;
+    uniform float uThickness;
+    uniform float uStrength;
+    uniform float uBias;
+    out vec4 fragColor;
+
+    void main() {
+      vec3 col = texture(uScene, vUv).rgb;
+      float d = texture(uDepth, vUv).r;
+      if (d >= 0.99985 || uStrength <= 0.001) {
+        fragColor = vec4(col, 1.0);
+        return;
+      }
+      vec4 wp = uInvViewProj * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+      vec3 origin = wp.xyz / max(wp.w, 1e-5);
+      vec3 L = normalize(uSunDir);
+
+      float occ = 0.0;
+      const int STEPS = 16;
+      float stepLen = uMaxDist / float(STEPS);
+      float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+      for (int i = 1; i <= STEPS; i++) {
+        float dist = (float(i) - 0.5 + jitter * 0.45) * stepLen;
+        vec3 p = origin + L * dist;
+        vec4 cp = uViewProj * vec4(p, 1.0);
+        if (cp.w <= 1e-4) break;
+        vec3 ndc = cp.xyz / cp.w;
+        vec2 suv = ndc.xy * 0.5 + 0.5;
+        if (suv.x <= 0.0 || suv.x >= 1.0 || suv.y <= 0.0 || suv.y >= 1.0) break;
+        float sampleD = texture(uDepth, suv).r;
+        float rayD = ndc.z * 0.5 + 0.5;
+        float diff = rayD - sampleD;
+        if (diff > uBias && diff < uThickness) {
+          float fade = 1.0 - float(i) / float(STEPS);
+          occ = max(occ, fade * fade);
+        }
+      }
+      float shade = clamp(1.0 - occ * uStrength, 0.22, 1.0);
+      fragColor = vec4(col * shade, 1.0);
+    }
+  `) : null;
+
   // Optional Pass C: Circle-of-Confusion Bokeh Depth of Field (12-tap Golden-Angle Poisson disc)
   const dofProg = depthEffects ? compileProgram(gl, FULLSCREEN_VS, `#version 300 es
     precision highp float;
@@ -638,6 +689,15 @@ export function createPostFX(gl, opts = {}) {
   const uContrast = U(compProg, 'uContrast'), uSaturation = U(compProg, 'uSaturation');
   const uTemp = U(compProg, 'uTemp'), uTint = U(compProg, 'uTint');
   const uLift = U(compProg, 'uLift'), uGamma = U(compProg, 'uGamma'), uGain = U(compProg, 'uGain');
+  const uCsScene = csProg ? U(csProg, 'uScene') : null;
+  const uCsDepth = csProg ? U(csProg, 'uDepth') : null;
+  const uCsInvVP = csProg ? U(csProg, 'uInvViewProj') : null;
+  const uCsVP = csProg ? U(csProg, 'uViewProj') : null;
+  const uCsSun = csProg ? U(csProg, 'uSunDir') : null;
+  const uCsMaxD = csProg ? U(csProg, 'uMaxDist') : null;
+  const uCsThick = csProg ? U(csProg, 'uThickness') : null;
+  const uCsStr = csProg ? U(csProg, 'uStrength') : null;
+  const uCsBias = csProg ? U(csProg, 'uBias') : null;
 
   let curW = 0, curH = 0;
   let msFbo = null, msColorRb = null, msDepthRb = null;
@@ -803,6 +863,8 @@ export function createPostFX(gl, opts = {}) {
       const dofOpt = override?.dof ?? null;
       const useAo = Boolean(depthEffects && sceneDepthTex && cam && aoOpt?.enabled);
       const useFog = Boolean(depthEffects && sceneDepthTex && cam && fogOpt?.enabled);
+      const csOpt = override?.contactShadows ?? null;
+      const useCs = Boolean(depthEffects && sceneDepthTex && cam && csOpt?.enabled);
       const useDof = Boolean(depthEffects && sceneDepthTex && cam && dofOpt?.enabled);
 
       // A. Half-res SSAO + bilateral depth blur
@@ -858,6 +920,26 @@ export function createPostFX(gl, opts = {}) {
         gl.uniform1f(uFogEn, useFog ? 1.0 : 0.0);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         activeColorTex = postTexA;
+      }
+
+      // B2. Optional Screen-Space Contact Shadows (reuses ping-pong postFboA/B)
+      if (useCs) {
+        const dstFbo = activeColorTex === postTexA ? postFboB : postFboA;
+        const dstTex = activeColorTex === postTexA ? postTexB : postTexA;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+        gl.viewport(0, 0, curW, curH);
+        gl.useProgram(csProg);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, activeColorTex); gl.uniform1i(uCsScene, 0);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, sceneDepthTex); gl.uniform1i(uCsDepth, 1);
+        gl.uniformMatrix4fv(uCsInvVP, false, cam.invViewProj);
+        gl.uniformMatrix4fv(uCsVP, false, cam.viewProj);
+        gl.uniform3fv(uCsSun, csOpt.sunDir ?? [0.6, 0.55, 0.4]);
+        gl.uniform1f(uCsMaxD, csOpt.maxDist ?? 0.65);
+        gl.uniform1f(uCsThick, csOpt.thickness ?? 0.012);
+        gl.uniform1f(uCsStr, csOpt.strength ?? 0.58);
+        gl.uniform1f(uCsBias, csOpt.bias ?? 0.0005);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        activeColorTex = dstTex;
       }
 
       // C. Bokeh Depth of Field
@@ -2527,6 +2609,11 @@ const PBR_TEX_FS = `#version 300 es
   uniform float uSss;
   uniform vec3 uSssCol;
   uniform float uSssDistort;
+  uniform int uCapCount;
+  uniform vec4 uCapA[16];
+  uniform vec4 uCapB[16];
+  uniform vec3 uCapLightDir;
+  uniform float uCapShadeStrength;
 
   out vec4 fragColor;
 
@@ -2602,9 +2689,35 @@ const PBR_TEX_FS = `#version 300 es
     vec3 F_ibl = fresnel(NdotV, F0);
     vec3 ambient = ((1.0 - F_ibl) * (1.0 - metal) * albedo * iblDiff + F_ibl * iblSpec) * ao;
 
+    // Optional analytical Capsule Body Shade (0 cost when uCapCount == 0)
+    float capVis = 1.0;
+    if (uCapCount > 0 && uCapShadeStrength > 0.001) {
+      vec3 cL = normalize(uCapLightDir);
+      float occ = 0.0;
+      for (int i = 0; i < 16; i++) {
+        if (i >= uCapCount) break;
+        vec3 ca = uCapA[i].xyz;
+        float cr = max(uCapA[i].w, 0.02);
+        vec3 cb = uCapB[i].xyz;
+        float cs = max(uCapB[i].w, 0.08);
+        vec3 ba = cb - ca;
+        vec3 pa = vWorldPos - ca;
+        float lLen2 = max(dot(ba, ba), 1e-5);
+        float dRL = dot(cL, ba);
+        float denom = max(lLen2 - dRL * dRL, 1e-5);
+        float st = clamp((dot(pa, ba) - dot(pa, cL) * dRL) / denom, 0.0, 1.0);
+        vec3 pc = (ca + ba * st) - vWorldPos;
+        float t = dot(pc, cL);
+        if (t <= 0.02) continue;
+        float perp = sqrt(max(0.0, dot(pc, pc) - t * t));
+        float hit = 1.0 - smoothstep(cr * 0.45, cr + cs * min(t, 6.0), perp);
+        occ = max(occ, hit * exp(-t * 0.16));
+      }
+      capVis = clamp(1.0 - occ * uCapShadeStrength, 0.0, 1.0);
+    }
     // Dramatic rim highlight
     vec3 rim = uRimCol * pow(1.0 - NdotV, 3.6) * (0.28 + 0.55 * (1.0 - rough));
-    fragColor = vec4(ambient + Lo + rim + uEmissive, 1.0);
+    fragColor = vec4(ambient * mix(0.68, 1.0, capVis) + Lo * capVis + rim + uEmissive, 1.0);
   }
 `;
 
@@ -2705,6 +2818,8 @@ export function createTexturedMesh(gl, mesh, opts = {}) {
   const uFPos = U('uFillPos'), uFCol = U('uFillCol'), uRim = U('uRimCol');
   const uUvS = U('uUvScale'), uNrmS = U('uNormalScale'), uSheen = U('uSheen'), uDS = U('uDoubleSided'), uEm = U('uEmissive');
   const uSss = U('uSss'), uSssCol = U('uSssCol'), uSssDist = U('uSssDistort');
+  const uCapCount = U('uCapCount'), uCapA = U('uCapA[0]'), uCapB = U('uCapB[0]');
+  const uCapLDir = U('uCapLightDir'), uCapStr = U('uCapShadeStrength');
 
   return {
     updateVertices(positions, normals) {
@@ -2744,6 +2859,16 @@ export function createTexturedMesh(gl, mesh, opts = {}) {
       gl.uniform1f(uSss, state.sss ?? 0.0);
       gl.uniform3fv(uSssCol, state.sssCol ?? [1.0, 0.28, 0.14]);
       gl.uniform1f(uSssDist, state.sssDistort ?? 0.45);
+      const caps = state.capsules;
+      if (caps && caps.count > 0) {
+        gl.uniform1i(uCapCount, caps.count);
+        gl.uniform4fv(uCapA, caps.capA);
+        gl.uniform4fv(uCapB, caps.capB);
+        gl.uniform3fv(uCapLDir, state.capLightDir ?? state.keyPos ?? [6, 9, 5]);
+        gl.uniform1f(uCapStr, state.capShadeStrength ?? 0.72);
+      } else {
+        gl.uniform1i(uCapCount, 0);
+      }
       if (state.wireframe) {
         ensureWire();
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wireBuf);
@@ -2899,6 +3024,8 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
   const uFPos = U('uFillPos'), uFCol = U('uFillCol'), uRim = U('uRimCol');
   const uUvS = U('uUvScale'), uNrmS = U('uNormalScale'), uSheen = U('uSheen'), uDS = U('uDoubleSided'), uEm = U('uEmissive');
   const uSss = U('uSss'), uSssCol = U('uSssCol'), uSssDist = U('uSssDistort');
+  const uCapCount = U('uCapCount'), uCapA = U('uCapA[0]'), uCapB = U('uCapB[0]');
+  const uCapLDir = U('uCapLightDir'), uCapStr = U('uCapShadeStrength');
 
   return {
     draw(cam, skinDualQuats, texBundle, state = {}) {
@@ -2949,6 +3076,16 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
       gl.uniform1f(uSss, state.sss ?? 0.0);
       gl.uniform3fv(uSssCol, state.sssCol ?? [1.0, 0.28, 0.14]);
       gl.uniform1f(uSssDist, state.sssDistort ?? 0.45);
+      const caps = state.capsules;
+      if (caps && caps.count > 0) {
+        gl.uniform1i(uCapCount, caps.count);
+        gl.uniform4fv(uCapA, caps.capA);
+        gl.uniform4fv(uCapB, caps.capB);
+        gl.uniform3fv(uCapLDir, state.capLightDir ?? state.keyPos ?? [6, 9, 5]);
+        gl.uniform1f(uCapStr, state.capShadeStrength ?? 0.72);
+      } else {
+        gl.uniform1i(uCapCount, 0);
+      }
       if (state.wireframe) {
         ensureWireBuf();
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wireBuf);

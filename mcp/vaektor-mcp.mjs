@@ -116,6 +116,14 @@ import {
   buildQuantizedBVH,
   cullBVHFrustum,
   inspectFabMegascansBundle,
+  createHiZPyramid,
+  rasterizeOccludersToHiZ,
+  cullBVHFrustumAndHiZ,
+  LOOK_PRESETS,
+  LOOK_PRESET_IDS,
+  auditSceneGrounding,
+  buildMeshletClusters,
+  cullMeshletClusters,
 } from '../engine/index.mjs';
 import { decodeBase64ImageRGBA, loadImageFileRGBA, RIGMESH_ASSET_PRESETS, RIGMESH_ASSET_PRESET_IDS } from '../scripts/image-io.mjs';
 import { parseGLB, computeAutoSkin } from '../docs/vaektor-glb.mjs';
@@ -148,7 +156,7 @@ const SERVER_INSTRUCTIONS = [
   'Use vaektor_convert_pose to convert losslessly between vaektor [wxyz,t], xyzw (Three.js/glTF/ROS), Matrix4 (col/row-major), Euler (XYZ/ZYX), and axis-angle.',
   'Use vaektor_img_to_scene (ImgToVÆKTOR) to turn any image path, base64/data-URL, built-in preset, or external .glb into a 3D PBR mesh (relief/extrude/depth-layers/voxel/pbr-card/holostack/voxel-tomo/articulated RigMesh-3D with optional back-view dual atlas & 20-bone DQS), GLB/OBJ/Unity C#/Godot 4 GDScript export, SE(3) turntable poses, standalone Raw WebGL2 HTML/ESM, Three.js SkinnedMesh/HoloStack-3D snippet, and optional 0-import XL WASM32 SIMD128 acceleration.',
   'Use vaektor_pipeline to chain up to 32 tool calls in one round-trip with $prev / $step[i].field references.',
-  'Game/scene builders: vaektor_camera_director, vaektor_world_layout, vaektor_rpg_simulate, vaektor_glb_inspect, vaektor_mesh_generate, vaektor_particle_sim, vaektor_scene_scaffold, vaektor_frustum_cull, vaektor_receipt_verify, vaektor_megascans_inspect, and vaektor_img_to_scene mirror the 21 browser-verbatim docs/engine/*.mjs modules.',
+  'Game/scene builders: vaektor_camera_director, vaektor_world_layout, vaektor_rpg_simulate, vaektor_glb_inspect, vaektor_mesh_generate, vaektor_particle_sim, vaektor_scene_scaffold, vaektor_frustum_cull, vaektor_receipt_verify, vaektor_megascans_inspect, vaektor_visual_oracle, vaektor_meshlet_build, and vaektor_img_to_scene mirror the 24 browser-verbatim docs/engine/*.mjs modules.',
   'Algebraic Jewels & Ecosystem v2.6.1: vaektor_exact_numerics (Kulisch92/Welford/Mahler 2-U), vaektor_freivalds_verify (F_{2^61-1}), vaektor_valuation_rbf_filter (0-mul IEEE-754 0 FN), vaektor_se3_mitm_search & vaektor_se3_mitm_benchmark, vaektor_receipt_verify (pure-JS RFC 8032 Ed25519 vaektor.se3.receipt.v1 / xl.mind.se3.receipt.v1), and vaektor_frustum_cull (INT8 signed-interval BVH, 0 FN).',
   'Canonical half-turn sign is enforced at theta=pi (q == -q). Left Jacobian inverse guards theta=2*pi*k singularities (code: SINGULARITY_2PI).',
 ].join(' ');
@@ -248,6 +256,9 @@ const GAME_SYSTEMS_JSON = JSON.stringify({
     { file: 'docs/engine/ed25519-receipt.mjs', mcpTools: ['vaektor_receipt_verify'], summary: 'Zero-dep pure-JS FIPS 180-4 SHA-256/SHA-512 & RFC 8032 Ed25519 receipt signer/verifier (vaektor.se3.receipt.v1 + xeno-lang v2.6.1 xl.mind.se3.receipt.v1)' },
     { file: 'docs/engine/frustum-cull.mjs', mcpTools: ['vaektor_frustum_cull'], summary: 'Zero-dep Gribb-Hartmann 6-plane frustum culling & conservative INT8 signed-interval BVH broadphase (0 false negatives)' },
     { file: 'docs/engine/megascans-loader.mjs', mcpTools: ['vaektor_megascans_inspect'], summary: 'Zero-dep Fab / Quixel Megascans filename classifier, metadata parser, Web Streams ZIP extractor, DX/GL normal flip, height-to-normal, ORM packer & multi-primitive GLB parser' },
+    { file: 'docs/engine/visual-oracle.mjs', mcpTools: ['vaektor_visual_oracle'], summary: '8 calibrated look presets, Rec.709 photometry auditor & anti-floating grounding oracle (VK-* codes)' },
+    { file: 'docs/engine/render-passes.mjs', mcpTools: [], summary: 'Analytical Capsule Body Shade (fitRigCapsules, packCapsuleBuffer, CAPSULE_BODY_SHADE_GLSL)' },
+    { file: 'docs/engine/meshlet-clusters.mjs', mcpTools: ['vaektor_meshlet_build'], summary: 'Spatial Morton meshlet builder, normal-cone backface & Hi-Z cluster culler + docs/vaektor-webgpu-meshlets.wgsl' },
   ],
   standaloneWebGL2Modules: [
     { file: 'docs/vaektor-gl2.mjs', resource: 'vaektor://gl2-engine', summary: 'Raw WebGL2 Cook-Torrance PBR, HDR Bloom, Volumetric Fog, SSAO, Bokeh DoF, SSS & ACES Color Grading' },
@@ -1804,6 +1815,8 @@ const TOOLS = [
         includeObj: { type: 'boolean', description: 'Include Wavefront OBJ text (default: false)' },
         includeUnity: { type: 'boolean', description: 'Include Unity C# MonoBehaviour script (default: false)' },
         includeGodot: { type: 'boolean', description: 'Include Godot 4 @tool GDScript (default: false)' },
+        includeRaySynapse: { type: 'boolean', description: 'Include RaySynapse TypeScript manifest & mount snippet (default: false)' },
+        raySynapseLook: { type: 'string', description: 'Look preset for RaySynapse TS export (afternoon|golden|overcast|dusk|night|fog|snow|noon)' },
         includeGlbBase64: { type: 'boolean', description: 'Include base64 binary glTF 2.0 .glb (default: false)' },
         useXl: { type: 'boolean', description: 'Accelerate PBR/tomography/voxel culling via 0-import XL WASM32 SIMD128 (default: false)' },
         pareto: { type: 'string', enum: ['lightweight', 'knee', 'high-fidelity'], description: 'Auto-select optimal (mode, resolution) on the multi-objective Pareto frontier (always includes pareto summary)' },
@@ -1900,6 +1913,7 @@ const TOOLS = [
         obj: { type: 'string' },
         unityCode: { type: 'string' },
         godotCode: { type: 'string' },
+        raySynapseCode: { type: 'string' },
         glbBase64: { type: 'string' },
         glbBytes: { type: 'integer' },
       },
@@ -1970,6 +1984,26 @@ const TOOLS = [
           description: 'Array of axis-aligned bounding boxes { min: [x,y,z], max: [x,y,z] }.',
         },
         leafSize: { type: 'integer', minimum: 1, maximum: 64, description: 'Max items per BVH leaf (default: 4).' },
+        occluders: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              min: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+              max: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+            },
+            required: ['min', 'max'],
+            additionalProperties: false,
+          },
+          description: 'Optional solid occluder AABBs rasterized into a conservative Hi-Z depth pyramid.',
+        },
+        hiZSize: {
+          type: 'array',
+          items: { type: 'integer', minimum: 4, maximum: 256 },
+          minItems: 2,
+          maxItems: 2,
+          description: 'Optional Hi-Z mip0 size [width, height] (default [64, 32]).',
+        },
       },
       required: ['viewProj', 'aabbs'],
       additionalProperties: false,
@@ -1984,6 +2018,8 @@ const TOOLS = [
         nodeCount: { type: 'integer' },
         testedNodes: { type: 'integer' },
         culledNodes: { type: 'integer' },
+        frustumCulledNodes: { type: 'integer' },
+        occlusionCulledNodes: { type: 'integer' },
       },
       required: ['visibleIndices', 'visibleCount', 'culledItems', 'totalItems', 'nodeCount', 'testedNodes', 'culledNodes'],
       additionalProperties: false,
@@ -2044,6 +2080,79 @@ const TOOLS = [
         licenseNote: { type: 'string' },
       },
       required: ['assetName', 'kind', 'preferredLod', 'maps', 'lods', 'activeChannels', 'warnings', 'readyForPbrBundle', 'licenseNote'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_visual_oracle',
+    title: 'Visual Oracle (Look Presets & Grounding Audit)',
+    description: 'Returns calibrated Look Presets (afternoon/golden/overcast/dusk/night/fog/snow/noon) and audits scene object grounding against a floor Y height with self-healing VK-* codes.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['presets', 'grounding'], description: 'Action to execute (default: presets).' },
+        look: { type: 'string', description: 'Optional single look preset id.' },
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: ['string', 'number'] },
+              x: { type: 'number' },
+              z: { type: 'number' },
+              minY: { type: 'number' },
+              maxY: { type: 'number' },
+            },
+            additionalProperties: false,
+          },
+          description: 'Objects to audit for floating/sunken placement when action="grounding".',
+        },
+        groundY: { type: 'number', description: 'Constant terrain Y floor (default: 0).' },
+        maxFloatGap: { type: 'number', minimum: 0.0, description: 'Max tolerated gap above groundY (default: 0.08).' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string' },
+        lookPresetIds: { type: 'array', items: { type: 'string' } },
+        presets: { type: 'object' },
+        grounding: { type: ['object', 'null'] },
+        ok: { type: 'boolean' },
+      },
+      required: ['action', 'ok'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_meshlet_build',
+    title: 'Spatial Meshlet Cluster Builder & Culler',
+    description: 'Groups a procedural mesh (sphere/torus/box/grid) into Morton-ordered spatial meshlet clusters with bounding spheres and normal cones, runs optional frustum + backface cone culling, and returns WGSL compute shader path.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        shape: { type: 'string', enum: ['sphere', 'torus', 'box', 'grid'], description: 'Procedural mesh shape (default: sphere).' },
+        maxTris: { type: 'integer', minimum: 4, maximum: 256, description: 'Max triangles per meshlet cluster (default: 32).' },
+        radius: { type: 'number', minimum: 0.1, maximum: 50, description: 'Shape radius/scale (default: 1.5).' },
+        viewProj: { type: 'array', items: { type: 'number' }, minItems: 16, maxItems: 16, description: 'Optional column-major 4x4 viewProj matrix to run cluster culling.' },
+        camPos: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'Optional camera position for normal-cone backface culling.' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        shape: { type: 'string' },
+        clusterCount: { type: 'integer' },
+        totalTris: { type: 'integer' },
+        maxTris: { type: 'integer' },
+        wgslShader: { type: 'string' },
+        culling: { type: ['object', 'null'] },
+      },
+      required: ['shape', 'clusterCount', 'totalTris', 'maxTris', 'wgslShader'],
       additionalProperties: false,
     },
   },
@@ -3271,7 +3380,7 @@ async function callTool(name, args, runtime) {
         'preset', 'mode', 'skeletonType', 'resolution',
         'depthScale', 'thickness', 'normalStrength', 'roughness', 'metallic',
         'segmentBackground', 'bgThreshold', 'invertDepth', 'layers', 'slices', 'name',
-        'includeCode', 'includeThreeJs', 'includeHtml', 'includeObj', 'includeUnity', 'includeGodot', 'includeGlbBase64',
+        'includeCode', 'includeThreeJs', 'includeHtml', 'includeObj', 'includeUnity', 'includeGodot', 'includeRaySynapse', 'raySynapseLook', 'includeGlbBase64',
         'useXl', 'pareto', 'includeParetoFrontier',
       ]);
       for (const k of Object.keys(a)) {
@@ -3348,6 +3457,8 @@ async function callTool(name, args, runtime) {
       const includeObj = checkBool('includeObj', false);
       const includeUnity = checkBool('includeUnity', false);
       const includeGodot = checkBool('includeGodot', false);
+      const includeRaySynapse = checkBool('includeRaySynapse', false);
+      const raySynapseLook = typeof a.raySynapseLook === 'string' ? a.raySynapseLook : 'golden';
       const includeGlbBase64 = checkBool('includeGlbBase64', false);
       const useXl = checkBool('useXl', false);
       const includeParetoFrontier = checkBool('includeParetoFrontier', false);
@@ -3509,6 +3620,7 @@ async function callTool(name, args, runtime) {
       if (includeObj) out.obj = exportAsset(asset, 'obj');
       if (includeUnity) out.unityCode = exportAsset(asset, 'unity');
       if (includeGodot) out.godotCode = exportAsset(asset, 'godot');
+      if (includeRaySynapse) out.raySynapseCode = exportAsset(asset, 'raysynapse', { look: raySynapseLook });
       if (includeGlbBase64) {
         const glb = exportAsset(asset, 'glb', {
           name: asset.name,
@@ -3573,7 +3685,16 @@ async function callTool(name, args, runtime) {
       }
       const leafSize = a.leafSize === undefined ? 4 : Math.max(1, Math.min(64, Math.floor(Number(a.leafSize))));
       const bvh = buildQuantizedBVH(a.aabbs, { leafSize });
-      const res = cullBVHFrustum(bvh, vp);
+      let res;
+      if (Array.isArray(a.occluders) && a.occluders.length > 0) {
+        const hw = Array.isArray(a.hiZSize) && a.hiZSize.length === 2 ? a.hiZSize : [64, 32];
+        const hiZ = createHiZPyramid(hw[0], hw[1]);
+        rasterizeOccludersToHiZ(hiZ, a.occluders, vp);
+        res = cullBVHFrustumAndHiZ(bvh, vp, hiZ);
+      } else {
+        const fc = cullBVHFrustum(bvh, vp);
+        res = { ...fc, frustumCulledNodes: fc.culledNodes, occlusionCulledNodes: 0 };
+      }
       const visibleIndices = Array.from(res.visibleIndices);
       return {
         visibleIndices,
@@ -3583,6 +3704,8 @@ async function callTool(name, args, runtime) {
         nodeCount: bvh.nodeCount,
         testedNodes: res.testedNodes,
         culledNodes: res.culledNodes,
+        frustumCulledNodes: res.frustumCulledNodes,
+        occlusionCulledNodes: res.occlusionCulledNodes,
       };
     }
 
@@ -3600,6 +3723,58 @@ async function callTool(name, args, runtime) {
         glbBytes,
         lod: typeof a.lod === 'string' ? a.lod : undefined,
       });
+    }
+
+    case 'vaektor_visual_oracle': {
+      const action = a.action === 'grounding' ? 'grounding' : 'presets';
+      if (action === 'grounding') {
+        const g = auditSceneGrounding(Array.isArray(a.items) ? a.items : [], Number(a.groundY ?? 0), {
+          maxFloatGap: a.maxFloatGap ?? 0.08,
+        });
+        return { action, lookPresetIds: [...LOOK_PRESET_IDS], presets: {}, grounding: g, ok: g.pass };
+      }
+      if (typeof a.look === 'string' && a.look.length > 0) {
+        const key = a.look.toLowerCase();
+        if (!Object.prototype.hasOwnProperty.call(LOOK_PRESETS, key)) {
+          throw new RangeError(`Unknown look preset "${a.look}". Valid: ${LOOK_PRESET_IDS.join(', ')}`);
+        }
+        return { action, lookPresetIds: [...LOOK_PRESET_IDS], presets: { [key]: LOOK_PRESETS[key] }, grounding: null, ok: true };
+      }
+      return { action, lookPresetIds: [...LOOK_PRESET_IDS], presets: { ...LOOK_PRESETS }, grounding: null, ok: true };
+    }
+
+    case 'vaektor_meshlet_build': {
+      const shape = typeof a.shape === 'string' ? a.shape : 'sphere';
+      const maxTris = Math.max(4, Math.min(256, Math.floor(Number(a.maxTris ?? 32))));
+      const radius = Number(a.radius ?? 1.5);
+      let mesh;
+      if (shape === 'torus') mesh = buildTorus(radius, radius * 0.25, 32, 16);
+      else if (shape === 'box') mesh = buildBoxMesh(radius * 2, radius * 2, radius * 2);
+      else if (shape === 'grid') mesh = buildGrid(radius * 4, radius * 4, 16, 16);
+      else mesh = buildUVSphere(radius, 24, 16);
+      const set = buildMeshletClusters(mesh, { maxTris });
+      let culling = null;
+      if (Array.isArray(a.viewProj) && a.viewProj.length === 16) {
+        const vp = asFiniteVec(a.viewProj, 16, 'viewProj');
+        const camP = Array.isArray(a.camPos) && a.camPos.length === 3 ? a.camPos : [0, 0, radius * 4];
+        const c = cullMeshletClusters(set, vp, camP, null, { backfaceCull: true });
+        culling = {
+          visibleCount: c.visibleCount,
+          visibleTris: c.visibleTris,
+          frustumCulled: c.frustumCulled,
+          coneCulled: c.coneCulled,
+          hiZCulled: c.hiZCulled,
+          cullPct: Number(c.cullPct.toFixed(2)),
+        };
+      }
+      return {
+        shape,
+        clusterCount: set.clusterCount,
+        totalTris: set.totalTris,
+        maxTris: set.maxTris,
+        wgslShader: 'docs/vaektor-webgpu-meshlets.wgsl',
+        culling,
+      };
     }
 
     case 'vaektor_verify_selfcheck':

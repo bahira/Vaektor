@@ -326,6 +326,12 @@ export {
   testSphereFrustum,
   buildQuantizedBVH,
   cullBVHFrustum,
+  createHiZPyramid,
+  clearHiZPyramid,
+  buildHiZMips,
+  rasterizeOccludersToHiZ,
+  testAABBHiZ,
+  cullBVHFrustumAndHiZ,
 } from './frustum-cull.mjs';
 
 export {
@@ -341,5 +347,30 @@ export {
   parseFabGLB,
   inspectFabMegascansBundle,
 } from './megascans-loader.mjs';
+
+export {
+  LOOK_PRESETS,
+  LOOK_PRESET_IDS,
+  getLookPreset,
+  analyzeFramePhotometry,
+  auditSceneGrounding,
+  evaluateVisualOracle,
+} from './visual-oracle.mjs';
+
+export {
+  MAX_BODY_SHADE_CAPSULES,
+  CAPSULE_BODY_SHADE_GLSL,
+  fitRigCapsules,
+  packCapsuleBuffer,
+  evalCapsuleShadowAnalytical,
+} from './render-passes.mjs';
+
+export {
+  buildMeshletClusters,
+  cullMeshletClusters,
+  packMeshletBuffersForGPU,
+} from './meshlet-clusters.mjs';
+
+export { exportRaySynapseTS } from './img-to-vaektor.mjs';
 
 

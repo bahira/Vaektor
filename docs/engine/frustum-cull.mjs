@@ -417,3 +417,251 @@ export function cullBVHFrustum(bvh, viewProj) {
     totalItems: bvh.itemCount,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Conservative Hi-Z Depth Pyramid Occlusion Culling (0 false occlusion)
+// ---------------------------------------------------------------------------
+function nextPow2Down(v) {
+  let p = 1;
+  while ((p << 1) <= v) p <<= 1;
+  return p;
+}
+
+/**
+ * Allocates a power-of-2 Hi-Z max-depth mip pyramid initialized to 1.0 (far plane).
+ */
+export function createHiZPyramid(width = 64, height = 32) {
+  const w0 = Math.max(2, nextPow2Down(width | 0));
+  const h0 = Math.max(2, nextPow2Down(height | 0));
+  const levels = [];
+  const widths = [];
+  const heights = [];
+  let w = w0;
+  let h = h0;
+  while (true) {
+    const buf = new Float32Array(w * h);
+    buf.fill(1.0);
+    levels.push(buf);
+    widths.push(w);
+    heights.push(h);
+    if (w === 1 && h === 1) break;
+    w = Math.max(1, w >> 1);
+    h = Math.max(1, h >> 1);
+  }
+  return { width: w0, height: h0, levels, widths, heights };
+}
+
+export function clearHiZPyramid(pyramid) {
+  pyramid.levels[0].fill(1.0);
+}
+
+/**
+ * Builds conservative MAX-depth mips from mip 0 (guarantees max depth >= covered texels).
+ */
+export function buildHiZMips(pyramid) {
+  const { levels, widths, heights } = pyramid;
+  for (let lv = 1; lv < levels.length; lv++) {
+    const src = levels[lv - 1];
+    const sw = widths[lv - 1];
+    const sh = heights[lv - 1];
+    const dst = levels[lv];
+    const dw = widths[lv];
+    const dh = heights[lv];
+    for (let y = 0; y < dh; y++) {
+      const sy0 = Math.min(sh - 1, y * 2);
+      const sy1 = Math.min(sh - 1, sy0 + 1);
+      for (let x = 0; x < dw; x++) {
+        const sx0 = Math.min(sw - 1, x * 2);
+        const sx1 = Math.min(sw - 1, sx0 + 1);
+        const d0 = src[sy0 * sw + sx0];
+        const d1 = src[sy0 * sw + sx1];
+        const d2 = src[sy1 * sw + sx0];
+        const d3 = src[sy1 * sw + sx1];
+        const m01 = d0 > d1 ? d0 : d1;
+        const m23 = d2 > d3 ? d2 : d3;
+        dst[y * dw + x] = m01 > m23 ? m01 : m23;
+      }
+    }
+  }
+  return pyramid;
+}
+
+function projectBoxScreen(min, max, vp) {
+  const m0 = vp[0], m4 = vp[4], m8  = vp[8],  m12 = vp[12];
+  const m1 = vp[1], m5 = vp[5], m9  = vp[9],  m13 = vp[13];
+  const m2 = vp[2], m6 = vp[6], m10 = vp[10], m14 = vp[14];
+  const m3 = vp[3], m7 = vp[7], m11 = vp[11], m15 = vp[15];
+
+  let minU = Infinity, minV = Infinity, maxU = -Infinity, maxV = -Infinity;
+  let minZ = Infinity, maxZ = -Infinity;
+
+  for (let c = 0; c < 8; c++) {
+    const x = (c & 1) ? max[0] : min[0];
+    const y = (c & 2) ? max[1] : min[1];
+    const z = (c & 4) ? max[2] : min[2];
+    const cw = m3 * x + m7 * y + m11 * z + m15;
+    if (cw <= 1e-5) return null; // crosses camera plane -> conservative skip
+    const invW = 1 / cw;
+    const ndcX = (m0 * x + m4 * y + m8 * z + m12) * invW;
+    const ndcY = (m1 * x + m5 * y + m9 * z + m13) * invW;
+    const ndcZ = (m2 * x + m6 * y + m10 * z + m14) * invW;
+    const u = ndcX * 0.5 + 0.5;
+    const v = ndcY * 0.5 + 0.5;
+    const depth = ndcZ * 0.5 + 0.5; // WebGL NDC [-1,1] -> [0,1]
+    if (u < minU) minU = u; if (u > maxU) maxU = u;
+    if (v < minV) minV = v; if (v > maxV) maxV = v;
+    if (depth < minZ) minZ = depth; if (depth > maxZ) maxZ = depth;
+  }
+  return { minU, minV, maxU, maxV, minZ, maxZ };
+}
+
+/**
+ * Conservatively rasterizes solid occluder AABBs into Hi-Z mip 0 and rebuilds max-depth mips.
+ * Shrinks screen rect by 1 texel inward and stores farthest corner depth (0 false occlusion).
+ */
+export function rasterizeOccludersToHiZ(pyramid, occluderAABBs, viewProj) {
+  clearHiZPyramid(pyramid);
+  if (!Array.isArray(occluderAABBs) || occluderAABBs.length === 0) {
+    return buildHiZMips(pyramid);
+  }
+  const mip0 = pyramid.levels[0];
+  const w = pyramid.widths[0];
+  const h = pyramid.heights[0];
+
+  for (let i = 0; i < occluderAABBs.length; i++) {
+    const b = occluderAABBs[i];
+    if (!b || !b.min || !b.max) continue;
+    const proj = projectBoxScreen(b.min, b.max, viewProj);
+    if (!proj || proj.minZ < 0 || proj.maxZ > 1) continue;
+    // Shrink strictly inward by 1 texel so projected solid box never over-occludes silhouettes
+    const x0 = Math.max(0, Math.ceil(proj.minU * w) + 1);
+    const x1 = Math.min(w - 1, Math.floor(proj.maxU * w) - 1);
+    const y0 = Math.max(0, Math.ceil(proj.minV * h) + 1);
+    const y1 = Math.min(h - 1, Math.floor(proj.maxV * h) - 1);
+    if (x0 > x1 || y0 > y1) continue;
+
+    // Conservative inner depth (farther than closest face)
+    const zOcc = Math.min(1.0, proj.maxZ);
+    for (let y = y0; y <= y1; y++) {
+      const row = y * w;
+      for (let x = x0; x <= x1; x++) {
+        if (zOcc < mip0[row + x]) mip0[row + x] = zOcc;
+      }
+    }
+  }
+  return buildHiZMips(pyramid);
+}
+
+/**
+ * Tests whether an AABB is fully occluded behind the Hi-Z depth pyramid.
+ * Returns `true` ONLY when strictly farther than max depth across covered mip texels.
+ */
+export function testAABBHiZ(pyramid, min, max, viewProj, bias = 0.002) {
+  if (!pyramid || !pyramid.levels || pyramid.levels.length === 0) return false;
+  const proj = projectBoxScreen(min, max, viewProj);
+  if (!proj || proj.minZ <= 0) return false;
+
+  const u0 = Math.max(0, Math.min(1, proj.minU));
+  const u1 = Math.max(0, Math.min(1, proj.maxU));
+  const v0 = Math.max(0, Math.min(1, proj.minV));
+  const v1 = Math.max(0, Math.min(1, proj.maxV));
+  if (u0 >= u1 || v0 >= v1) return false;
+
+  const w0 = pyramid.widths[0];
+  const h0 = pyramid.heights[0];
+  const span = Math.max((u1 - u0) * w0, (v1 - v0) * h0);
+  const maxLv = pyramid.levels.length - 1;
+  const lv = Math.max(0, Math.min(maxLv, Math.ceil(Math.log2(Math.max(1, span)))));
+  const buf = pyramid.levels[lv];
+  const lw = pyramid.widths[lv];
+  const lh = pyramid.heights[lv];
+
+  const tx0 = Math.max(0, Math.min(lw - 1, Math.floor(u0 * lw)));
+  const tx1 = Math.max(0, Math.min(lw - 1, Math.floor(u1 * lw)));
+  const ty0 = Math.max(0, Math.min(lh - 1, Math.floor(v0 * lh)));
+  const ty1 = Math.max(0, Math.min(lh - 1, Math.floor(v1 * lh)));
+
+  let maxDepth = 0;
+  for (let y = ty0; y <= ty1; y++) {
+    const row = y * lw;
+    for (let x = tx0; x <= tx1; x++) {
+      const d = buf[row + x];
+      if (d > maxDepth) maxDepth = d;
+    }
+  }
+  return proj.minZ > maxDepth + bias;
+}
+
+/**
+ * Combined INT8 BVH frustum culling + optional conservative Hi-Z occlusion culling.
+ */
+export function cullBVHFrustumAndHiZ(bvh, viewProj, hiZPyramid = null, opts = {}) {
+  if (!bvh || bvh.nodeCount === 0 || bvh.itemCount === 0) {
+    return {
+      visibleIndices: new Int32Array(0),
+      testedNodes: 0,
+      culledNodes: 0,
+      frustumCulledNodes: 0,
+      occlusionCulledNodes: 0,
+      totalItems: bvh ? bvh.itemCount : 0,
+    };
+  }
+  const bias = opts.bias ?? 0.002;
+  const planes = extractFrustumPlanes(viewProj);
+  const {
+    rootMin, rootMax, scale, nodeBoundsI8, nodeLeft, nodeRight, nodeStart, nodeCountLeaf, itemIndices,
+  } = bvh;
+
+  const c0 = 0.5 * (rootMin[0] + rootMax[0]);
+  const c1 = 0.5 * (rootMin[1] + rootMax[1]);
+  const c2 = 0.5 * (rootMin[2] + rootMax[2]);
+  const s0 = scale[0], s1 = scale[1], s2 = scale[2];
+
+  const minBuf = new Float64Array(3);
+  const maxBuf = new Float64Array(3);
+  const visible = [];
+  const stack = [0];
+  let testedNodes = 0;
+  let frustumCulledNodes = 0;
+  let occlusionCulledNodes = 0;
+
+  while (stack.length > 0) {
+    const nodeIdx = stack.pop();
+    testedNodes++;
+    const bo = nodeIdx * 6;
+    minBuf[0] = c0 + nodeBoundsI8[bo] * s0;
+    minBuf[1] = c1 + nodeBoundsI8[bo + 1] * s1;
+    minBuf[2] = c2 + nodeBoundsI8[bo + 2] * s2;
+    maxBuf[0] = c0 + nodeBoundsI8[bo + 3] * s0;
+    maxBuf[1] = c1 + nodeBoundsI8[bo + 4] * s1;
+    maxBuf[2] = c2 + nodeBoundsI8[bo + 5] * s2;
+
+    const status = testAABBFrustum(planes, minBuf, maxBuf);
+    if (status === FRUSTUM_OUTSIDE) {
+      frustumCulledNodes++;
+      continue;
+    }
+    if (hiZPyramid && testAABBHiZ(hiZPyramid, minBuf, maxBuf, viewProj, bias)) {
+      occlusionCulledNodes++;
+      continue;
+    }
+
+    const left = nodeLeft[nodeIdx];
+    if (left === -1) {
+      const start = nodeStart[nodeIdx];
+      const cnt = nodeCountLeaf[nodeIdx];
+      for (let i = start; i < start + cnt; i++) visible.push(itemIndices[i]);
+    } else {
+      stack.push(nodeRight[nodeIdx], left);
+    }
+  }
+
+  return {
+    visibleIndices: Int32Array.from(visible),
+    testedNodes,
+    culledNodes: frustumCulledNodes + occlusionCulledNodes,
+    frustumCulledNodes,
+    occlusionCulledNodes,
+    totalItems: bvh.itemCount,
+  };
+}

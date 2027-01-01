@@ -11,7 +11,23 @@ import {
   uploadTextureRGBA,
 } from '../vaektor-gl2.mjs';
 import { computeSmoothNormals, computeTangents } from '../engine/mesh-ops.mjs';
-import { buildQuantizedBVH, cullBVHFrustum } from '../engine/frustum-cull.mjs';
+import {
+  buildQuantizedBVH,
+  cullBVHFrustum,
+  createHiZPyramid,
+  rasterizeOccludersToHiZ,
+  cullBVHFrustumAndHiZ,
+} from '../engine/frustum-cull.mjs';
+import { LOOK_PRESETS, evaluateVisualOracle } from '../engine/visual-oracle.mjs';
+import {
+  CAPSULE_BODY_SHADE_GLSL,
+  fitRigCapsules,
+  packCapsuleBuffer,
+} from '../engine/render-passes.mjs';
+import {
+  buildMeshletClusters,
+  cullMeshletClusters,
+} from '../engine/meshlet-clusters.mjs';
 import { loadXlSimd } from '../engine/xl-simd.mjs';
 import { signSe3Receipt, verifySe3Receipt, sha256Hex } from '../engine/ed25519-receipt.mjs';
 import {
@@ -28,6 +44,7 @@ import {
   exportGLB,
   exportUnityCSharp,
   exportGodotGDScript,
+  exportRaySynapseTS,
   generateVaektorHTML,
 } from '../engine/img-to-vaektor/exporters.mjs';
 
@@ -567,9 +584,16 @@ const PBR_FS = `#version 300 es
   uniform float uSplitX;
   uniform float uViewportW;
   uniform float uTime;
+  uniform int uCapCount;
+  uniform vec4 uCapA[16];
+  uniform vec4 uCapB[16];
+  uniform float uCapShadeStrength;
+  uniform vec3 uClusterCol;
+  uniform float uUseClusterCol;
 
   out vec4 fragColor;
   ${PBR_SHARED_FS}
+  ${CAPSULE_BODY_SHADE_GLSL}
 
   void main() {
     vec3 albedo = texture(uAlbedoMap, vUv).rgb * uTint;
@@ -643,9 +667,11 @@ const PBR_FS = `#version 300 es
     vec3 F_ibl = fresnel(NdotV, F0);
     vec3 ambient = ((1.0 - F_ibl) * (1.0 - metal) * albedo * iblDiff + F_ibl * iblSpec) * ao * radFade;
 
+    // Analytical Capsule Body Shade (zero shadow map)
+    float capVis = vaektorCapsuleShadow(vWorldPos, L, uCapA, uCapB, uCapCount, uCapShadeStrength);
     // Dramatic atmospheric rim highlight
     vec3 rim = uRimCol * pow(1.0 - NdotV, 4.2) * (0.16 + 0.38 * (1.0 - rough)) * sunVis;
-    vec3 lit = ambient + direct + accent + rim;
+    vec3 lit = ambient * mix(0.62, 1.0, capVis) + direct * capVis + accent + rim;
 
     // Exponential distance + height atmospheric fog
     float dist = length(uCamPos - vWorldPos);
@@ -666,6 +692,10 @@ const PBR_FS = `#version 300 es
       if (fx > uSplitX) {
         outCol = mix(N * 0.5 + 0.5, vec3(ao, rough, metal), step(0.5, fract(vUv.x * 0.5 + vUv.y * 0.5)));
       }
+    } else if (uViewMode == 5) {
+      float ndl = 0.38 + 0.62 * max(dot(N, L), 0.0);
+      vec3 mc = uUseClusterCol > 0.5 ? uClusterCol : vec3(0.22, 0.25, 0.30);
+      outCol = mc * ndl;
     }
 
     fragColor = vec4(outCol, 1.0);
@@ -689,9 +719,10 @@ const cam = createOrbitCamera(canvas, {
 });
 let postFX = createPostFX(gl, {
   hdr: true,
+  depthEffects: true,
   exposure: 1.18,
-  bloomTight: 0.24,
-  bloomWide: 0.18,
+  bloomTight: 0.16,
+  bloomWide: 0.11,
   threshold: 1.05,
   knee: 0.45,
   vignette: 0.22,
@@ -742,6 +773,12 @@ function getPbrUniforms(prog) {
     splitX: gl.getUniformLocation(prog, 'uSplitX'),
     viewportW: gl.getUniformLocation(prog, 'uViewportW'),
     time: gl.getUniformLocation(prog, 'uTime'),
+    capCount: gl.getUniformLocation(prog, 'uCapCount'),
+    capA: gl.getUniformLocation(prog, 'uCapA[0]'),
+    capB: gl.getUniformLocation(prog, 'uCapB[0]'),
+    capStr: gl.getUniformLocation(prog, 'uCapShadeStrength'),
+    clusterCol: gl.getUniformLocation(prog, 'uClusterCol'),
+    useClusterCol: gl.getUniformLocation(prog, 'uUseClusterCol'),
   };
 }
 const uPbr = getPbrUniforms(pbrProg);
@@ -905,12 +942,46 @@ async function loadBiomeTextures(biomeId) {
 // ---------------------------------------------------------------------------
 const MAX_INST = 8192;
 const groundMesh = uploadMeshGPU(buildTerrainMesh(86, 96, 1.0));
+function buildHeroBundle(geo, occluderBox, capsuleSpecs) {
+  const meshlets = buildMeshletClusters(geo, { maxTris: 32 });
+  const clusteredGeo = { ...geo, indices: meshlets.clusterIndices };
+  const gpu = uploadMeshGPU(clusteredGeo);
+  const capsules = packCapsuleBuffer(fitRigCapsules(capsuleSpecs));
+  return { ...gpu, meshlets, occluderBox, capsules };
+}
 const heroGeos = {
-  basalt: uploadMeshGPU(buildBasaltMonument()),
-  slate: uploadMeshGPU(buildNordicMonument()),
-  sandstone: uploadMeshGPU(buildSandstoneArch()),
-  concrete: uploadMeshGPU(buildBrutalistMonolith()),
+  basalt: buildHeroBundle(buildBasaltMonument(),
+    { min: [-1.2, 0, -1.0], max: [1.2, 3.8, 1.0] },
+    [
+      { a: [0, 0.2, 0], b: [0, 3.6, 0], radius: 0.85, softness: 0.32 },
+      { a: [0.95, 0.2, 0.35], b: [0.95, 2.5, 0.35], radius: 0.56, softness: 0.28 },
+      { a: [-0.88, 0.2, 0.42], b: [-0.88, 2.0, 0.42], radius: 0.52, softness: 0.28 },
+      { a: [0.42, 0.2, -0.82], b: [0.42, 3.0, -0.82], radius: 0.58, softness: 0.28 },
+    ]),
+  slate: buildHeroBundle(buildNordicMonument(),
+    { min: [-1.6, 0, -1.5], max: [1.6, 2.5, 0.6] },
+    [
+      { a: [0, 0.6, 0], b: [0, 3.9, 0], radius: 0.62, softness: 0.28 },
+      { a: [-1.55, 0.3, -1.35], b: [-1.55, 2.1, -1.35], radius: 0.35, softness: 0.24 },
+      { a: [1.55, 0.3, -1.35], b: [1.55, 2.4, -1.35], radius: 0.35, softness: 0.24 },
+    ]),
+  sandstone: buildHeroBundle(buildSandstoneArch(),
+    { min: [-2.4, 0, -0.9], max: [2.4, 2.6, 0.9] },
+    [
+      { a: [-2.1, 0.2, 0], b: [-1.6, 2.3, 0], radius: 0.72, softness: 0.34 },
+      { a: [2.1, 0.2, 0], b: [1.6, 2.3, 0], radius: 0.72, softness: 0.34 },
+      { a: [-1.2, 2.3, 0], b: [1.2, 2.3, 0], radius: 0.58, softness: 0.32 },
+    ]),
+  concrete: buildHeroBundle(buildBrutalistMonolith(),
+    { min: [-1.9, 0, -1.0], max: [1.9, 4.0, 1.0] },
+    [
+      { a: [-0.95, 0.2, 0], b: [-0.95, 3.6, 0], radius: 0.74, softness: 0.28 },
+      { a: [0.95, 0.2, 0], b: [0.95, 4.2, 0], radius: 0.74, softness: 0.28 },
+      { a: [-1.82, 0.2, -0.2], b: [-1.82, 2.2, -0.2], radius: 0.42, softness: 0.26 },
+      { a: [1.82, 0.2, -0.2], b: [1.82, 2.6, -0.2], radius: 0.42, softness: 0.26 },
+    ]),
 };
+const hiZPyramid = createHiZPyramid(64, 32);
 const scatterGPU = uploadInstancedMeshGPU(buildScatterRockGeo(), MAX_INST);
 
 // Scatter base parameters + conservative AABBs for INT8 BVH
@@ -1034,7 +1105,14 @@ async function initXlSimd() {
 // ---------------------------------------------------------------------------
 const state = {
   biomeId: 'basalt',
+  lookId: 'biome',
   viewMode: 0,
+  contactShadows: true,
+  capsuleShade: true,
+  hiZCulling: true,
+  hiZOccludedNodes: 0,
+  meshletStats: { visibleCount: 0, totalClusters: 0, coneCulled: 0, cullPct: 0 },
+  lastOracle: null,
   splitX: 0.5,
   wetness: BIOMES.basalt.wetness,
   normalScale: 1.35,
@@ -1070,6 +1148,44 @@ const IDENT_MAT4 = new Float32Array([
   0, 0, 1, 0,
   0, 0, 0, 1,
 ]);
+
+function getActiveLightingCfg() {
+  const base = BIOMES[state.biomeId];
+  if (state.lookId && state.lookId !== 'biome' && LOOK_PRESETS[state.lookId]) {
+    const lk = LOOK_PRESETS[state.lookId];
+    return {
+      ...base,
+      sunColor: lk.sunColor,
+      skyTop: lk.skyTop,
+      skyHorizon: lk.skyHorizon,
+      fogCol: lk.fogCol,
+      fogDensity: lk.fogDensity,
+      rimCol: lk.rimCol,
+      accentEmissive: lk.accentEmissive,
+      grade: lk.grade,
+      exposure: lk.exposure,
+      bloomTight: lk.bloomTight,
+      bloomWide: lk.bloomWide,
+    };
+  }
+  return base;
+}
+
+function applyLookPreset(lookId) {
+  state.lookId = lookId;
+  document.querySelectorAll('[data-look]').forEach((b) => b.classList.toggle('active', b.dataset.look === lookId));
+  const cfg = lookId === 'biome' ? BIOMES[state.biomeId] : LOOK_PRESETS[lookId];
+  if (!cfg) return;
+  state.sunAzim = cfg.sunAzim;
+  state.sunElev = cfg.sunElev;
+  state.wetness = cfg.wetness;
+  document.getElementById('wetSlider').value = String(cfg.wetness);
+  document.getElementById('wetVal').textContent = cfg.wetness.toFixed(2);
+  document.getElementById('sunSlider').value = String(cfg.sunAzim);
+  document.getElementById('sunVal').textContent = `${Math.round(cfg.sunAzim * 180 / Math.PI)}°`;
+  document.getElementById('elevSlider').value = String(cfg.sunElev);
+  document.getElementById('elevVal').textContent = `${Math.round(cfg.sunElev * 180 / Math.PI)}°`;
+}
 
 function setBiome(biomeId) {
   if (!BIOMES[biomeId]) return;
@@ -1138,7 +1254,8 @@ async function applyMegascansData(entriesMap, fileNames, metaObj = null) {
   if (cls.meshFile && entriesMap.has(cls.meshFile)) {
     parsedGlb = parseFabGLB(entriesMap.get(cls.meshFile), { targetSize: 3.8 });
     if (state.customHeroMesh) state.customHeroMesh.dispose();
-    state.customHeroMesh = uploadMeshGPU(parsedGlb);
+    const cBox = { min: parsedGlb.bounds.min, max: parsedGlb.bounds.max };
+    state.customHeroMesh = buildHeroBundle(parsedGlb, cBox, [cBox]);
   }
 
   // 2. Decode available PBR maps
@@ -1336,6 +1453,50 @@ async function signCurrentReceipt() {
   return state.lastReceipt;
 }
 
+function runVisualOracle() {
+  renderFrame(performance.now(), false);
+  const w = canvas.width;
+  const h = canvas.height;
+  const px = new Uint8Array(w * h * 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  const items = [];
+  const sampleN = Math.min(state.instanceCount, 256);
+  for (let i = 0; i < sampleN; i++) {
+    const bo = i * 6;
+    const sc = scatterBase[bo + 5];
+    items.push({
+      id: `rock_${i}`,
+      x: scatterBase[bo],
+      z: scatterBase[bo + 2],
+      minY: scatterBase[bo + 1] - 0.14 * sc,
+      maxY: scatterBase[bo + 1] + 0.28 * sc,
+    });
+  }
+  const report = evaluateVisualOracle({
+    rgba: px,
+    width: w,
+    height: h,
+    items,
+    groundY: terrainHeight,
+  });
+  state.lastOracle = report;
+  return report;
+}
+
+document.getElementById('oracleBtn').onclick = () => {
+  const report = runVisualOracle();
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
+  const badge = document.createElement('div');
+  badge.style.cssText = `font-family:var(--mono);font-size:0.7rem;color:${report.ok ? 'var(--ok)' : 'var(--accent-hi)'};`;
+  badge.textContent = `VISUAL ORACLE: ${report.ok ? 'PASS' : 'WARN'} · codes: ${report.codes.length ? report.codes.join(', ') : 'NONE'}`;
+  const pre = document.createElement('pre');
+  pre.textContent = JSON.stringify(report, null, 2);
+  wrap.append(badge, pre);
+  openModal('VISUAL ORACLE PHOTOMETRY & GROUNDING', wrap);
+};
+
 document.getElementById('receiptBtn').onclick = async () => {
   const { receipt, verify } = await signCurrentReceipt();
   const pre = document.createElement('pre');
@@ -1387,6 +1548,12 @@ document.getElementById('exportBtn').onclick = () => {
       const asset = getActiveExportAsset();
       const gd = exportGodotGDScript(asset, { className: 'VaektorMegascansAsset' });
       downloadBlob(new Blob([gd], { type: 'text/plain' }), `${asset.name}.gd`);
+    }),
+    makeExpBtn('RaySynapse (.ts)', () => {
+      const asset = getActiveExportAsset();
+      const lk = state.lookId !== 'biome' ? state.lookId : 'golden';
+      const ts = exportRaySynapseTS(asset, { name: asset.name, look: lk });
+      downloadBlob(new Blob([ts], { type: 'text/typescript' }), `${asset.name}.ts`);
     }),
     makeExpBtn('Standalone .HTML', () => {
       const asset = getActiveExportAsset();
@@ -1461,6 +1628,12 @@ document.getElementById('elevSlider').oninput = (e) => {
   state.sunElev = Number(e.target.value);
   document.getElementById('elevVal').textContent = `${Math.round(state.sunElev * 180 / Math.PI)}°`;
 };
+document.querySelectorAll('[data-look]').forEach((btn) => {
+  btn.onclick = () => applyLookPreset(btn.dataset.look);
+});
+document.getElementById('contactShadowToggle').onchange = (e) => { state.contactShadows = e.target.checked; };
+document.getElementById('capsuleShadeToggle').onchange = (e) => { state.capsuleShade = e.target.checked; };
+document.getElementById('hiZToggle').onchange = (e) => { state.hiZCulling = e.target.checked; };
 document.getElementById('flipNormalToggle').onchange = (e) => { state.flipNormalY = e.target.checked; };
 document.getElementById('bvhOverlayToggle').onchange = (e) => { state.bvhOverlay = e.target.checked; };
 document.getElementById('autoOrbitToggle').onchange = (e) => { state.autoOrbit = e.target.checked; };
@@ -1506,7 +1679,7 @@ window.addEventListener('drop', async (e) => {
 // ---------------------------------------------------------------------------
 // Render Loop
 // ---------------------------------------------------------------------------
-function bindPbrUniforms(u, cfg, tex, sunDir, uvScale, isGround, w) {
+function bindPbrUniforms(u, cfg, tex, sunDir, uvScale, isGround, w, capsules = null) {
   gl.uniformMatrix4fv(u.viewProj, false, cam.viewProj);
   if (u.model) gl.uniformMatrix4fv(u.model, false, IDENT_MAT4);
   gl.uniform1f(u.uvScale, uvScale);
@@ -1532,6 +1705,15 @@ function bindPbrUniforms(u, cfg, tex, sunDir, uvScale, isGround, w) {
   gl.uniform1f(u.splitX, state.splitX);
   gl.uniform1f(u.viewportW, w);
   gl.uniform1f(u.time, elapsedSec);
+  if (capsules && state.capsuleShade && capsules.count > 0) {
+    gl.uniform1i(u.capCount, capsules.count);
+    gl.uniform4fv(u.capA, capsules.capA);
+    gl.uniform4fv(u.capB, capsules.capB);
+    gl.uniform1f(u.capStr, isGround > 0.5 ? 0.68 : 0.42);
+  } else {
+    gl.uniform1i(u.capCount, 0);
+  }
+  gl.uniform1f(u.useClusterCol, 0.0);
 }
 
 let elapsedSec = 0;
@@ -1539,7 +1721,7 @@ let lastFrameMs = performance.now();
 let fpsAccum = 0, fpsFrames = 0;
 let orbitYaw = 0.58;
 
-function renderFrame(nowMs) {
+function renderFrame(nowMs, scheduleNext = true) {
   const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) * 0.001));
   lastFrameMs = nowMs;
   elapsedSec += dt;
@@ -1561,13 +1743,22 @@ function renderFrame(nowMs) {
   }
   cam.update(aspect);
 
-  const cfg = BIOMES[state.biomeId];
+  const cfg = getActiveLightingCfg();
   const ce = Math.cos(state.sunElev);
   const sunDir = [Math.cos(state.sunAzim) * ce, Math.sin(state.sunElev), Math.sin(state.sunAzim) * ce];
+  const hero = state.customHeroMesh || heroGeos[state.biomeId];
 
-  // INT8 BVH Frustum Culling
+  // INT8 BVH + optional Hi-Z Depth Pyramid Occlusion Culling
   const bvh = getBVH(state.instanceCount);
-  const cull = cullBVHFrustum(bvh, cam.viewProj);
+  let cull;
+  if (state.hiZCulling && hero.occluderBox) {
+    rasterizeOccludersToHiZ(hiZPyramid, [hero.occluderBox], cam.viewProj);
+    cull = cullBVHFrustumAndHiZ(bvh, cam.viewProj, hiZPyramid);
+  } else {
+    const fc = cullBVHFrustum(bvh, cam.viewProj);
+    cull = { ...fc, frustumCulledNodes: fc.culledNodes, occlusionCulledNodes: 0 };
+  }
+  state.hiZOccludedNodes = cull.occlusionCulledNodes;
   const visIdx = cull.visibleIndices;
   const visCount = visIdx.length;
   state.visibleCount = visCount;
@@ -1609,18 +1800,35 @@ function renderFrame(nowMs) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.depthMask(true);
 
-  // 2. Ground Displacement Terrain
+  // 2. Ground Displacement Terrain (with Analytical Capsule Body Shade from Hero Monument)
   gl.useProgram(pbrProg);
-  bindPbrUniforms(uPbr, cfg, state.activeTex, sunDir, cfg.uvScaleGround, 1.0, width);
+  bindPbrUniforms(uPbr, cfg, state.activeTex, sunDir, cfg.uvScaleGround, 1.0, width, hero.capsules);
   gl.bindVertexArray(groundMesh.vao);
   gl.drawElements(gl.TRIANGLES, groundMesh.idxCount, groundMesh.idxType, 0);
 
-  // 3. Hero Photogrammetry Monument (or dropped Fab GLB)
-  const hero = state.customHeroMesh || heroGeos[state.biomeId];
+  // 3. Hero Photogrammetry Monument (Spatial Meshlet Cluster Culling + Debug Mode 5)
   const heroTex = state.customHeroTex || state.activeTex;
-  bindPbrUniforms(uPbr, cfg, heroTex, sunDir, state.customHeroMesh ? 1.0 : cfg.uvScaleHero, 0.0, width);
+  const mlCull = cullMeshletClusters(hero.meshlets, cam.viewProj, cam.eye, null, { backfaceCull: true });
+  state.meshletStats = {
+    visibleCount: mlCull.visibleCount,
+    totalClusters: mlCull.totalClusters,
+    coneCulled: mlCull.coneCulled,
+    cullPct: mlCull.cullPct,
+  };
+  bindPbrUniforms(uPbr, cfg, heroTex, sunDir, state.customHeroMesh ? 1.0 : cfg.uvScaleHero, 0.0, width, hero.capsules);
   gl.bindVertexArray(hero.vao);
-  gl.drawElements(gl.TRIANGLES, hero.idxCount, hero.idxType, 0);
+  if (state.viewMode === 5 && hero.meshlets) {
+    gl.uniform1f(uPbr.useClusterCol, 1.0);
+    const idxBytes = hero.idxType === gl.UNSIGNED_INT ? 4 : 2;
+    for (let i = 0; i < mlCull.visibleClusterIds.length; i++) {
+      const c = hero.meshlets.clusters[mlCull.visibleClusterIds[i]];
+      gl.uniform3fv(uPbr.clusterCol, c.color);
+      gl.drawElements(gl.TRIANGLES, c.indexCount, hero.idxType, c.firstIndex * idxBytes);
+    }
+    gl.uniform1f(uPbr.useClusterCol, 0.0);
+  } else {
+    gl.drawElements(gl.TRIANGLES, hero.idxCount, hero.idxType, 0);
+  }
 
   // 4. Instanced Photogrammetry Scatter Field (culled by INT8 BVH)
   if (visCount > 0) {
@@ -1654,12 +1862,21 @@ function renderFrame(nowMs) {
     lineBatch.draw(cam, false);
   }
 
-  // 6. HDR Bloom + ACES Filmic Tone Mapping + Color Grading
+  // 6. Screen-Space Contact Shadows + HDR Bloom + ACES Filmic Tone Mapping
   postFX.end({
+    cam,
     grade: cfg.grade,
     exposure: cfg.exposure,
-    bloomTight: state.ultraQuality ? 0.24 : 0.14,
-    bloomWide: state.ultraQuality ? 0.18 : 0.08,
+    bloomTight: state.ultraQuality ? (cfg.bloomTight ?? 0.16) : 0.10,
+    bloomWide: state.ultraQuality ? (cfg.bloomWide ?? 0.11) : 0.06,
+    contactShadows: {
+      enabled: state.contactShadows && state.viewMode === 0,
+      sunDir,
+      maxDist: 0.72,
+      thickness: 0.015,
+      strength: 0.56,
+      bias: 0.0007,
+    },
   });
 
   // Update DOM HUD telemetry
@@ -1667,11 +1884,11 @@ function renderFrame(nowMs) {
   document.getElementById('hudVis').textContent = `${visCount}/${state.instanceCount}`;
   document.getElementById('hudCull').textContent = `${state.culledPct.toFixed(1)}% CULLED`;
   document.getElementById('telVis').textContent = `${visCount} / ${state.instanceCount}`;
-  document.getElementById('telCull').textContent = `${state.culledPct.toFixed(1)}%`;
-  document.getElementById('telNodes').textContent = `${cull.testedNodes} / ${bvh.nodeCount}`;
+  document.getElementById('telCull').textContent = `${state.culledPct.toFixed(1)}%` + (state.hiZOccludedNodes > 0 ? ` (${state.hiZOccludedNodes}h)` : '');
+  document.getElementById('telMeshlets').textContent = `${state.meshletStats.visibleCount}/${state.meshletStats.totalClusters} · ${state.meshletStats.coneCulled}c`;
   document.getElementById('telWasm').textContent = `${lastWasmUs.toFixed(1)} µs`;
 
-  requestAnimationFrame(renderFrame);
+  if (scheduleNext) requestAnimationFrame(renderFrame);
 }
 
 // ---------------------------------------------------------------------------
@@ -1765,20 +1982,29 @@ window.__megascansVault = {
     document.getElementById('autoOrbitToggle').checked = false;
     cam.setView(yaw, pitch, dist, target);
   },
+  setLookPreset: (id) => applyLookPreset(id),
+  setContactShadows: (v) => { state.contactShadows = Boolean(v); document.getElementById('contactShadowToggle').checked = state.contactShadows; },
+  setCapsuleShade: (v) => { state.capsuleShade = Boolean(v); document.getElementById('capsuleShadeToggle').checked = state.capsuleShade; },
+  setHiZCulling: (v) => { state.hiZCulling = Boolean(v); document.getElementById('hiZToggle').checked = state.hiZCulling; },
+  runVisualOracle,
   testSyntheticFabZip,
   signReceipt: signCurrentReceipt,
   getTelemetry: () => ({
     biome: state.biomeId,
+    lookId: state.lookId,
     instanceCount: state.instanceCount,
     visibleCount: state.visibleCount,
     culledPct: state.culledPct,
     testedNodes: state.testedNodes,
     culledNodes: state.culledNodes,
+    hiZOccludedNodes: state.hiZOccludedNodes,
+    meshletStats: state.meshletStats,
     wasmActive,
     wasmUs: lastWasmUs,
     fps: state.fps,
     customAsset: state.customAssetInfo,
     receiptVerified: state.lastReceipt ? state.lastReceipt.verify.valid : null,
+    oracleOk: state.lastOracle ? state.lastOracle.ok : null,
   }),
 };
 

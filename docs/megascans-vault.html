@@ -339,6 +339,19 @@
           <button class="chip-btn" type="button" data-view="2">Albedo</button>
           <button class="chip-btn" type="button" data-view="3">Normal</button>
           <button class="chip-btn" type="button" data-view="4">ORM</button>
+          <button class="chip-btn" type="button" data-view="5">Meshlets</button>
+        </div>
+        <div class="sec-h" style="margin-top:9px;margin-bottom:5px;"><span>LOOK PRESETS (8 CALIBRATED)</span></div>
+        <div class="seg-bar">
+          <button class="chip-btn active" type="button" data-look="biome">Biome</button>
+          <button class="chip-btn" type="button" data-look="afternoon">Noon+</button>
+          <button class="chip-btn" type="button" data-look="golden">Golden</button>
+          <button class="chip-btn" type="button" data-look="overcast">Cast</button>
+          <button class="chip-btn" type="button" data-look="dusk">Dusk</button>
+          <button class="chip-btn" type="button" data-look="night">Night</button>
+          <button class="chip-btn" type="button" data-look="fog">Fog</button>
+          <button class="chip-btn" type="button" data-look="snow">Snow</button>
+          <button class="chip-btn" type="button" data-look="noon">Noon</button>
         </div>
         <div class="slider-row" id="splitRow" style="display:none;">
           <span>Split Pos</span>
@@ -365,15 +378,27 @@
           <input id="elevSlider" type="range" min="0.12" max="1.25" step="0.02" value="0.46">
           <span class="val" id="elevVal">26°</span>
         </div>
+        <label class="toggle-row">
+          <span>Contact Shadows (SS)</span>
+          <input type="checkbox" id="contactShadowToggle" checked>
+        </label>
+        <label class="toggle-row">
+          <span>Capsule Body Shade</span>
+          <input type="checkbox" id="capsuleShadeToggle" checked>
+        </label>
       </div>
 
       <div class="sec">
-        <div class="sec-h"><span>XL SIMD128 · INT8 BVH</span><span id="wasmModeBadge" style="color:var(--ok)">BOOT</span></div>
+        <div class="sec-h"><span>XL SIMD128 · BVH + Hi-Z</span><span id="wasmModeBadge" style="color:var(--ok)">BOOT</span></div>
         <div class="grid-3">
           <button class="chip-btn" type="button" data-count="1024">1K</button>
           <button class="chip-btn active" type="button" data-count="4096">4K</button>
           <button class="chip-btn" type="button" data-count="8192">8K</button>
         </div>
+        <label class="toggle-row">
+          <span>Hi-Z Occlusion Culling</span>
+          <input type="checkbox" id="hiZToggle" checked>
+        </label>
         <label class="toggle-row">
           <span>BVH Frustum Wireframe</span>
           <input type="checkbox" id="bvhOverlayToggle">
@@ -384,21 +409,24 @@
         </label>
         <div class="telemetry-grid" style="margin-top:8px;">
           <div class="t-cell"><div class="t-k">VISIBLE / TOTAL</div><div class="t-v ok" id="telVis">--</div></div>
-          <div class="t-cell"><div class="t-k">BVH CULLED</div><div class="t-v hot" id="telCull">--%</div></div>
-          <div class="t-cell"><div class="t-k">NODES TESTED</div><div class="t-v" id="telNodes">--</div></div>
+          <div class="t-cell"><div class="t-k">BVH+HiZ CULLED</div><div class="t-v hot" id="telCull">--%</div></div>
+          <div class="t-cell"><div class="t-k">MESHLETS / CONE</div><div class="t-v" id="telMeshlets">--</div></div>
           <div class="t-cell"><div class="t-k">WASM PACK</div><div class="t-v ok" id="telWasm">-- µs</div></div>
         </div>
       </div>
 
       <div class="sec">
-        <div class="sec-h"><span>CERTIFY &amp; EXPORT</span></div>
+        <div class="sec-h"><span>CERTIFY, ORACLE &amp; EXPORT</span></div>
         <div class="grid-2">
           <button class="chip-btn ok" type="button" id="receiptBtn" style="justify-content:center;">Sign Ed25519</button>
-          <button class="chip-btn" type="button" id="exportBtn" style="justify-content:center;">Export Asset</button>
+          <button class="chip-btn" type="button" id="oracleBtn" style="justify-content:center;border-color:rgba(56,189,248,0.45);color:var(--cyan);">Run Oracle</button>
         </div>
         <div class="grid-2" style="margin-top:5px;">
-          <button class="chip-btn" type="button" id="resetCamBtn" style="justify-content:center;">Reset Cam</button>
+          <button class="chip-btn" type="button" id="exportBtn" style="justify-content:center;">Export Asset</button>
           <button class="chip-btn" type="button" id="qualityBtn" style="justify-content:center;">HDR: ULTRA</button>
+        </div>
+        <div class="grid-2" style="margin-top:5px;">
+          <button class="chip-btn" type="button" id="resetCamBtn" style="justify-content:center;grid-column:span 2;">Reset Camera</button>
         </div>
       </div>
     </div>

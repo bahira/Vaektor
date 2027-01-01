@@ -40,6 +40,7 @@ import {
   encodePNGIsomorphic,
   exportUnityCSharp,
   exportGodotGDScript,
+  exportRaySynapseTS,
 } from './img-to-vaektor/exporters.mjs';
 import {
   isParetoDominated,
@@ -290,6 +291,7 @@ export {
   encodePNGIsomorphic,
   exportUnityCSharp,
   exportGodotGDScript,
+  exportRaySynapseTS,
   isParetoDominated,
   filterParetoFrontier,
   scoreReconstructionFidelity,
