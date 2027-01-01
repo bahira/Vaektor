@@ -953,6 +953,12 @@ test('anatomical leg/body proportions stay cylindrical and bridged skirts avoid 
     assert.ok(s && s.count > 4, `expected vertices in ${label} slice`);
     assert.ok(s.ratio >= 0.82, `expected anatomical ${label} Z/X ratio >= 0.82, got ${s.ratio.toFixed(3)} (${s.dx.toFixed(3)}x${s.dz.toFixed(3)})`);
   }
+  const headSlice = measureSlice(0.84, 0.94, 1);
+  assert.ok(headSlice && headSlice.count > 4, 'expected vertices in head slice');
+  assert.ok(headSlice.ratio >= 0.85, `expected rounded head Z/X ratio >= 0.85, got ${headSlice.ratio.toFixed(3)} (${headSlice.dx.toFixed(3)}x${headSlice.dz.toFixed(3)})`);
+  const torsoSlice = measureSlice(0.62, 0.78, 2);
+  assert.ok(torsoSlice && torsoSlice.count > 4, 'expected vertices in torso slice');
+  assert.ok(torsoSlice.dz / H >= 0.115, `expected athletic torso Z/H ratio >= 0.115, got ${(torsoSlice.dz / H).toFixed(3)}`);
 
   // 2. Bridged skirt/robe humanoid: midline Z must stay full (>= 0.70 * peakSkirtZ) and bounded (<= 0.14 * H)
   const w = 64, h = 80;

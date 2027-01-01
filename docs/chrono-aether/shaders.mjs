@@ -497,24 +497,36 @@ void main() {
   if (r > 1.0) discard;
   float ang = atan(d.y, d.x);
 
-  float swirlA = sin(ang * 5.0 + r * 11.0 - uTime * 2.9) * 0.5 + 0.5;
-  float swirlB = sin(ang * 3.0 - r * 8.0 + uTime * 2.0) * 0.5 + 0.5;
-  float spiral = pow(swirlA * 0.65 + swirlB * 0.35, 2.0);
+  float swirlA = sin(ang * 5.0 + r * 12.0 - uTime * 2.6) * 0.5 + 0.5;
+  float swirlB = sin(ang * 3.0 - r * 9.0 + uTime * 1.9) * 0.5 + 0.5;
+  float swirlC = sin(ang * 8.0 + r * 16.0 - uTime * 3.4) * 0.5 + 0.5;
+  float spiral = pow(swirlA * 0.55 + swirlB * 0.30 + swirlC * 0.15, 2.1);
 
-  float clockTicks = step(0.76, fract((ang + uTime * 0.32) / 6.2831853 * 12.0)) *
-                     smoothstep(0.68, 0.72, r) * smoothstep(0.90, 0.86, r);
+  float clockTicks = step(0.76, fract((ang + uTime * 0.30) / 6.2831853 * 12.0)) *
+                     smoothstep(0.68, 0.72, r) * smoothstep(0.88, 0.84, r);
 
-  float rim = exp(-pow((r - 0.88) * 14.0, 2.0));
-  float core = exp(-r * r * 6.5);
-  float shimmer = 0.88 + 0.12 * sin(uTime * 4.4 + r * 18.0 + hash21(floor(d * 8.0)));
-  float edgeFade = smoothstep(1.0, 0.76, r);
+  float innerRing = exp(-pow((r - 0.56) * 20.0, 2.0));
+  float rim = exp(-pow((r - 0.90) * 14.0, 2.0));
+  float core = exp(-r * r * 12.0);
+  float shimmer = 0.90 + 0.10 * sin(uTime * 4.0 + r * 16.0 + hash21(floor(d * 8.0)));
+  vec2 stUv = (d + vec2(uTime * 0.018, -uTime * 0.014)) * 11.0;
+  vec2 stCell = floor(stUv);
+  vec2 stLocal = fract(stUv) - 0.5;
+  vec2 stJit = vec2(hash21(stCell), hash21(stCell + 17.3)) * 0.56 - 0.28;
+  float stActive = step(0.68, hash21(stCell + 41.7));
+  float stDist = length(stLocal - stJit);
+  float starDust = stActive * exp(-stDist * stDist * 68.0) * smoothstep(0.90, 0.22, r);
 
-  vec3 col = mix(uColorB, uColorA, spiral) * (0.30 + spiral * 0.88);
-  col += uColorA * (rim * 0.95 + clockTicks * 0.85);
-  col += vec3(0.88, 0.95, 1.0) * core * 0.36;
-  col *= edgeFade * shimmer * uIntensity;
+  // Deep cosmic midnight-indigo wormhole interior so the Chrono-Gate reads dramatically even against bright sunlit skies!
+  vec3 baseVoid = mix(vec3(0.015, 0.032, 0.12), vec3(0.06, 0.10, 0.28), spiral * 0.75);
+  vec3 filament = mix(vec3(0.42, 0.18, 0.85), uColorA, swirlA) * spiral * 1.05;
+  vec3 col = baseVoid + filament + vec3(0.88, 0.95, 1.0) * (starDust * 1.35 + core * 0.28);
+  col += mix(uColorA, uColorB, 0.55) * (clockTicks * 0.95 + innerRing * 0.45);
+  col += mix(uColorA, vec3(0.95, 0.86, 0.52), 0.35) * rim * 1.15;
+  col *= shimmer * uIntensity;
 
-  fragColor = vec4(col, edgeFade * 0.88);
+  float alpha = smoothstep(1.0, 0.78, r) * (0.90 + 0.10 * rim);
+  fragColor = vec4(col, alpha);
 }
 `;
 

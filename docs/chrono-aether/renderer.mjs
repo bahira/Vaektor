@@ -181,6 +181,90 @@ function geoBrazierBowl(rRim = 0.42, rBase = 0.18, h = 0.28, segs = 18) {
   return g;
 }
 
+// Sculpted FFVIII-style beveled Gunblade blade (+Z from guard at z=0 to clipped tip at z=length).
+// Edge width lies along Y (spine at -Y, razor edge at +Y); cross-section thickness along X.
+function geoGunbladeBlade(length = 1.24, width = 0.115, thick = 0.026) {
+  const pos = [];
+  const norm = [];
+  const uv = [];
+  const idx = [];
+  const addTri = (a, b, c, ua, ub, uc) => {
+    const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+    const acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2];
+    let nx = aby * acz - abz * acy;
+    let ny = abz * acx - abx * acz;
+    let nz = abx * acy - aby * acx;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl; ny /= nl; nz /= nl;
+    const base = pos.length / 3;
+    pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    norm.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    uv.push(ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]);
+    idx.push(base, base + 1, base + 2);
+  };
+  const addQuad = (a, b, c, d, u0, u1, v0, v1) => {
+    addTri(a, b, c, [u0, v0], [u1, v0], [u1, v1]);
+    addTri(a, c, d, [u0, v0], [u1, v1], [u0, v1]);
+  };
+  // CCW profile ring in XY (looking from +Z toward origin) -> (dP/du) x (+Z) = outward normal!
+  // 0: razor edge (+Y), 1: upper bevel (-X), 2: fuller groove (-X), 3: spine shoulder (-X),
+  // 4: flat spine back (-Y), 5: spine shoulder (+X), 6: fuller groove (+X), 7: upper bevel (+X)
+  const stations = [
+    { z: 0.00, yEdge: width * 0.56, ySpine: -width * 0.44, tScale: 1.05 },
+    { z: length * 0.14, yEdge: width * 0.52, ySpine: -width * 0.44, tScale: 1.00 },
+    { z: length * 0.78, yEdge: width * 0.46, ySpine: -width * 0.40, tScale: 0.88 },
+    { z: length * 0.90, yEdge: width * 0.34, ySpine: -width * 0.24, tScale: 0.62 },
+    { z: length, yEdge: width * 0.03, ySpine: -width * 0.02, tScale: 0.12 },
+  ];
+  const makeRing = (st) => {
+    const t = thick * 0.5 * st.tScale;
+    const h = st.yEdge - st.ySpine;
+    const yBevel = st.yEdge - h * 0.30;
+    const yFuller = st.ySpine + h * 0.34;
+    const yShld = st.ySpine + h * 0.14;
+    return [
+      [0, st.yEdge, st.z],           // 0 razor edge
+      [-t, yBevel, st.z],            // 1 left bevel ridge
+      [-t * 0.58, yFuller, st.z],    // 2 left recessed fuller
+      [-t * 1.12, yShld, st.z],      // 3 left thick spine shoulder
+      [-t * 0.68, st.ySpine, st.z],  // 4 spine back left
+      [t * 0.68, st.ySpine, st.z],   // 5 spine back right
+      [t * 1.12, yShld, st.z],       // 6 right thick spine shoulder
+      [t * 0.58, yFuller, st.z],     // 7 right recessed fuller
+      [t, yBevel, st.z],             // 8 right bevel ridge
+    ];
+  };
+  const rings = stations.map(makeRing);
+  const rc = rings[0].length;
+  for (let s = 0; s < rings.length - 1; s++) {
+    const r0 = rings[s], r1 = rings[s + 1];
+    const v0 = s / (rings.length - 1), v1 = (s + 1) / (rings.length - 1);
+    for (let k = 0; k < rc; k++) {
+      const kn = (k + 1) % rc;
+      addQuad(r0[k], r0[kn], r1[kn], r1[k], k / rc, (k + 1) / rc, v0, v1);
+    }
+  }
+  // Base cap facing -Z (reversed winding) & tip cap facing +Z
+  const bRing = rings[0];
+  const bCtr = [0, 0, stations[0].z];
+  for (let k = 0; k < rc; k++) {
+    const kn = (k + 1) % rc;
+    addTri(bCtr, bRing[kn], bRing[k], [0.5, 0.5], [kn / rc, 0], [k / rc, 0]);
+  }
+  const tRing = rings[rings.length - 1];
+  const tCtr = [0, 0, stations[stations.length - 1].z];
+  for (let k = 0; k < rc; k++) {
+    const kn = (k + 1) % rc;
+    addTri(tCtr, tRing[k], tRing[kn], [0.5, 0.5], [k / rc, 1], [kn / rc, 1]);
+  }
+  return {
+    positions: new Float32Array(pos),
+    normals: new Float32Array(norm),
+    uvs: new Float32Array(uv),
+    indices: new Uint16Array(idx),
+  };
+}
+
 function packInst(mesh, idx, qx, qy, qz, qw, px, py, pz, s, r, g, b, emissive = 0.0) {
   const o = idx * 12;
   if (o + 11 >= mesh.data.length) return;
@@ -490,9 +574,11 @@ export function createChronoRenderer(canvas) {
   const brazierBowlMesh = createInstancedMesh(gl, geoBrazierBowl(0.42, 0.18, 0.28, 18), 10, { ...ARCH_BASE, detailMode: 0, metalness: 0.80, roughness: 0.28 });
   const brazierGemMesh = createInstancedMesh(gl, geoSphere(0.18, 10, 14), 24, { ...ARCH_BASE, detailMode: 5, metalness: 0.0, roughness: 0.1 });
   const haloRingMesh = createInstancedMesh(gl, geoTorusRing(1.85, 0.048, 48, 10), 28, { ...ARCH_BASE, detailMode: 5, metalness: 0.35, roughness: 0.18 });
-  const hiltMesh = createInstancedMesh(gl, geoCylinder(0.024, 0.030, 0.30, 14, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.78, roughness: 0.34 });
-  const gunbladeGuardMesh = createInstancedMesh(gl, geoChamferBox(0.16, 0.08, 0.13, 0.015), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.86, roughness: 0.24 });
-  const gunbladeBladeMesh = createInstancedMesh(gl, geoChamferBox(0.072, 0.018, 1.26, 0.006), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.92, roughness: 0.16 });
+  const hiltMesh = createInstancedMesh(gl, geoCylinder(0.022, 0.028, 0.28, 12, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.80, roughness: 0.34 });
+  const gunbladeCylMesh = createInstancedMesh(gl, geoCylinder(0.044, 0.044, 0.11, 12, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.90, roughness: 0.22 });
+  const gunbladeGuardMesh = createInstancedMesh(gl, geoChamferBox(0.068, 0.145, 0.17, 0.012), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.88, roughness: 0.22 });
+  const gunbladeBladeMesh = createInstancedMesh(gl, geoGunbladeBlade(1.24, 0.115, 0.026), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.94, roughness: 0.15 });
+  const gunbladeCoreMesh = createInstancedMesh(gl, geoOctaCore(0.028), 2, { ...ARCH_BASE, detailMode: 5, metalness: 0.15, roughness: 0.10 });
   const chestBaseMesh = createInstancedMesh(gl, geoChamferBox(0.92, 0.48, 0.62, 0.05), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.44, roughness: 0.38 });
   const chestLidMesh = createInstancedMesh(gl, geoChamferBox(0.96, 0.22, 0.66, 0.06), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.70, roughness: 0.26 });
   const crystalMesh = createInstancedMesh(gl, geoOctaCore(0.32), 40, { ...ARCH_BASE, detailMode: 5, metalness: 0.12, roughness: 0.10 });
@@ -654,9 +740,10 @@ export function createChronoRenderer(canvas) {
   const COL_COL_INF = [0.44, 0.42, 0.52];
   const COL_BRONZE_BOWL = [0.64, 0.48, 0.24];
   const COL_GATE_PILLAR = [0.84, 0.80, 0.72];
-  const COL_HILT = [0.24, 0.20, 0.18];
-  const COL_GB_GUARD = [0.68, 0.54, 0.30];
-  const COL_GB_BLADE = [0.86, 0.90, 0.95];
+  const COL_HILT = [0.18, 0.16, 0.16];
+  const COL_GB_CYL = [0.56, 0.58, 0.64];
+  const COL_GB_GUARD = [0.74, 0.58, 0.30];
+  const COL_GB_BLADE = [0.88, 0.92, 0.96];
   const COL_SKIN_HEAD = [0.92, 0.82, 0.74];
   const COL_CHEST_OPEN = [0.16, 0.12, 0.09];
   const COL_CHEST_SHUT = [0.42, 0.20, 0.09];
@@ -967,8 +1054,8 @@ export function createChronoRenderer(canvas) {
         addBoneRot(tw, 1, 0.04, 0.04, 0.015, n);
         addBoneRot(tw, 6, -0.12 + breath * 0.02, 0, -0.04, n);
         addBoneRot(tw, 7, -0.26 - breath * 0.02, 0, 0, n);
-        addBoneRot(tw, 10, -0.34, -0.08, -0.06, n);
-        addBoneRot(tw, 11, -0.46 + breath * 0.02, 0, 0, n);
+        addBoneRot(tw, 10, -0.22, -0.05, -0.10, n);
+        addBoneRot(tw, 11, -0.32 + breath * 0.02, 0, 0, n);
         addBoneRot(tw, 14, 0.08, 0, 0, n);
         addBoneRot(tw, 17, 0.10, 0, 0, n);
       } else if (actorId === 'lyra') {
@@ -1189,7 +1276,7 @@ export function createChronoRenderer(canvas) {
     gl.uniform3fv(pPortal.u.uColorA, colorA);
     gl.uniform3fv(pPortal.u.uColorB, colorB);
     gl.uniform1f(pPortal.u.uIntensity, intensity);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false); gl.disable(gl.CULL_FACE);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     frameDrawCalls++; frameTris += 2;
@@ -1782,25 +1869,33 @@ export function createChronoRenderer(canvas) {
       if (hp.id === 'cael') {
         boneWorldPosInto(pose.bonePositions, 12, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, tmpHand);
         const atkBoost = hp.hero.atkAnim > 0 ? 1.0 : 0.0;
-        rotYVecInto(-0.38 + atkBoost * 0.62, 0.44 - atkBoost * 0.34, 0.74 + atkBoost * 0.18, hp.yaw, tmpDir);
+        rotYVecInto(-0.22 + atkBoost * 0.55, 0.36 - atkBoost * 0.30, 0.88 + atkBoost * 0.12, hp.yaw, tmpDir);
         norm3Into(tmpDir[0], tmpDir[1], tmpDir[2], tmpDir);
-        kBladeS[0] = tmpHand[0] + tmpDir[0] * 0.14; kBladeS[1] = tmpHand[1] + tmpDir[1] * 0.14; kBladeS[2] = tmpHand[2] + tmpDir[2] * 0.14;
+        kBladeS[0] = tmpHand[0] + tmpDir[0] * 0.22; kBladeS[1] = tmpHand[1] + tmpDir[1] * 0.22; kBladeS[2] = tmpHand[2] + tmpDir[2] * 0.22;
         kBladeE[0] = tmpHand[0] + tmpDir[0] * 1.40; kBladeE[1] = tmpHand[1] + tmpDir[1] * 1.40; kBladeE[2] = tmpHand[2] + tmpDir[2] * 1.40;
         qXYZWFromZToDirInto(tmpDir[0], tmpDir[1], tmpDir[2], tmpQ3);
-        // Sculpted 3-part metallic 3D Gunblade: grip hilt + bronze revolver crossguard + steel broadsword blade!
+        // Sculpted 5-part metallic FFVIII Gunblade: gunmetal grip + fluted revolver cylinder + brass receiver + Materia core + forged beveled steel blade
         packInst(hiltMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
-          tmpHand[0] - tmpDir[0] * 0.04, tmpHand[1] - tmpDir[1] * 0.04, tmpHand[2] - tmpDir[2] * 0.04,
+          tmpHand[0] - tmpDir[0] * 0.06, tmpHand[1] - tmpDir[1] * 0.06, tmpHand[2] - tmpDir[2] * 0.06,
           1.0, COL_HILT[0], COL_HILT[1], COL_HILT[2]);
         hiltMesh.upload(1); hiltMesh.draw(1, cam, t);
         packInst(gunbladeGuardMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
-          tmpHand[0] + tmpDir[0] * 0.13, tmpHand[1] + tmpDir[1] * 0.13, tmpHand[2] + tmpDir[2] * 0.13,
+          tmpHand[0] + tmpDir[0] * 0.11, tmpHand[1] + tmpDir[1] * 0.11, tmpHand[2] + tmpDir[2] * 0.11,
           1.0, COL_GB_GUARD[0], COL_GB_GUARD[1], COL_GB_GUARD[2]);
         gunbladeGuardMesh.upload(1); gunbladeGuardMesh.draw(1, cam, t);
+        packInst(gunbladeCylMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
+          tmpHand[0] + tmpDir[0] * 0.13, tmpHand[1] + tmpDir[1] * 0.13, tmpHand[2] + tmpDir[2] * 0.13,
+          1.0, COL_GB_CYL[0], COL_GB_CYL[1], COL_GB_CYL[2]);
+        gunbladeCylMesh.upload(1); gunbladeCylMesh.draw(1, cam, t);
+        packInst(gunbladeCoreMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
+          tmpHand[0] + tmpDir[0] * 0.21, tmpHand[1] + tmpDir[1] * 0.21, tmpHand[2] + tmpDir[2] * 0.21,
+          1.0, bladeRgb[0], bladeRgb[1], bladeRgb[2], 1.45);
+        gunbladeCoreMesh.upload(1); gunbladeCoreMesh.draw(1, cam, t);
         packInst(gunbladeBladeMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
-          tmpHand[0] + tmpDir[0] * 0.78, tmpHand[1] + tmpDir[1] * 0.78, tmpHand[2] + tmpDir[2] * 0.78,
+          tmpHand[0] + tmpDir[0] * 0.18, tmpHand[1] + tmpDir[1] * 0.18, tmpHand[2] + tmpDir[2] * 0.18,
           1.0, COL_GB_BLADE[0], COL_GB_BLADE[1], COL_GB_BLADE[2]);
         gunbladeBladeMesh.upload(1); gunbladeBladeMesh.draw(1, cam, t);
-        frameDrawCalls += 3; frameTris += 144;
+        frameDrawCalls += 5; frameTris += 196;
         bladeDrawn = true;
       }
     }
@@ -1894,7 +1989,7 @@ export function createChronoRenderer(canvas) {
     drawLightCone(-2.2, 8.6, 2.0, 0.35, 2.8, 8.8, COL_CONE_SKY, 0.08, t);
 
     if (isExplore) {
-      drawPortalDisc(gx, 2.35, gz, eraId === 'inf' ? Math.PI : 0, 1.98, COL_PORTAL_A, COL_PORTAL_B, 0.56, t);
+      drawPortalDisc(gx, 2.35, gz, eraId === 'inf' ? Math.PI : 0, 1.98, COL_PORTAL_A, COL_PORTAL_B, 1.0, t);
       drawLightCone(gx, 10.6, gz, 0.55, 2.65, 10.8, COL_SUMMON_CYAN, 0.14, t);
       if (exploreInteractables) {
         for (let i = 0; i < exploreInteractables.length; i++) {
@@ -1926,7 +2021,11 @@ export function createChronoRenderer(canvas) {
           bladeRgb, COL_WHITE, 0.86, true, t,
         );
       }
-      drawSaberBlade(kBladeS, kBladeE, bladeRgb, attacking ? 0.13 : 0.048, attacking ? 1.05 : 0.42, t);
+      if (attacking) {
+        drawSaberBlade(kBladeS, kBladeE, bladeRgb, 0.11, 0.95, t);
+      } else {
+        drawSaberBlade(kBladeS, kBladeE, bladeRgb, 0.018, 0.16, t);
+      }
       prevBladeStart[0] = kBladeS[0]; prevBladeStart[1] = kBladeS[1]; prevBladeStart[2] = kBladeS[2];
       prevBladeEnd[0] = kBladeE[0]; prevBladeEnd[1] = kBladeE[1]; prevBladeEnd[2] = kBladeE[2];
       hasPrevBlade = true;

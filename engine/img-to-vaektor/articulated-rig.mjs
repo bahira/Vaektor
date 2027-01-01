@@ -1933,14 +1933,14 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
   const zCenterRaw = new Float32Array(w * h);
   const edgeMask = new Uint8Array(w * h);
   const effDepthRatio = Math.max(0.35, opts.depthRatio ?? (isMech ? 0.72 : 0.68));
-  const armCylScale = (isMech ? 1.04 : 0.98) / effDepthRatio;
-  const maxTorsoHalfZ = (isMech ? 0.135 : 0.105) * wH;
-  const maxGarmentHalfZ = (isMech ? 0.118 : 0.088) * wH;
-  const maxArmHalfZ = (isMech ? 0.105 : 0.078) * wH;
+  const armCylScale = (isMech ? 1.18 : 1.16) / effDepthRatio;
+  const maxTorsoHalfZ = (isMech ? 0.145 : 0.122) * wH;
+  const maxGarmentHalfZ = (isMech ? 0.126 : 0.106) * wH;
+  const maxArmHalfZ = (isMech ? 0.115 : 0.088) * wH;
   const neckRelH = landmarks.neckRel ?? ((landmarks.neckY - landmarks.crownY) * (h - 1) / fgH);
 
   // Measure waist/torso anchor half-depth so bridged skirts/coats transition smoothly with ZERO bubble shelf!
-  const waistAnchorZ = (isMech ? 0.112 : 0.086) * wH;
+  const waistAnchorZ = (isMech ? 0.118 : 0.096) * wH;
   // Find lowest bridged row so garment hem tapers gently back toward leg thickness
   let maxBridgedY = hipYPx;
   for (let y = hipYPx; y <= yBotPx; y++) if (bridgedLegRow[y]) maxBridgedY = y;
@@ -1986,25 +1986,28 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
         const mid = 0.5 * (xl + xr);
         const u = clamp((x - mid) / Math.max(0.5, 0.5 * (runPx - 1)), -1, 1);
         const ellip = Math.sqrt(Math.max(0, 1 - u * u));
-        const targetR = clamp(rx * (isMech ? 0.96 : 0.92), 0.056 * wH, 0.112 * wH);
-        zVal = targetR * Math.pow(ellip, 0.85) * headProfile + micro * 0.45;
+        const targetR = clamp(rx * (isMech ? 1.12 : 1.16), 0.072 * wH, 0.132 * wH);
+        zVal = targetR * Math.pow(ellip, 0.64) * headProfile + micro * 0.45;
       } else if (p === 2) {
-        // Torso: athletic oval chest/waist transitioning cleanly into neck & hips
+        // Torso: athletic oval chest/waist transitioning cleanly into neck & hips with anatomical S-curve
         const xl = runXL[i], xr = runXR[i];
         const runPx = Math.max(1, xr - xl + 1);
         const rx = 0.5 * runPx * worldPerPx;
         const mid = 0.5 * (xl + xr);
         const u = clamp((x - mid) / Math.max(0.5, 0.5 * (runPx - 1)), -1, 1);
         const ellip = Math.sqrt(Math.max(0, 1 - u * u));
-        const zRatio = isMech ? 0.78 : 0.62;
-        const cylZ = clamp(rx * zRatio, 0.058 * wH, maxTorsoHalfZ) * Math.pow(ellip, 0.86);
-        const chestSwell = Math.sin(clamp((yRel - 0.18) / 0.30, 0, 1) * Math.PI) * 0.012 * wH * ellip;
+        const zRatio = isMech ? 0.84 : 0.78;
+        const cylZ = clamp(rx * zRatio, 0.072 * wH, maxTorsoHalfZ) * Math.pow(ellip, 0.66);
+        const chestSwell = Math.sin(clamp((yRel - 0.16) / 0.30, 0, 1) * Math.PI) * 0.014 * wH * ellip;
         zVal = cylZ + chestSwell + micro * 0.5;
+        const torsoForward = Math.sin(clamp((yRel - 0.18) / 0.24, 0, 1) * Math.PI) * 0.011 * wH;
+        const hipBack = Math.sin(clamp((yRel - 0.38) / 0.16, 0, 1) * Math.PI) * 0.008 * wH;
+        zCenterRaw[i] = (torsoForward - hipBack) * ellip;
       } else if (p === 3 || p === 4) {
         // Arms: diagonal-safe 8-ray tomography scaled to cylindrical proportion
         const armRaw = tomoZ[i] * armCylScale;
-        const armFloor = Math.min(armRaw * 1.15, 0.036 * wH);
-        zVal = clamp(Math.max(armRaw, armFloor) + micro * 0.5, 0.014, maxArmHalfZ);
+        const armFloor = Math.min(armRaw * 1.32, 0.044 * wH);
+        zVal = clamp(Math.max(armRaw, armFloor) + micro * 0.5, 0.018, maxArmHalfZ);
       } else if (p === 5 || p === 6) {
         if (legBridgePx[i]) {
           // Case A: Unified skirt/coat/robe cross-section matched to waist depth above (NO bubble shelf!)
@@ -2014,10 +2017,10 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
           const mid = 0.5 * (xl + xr);
           const u = clamp((x - mid) / Math.max(0.5, 0.5 * (runPx - 1)), -1, 1);
           const ellip = Math.sqrt(Math.max(0, 1 - u * u));
-          const targetR = clamp(rx * 0.46, waistAnchorZ * 0.82, maxGarmentHalfZ) * garmentTaper;
-          zVal = targetR * Math.pow(ellip, 0.86) * soleFade + micro * 0.45;
+          const targetR = clamp(rx * 0.56, waistAnchorZ * 0.90, maxGarmentHalfZ) * garmentTaper;
+          zVal = targetR * Math.pow(ellip, 0.66) * soleFade + micro * 0.45;
         } else {
-          // Case B: Individual separated leg — full cylindrical thigh/knee/calf + deeper boot/foot
+          // Case B: Individual separated leg — full cylindrical thigh/knee/calf + deeper boot/foot + S-curve
           const xl = runXL[i], xr = runXR[i];
           const runPx = Math.max(1, xr - xl + 1);
           const rx = 0.5 * runPx * worldPerPx;
@@ -2025,35 +2028,38 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
           const u = clamp((x - mid) / Math.max(0.5, 0.5 * (runPx - 1)), -1, 1);
           const ellip = Math.sqrt(Math.max(0, 1 - u * u));
 
-          // Smooth zRatio: 1.00 thigh->calf, ramp to 1.32 boot, ease to 1.10 sole
-          let zRatio = 1.00;
+          // Smooth zRatio: 1.15 thigh->calf, ramp to 1.42 boot, ease to 1.18 sole
+          let zRatio = 1.15;
           if (tLeg > 0.80 && tLeg <= 0.95) {
             const k = (tLeg - 0.80) / 0.15;
-            zRatio = 1.00 + (1.32 - 1.00) * (k * k * (3 - 2 * k));
+            zRatio = 1.15 + (1.42 - 1.15) * (k * k * (3 - 2 * k));
           } else if (tLeg > 0.95) {
             const k = (tLeg - 0.95) / 0.05;
-            zRatio = 1.32 + (1.10 - 1.32) * k;
+            zRatio = 1.42 + (1.18 - 1.42) * k;
           }
 
           // Smooth anatomical capZ: upper thigh -> knee -> calf -> boot
           let capMul;
           if (tLeg < 0.48) {
             const k = tLeg / 0.48;
-            capMul = isMech ? (0.098 + (0.082 - 0.098) * k) : (0.080 + (0.068 - 0.080) * k);
+            capMul = isMech ? (0.106 + (0.090 - 0.106) * k) : (0.092 + (0.078 - 0.092) * k);
           } else if (tLeg < 0.72) {
             const k = (tLeg - 0.48) / 0.24;
-            capMul = isMech ? (0.082 + (0.084 - 0.082) * k) : (0.068 + (0.070 - 0.068) * k);
+            capMul = isMech ? (0.090 + (0.092 - 0.090) * k) : (0.078 + (0.082 - 0.078) * k);
           } else {
             const k = Math.min(1, (tLeg - 0.72) / 0.20);
-            capMul = isMech ? (0.084 + (0.102 - 0.084) * k) : (0.070 + (0.088 - 0.070) * k);
+            capMul = isMech ? (0.092 + (0.110 - 0.092) * k) : (0.082 + (0.102 - 0.082) * k);
           }
           const capZ = capMul * wH;
-          const floorZ = Math.min(rx * 1.32, (0.044 - 0.008 * tLeg) * wH);
+          const floorZ = Math.min(rx * 1.38, (0.050 - 0.008 * tLeg) * wH);
           const targetR = clamp(rx * zRatio, floorZ, capZ);
-          zVal = targetR * Math.pow(ellip, 0.86) * soleFade + micro * 0.4;
-          if (footW > 0) {
-            zCenterRaw[i] = 0.020 * wH * footW * ellip;
-          }
+          zVal = targetR * Math.pow(ellip, 0.64) * soleFade + micro * 0.4;
+          let legZOff = 0;
+          if (tLeg < 0.28) legZOff -= Math.sin((tLeg / 0.28) * Math.PI) * 0.008 * wH;
+          else if (tLeg < 0.52) legZOff += Math.sin(((tLeg - 0.28) / 0.24) * Math.PI) * 0.007 * wH;
+          if (tLeg > 0.56 && tLeg < 0.84) legZOff -= Math.sin(((tLeg - 0.56) / 0.28) * Math.PI) * 0.009 * wH;
+          if (footW > 0) legZOff += 0.026 * wH * footW;
+          zCenterRaw[i] = legZOff * ellip;
         }
       } else {
         // Wings / pods: keep existing tomography depth multiplier
@@ -2210,7 +2216,7 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
       const lo = v * 3;
       const isSeam = Math.abs(localPos[lo + 2]) < 1e-6;
       if (isSeam) {
-        const nx = nrmList[o], ny = nrmList[o + 1], nz = zSign * 0.14;
+        const nx = nrmList[o], ny = nrmList[o + 1], nz = 0.0;
         const l = Math.hypot(nx, ny, nz) || 1;
         nrmList[o] = nx / l; nrmList[o + 1] = ny / l; nrmList[o + 2] = nz / l;
       } else {
@@ -2221,12 +2227,14 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
     }
   };
 
-  // Pre-allocated BFS queue for 4-ring cut-seam distance field
+  // Pre-allocated BFS queue for 4-ring cut-seam & outer silhouette rim bevel distance fields
   const cutDistBuf = new Uint8Array(w * h);
   const bridgeDistBuf = new Uint8Array(w * h);
+  const outerDistBuf = new Uint8Array(w * h);
   const bfsQueue = new Int32Array(w * h);
   const CUT_BEVEL = [0.0, 0.72, 0.88, 0.96, 1.0, 1.0];
   const BRIDGE_BEVEL = [0.0, 0.86, 0.95, 0.99, 1.0];
+  const OUTER_BEVEL = [0.0, 0.64, 0.88, 0.97, 1.0];
 
   const maxParts = (isWinged || isMech) ? 8 : 6;
   const partNames = [
@@ -2241,11 +2249,13 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
     for (let i = 0; i < w * h; i++) if (pMask[i]) pCount++;
     if (pCount === 0) continue;
 
-    // 4-ring BFS distance from internal cut boundaries; track bridged garment midline separately for gentle bevel
+    // 4-ring BFS distance from internal cut boundaries & outer silhouette rim; track bridged garment midline separately
     cutDistBuf.fill(255);
     bridgeDistBuf.fill(255);
+    outerDistBuf.fill(255);
     let qHead = 0, qTail = 0;
     let bqHead = 0, bqTail = 0;
+    let oqHead = 0, oqTail = 0;
     const isLegPart = p === 5 || p === 6;
     const sibPart = p === 5 ? 6 : 5;
     for (let y = 0; y < h; y++) {
@@ -2255,8 +2265,10 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
         if (!pMask[i]) continue;
         let hitHard = false;
         let hitBridge = false;
+        let hitOuter = x === 0 || y === 0 || x === w - 1 || y === h - 1;
         const checkNb = (ni) => {
-          if (pMask[ni] || !mask[ni]) return;
+          if (!mask[ni]) { hitOuter = true; return; }
+          if (pMask[ni]) return;
           const nbP = partMap[ni];
           // ONLY exempt the bridged lower-garment midline (lLeg<->rLeg); head/torso/leg cuts taper smoothly to z=0 into joint caps!
           if (isLegPart && legBridgePx[i] && nbP === sibPart && legBridgePx[ni]) hitBridge = true;
@@ -2272,6 +2284,9 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
         } else if (hitBridge) {
           bridgeDistBuf[i] = 0;
         }
+        if (hitOuter) {
+          outerDistBuf[i] = 0;
+        }
       }
     }
     while (qHead < qTail) {
@@ -2284,6 +2299,18 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
       if (x + 1 < w && pMask[idx + 1] && cutDistBuf[idx + 1] === 255) { cutDistBuf[idx + 1] = nd; bfsQueue[qTail++] = idx + 1; }
       if (y > 0 && pMask[idx - w] && cutDistBuf[idx - w] === 255) { cutDistBuf[idx - w] = nd; bfsQueue[qTail++] = idx - w; }
       if (y + 1 < h && pMask[idx + w] && cutDistBuf[idx + w] === 255) { cutDistBuf[idx + w] = nd; bfsQueue[qTail++] = idx + w; }
+    }
+    for (let i = 0; i < w * h; i++) if (outerDistBuf[i] === 0) bfsQueue[oqTail++] = i;
+    while (oqHead < oqTail) {
+      const idx = bfsQueue[oqHead++];
+      const nd = outerDistBuf[idx] + 1;
+      if (nd > 3) continue;
+      const y = (idx / w) | 0;
+      const x = idx - y * w;
+      if (x > 0 && pMask[idx - 1] && outerDistBuf[idx - 1] === 255) { outerDistBuf[idx - 1] = nd; bfsQueue[oqTail++] = idx - 1; }
+      if (x + 1 < w && pMask[idx + 1] && outerDistBuf[idx + 1] === 255) { outerDistBuf[idx + 1] = nd; bfsQueue[oqTail++] = idx + 1; }
+      if (y > 0 && pMask[idx - w] && outerDistBuf[idx - w] === 255) { outerDistBuf[idx - w] = nd; bfsQueue[oqTail++] = idx - w; }
+      if (y + 1 < h && pMask[idx + w] && outerDistBuf[idx + w] === 255) { outerDistBuf[idx + w] = nd; bfsQueue[oqTail++] = idx + w; }
     }
     if (isLegPart) {
       for (let i = 0; i < w * h; i++) if (bridgeDistBuf[i] === 0) bfsQueue[bqTail++] = i;
@@ -2333,12 +2360,16 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
         } else {
           const cd = cutDistBuf[i];
           const bd = bridgeDistBuf[i];
+          const od = outerDistBuf[i];
           const hardBevel = cd < CUT_BEVEL.length ? CUT_BEVEL[cd] : 1.0;
           const bridgeBevel = isLegPart && bd < BRIDGE_BEVEL.length ? BRIDGE_BEVEL[bd] : 1.0;
+          const outerBevel = od < OUTER_BEVEL.length ? OUTER_BEVEL[od] : 1.0;
           // Bridged garment midline stays full and continuous (no pinched V-canyon!) while respecting air/cut edges
-          const bevel = isBridgeSeam ? Math.min(hardBevel, 0.86) : Math.min(hardBevel, bridgeBevel);
+          const bevel = isBridgeSeam
+            ? Math.min(hardBevel, 0.86)
+            : Math.min(hardBevel, bridgeBevel) * outerBevel;
           const isOverlapSib = isLegPart && partMap[i] === sibPart && legBridgePx[i];
-          const zBias = p === 2 ? 0.94 : (p === 1 ? 1.02 : (isOverlapSib ? 0.97 : 1.00));
+          const zBias = p === 1 ? 1.02 : (isOverlapSib ? 0.97 : 1.00);
           pThick[i] = halfThick[i] * zBias * bevel;
           pZOff[i] = zCenter[i];
           if (isBridgeSeam) { pNx[i] = 0; pNy[i] = 0; }
