@@ -328,3 +328,18 @@ export {
   cullBVHFrustum,
 } from './frustum-cull.mjs';
 
+export {
+  MEGASCANS_CHANNEL_PATTERNS,
+  classifyMegascansFiles,
+  parseMegascansMetadata,
+  extractZipEntries,
+  flipNormalMapY,
+  heightToNormalMap,
+  deriveRoughnessAndAOFromAlbedo,
+  packMegascansORM,
+  normalizeMeshToUnitBounds,
+  parseFabGLB,
+  inspectFabMegascansBundle,
+} from './megascans-loader.mjs';
+
+

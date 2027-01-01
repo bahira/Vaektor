@@ -115,6 +115,7 @@ import {
   XL_MIND_SE3_SCHEMA,
   buildQuantizedBVH,
   cullBVHFrustum,
+  inspectFabMegascansBundle,
 } from '../engine/index.mjs';
 import { decodeBase64ImageRGBA, loadImageFileRGBA, RIGMESH_ASSET_PRESETS, RIGMESH_ASSET_PRESET_IDS } from '../scripts/image-io.mjs';
 import { parseGLB, computeAutoSkin } from '../docs/vaektor-glb.mjs';
@@ -147,7 +148,7 @@ const SERVER_INSTRUCTIONS = [
   'Use vaektor_convert_pose to convert losslessly between vaektor [wxyz,t], xyzw (Three.js/glTF/ROS), Matrix4 (col/row-major), Euler (XYZ/ZYX), and axis-angle.',
   'Use vaektor_img_to_scene (ImgToVÆKTOR) to turn any image path, base64/data-URL, built-in preset, or external .glb into a 3D PBR mesh (relief/extrude/depth-layers/voxel/pbr-card/holostack/voxel-tomo/articulated RigMesh-3D with optional back-view dual atlas & 20-bone DQS), GLB/OBJ/Unity C#/Godot 4 GDScript export, SE(3) turntable poses, standalone Raw WebGL2 HTML/ESM, Three.js SkinnedMesh/HoloStack-3D snippet, and optional 0-import XL WASM32 SIMD128 acceleration.',
   'Use vaektor_pipeline to chain up to 32 tool calls in one round-trip with $prev / $step[i].field references.',
-  'Game/scene builders: vaektor_camera_director, vaektor_world_layout, vaektor_rpg_simulate, vaektor_glb_inspect, vaektor_mesh_generate, vaektor_particle_sim, vaektor_scene_scaffold, vaektor_frustum_cull, vaektor_receipt_verify, and vaektor_img_to_scene mirror the 20 browser-verbatim docs/engine/*.mjs modules.',
+  'Game/scene builders: vaektor_camera_director, vaektor_world_layout, vaektor_rpg_simulate, vaektor_glb_inspect, vaektor_mesh_generate, vaektor_particle_sim, vaektor_scene_scaffold, vaektor_frustum_cull, vaektor_receipt_verify, vaektor_megascans_inspect, and vaektor_img_to_scene mirror the 21 browser-verbatim docs/engine/*.mjs modules.',
   'Algebraic Jewels & Ecosystem v2.6.1: vaektor_exact_numerics (Kulisch92/Welford/Mahler 2-U), vaektor_freivalds_verify (F_{2^61-1}), vaektor_valuation_rbf_filter (0-mul IEEE-754 0 FN), vaektor_se3_mitm_search & vaektor_se3_mitm_benchmark, vaektor_receipt_verify (pure-JS RFC 8032 Ed25519 vaektor.se3.receipt.v1 / xl.mind.se3.receipt.v1), and vaektor_frustum_cull (INT8 signed-interval BVH, 0 FN).',
   'Canonical half-turn sign is enforced at theta=pi (q == -q). Left Jacobian inverse guards theta=2*pi*k singularities (code: SINGULARITY_2PI).',
 ].join(' ');
@@ -246,6 +247,7 @@ const GAME_SYSTEMS_JSON = JSON.stringify({
     { file: 'docs/engine/xl-simd.mjs', mcpTools: [], summary: 'Xeno-lang SIMD128 WebAssembly kernel loader & JS fallback dispatch' },
     { file: 'docs/engine/ed25519-receipt.mjs', mcpTools: ['vaektor_receipt_verify'], summary: 'Zero-dep pure-JS FIPS 180-4 SHA-256/SHA-512 & RFC 8032 Ed25519 receipt signer/verifier (vaektor.se3.receipt.v1 + xeno-lang v2.6.1 xl.mind.se3.receipt.v1)' },
     { file: 'docs/engine/frustum-cull.mjs', mcpTools: ['vaektor_frustum_cull'], summary: 'Zero-dep Gribb-Hartmann 6-plane frustum culling & conservative INT8 signed-interval BVH broadphase (0 false negatives)' },
+    { file: 'docs/engine/megascans-loader.mjs', mcpTools: ['vaektor_megascans_inspect'], summary: 'Zero-dep Fab / Quixel Megascans filename classifier, metadata parser, Web Streams ZIP extractor, DX/GL normal flip, height-to-normal, ORM packer & multi-primitive GLB parser' },
   ],
   standaloneWebGL2Modules: [
     { file: 'docs/vaektor-gl2.mjs', resource: 'vaektor://gl2-engine', summary: 'Raw WebGL2 Cook-Torrance PBR, HDR Bloom, Volumetric Fog, SSAO, Bokeh DoF, SSS & ACES Color Grading' },
@@ -1987,6 +1989,64 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'vaektor_megascans_inspect',
+    title: 'Fab / Quixel Megascans Bundle Inspector',
+    description: 'Classifies Fab / Quixel Megascans file lists, JSON manifests, .zip archives (stored/deflate), or .glb 3D assets into VÆKTOR PBR channels (albedo, normal, roughness, gloss, AO, metalness, displacement, ORM), preferred LOD, bounds, and license guidance.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        files: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'List of asset filenames or relative paths from a Fab / Quixel Megascans download.',
+        },
+        metadataJson: {
+          type: 'string',
+          description: 'Optional raw Quixel Bridge / Fab metadata JSON manifest string.',
+        },
+        zipBase64: {
+          type: 'string',
+          description: 'Optional base64-encoded Fab Megascans .zip archive.',
+        },
+        glbBase64: {
+          type: 'string',
+          description: 'Optional base64-encoded binary glTF 2.0 (.glb) file.',
+        },
+        lod: {
+          type: 'string',
+          description: 'Preferred LOD override (e.g. "LOD0", "LOD1", "LOD2").',
+        },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        assetName: { type: 'string' },
+        kind: { type: 'string' },
+        preferredLod: { type: 'string' },
+        meshFile: { type: ['string', 'null'] },
+        gltfFile: { type: ['string', 'null'] },
+        binFile: { type: ['string', 'null'] },
+        metadataFile: { type: ['string', 'null'] },
+        maps: { type: 'object' },
+        lods: { type: 'array', items: { type: 'string' } },
+        activeChannels: { type: 'array', items: { type: 'string' } },
+        warnings: { type: 'array', items: { type: 'string' } },
+        fileCount: { type: 'integer' },
+        hasPbrMaps: { type: 'boolean' },
+        readyForPbrBundle: { type: 'boolean' },
+        zipEntryCount: { type: 'integer' },
+        metadata: { type: ['object', 'null'] },
+        glbStats: { type: ['object', 'null'] },
+        licenseNote: { type: 'string' },
+      },
+      required: ['assetName', 'kind', 'preferredLod', 'maps', 'lods', 'activeChannels', 'warnings', 'readyForPbrBundle', 'licenseNote'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 function asFiniteVec(val, len, label) {
@@ -3524,6 +3584,22 @@ async function callTool(name, args, runtime) {
         testedNodes: res.testedNodes,
         culledNodes: res.culledNodes,
       };
+    }
+
+    case 'vaektor_megascans_inspect': {
+      const zipBytes = typeof a.zipBase64 === 'string' && a.zipBase64.length > 0
+        ? new Uint8Array(Buffer.from(a.zipBase64, 'base64'))
+        : undefined;
+      const glbBytes = typeof a.glbBase64 === 'string' && a.glbBase64.length > 0
+        ? new Uint8Array(Buffer.from(a.glbBase64, 'base64'))
+        : undefined;
+      return await inspectFabMegascansBundle({
+        files: Array.isArray(a.files) ? a.files : undefined,
+        metadataJson: typeof a.metadataJson === 'string' ? a.metadataJson : undefined,
+        zipBytes,
+        glbBytes,
+        lod: typeof a.lod === 'string' ? a.lod : undefined,
+      });
     }
 
     case 'vaektor_verify_selfcheck':

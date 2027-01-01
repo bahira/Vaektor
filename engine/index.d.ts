@@ -877,4 +877,81 @@ export function cullBVHFrustum(
   viewProj: ArrayLike<number>
 ): { visibleIndices: Int32Array; testedNodes: number; culledNodes: number; totalItems: number };
 
+// --- Fab / Quixel Megascans Zero-Dep Loader & PBR Packer ---
+export const MEGASCANS_CHANNEL_PATTERNS: Readonly<Record<string, RegExp>>;
+export interface MegascansClassification {
+  assetName: string;
+  kind: '3d-asset' | 'surface' | 'decal' | 'unknown';
+  preferredLod: string;
+  meshFile: string | null;
+  gltfFile: string | null;
+  binFile: string | null;
+  metadataFile: string | null;
+  maps: Record<'albedo' | 'normal' | 'roughness' | 'ao' | 'metalness' | 'displacement' | 'opacity' | 'orm' | 'gloss', string | null>;
+  lods: string[];
+  warnings: string[];
+  fileCount: number;
+  hasPbrMaps: boolean;
+  readyForPbrBundle: boolean;
+}
+export function classifyMegascansFiles(
+  fileNamesOrEntries: ArrayLike<string | { name?: string; path?: string; webkitRelativePath?: string }>,
+  opts?: { lod?: string | number }
+): MegascansClassification;
+export function parseMegascansMetadata(jsonTextOrObj: string | Record<string, unknown>): {
+  id: string;
+  name: string;
+  semanticTags: Record<string, unknown> | null;
+  categories: string[];
+  physicalSize: unknown;
+  texelDensity: unknown;
+  scanArea: unknown;
+  maps: string[];
+  lodList: string[];
+};
+export function extractZipEntries(buffer: ArrayBuffer | ArrayBufferView): Promise<Map<string, Uint8Array>>;
+export function flipNormalMapY(rgba: Uint8Array | Uint8ClampedArray, width: number, height: number): Uint8ClampedArray;
+export function heightToNormalMap(heightRgbaOrGray: Uint8Array | Uint8ClampedArray, width: number, height: number, strength?: number): Uint8ClampedArray;
+export function deriveRoughnessAndAOFromAlbedo(
+  albedoRgba: Uint8Array | Uint8ClampedArray,
+  width: number,
+  height: number,
+  opts?: { roughnessBase?: number; roughnessRange?: number; aoStrength?: number; metalMode?: 'none' | 'copper-patina'; metalnessBase?: number }
+): { heightMap: Uint8ClampedArray; ao: Uint8ClampedArray; roughness: Uint8ClampedArray; metalness: Uint8ClampedArray };
+export function packMegascansORM(
+  width: number,
+  height: number,
+  channels?: {
+    orm?: Uint8Array | Uint8ClampedArray | null;
+    ao?: Uint8Array | Uint8ClampedArray | null;
+    roughness?: Uint8Array | Uint8ClampedArray | null;
+    gloss?: Uint8Array | Uint8ClampedArray | null;
+    metalness?: Uint8Array | Uint8ClampedArray | null;
+    defaultRoughness?: number;
+    defaultMetalness?: number;
+  }
+): Uint8ClampedArray;
+export function normalizeMeshToUnitBounds<T extends { positions: Float32Array }>(
+  mesh: T,
+  targetExtent?: number
+): T & { bounds: { min: number[]; max: number[]; center: number[]; radius: number; size: number[] } };
+export function parseFabGLB(
+  buffer: ArrayBuffer | ArrayBufferView,
+  opts?: { normalize?: boolean; targetSize?: number }
+): Record<string, unknown>;
+export function inspectFabMegascansBundle(input?: {
+  files?: string[];
+  metadataJson?: string;
+  zipBytes?: Uint8Array | ArrayBuffer;
+  glbBytes?: Uint8Array | ArrayBuffer;
+  lod?: string;
+}): Promise<MegascansClassification & {
+  activeChannels: string[];
+  zipEntryCount: number;
+  metadata: Record<string, unknown> | null;
+  glbStats: Record<string, unknown> | null;
+  licenseNote: string;
+}>;
+
+
 

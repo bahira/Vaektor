@@ -105,7 +105,7 @@ function createMcpClient({ framed = false, extraHeaders = [] } = {}) {
   return { request, batchRequest, notify, close };
 }
 
-test('vaektor-mcp 2025-06-18 NDJSON: 42 tools, 13 resources, 7 prompts, batch, structured errors', async () => {
+test('vaektor-mcp 2025-06-18 NDJSON: 43 tools, 13 resources, 7 prompts, batch, structured errors', async () => {
   const client = createMcpClient({ framed: false });
   try {
     const init = await client.request('initialize', {
@@ -141,9 +141,9 @@ test('vaektor-mcp 2025-06-18 NDJSON: 42 tools, 13 resources, 7 prompts, batch, s
     assert.deepEqual(batchResp[0].result, {});
     assert.deepEqual(batchResp[1].result, { resourceTemplates: [] });
 
-    // 42 tools with annotations + outputSchema
+    // 43 tools with annotations + outputSchema
     const toolsList = await client.request('tools/list');
-    assert.equal(toolsList.result.tools.length, 42);
+    assert.equal(toolsList.result.tools.length, 43);
     for (const t of toolsList.result.tools) {
       assert.equal(typeof t.title, 'string');
       assert.equal(t.annotations?.readOnlyHint, true);
@@ -759,7 +759,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   assert.ok(v.stdout.includes('3.13.0') && v.stdout.includes('2025-06-18'));
 
   const h = await execFileAsync(process.execPath, [SERVER_PATH, '--help']);
-  assert.ok(h.stdout.includes('Tools (42)'));
+  assert.ok(h.stdout.includes('Tools (43)'));
 
   const sc = await execFileAsync(process.execPath, [SERVER_PATH, '--selfcheck']);
   assert.equal(JSON.parse(sc.stdout).pass, true);
@@ -770,7 +770,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   const doc = await execFileAsync(process.execPath, [SETUP_PATH, '--doctor', '--json']);
   const report = JSON.parse(doc.stdout);
   assert.equal(report.pass, true);
-  assert.equal(report.counts.tools, 42);
+  assert.equal(report.counts.tools, 43);
   assert.equal(report.counts.resources, 13);
   assert.equal(report.counts.prompts, 7);
   assert.equal(report.framing.multiHeaderContentLength, true);
@@ -868,6 +868,51 @@ test('vaektor-mcp supports vaektor_receipt_verify, vaektor_frustum_cull, and Uni
     assert.equal(eng.result.isError, undefined, JSON.stringify(eng.result));
     assert.ok(eng.result.structuredContent.unityCode?.includes('using UnityEngine;'));
     assert.ok(eng.result.structuredContent.godotCode?.includes('extends Node3D'));
+  } finally {
+    const { stderr } = await client.close();
+    assert.equal(stderr, '');
+  }
+});
+
+test('vaektor-mcp supports vaektor_megascans_inspect for Fab / Quixel Megascans bundles', async () => {
+  const client = createMcpClient({ framed: false });
+  try {
+    await client.request('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'megascans-test', version: '1.0.0' },
+    });
+
+    const resp = await client.request('tools/call', {
+      name: 'vaektor_megascans_inspect',
+      arguments: {
+        files: [
+          'Nordic_Basalt_LOD2.glb',
+          'Nordic_Basalt_LOD0.glb',
+          'Nordic_Basalt_4K_Albedo.jpg',
+          'Nordic_Basalt_4K_NormalGL.png',
+          'Nordic_Basalt_4K_Roughness.jpg',
+          'Nordic_Basalt_4K_AO.jpg',
+          'metadata.json',
+        ],
+        metadataJson: JSON.stringify({
+          id: 'ms_nordic_01',
+          name: 'Nordic Basalt Column',
+          meta: [{ key: 'physicalSize', value: '2.0x3.2m' }],
+        }),
+      },
+    });
+    assert.equal(resp.result.isError, undefined, JSON.stringify(resp.result));
+    const sc = resp.result.structuredContent;
+    assert.equal(sc.kind, '3d-asset');
+    assert.equal(sc.preferredLod, 'LOD0');
+    assert.equal(sc.readyForPbrBundle, true);
+    assert.equal(sc.metadata.name, 'Nordic Basalt Column');
+    assert.equal(sc.metadata.physicalSize, '2.0x3.2m');
+    assert.ok(sc.activeChannels.includes('albedo'));
+    assert.ok(sc.activeChannels.includes('normal'));
+    assert.ok(sc.activeChannels.includes('roughness'));
+    assert.ok(sc.activeChannels.includes('ao'));
   } finally {
     const { stderr } = await client.close();
     assert.equal(stderr, '');

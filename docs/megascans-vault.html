@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="VÆKTOR Megascans Vault — Zero-Three.js Raw WebGL2 HDR Photogrammetry Showcase with 4 PBR biomes, 1-click Fab/Quixel Megascans .zip/.glb drop-in, XL WASM32 SIMD128, INT8 BVH Frustum Culling, Ed25519 receipts, and Unity/Godot/GLB export.">
+  <title>VÆKTOR · Megascans Vault — Fab / Quixel PBR HDR Showcase</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23070709'/%3E%3Crect x='6' y='6' width='20' height='20' fill='%23ff4d00'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070709;
+      --panel: rgba(11, 12, 16, 0.82);
+      --panel-solid: #0c0d11;
+      --line: rgba(255, 255, 255, 0.11);
+      --line-hi: rgba(255, 255, 255, 0.24);
+      --text: #f4f4f1;
+      --muted: #9a9da8;
+      --dim: #656873;
+      --accent: #ff4d00;
+      --accent-hi: #ff7c40;
+      --ok: #00e599;
+      --cyan: #38bdf8;
+      --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: ui-sans-serif, "Helvetica Neue", Helvetica, Inter, system-ui, -apple-system, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: var(--bg); color: var(--text);
+      font-family: var(--sans); -webkit-font-smoothing: antialiased;
+    }
+    canvas#glCanvas {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      display: block; touch-action: none; cursor: grab;
+    }
+    canvas#glCanvas:active { cursor: grabbing; }
+
+    /* Drop overlay */
+    #dropOverlay {
+      position: fixed; inset: 0; z-index: 90; display: none;
+      align-items: center; justify-content: center;
+      background: rgba(7, 7, 9, 0.82); backdrop-filter: blur(12px);
+      border: 2px dashed var(--accent); margin: 12px;
+      pointer-events: none;
+    }
+    #dropOverlay.active { display: flex; }
+    .drop-card {
+      text-align: center; max-width: 460px; padding: 28px 32px;
+      border: 1px solid var(--accent); background: #0c0d11;
+    }
+    .drop-card h2 { margin: 0 0 8px; font-size: 1.35rem; letter-spacing: -0.02em; }
+    .drop-card p { margin: 0; color: var(--muted); font-size: 0.84rem; line-height: 1.5; }
+
+    /* Top bar */
+    .topbar {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 30;
+      height: 46px; padding: 0 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: linear-gradient(180deg, rgba(7, 7, 9, 0.88), rgba(7, 7, 9, 0.56));
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--line);
+    }
+    .tb-left, .tb-right, .biome-strip {
+      display: flex; align-items: center; gap: 6px; min-width: 0;
+    }
+    .brand {
+      display: inline-flex; align-items: center; gap: 6px;
+      text-decoration: none; color: var(--text);
+      font-weight: 800; font-size: 0.8rem; letter-spacing: 0.11em; white-space: nowrap;
+    }
+    .brand-sq { width: 8px; height: 8px; background: var(--accent); display: inline-block; }
+    .brand-sub {
+      font-family: var(--mono); font-size: 0.65rem; color: var(--muted);
+      border-left: 1px solid var(--line); padding-left: 7px; white-space: nowrap;
+    }
+    .chip-btn {
+      height: 28px; padding: 0 9px;
+      border: 1px solid var(--line); background: rgba(16, 17, 22, 0.72);
+      color: var(--muted); font-family: var(--mono); font-size: 0.64rem;
+      letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer;
+      white-space: nowrap; transition: border-color 0.15s, color 0.15s, background 0.15s;
+      display: inline-flex; align-items: center; gap: 5px; text-decoration: none;
+    }
+    .chip-btn:hover { border-color: var(--line-hi); color: var(--text); }
+    .chip-btn.active {
+      background: var(--text); color: #070709; border-color: var(--text); font-weight: 700;
+    }
+    .chip-btn.primary {
+      background: var(--accent); border-color: var(--accent); color: #070709; font-weight: 800;
+    }
+    .chip-btn.primary:hover { background: var(--accent-hi); border-color: var(--accent-hi); }
+    .chip-btn.ok { border-color: rgba(0, 229, 153, 0.5); color: var(--ok); }
+    .hud-pill {
+      font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.04em;
+      color: var(--ok); background: rgba(0, 229, 153, 0.08);
+      border: 1px solid rgba(0, 229, 153, 0.28); padding: 0 8px; height: 28px;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    }
+    .hud-pill .sep { color: rgba(255,255,255,0.22); }
+
+    /* Compact bottom-left caption */
+    .stage-caption {
+      position: fixed; left: 14px; bottom: 14px; z-index: 20;
+      pointer-events: none; max-width: min(440px, calc(100vw - 28px));
+      padding: 8px 11px;
+      background: rgba(7, 7, 9, 0.64); backdrop-filter: blur(10px);
+      border: 1px solid var(--line); border-left: 2px solid var(--accent);
+    }
+    .cap-kicker {
+      font-family: var(--mono); font-size: 0.59rem; letter-spacing: 0.12em;
+      text-transform: uppercase; color: var(--accent-hi);
+    }
+    .cap-title { font-size: 0.96rem; font-weight: 800; letter-spacing: -0.02em; margin-top: 1px; }
+    .cap-meta { font-family: var(--mono); font-size: 0.62rem; color: var(--muted); margin-top: 2px; }
+
+    /* Floating inspector drawer */
+    .drawer {
+      position: fixed; top: 56px; right: 12px; bottom: 12px; z-index: 25;
+      width: 286px; max-width: calc(100vw - 24px);
+      background: var(--panel); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--line);
+      display: flex; flex-direction: column; overflow: hidden;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s;
+    }
+    .drawer.collapsed {
+      transform: translateX(calc(100% + 20px)); opacity: 0; pointer-events: none;
+    }
+    .drawer-head {
+      padding: 9px 12px; border-bottom: 1px solid var(--line);
+      display: flex; align-items: center; justify-content: space-between;
+      font-family: var(--mono); font-size: 0.66rem; letter-spacing: 0.1em; color: var(--muted);
+    }
+    .drawer-body {
+      padding: 10px 12px 14px; overflow-y: auto; flex: 1;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .sec { border-bottom: 1px solid rgba(255,255,255,0.07); padding-bottom: 11px; }
+    .sec:last-child { border-bottom: 0; padding-bottom: 0; }
+    .sec-h {
+      font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.12em;
+      text-transform: uppercase; color: var(--dim); margin-bottom: 7px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+    .seg-bar { display: flex; flex-wrap: wrap; gap: 4px; }
+    .seg-bar .chip-btn { flex: 1 1 auto; justify-content: center; height: 25px; padding: 0 6px; font-size: 0.6rem; }
+    .slider-row {
+      display: grid; grid-template-columns: 78px 1fr 38px; gap: 7px;
+      align-items: center; font-family: var(--mono); font-size: 0.62rem; color: var(--muted);
+      margin-top: 6px;
+    }
+    .slider-row input[type=range] {
+      width: 100%; accent-color: var(--accent); cursor: pointer; height: 4px;
+    }
+    .slider-row span.val { text-align: right; color: var(--text); }
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between;
+      font-family: var(--mono); font-size: 0.63rem; color: var(--muted);
+      margin-top: 6px; cursor: pointer;
+    }
+    .toggle-row input { accent-color: var(--accent); cursor: pointer; }
+    .drop-zone {
+      border: 1px dashed rgba(255, 77, 0, 0.55); background: rgba(255, 77, 0, 0.06);
+      padding: 9px 10px; text-align: center; cursor: pointer;
+      font-family: var(--mono); font-size: 0.62rem; color: var(--text);
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .drop-zone:hover { background: rgba(255, 77, 0, 0.13); border-color: var(--accent); }
+    .asset-status {
+      margin-top: 6px; padding: 6px 8px; background: rgba(255,255,255,0.03);
+      border: 1px solid var(--line); font-family: var(--mono); font-size: 0.59rem;
+      color: var(--muted); line-height: 1.45;
+    }
+    .asset-status strong { color: var(--ok); }
+    .telemetry-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .t-cell {
+      padding: 5px 7px; border: 1px solid var(--line); background: rgba(255,255,255,0.02);
+    }
+    .t-k { font-family: var(--mono); font-size: 0.54rem; color: var(--dim); letter-spacing: 0.08em; }
+    .t-v { font-family: var(--mono); font-size: 0.72rem; font-weight: 700; color: var(--text); margin-top: 1px; }
+    .t-v.ok { color: var(--ok); }
+    .t-v.hot { color: var(--accent-hi); }
+    .license-note {
+      font-size: 0.63rem; line-height: 1.42; color: var(--dim); margin-top: 6px;
+    }
+
+    /* Split-screen divider line */
+    #splitDivider {
+      position: fixed; top: 46px; bottom: 0; width: 2px; z-index: 15;
+      background: var(--accent); box-shadow: 0 0 12px rgba(255,77,0,0.8);
+      display: none; pointer-events: none;
+    }
+    #splitDivider .tag-l, #splitDivider .tag-r {
+      position: absolute; top: 14px; font-family: var(--mono); font-size: 0.58rem;
+      letter-spacing: 0.1em; padding: 2px 6px; background: rgba(7,7,9,0.85);
+      border: 1px solid var(--accent); color: var(--text); white-space: nowrap;
+    }
+    #splitDivider .tag-l { right: 8px; }
+    #splitDivider .tag-r { left: 8px; }
+
+    /* Modal */
+    #modalBackdrop {
+      position: fixed; inset: 0; z-index: 80; display: none;
+      align-items: center; justify-content: center; padding: 16px;
+      background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(8px);
+    }
+    #modalBackdrop.open { display: flex; }
+    .modal {
+      width: 520px; max-width: 100%; max-height: 82vh;
+      background: var(--panel-solid); border: 1px solid var(--line-hi);
+      display: flex; flex-direction: column;
+    }
+    .modal-head {
+      padding: 10px 14px; border-bottom: 1px solid var(--line);
+      display: flex; align-items: center; justify-content: space-between;
+      font-family: var(--mono); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em;
+    }
+    .modal-body { padding: 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .modal pre {
+      margin: 0; padding: 10px; background: #070709; border: 1px solid var(--line);
+      font-family: var(--mono); font-size: 0.65rem; color: #d8dbe2;
+      overflow-x: auto; max-height: 260px; white-space: pre-wrap; word-break: break-all;
+    }
+
+    /* Mobile biome strip */
+    @media (max-width: 960px) {
+      .biome-strip { display: none; }
+      .brand-sub, .hud-pill .extra { display: none; }
+      .hud-pill { font-size: 0.59rem; padding: 0 6px; }
+      .drawer {
+        top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 62vh;
+      }
+      .drawer.collapsed { transform: translateY(calc(100% + 16px)); }
+      .stage-caption { bottom: 10px; left: 10px; max-width: calc(100vw - 20px); padding: 6px 9px; }
+      .cap-title { font-size: 0.84rem; }
+      .cap-meta { font-size: 0.56rem; }
+    }
+    .mobile-biomes { display: none; }
+    @media (max-width: 960px) {
+      .mobile-biomes {
+        display: flex; position: fixed; top: 52px; left: 8px; right: 8px; z-index: 20;
+        gap: 4px; overflow-x: auto; scrollbar-width: none;
+      }
+      .mobile-biomes::-webkit-scrollbar { display: none; }
+      .mobile-biomes .chip-btn { flex: 1 0 auto; justify-content: center; height: 26px; font-size: 0.58rem; padding: 0 8px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="glCanvas" aria-label="VÆKTOR Megascans Vault Raw WebGL2 HDR photogrammetry viewport"></canvas>
+  <div id="splitDivider"><span class="tag-l">HDR PBR LIT</span><span class="tag-r">NORMAL · ORM</span></div>
+
+  <div id="dropOverlay">
+    <div class="drop-card">
+      <h2>Drop Fab / Quixel Megascans Pack</h2>
+      <p>Accepts <code>.zip</code> archives (stored or deflate), <code>.glb</code> 3D meshes, or loose PBR texture files (<code>Albedo / Normal / Roughness / AO / Metalness / ORM / JSON</code>). Loaded 100% locally in your browser.</p>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="tb-left">
+      <a class="brand" href="index.html" title="Back to VÆKTOR Portal"><span class="brand-sq"></span><span>VÆKTOR</span></a>
+      <span class="brand-sub">MEGASCANS VAULT</span>
+    </div>
+
+    <div class="biome-strip" role="group" aria-label="Photogrammetry biome">
+      <button class="chip-btn active" type="button" data-biome="basalt">01 Basalt</button>
+      <button class="chip-btn" type="button" data-biome="slate">02 Nordic</button>
+      <button class="chip-btn" type="button" data-biome="sandstone">03 Canyon</button>
+      <button class="chip-btn" type="button" data-biome="concrete">04 Foundry</button>
+    </div>
+
+    <div class="tb-right">
+      <span class="hud-pill" id="topHud">
+        <span id="hudFps">-- FPS</span>
+        <span class="sep">|</span>
+        <span id="hudVis">--/--</span>
+        <span class="extra"><span class="sep">|</span> <span id="hudCull">--% CULLED</span></span>
+      </span>
+      <button class="chip-btn primary" type="button" id="topImportBtn">Import Fab</button>
+      <button class="chip-btn" type="button" id="drawerToggleBtn">Lab</button>
+    </div>
+  </header>
+
+  <div class="mobile-biomes" role="group" aria-label="Photogrammetry biome mobile">
+    <button class="chip-btn active" type="button" data-biome="basalt">Basalt</button>
+    <button class="chip-btn" type="button" data-biome="slate">Nordic</button>
+    <button class="chip-btn" type="button" data-biome="sandstone">Canyon</button>
+    <button class="chip-btn" type="button" data-biome="concrete">Foundry</button>
+  </div>
+
+  <div class="stage-caption" id="stageCaption">
+    <div class="cap-kicker" id="capKicker">01 · ICELANDIC VOLCANIC SCAN · 0-THREE.JS WEBGL2 HDR</div>
+    <div class="cap-title" id="capTitle">Basalt Caldera Monolith</div>
+    <div class="cap-meta" id="capMeta">MIT-safe procedural 512px PBR scan · Drop any Fab Megascans .zip / .glb</div>
+  </div>
+
+  <aside class="drawer" id="inspectorDrawer" aria-label="Material and Engine Inspector">
+    <div class="drawer-head">
+      <span>PHOTOGRAMMETRY LAB</span>
+      <button class="chip-btn" type="button" id="closeDrawerBtn" style="height:22px;padding:0 6px;">×</button>
+    </div>
+    <div class="drawer-body">
+      <div class="sec">
+        <div class="sec-h"><span>FAB / QUIXEL DROP-IN</span><span style="color:var(--ok)">CLIENT-SIDE</span></div>
+        <div class="drop-zone" id="dropZone">
+          Drop <strong>.zip</strong>, <strong>.glb</strong>, or PBR textures<br>
+          <span style="color:var(--muted)">or click to browse local Fab downloads</span>
+        </div>
+        <input id="fileInput" type="file" multiple accept=".zip,.glb,.gltf,.bin,.png,.jpg,.jpeg,.webp,.json" hidden>
+        <div class="seg-bar" style="margin-top:6px;">
+          <button class="chip-btn active" type="button" data-target="surface">Surface</button>
+          <button class="chip-btn" type="button" data-target="hero">Hero GLB</button>
+          <button class="chip-btn" type="button" data-target="scatter">Scatter</button>
+        </div>
+        <label class="toggle-row">
+          <span>Flip Normal Y (DX ↔ GL)</span>
+          <input type="checkbox" id="flipNormalToggle">
+        </label>
+        <div class="asset-status" id="assetStatus">
+          Active: <strong>Built-in MIT-safe scan</strong><br>
+          LOD: LOD0 · Maps: <strong>A · N · R · AO · M</strong>
+        </div>
+        <a class="chip-btn" href="https://www.fab.com/sellers/Quixel%20Megascans?is_free=1" target="_blank" rel="noopener noreferrer" style="width:100%;justify-content:center;margin-top:6px;border-color:rgba(56,189,248,0.45);color:var(--cyan);">
+          Open Fab Free Megascans ↗
+        </a>
+        <div class="license-note">
+          Fab requires Epic login &amp; prohibits raw asset redistribution. Built-in biomes are bespoke MIT-safe scans; real Megascans load locally in RAM.
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-h"><span>PBR CHANNEL VIEW</span></div>
+        <div class="seg-bar">
+          <button class="chip-btn active" type="button" data-view="0">HDR Lit</button>
+          <button class="chip-btn" type="button" data-view="1">Split</button>
+          <button class="chip-btn" type="button" data-view="2">Albedo</button>
+          <button class="chip-btn" type="button" data-view="3">Normal</button>
+          <button class="chip-btn" type="button" data-view="4">ORM</button>
+        </div>
+        <div class="slider-row" id="splitRow" style="display:none;">
+          <span>Split Pos</span>
+          <input id="splitSlider" type="range" min="0.08" max="0.92" step="0.01" value="0.50">
+          <span class="val" id="splitVal">50%</span>
+        </div>
+        <div class="slider-row">
+          <span>Wetness</span>
+          <input id="wetSlider" type="range" min="0" max="1" step="0.01" value="0.35">
+          <span class="val" id="wetVal">0.35</span>
+        </div>
+        <div class="slider-row">
+          <span>Normal Str</span>
+          <input id="normSlider" type="range" min="0" max="2.5" step="0.05" value="1.35">
+          <span class="val" id="normVal">1.35</span>
+        </div>
+        <div class="slider-row">
+          <span>Sun Azim</span>
+          <input id="sunSlider" type="range" min="-3.14" max="3.14" step="0.02" value="0.72">
+          <span class="val" id="sunVal">41°</span>
+        </div>
+        <div class="slider-row">
+          <span>Sun Elev</span>
+          <input id="elevSlider" type="range" min="0.12" max="1.25" step="0.02" value="0.46">
+          <span class="val" id="elevVal">26°</span>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-h"><span>XL SIMD128 · INT8 BVH</span><span id="wasmModeBadge" style="color:var(--ok)">BOOT</span></div>
+        <div class="grid-3">
+          <button class="chip-btn" type="button" data-count="1024">1K</button>
+          <button class="chip-btn active" type="button" data-count="4096">4K</button>
+          <button class="chip-btn" type="button" data-count="8192">8K</button>
+        </div>
+        <label class="toggle-row">
+          <span>BVH Frustum Wireframe</span>
+          <input type="checkbox" id="bvhOverlayToggle">
+        </label>
+        <label class="toggle-row">
+          <span>Auto-Orbit Showcase</span>
+          <input type="checkbox" id="autoOrbitToggle" checked>
+        </label>
+        <div class="telemetry-grid" style="margin-top:8px;">
+          <div class="t-cell"><div class="t-k">VISIBLE / TOTAL</div><div class="t-v ok" id="telVis">--</div></div>
+          <div class="t-cell"><div class="t-k">BVH CULLED</div><div class="t-v hot" id="telCull">--%</div></div>
+          <div class="t-cell"><div class="t-k">NODES TESTED</div><div class="t-v" id="telNodes">--</div></div>
+          <div class="t-cell"><div class="t-k">WASM PACK</div><div class="t-v ok" id="telWasm">-- µs</div></div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-h"><span>CERTIFY &amp; EXPORT</span></div>
+        <div class="grid-2">
+          <button class="chip-btn ok" type="button" id="receiptBtn" style="justify-content:center;">Sign Ed25519</button>
+          <button class="chip-btn" type="button" id="exportBtn" style="justify-content:center;">Export Asset</button>
+        </div>
+        <div class="grid-2" style="margin-top:5px;">
+          <button class="chip-btn" type="button" id="resetCamBtn" style="justify-content:center;">Reset Cam</button>
+          <button class="chip-btn" type="button" id="qualityBtn" style="justify-content:center;">HDR: ULTRA</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <span id="modalTitle">EXPORT</span>
+        <button class="chip-btn" type="button" id="modalCloseBtn" style="height:22px;padding:0 7px;">×</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./megascans-vault/main.mjs"></script>
+</body>
+</html>
