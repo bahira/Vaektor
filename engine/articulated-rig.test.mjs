@@ -921,3 +921,72 @@ test('Lot A/B: index.d.ts covers 100% of engine exports, snippets propagate skel
   assert.equal(arena.getSnapshot().actorRigTime, 0);
 });
 
+test('anatomical leg/body proportions stay cylindrical and bridged skirts avoid midline canyon', () => {
+  // 1. Separated A-pose humanoid: verify knee, calf, and boot Z/X ratios stay cylindrical/anatomical
+  const front = makeAPoseHumanoid(64, 80);
+  const asset = imgToVaektor(front, { mode: 'articulated', resolution: 64 });
+  const m = asset.mesh;
+  const pos = m.positions;
+  const pl = m.partLabels;
+  const minY = asset.bounds.min[1];
+  const maxY = asset.bounds.max[1];
+  const H = maxY - minY;
+
+  const measureSlice = (f0, f1, pg) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, count = 0;
+    for (let v = 0; v < pos.length / 3; v++) {
+      if (pl[v] !== pg) continue;
+      const yf = (pos[v * 3 + 1] - minY) / H;
+      if (yf < f0 || yf > f1) continue;
+      const x = pos[v * 3], z = pos[v * 3 + 2];
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (z < z0) z0 = z;
+      if (z > z1) z1 = z;
+      count++;
+    }
+    return count > 0 ? { dx: x1 - x0, dz: z1 - z0, ratio: (z1 - z0) / Math.max(1e-4, x1 - x0), count } : null;
+  };
+
+  for (const [label, f0, f1] of [['knee', 0.22, 0.28], ['calf', 0.12, 0.20], ['boot', 0.02, 0.10]]) {
+    const s = measureSlice(f0, f1, 5);
+    assert.ok(s && s.count > 4, `expected vertices in ${label} slice`);
+    assert.ok(s.ratio >= 0.82, `expected anatomical ${label} Z/X ratio >= 0.82, got ${s.ratio.toFixed(3)} (${s.dx.toFixed(3)}x${s.dz.toFixed(3)})`);
+  }
+
+  // 2. Bridged skirt/robe humanoid: midline Z must stay full (>= 0.70 * peakSkirtZ) and bounded (<= 0.14 * H)
+  const w = 64, h = 80;
+  const skirt = makeAPoseHumanoid(w, h);
+  for (let y = Math.floor(h * 0.46); y <= Math.floor(h * 0.72); y++) {
+    const t = (y - h * 0.46) / (h * 0.26);
+    const halfSpan = Math.round(w * (0.14 + 0.10 * t));
+    for (let x = Math.floor(w * 0.5 - halfSpan); x <= Math.ceil(w * 0.5 + halfSpan); x++) {
+      const o = (y * w + x) * 4;
+      skirt.data[o] = 225; skirt.data[o + 1] = 215; skirt.data[o + 2] = 200; skirt.data[o + 3] = 255;
+    }
+  }
+  const sAsset = imgToVaektor(skirt, { mode: 'articulated', resolution: 64 });
+  const sm = sAsset.mesh;
+  const sPos = sm.positions;
+  const sPl = sm.partLabels;
+  const sMinY = sAsset.bounds.min[1];
+  const sH = sAsset.bounds.max[1] - sMinY;
+  let peakSkirtZ = 0;
+  let midlineZ = 0;
+  const midX = (sAsset.bounds.min[0] + sAsset.bounds.max[0]) * 0.5;
+  for (let v = 0; v < sPos.length / 3; v++) {
+    const pg = sPl[v];
+    if (pg !== 5 && pg !== 6) continue;
+    const yf = (sPos[v * 3 + 1] - sMinY) / sH;
+    if (yf < 0.34 || yf > 0.46) continue;
+    const az = Math.abs(sPos[v * 3 + 2]);
+    if (az > peakSkirtZ) peakSkirtZ = az;
+    if (Math.abs(sPos[v * 3] - midX) <= 0.04) {
+      if (az > midlineZ) midlineZ = az;
+    }
+  }
+  assert.ok(peakSkirtZ > 0.05, `expected measurable skirt Z depth, got ${peakSkirtZ}`);
+  assert.ok(peakSkirtZ <= 0.14 * sH, `skirt Z must not bloat (${peakSkirtZ.toFixed(4)} > ${(0.14 * sH).toFixed(4)})`);
+  assert.ok(midlineZ >= 0.70 * peakSkirtZ, `skirt midline must not carve a canyon (${midlineZ.toFixed(4)} vs peak ${peakSkirtZ.toFixed(4)})`);
+});
+

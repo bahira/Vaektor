@@ -1,0 +1,437 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import * as geom from '../docs/chrono-aether/geometry.mjs';
+import * as shaders from '../docs/chrono-aether/shaders.mjs';
+import * as data from '../docs/chrono-aether/story-data.mjs';
+import { createGameTextureLibrary } from '../docs/chrono-aether/textures.mjs';
+import { createChronoSim } from '../docs/chrono-aether/sim.mjs';
+import { buildQuantizedBVH, cullBVHFrustum } from '../docs/engine/frustum-cull.mjs';
+import { verifySe3Receipt } from '../docs/engine/ed25519-receipt.mjs';
+import { decodeVkp1Replay } from '../docs/engine/vkp1-codec.mjs';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const GAME_DIR = path.join(REPO_ROOT, 'docs', 'chrono-aether');
+const GAME_HTML = path.join(REPO_ROOT, 'docs', 'chrono-aether.html');
+
+function assertValidMesh(label, mesh) {
+  assert.ok(mesh && mesh.positions && mesh.normals && mesh.uvs && mesh.indices, `${label}: missing buffers`);
+  const vertCount = mesh.positions.length / 3;
+  assert.ok(vertCount > 0 && Number.isInteger(vertCount), `${label}: invalid vertex count`);
+  assert.equal(mesh.normals.length, vertCount * 3, `${label}: normals length mismatch`);
+  assert.equal(mesh.uvs.length, vertCount * 2, `${label}: uvs length mismatch`);
+  assert.ok(mesh.indices.length > 0 && mesh.indices.length % 3 === 0, `${label}: invalid indices`);
+  for (let i = 0; i < mesh.positions.length; i++) assert.ok(Number.isFinite(mesh.positions[i]), `${label}: non-finite pos`);
+  for (let i = 0; i < mesh.uvs.length; i++) assert.ok(Number.isFinite(mesh.uvs[i]), `${label}: non-finite uv`);
+  for (let i = 0; i < vertCount; i++) {
+    const len = Math.hypot(mesh.normals[i * 3], mesh.normals[i * 3 + 1], mesh.normals[i * 3 + 2]);
+    assert.ok(Number.isFinite(len) && Math.abs(len - 1) < 1e-3, `${label}: non-unit normal len=${len}`);
+  }
+  for (let i = 0; i < mesh.indices.length; i++) {
+    assert.ok(mesh.indices[i] >= 0 && mesh.indices[i] < vertCount, `${label}: out-of-range index`);
+  }
+}
+
+test('chrono-aether: all procedural 3D meshes are finite, unit-normal, and valid', () => {
+  const builders = Object.keys(geom).filter((k) => k.startsWith('build') && typeof geom[k] === 'function');
+  assert.ok(builders.length >= 20, `expected >= 20 mesh builders, got ${builders.length}`);
+  for (const name of builders) {
+    assertValidMesh(name, geom[name]());
+  }
+});
+
+test('chrono-aether: all GLSL ES 3.00 shaders start with #version 300 es and have balanced braces', () => {
+  const entries = Object.entries(shaders).filter(([, v]) => typeof v === 'string');
+  assert.ok(entries.length >= 12, `expected >= 12 shaders, got ${entries.length}`);
+  for (const [name, src] of entries) {
+    assert.ok(src.startsWith('#version 300 es'), `${name}: missing #version 300 es`);
+    let depth = 0;
+    for (let i = 0; i < src.length; i++) {
+      if (src[i] === '{') depth++;
+      else if (src[i] === '}') depth--;
+      assert.ok(depth >= 0, `${name}: unmatched closing brace`);
+    }
+    assert.equal(depth, 0, `${name}: unbalanced braces`);
+  }
+  assert.match(shaders.SWARM_VERT, /precision\s+highp\s+int\s*;/);
+  assert.match(shaders.SWARM_FRAG, /precision\s+highp\s+int\s*;/);
+});
+
+test('chrono-aether: all 14 transparent character PNGs and 5 optimized panorama JPEGs are valid and < 7 MB total', async () => {
+  const charPngs = [
+    // Front views (6)
+    'ca-cael-front.png', 'ca-lyra-front.png', 'ca-vivi-front.png', 'ca-garnet-front.png',
+    'ca-lavos-front.png', 'ca-magitek-front.png',
+    // Dual-view back views (6)
+    'ca-cael-back.png', 'ca-lyra-back.png', 'ca-vivi-back.png', 'ca-garnet-back.png',
+    'ca-lavos-back.png', 'ca-magitek-back.png',
+    // Bahamut-Chronos 26-bone winged summon (2)
+    'ca-bahamut-front.png', 'ca-bahamut-back.png',
+  ];
+  const bgJpgs = [
+    'ca-bg-1000.jpg', 'ca-bg-600.jpg', 'ca-bg-1999.jpg', 'ca-bg-inf.jpg', 'ca-bg-ruin.jpg',
+  ];
+  const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const jpgSig = Buffer.from([0xff, 0xd8, 0xff]);
+  const assetsDir = path.join(REPO_ROOT, 'docs', 'assets');
+
+  for (const name of charPngs) {
+    const buf = await fs.readFile(path.join(assetsDir, name));
+    assert.ok(buf.length > 50_000, `${name}: unexpectedly small (${buf.length} B)`);
+    assert.deepEqual(buf.subarray(0, 8), pngSig, `${name}: invalid PNG header`);
+  }
+  for (const name of bgJpgs) {
+    const buf = await fs.readFile(path.join(assetsDir, name));
+    assert.ok(buf.length > 50_000, `${name}: unexpectedly small (${buf.length} B)`);
+    assert.deepEqual(buf.subarray(0, 3), jpgSig, `${name}: invalid JPEG header`);
+  }
+
+  // Verify total docs/assets/ca-* payload is strictly under 7 MB
+  const entries = await fs.readdir(assetsDir);
+  const caFiles = entries.filter((f) => f.startsWith('ca-'));
+  assert.equal(caFiles.length, 19, `expected 19 ca-* assets, got ${caFiles.length}: ${caFiles.join(', ')}`);
+  let totalBytes = 0;
+  for (const f of caFiles) {
+    const st = await fs.stat(path.join(assetsDir, f));
+    totalBytes += st.size;
+  }
+  const sevenMb = 7 * 1024 * 1024;
+  assert.ok(totalBytes < sevenMb, `docs/assets/ca-* payload ${totalBytes} B must be < 7 MB (${sevenMb} B)`);
+});
+
+test('chrono-aether: procedural PBR texture library generates valid RGBA8 sets', () => {
+  const lib = createGameTextureLibrary();
+  for (const [name, set] of Object.entries(lib)) {
+    const px = set.width * set.height * 4;
+    assert.equal(set.albedo.length, px, `${name}: albedo size`);
+    assert.equal(set.normal.length, px, `${name}: normal size`);
+    assert.equal(set.orm.length, px, `${name}: orm size`);
+  }
+});
+
+test('chrono-aether: INT8 quantized BVH frustum culling works across all 4 eras', () => {
+  const idViewProj = new Float32Array([
+    0.1, 0, 0, 0,
+    0, 0.1, 0, 0,
+    0, 0, 0.05, 0,
+    0, 0, 0, 1,
+  ]);
+  for (const eraId of data.ERA_ORDER) {
+    const props = data.getEraProps(eraId);
+    assert.ok(props.length >= 8, `era ${eraId} should have props`);
+    const aabbs = props.map((p) => {
+      const r = (p.radius || 1.5) * (p.scale || 1.0);
+      const h = (p.height || 4.0) * (p.scale || 1.0);
+      return { min: [p.x - r, p.y - 0.5, p.z - r], max: [p.x + r, p.y + h, p.z + r] };
+    });
+    const bvh = buildQuantizedBVH(aabbs, { leafSize: 3 });
+    const culled = cullBVHFrustum(bvh, idViewProj);
+    assert.equal(culled.totalItems, props.length);
+    assert.ok(culled.visibleIndices.length > 0);
+  }
+});
+
+test('chrono-aether: headless sim verifies eras, Materia, Junction, Sphere Grid, CTB, Trigger, Techs, Boss Phase 2, VKP1 & Ed25519 receipt', async () => {
+  const vaektorWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor.wasm'));
+  const xlWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor-xl-simd.wasm'));
+  const sim = await createChronoSim({ vaektorWasmBytes: vaektorWasm, xlWasmBytes: xlWasm });
+
+  assert.equal(sim.usingVaektorWasm, true, 'must load real vaektor.wasm');
+  assert.equal(sim.usingXlSimd, true, 'must load real vaektor-xl-simd.wasm');
+
+  // 1. Start chronicle & resolve ATE
+  sim.startNewChronicle();
+  assert.equal(sim.state.mode, 'explore');
+  assert.ok(sim.state.pendingAte, 'opening ATE should trigger');
+  sim.resolveAteChoice(0);
+  assert.ok(sim.state.ownedMateria.includes('ultima'), 'ATE should grant Ultima Materia');
+
+  // 2. Era shifting & walkability clamping
+  for (const eraId of ['600', '1999', '1000']) {
+    assert.equal(sim.shiftEra(eraId), true);
+    assert.equal(sim.state.eraId, eraId);
+  }
+  sim.step(0.5, { moveX: 1, moveZ: 0 });
+  assert.ok(Math.abs(sim.state.playerX) <= 13, 'player must stay clamped in courtyard');
+
+  // 3. Materia, Junction, Esper & Sphere Grid alter stats measurably
+  const cael = sim.getHeroById('cael');
+  const beforeStr = sim.computeHeroStats(cael).str;
+  assert.equal(sim.unlockSphereNode('sg_str1').ok, true, 'unlock adjacent STR+6 node');
+  const afterSphereStr = sim.computeHeroStats(cael).str;
+  assert.ok(afterSphereStr > beforeStr, 'Sphere Grid must boost STR');
+
+  assert.equal(sim.setMateriaSlot('cael', 0, 'blizzard'), true);
+  assert.deepEqual(sim.getWeaponMateriaRgb(cael), data.MATERIA_CATALOG.blizzard.rgb);
+
+  assert.equal(sim.setJunctionSlot('cael', 'str', 'ultima'), true);
+  assert.equal(sim.equipEsper('cael', 'bahamut'), true);
+  assert.ok(sim.computeHeroStats(cael).str > afterSphereStr, 'Junction + Esper must boost STR further');
+
+  // 4. FFX Live Party Swap
+  assert.equal(sim.swapActiveHero(2, 'garnet'), true);
+  assert.equal(sim.state.activeIds[2], 'garnet');
+  assert.equal(sim.swapActiveHero(2, 'vivi'), true);
+
+  // 5. Boss Showcase + CTB preview + Gunblade Trigger + Triple Tech + Phase 2 + Victory Receipt
+  assert.equal(sim.startBossShowcase(), true);
+  assert.equal(sim.state.mode, 'battle');
+  const tlBase = sim.computeCtbTimeline();
+  assert.equal(tlBase.length, 8);
+  const tlDelay = sim.computeCtbTimeline({ delayAmt: 80, targetId: 'lavos_sin' });
+  assert.equal(tlDelay.length, 8);
+
+  // Gunblade Trigger Crit
+  sim.state.battle.turnActor = { side: 'hero', id: 'cael' };
+  const trigStart = sim.executeHeroAction({ kind: 'skill', skillId: 'gunblade_strike' });
+  assert.equal(trigStart.awaitingTrigger, true);
+  sim.state.battle.triggerWindow.t = 0.7; // inside sweet spot [0.56, 0.84]
+  const trigRes = sim.fireTriggerInput();
+  assert.equal(trigRes.hit, true, 'sweet-spot trigger should crit');
+  assert.ok(sim.state.stats.crits >= 1);
+
+  // Triple Tech
+  sim.state.battle.turnActor = { side: 'hero', id: 'cael' };
+  const ttRes = sim.executeHeroAction({ kind: 'triple_tech', techId: 'chrono_ultima' });
+  assert.equal(ttRes.ok, true);
+  assert.ok(sim.state.stats.techsUsed >= 1);
+
+  // Force Boss Phase 2 (World of Ruin) and defeat
+  const boss = sim.state.battle.enemies[0];
+  boss.hp = Math.floor(boss.maxHp * 0.4);
+  sim.state.battle.turnActor = { side: 'hero', id: 'cael' };
+  sim.executeHeroAction({ kind: 'skill', skillId: 'gunblade_strike', skipTrigger: true, triggerHit: true });
+  assert.equal(sim.state.ruinPhase, true, 'dropping below 50% HP triggers Phase 2 World of Ruin');
+
+  // Finish boss off
+  boss.hp = 10;
+  sim.state.battle.turnActor = { side: 'hero', id: 'cael' };
+  sim.executeHeroAction({ kind: 'skill', skillId: 'gunblade_strike', skipTrigger: true, triggerHit: true });
+  assert.equal(sim.state.mode, 'victory', 'boss defeat enters victory state');
+
+  // VKP1 Replay round-trip + Ed25519 Signed Receipt verification
+  assert.ok(sim.state.replayBytes && sim.state.replayBytes.length > 0, 'VKP1 replay bytes encoded');
+  const decoded = decodeVkp1Replay(sim.state.replayBytes);
+  assert.ok(decoded.poses.length >= 14, 'VKP1 decoded at least 2 poses');
+  assert.ok(sim.state.victoryReceipt, 'victory receipt minted');
+  const check = verifySe3Receipt(sim.state.victoryReceipt);
+  assert.equal(check.valid, true, 'Ed25519 receipt must be valid');
+  assert.equal(check.signatureValid, true, 'Ed25519 signature must verify');
+  assert.equal(sim.state.receiptValid, true);
+});
+
+test('chrono-aether: CTB deltaSlots, Renzokuken 3-hit chain, Save/Load SHA-256, VKP1 replay, elements, wing-break & Bahamut summon', async () => {
+  const vaektorWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor.wasm'));
+  const xlWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor-xl-simd.wasm'));
+  const sim = await createChronoSim({ vaektorWasmBytes: vaektorWasm, xlWasmBytes: xlWasm });
+
+  // 1. Elemental catalog completeness
+  for (const el of ['fire', 'ice', 'lightning', 'holy', 'chrono', 'aether']) {
+    assert.equal(typeof data.ELEMENT_COLORS[el], 'string', `missing ELEMENT_COLORS.${el}`);
+    assert.equal(data.ELEMENT_RGB[el].length, 3, `missing ELEMENT_RGB.${el}`);
+  }
+
+  // 2. Quest objective & Preemptive strike
+  sim.startNewChronicle();
+  sim.resolveAteChoice(0);
+  const qExplore = sim.getQuestObjective();
+  assert.ok(typeof qExplore === 'string' && qExplore.length > 8, 'explore quest objective must be non-empty');
+  assert.equal(sim.startBattle('zeal_sentinels', { preemptive: true }), true);
+  assert.equal(sim.state.battle.preemptive, true, 'preemptive flag set');
+  assert.equal(sim.state.battle.enemies[0].ct, 62, 'preemptive delays enemies');
+  assert.equal(sim.getHeroById('cael').ct, 0, 'preemptive grants instant first hero turn');
+
+  // 3. Save/Load Chronicle SHA-256 round-trip & tamper rejection
+  const map = new Map();
+  const mockStorage = {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+  };
+  sim.shiftEra('600');
+  sim.state.gp = 777;
+  sim.state.openedChests.add('chest_600_a');
+  const saved = sim.saveChronicle(mockStorage);
+  assert.equal(saved.ok, true, 'saveChronicle should succeed');
+  assert.match(saved.sha256, /^[0-9a-f]{64}$/, 'saveChronicle returns 64-hex SHA-256');
+
+  // Mutate state and reload
+  sim.shiftEra('1000');
+  sim.state.gp = 1;
+  sim.state.openedChests.clear();
+  const loaded = sim.loadChronicle(mockStorage);
+  assert.equal(loaded.ok, true, 'loadChronicle should succeed');
+  assert.equal(loaded.sha256, saved.sha256);
+  assert.equal(sim.state.eraId, '600');
+  assert.equal(sim.state.gp, 777);
+  assert.equal(sim.state.openedChests.has('chest_600_a'), true);
+
+  // Tamper payload and expect HASH_MISMATCH
+  const tampered = JSON.parse(map.get(saved.key));
+  tampered.payload.gp = 999999;
+  map.set(saved.key, JSON.stringify(tampered));
+  const rejected = sim.loadChronicle(mockStorage);
+  assert.equal(rejected.ok, false, 'tampered save must be rejected');
+  assert.equal(rejected.reason, 'HASH_MISMATCH');
+
+  // 4. Boss Showcase + CTB preview deltaSlots (Haste / Quick Hit / Delay Buster)
+  assert.equal(sim.startBossShowcase(), true);
+  const baseTl = sim.computeCtbTimeline();
+  assert.equal(baseTl.length, 8);
+  assert.ok(baseTl.every((e) => e.deltaSlots === 0), 'baseline deltaSlots must all be 0');
+
+  const hasteTl = sim.computeCtbTimeline({ type: 'time_warp' });
+  assert.equal(hasteTl.length, 8);
+  assert.ok(hasteTl.some((e) => Number.isInteger(e.deltaSlots) && e.deltaSlots !== 0), 'Time-Warp/Haste preview produces non-zero deltaSlots');
+
+  const delayTl = sim.computeCtbTimeline({ delayAmt: 140, targetId: 'lavos_sin' });
+  const bossEntry = delayTl.find((e) => e.id === 'lavos_sin');
+  assert.ok(!bossEntry || bossEntry.deltaSlots < 0, 'Delay Buster shifts boss later (negative deltaSlots)');
+
+  const quickTl = sim.computeCtbTimeline({ actorId: 'cael', ctCost: 0.55 });
+  const heavyTl = sim.computeCtbTimeline({ actorId: 'cael', ctCost: 2.2 });
+  const caelQuick = quickTl.filter((e) => e.id === 'cael');
+  const caelHeavy = heavyTl.filter((e) => e.id === 'cael');
+  assert.ok(caelQuick.length > caelHeavy.length, 'Quick Hit keeps more Cael turns on the 8-slot CTB ribbon than heavy action');
+  assert.ok(caelQuick[0].deltaSlots < 0 && caelQuick[0].slot < (caelHeavy[0]?.slot ?? 8), 'Quick Hit yields earlier Cael slot than heavy action');
+
+  // 5. Elemental spell signature (Fire Materia)
+  sim.setMateriaSlot('cael', 0, 'fire');
+  sim.state.battle.turnActor = { side: 'hero', id: 'cael' };
+  const fireRes = sim.executeHeroAction({ kind: 'materia' });
+  assert.equal(fireRes.ok, true);
+  assert.equal(sim.state.lastSpellElement, 'fire', 'casting Fire sets lastSpellElement=fire');
+
+  // 6. Multi-step Renzokuken Trigger chain on omnislash_rift
+  const boss = sim.state.battle.enemies[0];
+  boss.hp = boss.maxHp; // keep alive across 3 hits
+  sim.getHeroById('cael').limit = 100;
+  sim.state.battle.turnActor = { side: 'hero', id: 'cael' };
+  const omniStart = sim.executeHeroAction({ kind: 'skill', skillId: 'omnislash_rift' });
+  assert.equal(omniStart.ok, true);
+  assert.equal(omniStart.awaitingTrigger, true);
+  assert.equal(omniStart.totalHits, 3);
+  assert.equal(sim.state.battle.triggerWindow.totalHits, 3);
+
+  for (let i = 0; i < 3; i++) {
+    assert.equal(sim.state.battle.triggerWindow.hitIndex, i);
+    sim.state.battle.triggerWindow.t = 0.68; // inside sweet spot [0.54, 0.84]
+    const stepRes = sim.fireTriggerInput();
+    assert.equal(stepRes.hit, true, `hit ${i + 1} should land in sweet spot`);
+    assert.equal(stepRes.hitsLanded, i + 1);
+    assert.equal(stepRes.complete, i === 2, `hit ${i + 1} complete flag`);
+    if (i < 2) assert.ok(sim.state.traumaShake > 0, 'sweet-spot chain hit adds traumaShake');
+  }
+  assert.equal(sim.state.battle.triggerWindow, null, 'trigger window clears after final hit');
+  assert.equal(sim.state.lastSpellElement, 'aether', 'omnislash_rift sets lastSpellElement=aether');
+
+  // 7. Bahamut-Chronos Summon timer & name
+  sim.equipEsper('lyra', 'bahamut');
+  sim.getHeroById('lyra').limit = 100;
+  sim.state.battle.turnActor = { side: 'hero', id: 'lyra' };
+  const sumRes = sim.executeHeroAction({ kind: 'skill', skillId: 'esper_trance' });
+  assert.equal(sumRes.ok, true);
+  assert.ok(sim.state.summonTimer >= 3.1, `expected summonTimer ~3.2, got ${sim.state.summonTimer}`);
+  assert.equal(sim.state.summonName, 'Bahamut-Chronos');
+
+  // 8. Wing-break burst state (left = wing_magitek, right = wing_chrono)
+  const magWingIdx = boss.parts.findIndex((p) => p.id === 'wing_magitek');
+  const chrWingIdx = boss.parts.findIndex((p) => p.id === 'wing_chrono');
+  boss.parts[magWingIdx].hp = 1;
+  boss.parts[magWingIdx].broken = false;
+  boss.hp = boss.maxHp;
+  sim.state.battle.turnActor = { side: 'hero', id: 'cael' };
+  sim.executeHeroAction({ kind: 'skill', skillId: 'gunblade_strike', skipTrigger: true, triggerHit: true, partIdx: magWingIdx });
+  assert.ok(sim.state.wingBreakBurstTimer > 0, 'breaking wing_magitek triggers wingBreakBurstTimer');
+  assert.equal(sim.state.brokenWingSide, 'left', 'wing_magitek sets brokenWingSide=left');
+  const prevBurst = sim.state.wingBreakBurstTimer;
+  sim.step(0.05);
+  assert.ok(sim.state.wingBreakBurstTimer < prevBurst, 'wingBreakBurstTimer decays in step()');
+
+  boss.parts[chrWingIdx].hp = 1;
+  boss.parts[chrWingIdx].broken = false;
+  boss.hp = boss.maxHp;
+  sim.state.battle.turnActor = { side: 'hero', id: 'cael' };
+  sim.executeHeroAction({ kind: 'skill', skillId: 'gunblade_strike', skipTrigger: true, triggerHit: true, partIdx: chrWingIdx });
+  assert.equal(sim.state.brokenWingSide, 'right', 'wing_chrono sets brokenWingSide=right');
+
+  // 9. Defeat boss & test live VKP1 replay playback
+  boss.hp = 10;
+  sim.state.battle.turnActor = { side: 'hero', id: 'cael' };
+  sim.executeHeroAction({ kind: 'skill', skillId: 'gunblade_strike', skipTrigger: true, triggerHit: true });
+  assert.equal(sim.state.mode, 'victory');
+
+  const repStart = sim.startReplay();
+  assert.equal(repStart.ok, true, 'startReplay should succeed after victory');
+  assert.ok(repStart.count >= 2 && repStart.duration > 0);
+  assert.equal(sim.state.replaying, true);
+  assert.equal(sim.state.replayPosesDecoded, repStart.count);
+  sim.step(0.05);
+  assert.ok(sim.state.replayTime > 0, 'step() advances replayTime during replay');
+  for (let i = 0; i < 7; i++) {
+    assert.ok(Number.isFinite(sim.state.cameraPose[i]), 'replay cameraPose must be finite');
+  }
+  const repStop = sim.stopReplay();
+  assert.equal(repStop.ok, true);
+  assert.equal(sim.state.replaying, false);
+  assert.equal(sim.state.replayTime, 0);
+});
+
+test('chrono-aether: dynamic swarm budget scaling & 120-step headless throughput sanity check', async () => {
+  const vaektorWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor.wasm'));
+  const xlWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor-xl-simd.wasm'));
+  const sim = await createChronoSim({ vaektorWasmBytes: vaektorWasm, xlWasmBytes: xlWasm });
+
+  assert.equal(sim.swarmCount, 2048, 'default swarmCount should be 2048');
+
+  // Dynamic downscale to 640
+  assert.equal(sim.setSwarmBudget(640), 640);
+  assert.equal(sim.swarmCount, 640, 'sim.swarmCount must update to 640');
+  assert.equal(sim.getTelemetry().swarmCount, 640, 'telemetry swarmCount must match');
+  const out640 = sim.step(1 / 60);
+  assert.equal(out640.length, 640 * 8, `expected 640*8 floats, got ${out640.length}`);
+
+  // Dynamic upscale to 2048
+  assert.equal(sim.setSwarmBudget(2048), 2048);
+  assert.equal(sim.swarmCount, 2048, 'sim.swarmCount must update to 2048');
+  const out2048 = sim.step(1 / 60);
+  assert.equal(out2048.length, 2048 * 8, `expected 2048*8 floats, got ${out2048.length}`);
+
+  // Clamping sanity
+  assert.equal(sim.setSwarmBudget(10), 256, 'budget clamps to min 256');
+  assert.equal(sim.setSwarmBudget(99999), 2048, 'budget clamps to max 2048');
+
+  // 120-step headless throughput sanity check (60 @ 640, 60 @ 2048)
+  sim.startBossShowcase();
+  sim.setSwarmBudget(640);
+  for (let i = 0; i < 60; i++) {
+    const buf = sim.step(1 / 60);
+    assert.equal(buf.length, 640 * 8);
+    for (let j = 0; j < buf.length; j += 17) assert.ok(Number.isFinite(buf[j]), `non-finite swarm float at step ${i} idx ${j}`);
+    for (let k = 0; k < 7; k++) assert.ok(Number.isFinite(sim.state.cameraPose[k]), `non-finite cameraPose at step ${i}`);
+  }
+  sim.setSwarmBudget(2048);
+  for (let i = 0; i < 60; i++) {
+    const buf = sim.step(1 / 60);
+    assert.equal(buf.length, 2048 * 8);
+    for (let j = 0; j < buf.length; j += 31) assert.ok(Number.isFinite(buf[j]), `non-finite swarm float at step ${60 + i} idx ${j}`);
+    for (let k = 0; k < 7; k++) assert.ok(Number.isFinite(sim.state.cameraPose[k]), `non-finite cameraPose at step ${60 + i}`);
+  }
+});
+
+test('chrono-aether: zero CDN URLs and zero Three.js imports', async () => {
+  const html = await fs.readFile(GAME_HTML, 'utf8');
+  assert.doesNotMatch(html, /https?:\/\/(?!www\.w3\.org\/2000\/svg)/i, 'HTML must have zero external CDN URLs');
+  assert.doesNotMatch(html, /<script[^>]+three/i, 'HTML must not load Three.js');
+  assert.doesNotMatch(html, /three\.min\.js/i, 'HTML must not use three.min.js');
+
+  const files = await fs.readdir(GAME_DIR);
+  for (const f of files) {
+    if (!f.endsWith('.mjs')) continue;
+    const src = await fs.readFile(path.join(GAME_DIR, f), 'utf8');
+    assert.doesNotMatch(src, /from\s+['"]three/i, `${f}: must not import Three.js`);
+    assert.doesNotMatch(src, /https?:\/\/cdn/i, `${f}: must not reference CDN`);
+  }
+});

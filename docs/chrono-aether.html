@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="description" content="CHRONO AETHER: Echoes of the Sevenfold Crystal — Classic FFVI-X + Chrono Trigger fusion uplifted in modern Zero-Three.js Raw WebGL2 HDR powered by VÆKTOR v3.13.0 SE(3).">
+  <meta name="theme-color" content="#060e2a">
+  <title>CHRONO AETHER · Echoes of the Sevenfold Crystal — VÆKTOR</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23060e2a'/%3E%3Cpolygon points='16,3 27,16 16,29 5,16' fill='%2338bdf8' stroke='%23fde047' stroke-width='2'/%3E%3C/svg%3E">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100dvh; overflow: hidden;
+      background: #04091b; color: #f8fafc;
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      user-select: none;
+    }
+    #glCanvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; touch-action: none; }
+    .hidden { display: none !important; }
+    body.hud-qa-hidden .hud-layer,
+    body.hud-qa-hidden .overlay-card,
+    body.hud-qa-hidden #diegeticLayer,
+    body.hud-qa-hidden #toastBanner { opacity: 0 !important; pointer-events: none !important; }
+
+    /* Classic Squaresoft Royal-Blue Window Aesthetic (uplifted glass filigree) */
+    .ff-win {
+      background: linear-gradient(155deg, rgba(16, 42, 118, 0.88), rgba(6, 15, 48, 0.94));
+      border: 2px solid #cbd5e1;
+      outline: 1.5px solid #0f172a;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 0 0 1px rgba(250, 204, 21, 0.28), 0 12px 34px rgba(0, 0, 0, 0.62);
+      border-radius: 8px;
+      backdrop-filter: blur(10px);
+    }
+    .serif { font-family: Georgia, "Palatino Linotype", "Book Antiqua", Palatino, serif; }
+
+    /* Subtle floating 3D-projected diegetic world labels (Explore mode) */
+    #diegeticLayer {
+      position: fixed; inset: 0; pointer-events: none; z-index: 6; overflow: hidden;
+    }
+    .dieg-tag {
+      position: fixed; left: 0; top: 0;
+      will-change: transform, opacity;
+      transform: translate3d(-9999px, -9999px, 0) translate(-50%, -100%);
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 7px; border-radius: 999px;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.04em; white-space: nowrap;
+      color: #f8fafc;
+      background: linear-gradient(180deg, rgba(8, 20, 58, 0.78), rgba(4, 10, 30, 0.84));
+      border: 1px solid rgba(148, 163, 184, 0.5);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+    }
+    .dieg-tag .dieg-ico { font-size: 10px; line-height: 1; }
+    .dieg-tag.gate { border-color: rgba(125, 211, 252, 0.8); color: #e0f2fe; }
+    .dieg-tag.chest { border-color: rgba(253, 224, 71, 0.82); color: #fef08a; }
+    .dieg-tag.draw { border-color: rgba(56, 189, 248, 0.82); color: #bae6fd; }
+    .dieg-tag.enemy { border-color: rgba(251, 113, 133, 0.86); color: #fecdd3; background: linear-gradient(180deg, rgba(76, 12, 28, 0.82), rgba(32, 6, 14, 0.88)); }
+    .dieg-tag.npc { border-color: rgba(226, 232, 240, 0.55); color: #f1f5f9; }
+    .dieg-tag.near { box-shadow: 0 0 12px rgba(253, 224, 71, 0.45), 0 3px 10px rgba(0, 0, 0, 0.55); }
+
+    /* Smooth 2.39:1 CinemaScope Letterbox Bars (strictly behind HUD!) */
+    .scope-bar {
+      position: fixed; left: 0; right: 0; height: 0; background: #000; z-index: 8;
+      transition: height 280ms cubic-bezier(0.2, 0.8, 0.2, 1); pointer-events: none;
+    }
+    .scope-bar.top { top: 0; } .scope-bar.bot { bottom: 0; }
+    body.scope-active .scope-bar { height: clamp(22px, 4.4vh, 42px); }
+
+    /* Top Bar */
+    .hud-top {
+      position: fixed; top: calc(10px + env(safe-area-inset-top, 0px));
+      left: 10px; right: 10px; z-index: 15;
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+      pointer-events: none;
+    }
+    .top-left-col { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
+    .top-left, .top-right { display: flex; align-items: center; gap: 6px; pointer-events: auto; flex-wrap: nowrap; }
+    .hud-pill {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      height: 32px; padding: 0 11px; border-radius: 6px;
+      color: #f8fafc; text-decoration: none; font-size: 11px; font-weight: 700; letter-spacing: 0.05em;
+      cursor: pointer; border: 1.5px solid rgba(226, 232, 240, 0.72);
+      background: linear-gradient(155deg, rgba(16, 42, 118, 0.84), rgba(6, 14, 44, 0.90));
+      backdrop-filter: blur(8px); white-space: nowrap; flex-shrink: 0;
+      transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+    }
+    .hud-pill:hover, .hud-pill.active { border-color: #fde047; color: #fef08a; }
+    .hud-pill.orbit-on {
+      border-color: #38bdf8; color: #bae6fd;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+    }
+    .hud-pill.qual-ultra {
+      border-color: rgba(253, 224, 71, 0.78); color: #fef08a;
+    }
+    .hud-pill.qual-high {
+      border-color: rgba(56, 189, 248, 0.78); color: #bae6fd;
+    }
+    .hud-pill.qual-perf {
+      border-color: rgba(74, 222, 128, 0.78); color: #bbf7d0;
+    }
+    .hud-pill.sm { height: 28px; padding: 0 9px; font-size: 10px; }
+    .era-badge { padding: 4px 11px; border-radius: 7px; pointer-events: auto; min-width: 0; }
+    .era-year { font-size: 13px; font-weight: 700; color: #fef08a; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .era-sub { font-size: 10px; color: #cbd5e1; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rank-chip {
+      padding: 2px 7px; border-radius: 4px; font-weight: 900; font-size: 12px;
+      background: linear-gradient(135deg, #fbbf24, #d97706); color: #111827;
+    }
+
+    /* Compact Quest Objective Tracker Pill (Explore only) */
+    .quest-pill {
+      pointer-events: auto; display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+      color: #e0f2fe; letter-spacing: 0.02em; max-width: min(360px, 78vw);
+      background: linear-gradient(155deg, rgba(10, 30, 86, 0.82), rgba(5, 13, 38, 0.88));
+      border: 1px solid rgba(250, 204, 21, 0.55);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(8px);
+    }
+    .quest-pill .q-dot {
+      width: 6px; height: 6px; border-radius: 50%; background: #fde047;
+      box-shadow: 0 0 8px #fde047; flex-shrink: 0;
+    }
+    .quest-pill span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Subtle Orbit Camera Hint Pill */
+    .orbit-hint {
+      position: fixed; top: calc(50px + env(safe-area-inset-top, 0px)); right: 10px; z-index: 15;
+      padding: 4px 10px; border-radius: 999px; font-size: 10px; font-weight: 700;
+      color: #bae6fd; background: rgba(6, 18, 52, 0.82); border: 1px solid rgba(56, 189, 248, 0.6);
+      pointer-events: none; backdrop-filter: blur(6px);
+    }
+
+    /* Telemetry Drawer */
+    .telemetry-drawer {
+      position: fixed; top: calc(52px + env(safe-area-inset-top, 0px)); right: 10px;
+      width: 242px; padding: 10px 12px; z-index: 25;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; display: none;
+    }
+    .telemetry-drawer.open { display: block; }
+    .td-head { font-weight: 800; color: #fde047; margin-bottom: 6px; letter-spacing: 0.08em; }
+    .td-grid { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; }
+    .td-sep { grid-column: 1 / -1; height: 1px; background: rgba(148, 163, 184, 0.25); margin: 3px 0; }
+    .td-k { color: #94a3b8; } .td-v { color: #f8fafc; font-weight: 700; text-align: right; }
+
+    /* Painted Hero Portrait Frames */
+    .port-frame {
+      width: 100%; height: 100%; border-radius: 7px; border: 1.6px solid #7dd3fc;
+      overflow: hidden; position: relative; box-shadow: inset 0 0 10px rgba(0,0,0,0.45);
+    }
+    .port-img {
+      width: 225%; height: 225%; object-fit: cover; object-position: 50% 6%;
+      transform: translate(-28%, -4%); display: block;
+    }
+
+    /* Title Overlay — UNOBSTRUCTED frameless showcase */
+    .overlay-card {
+      position: fixed; inset: 0; z-index: 30;
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+      pointer-events: none;
+    }
+    #titleOverlay {
+      flex-direction: column; justify-content: space-between;
+      padding: max(54px, 7vh) 20px max(26px, 4.5vh);
+      background: linear-gradient(180deg, rgba(4,9,24,0.62) 0%, rgba(4,9,24,0.0) 32%, rgba(4,9,24,0.0) 68%, rgba(4,9,24,0.78) 100%);
+    }
+    .title-hero-top { text-align: center; pointer-events: none; }
+    .title-hero-bot { text-align: center; pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .boot-status {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; letter-spacing: 0.1em;
+      color: #7dd3fc; background: rgba(4, 10, 28, 0.72); border: 1px solid rgba(125,211,252,0.4);
+      padding: 6px 14px; border-radius: 999px; backdrop-filter: blur(8px);
+    }
+    .title-box {
+      pointer-events: auto; width: min(560px, 94vw); padding: 26px 28px; text-align: center;
+      transition: transform 280ms ease, opacity 280ms ease;
+    }
+    .eyebrow {
+      font-size: 10px; font-weight: 800; letter-spacing: 0.24em; color: #7dd3fc;
+      text-transform: uppercase; margin-bottom: 8px;
+    }
+    .game-title {
+      font-size: clamp(30px, 5vw, 48px); line-height: 1.04; letter-spacing: 0.08em;
+      background: linear-gradient(180deg, #fffdf0 0%, #fde047 52%, #f59e0b 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+      filter: drop-shadow(0 4px 16px rgba(245, 158, 11, 0.35));
+    }
+    .game-sub { font-size: 14px; color: #e2e8f0; letter-spacing: 0.14em; margin-top: 6px; }
+    .pillars-row {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 16px 0 20px;
+    }
+    .pillar-tag {
+      font-size: 10px; padding: 3px 8px; border-radius: 999px; font-weight: 700;
+      border: 1px solid rgba(125, 211, 252, 0.45); background: rgba(15, 23, 42, 0.65); color: #bae6fd;
+    }
+    .title-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+    .btn-primary, .btn-secondary {
+      padding: 10px 18px; border-radius: 7px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em;
+      cursor: pointer; transition: transform 120ms ease, filter 120ms ease, border-color 120ms ease;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #fde047, #f59e0b); color: #0f172a;
+      border: 2px solid #fef9c3; box-shadow: 0 6px 22px rgba(245, 158, 11, 0.42);
+    }
+    .btn-secondary {
+      background: linear-gradient(155deg, rgba(30, 58, 138, 0.9), rgba(15, 23, 42, 0.92));
+      color: #e0f2fe; border: 1.5px solid #7dd3fc;
+    }
+    .btn-secondary.active {
+      border-color: #fde047; color: #fef08a; background: linear-gradient(155deg, rgba(124, 45, 18, 0.85), rgba(30, 27, 75, 0.92));
+    }
+    .btn-primary:hover, .btn-secondary:hover { transform: translateY(-1px); filter: brightness(1.08); }
+
+    /* Exploration HUD */
+    .explore-bottom {
+      position: fixed; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      left: 12px; right: 12px; z-index: 14;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; pointer-events: none;
+    }
+    .era-dial { display: flex; gap: 5px; padding: 6px; pointer-events: auto; flex-wrap: wrap; }
+    .era-btn {
+      padding: 5px 10px; border-radius: 5px; border: 1px solid rgba(203, 213, 225, 0.45);
+      background: rgba(15, 23, 42, 0.65); color: #cbd5e1; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .era-btn.active { background: #1d4ed8; border-color: #fde047; color: #fef08a; }
+    .prompt-pill {
+      position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%); z-index: 16;
+      padding: 7px 15px; border-radius: 999px; font-size: 11.5px; font-weight: 800; color: #fef08a;
+      pointer-events: auto; cursor: pointer; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    /* Compact Mobile Touch D-Pad (shown on coarse pointers / narrow viewports) */
+    .touch-dpad {
+      display: none; pointer-events: auto;
+      position: fixed; left: 12px; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); z-index: 15;
+      width: 108px; height: 108px;
+      grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 4px;
+      padding: 5px; border-radius: 16px;
+      background: rgba(6, 15, 48, 0.62); border: 1.5px solid rgba(203, 213, 225, 0.36);
+      backdrop-filter: blur(8px);
+    }
+    .dpad-btn {
+      border-radius: 7px; border: 1px solid rgba(148, 163, 184, 0.45);
+      background: rgba(30, 58, 138, 0.68); color: #e2e8f0;
+      font-size: 13px; font-weight: 900; cursor: pointer; touch-action: none;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .dpad-btn:active, .dpad-btn.held {
+      background: #2563eb; border-color: #fde047; color: #fef08a;
+    }
+    .dpad-empty { pointer-events: none; }
+    .dpad-center {
+      border-radius: 50%; border: 1px solid rgba(250, 204, 21, 0.55);
+      background: rgba(250, 204, 21, 0.14); color: #fef08a; font-size: 9px; font-weight: 900;
+      display: flex; align-items: center; justify-content: center; cursor: pointer;
+    }
+    @media (pointer: coarse), (max-width: 820px) {
+      .touch-dpad { display: grid; }
+    }
+
+    /* FFIX Active Time Event Toast */
+    .ate-toast {
+      position: fixed; top: 96px; left: 12px; width: min(330px, 88vw); padding: 12px 14px; z-index: 22;
+    }
+    .ate-title { font-size: 11px; font-weight: 800; color: #fde047; letter-spacing: 0.08em; }
+    .ate-text { font-size: 12px; color: #e2e8f0; margin: 5px 0 9px; line-height: 1.4; }
+    .ate-choices { display: flex; flex-direction: column; gap: 5px; }
+    .ate-btn {
+      padding: 6px 10px; border-radius: 5px; border: 1px solid #7dd3fc; background: rgba(15, 35, 95, 0.85);
+      color: #f8fafc; font-size: 11px; font-weight: 700; text-align: left; cursor: pointer;
+    }
+    .ate-btn:hover { background: #1d4ed8; border-color: #fde047; }
+
+    /* Dialogue Box */
+    .dialogue-box {
+      position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%);
+      width: min(640px, 92vw); padding: 14px 18px; z-index: 24;
+    }
+    .dlg-speaker { font-size: 12px; font-weight: 800; color: #fde047; margin-bottom: 4px; }
+    .dlg-text { font-size: 14px; line-height: 1.45; color: #f8fafc; }
+
+    /* Battle HUD Top Stack — guarantees zero overlap between Enemy Panel & CTB Ribbon */
+    .battle-top-stack {
+      position: fixed; top: calc(54px + env(safe-area-inset-top, 0px));
+      left: 10px; right: 10px; z-index: 16;
+      display: flex; flex-direction: row; align-items: flex-start; justify-content: space-between;
+      gap: 8px; pointer-events: none;
+    }
+    .ctb-ribbon {
+      pointer-events: auto;
+      display: flex; align-items: center; gap: 4px; padding: 5px 8px; flex-wrap: nowrap;
+      max-width: min(560px, 56vw); overflow-x: auto; scrollbar-width: none;
+    }
+    .ctb-ribbon::-webkit-scrollbar { display: none; }
+    .ctb-tag { font-size: 10px; font-weight: 900; color: #fde047; margin-right: 3px; flex-shrink: 0; }
+    .ctb-slot {
+      display: inline-flex; flex-direction: column; align-items: center; gap: 1px;
+      padding: 3px 7px; border-radius: 4px; border: 1.5px solid #94a3b8;
+      font-size: 10px; font-weight: 800; background: rgba(4, 12, 36, 0.88);
+      white-space: nowrap; flex-shrink: 0; transition: transform 140ms ease, border-color 140ms ease, background 140ms ease;
+    }
+    .ctb-slot.now { background: #1e3a8a; color: #fef08a; transform: scale(1.04); }
+    .ctb-slot.enemy { color: #fecaca; }
+    .ctb-slot.shift-up { box-shadow: 0 0 10px rgba(74, 222, 128, 0.45); background: rgba(6, 48, 36, 0.90); }
+    .ctb-slot.shift-down { box-shadow: 0 0 10px rgba(248, 113, 113, 0.45); background: rgba(58, 14, 22, 0.90); }
+    .ctb-delta {
+      font-size: 8.5px; font-weight: 900; letter-spacing: 0.02em; line-height: 1;
+      padding: 1px 4px; border-radius: 3px;
+    }
+    .ctb-delta.up { color: #4ade80; background: rgba(20, 83, 45, 0.85); }
+    .ctb-delta.down { color: #fca5a5; background: rgba(127, 29, 29, 0.85); }
+
+    .enemy-panel {
+      pointer-events: auto;
+      width: min(368px, 44vw); padding: 8px 11px;
+    }
+    .ep-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; color: #fef08a; margin-bottom: 4px; }
+    .preemp-badge {
+      padding: 1px 6px; border-radius: 4px; font-size: 9px; font-weight: 900; letter-spacing: 0.06em;
+      background: linear-gradient(135deg, #22c55e, #0ea5e9); color: #052e16;
+    }
+    .hp-track { height: 7px; border-radius: 999px; background: rgba(15, 23, 42, 0.85); overflow: hidden; border: 1px solid rgba(255,255,255,0.2); }
+    .hp-fill.enemy { height: 100%; background: linear-gradient(90deg, #ef4444, #f59e0b); transition: width 140ms ease; }
+    .enemy-tabs, .boss-parts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+    .e-tab, .part-pill {
+      padding: 3px 7px; border-radius: 4px; font-size: 9.5px; font-weight: 700; cursor: pointer;
+      border: 1px solid rgba(203,213,225,0.4); background: rgba(15, 23, 42, 0.72); color: #e2e8f0;
+    }
+    .e-tab.sel, .part-pill.sel { border-color: #fde047; background: rgba(29, 78, 216, 0.78); color: #fef08a; }
+    .part-pill.broken { opacity: 0.45; text-decoration: line-through; }
+
+    .battle-log {
+      position: fixed; bottom: 138px; left: 50%; transform: translateX(-50%); z-index: 16;
+      padding: 5px 14px; font-size: 11.5px; font-weight: 700; color: #fef08a; white-space: nowrap;
+      max-width: 92vw; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+    }
+    body.scope-active .battle-log { opacity: 0; }
+
+    .battle-dock {
+      position: fixed; bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+      left: 10px; right: 10px; z-index: 18;
+      display: grid; grid-template-columns: minmax(290px, 1.05fr) minmax(320px, 1.45fr); gap: 8px;
+    }
+    .cmd-deck { padding: 8px 10px; }
+    .cmd-head { font-size: 10.5px; font-weight: 800; color: #fde047; letter-spacing: 0.1em; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+    .gloved-hand { color: #ffffff; font-size: 14px; margin-right: 4px; }
+    .cmd-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    .cmd-btn {
+      padding: 7px 5px; border-radius: 5px; border: 1px solid rgba(203,213,225,0.55);
+      background: linear-gradient(180deg, rgba(30,64,175,0.84), rgba(15,23,42,0.94));
+      color: #f8fafc; font-size: 10.5px; font-weight: 800; cursor: pointer; text-align: center;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .cmd-btn small { color: #93c5fd; font-weight: 700; margin-left: 2px; }
+    .cmd-btn:hover:not(:disabled) { border-color: #fde047; background: #1d4ed8; }
+    .cmd-btn:disabled { opacity: 0.36; cursor: not-allowed; }
+    .cmd-btn.limit { border-color: #fbbf24; background: linear-gradient(135deg, #b45309, #7c2d12); color: #fef08a; }
+    .cmd-btn.magic { border-color: #34d399; }
+    .cmd-btn.tech { border-color: #38bdf8; }
+    .cmd-btn.triple { border-color: #e879f9; background: linear-gradient(135deg, #6b21a8, #1e3a8a); }
+    .cmd-wait { padding: 24px 14px; text-align: center; font-weight: 800; color: #fde047; letter-spacing: 0.12em; font-size: 12px; }
+
+    .party-deck { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 6px; }
+    .hero-card {
+      padding: 6px; border-radius: 6px; border: 1.5px solid rgba(148,163,184,0.38);
+      background: rgba(5, 13, 38, 0.74); min-width: 0;
+    }
+    .hero-card.turn { border-color: #fde047; box-shadow: 0 0 14px rgba(250, 204, 21, 0.36); }
+    .hero-card.ko { opacity: 0.45; }
+    .hc-top { display: flex; gap: 6px; align-items: center; }
+    .hc-mini-port { width: 38px; height: 38px; flex-shrink: 0; }
+    .hc-info { flex: 1; min-width: 0; }
+    .hc-title-row { display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; margin-bottom: 2px; gap: 4px; }
+    .hc-title-row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .badge-rank { font-size: 8.5px; color: #c084fc; flex-shrink: 0; }
+    .stat-line { display: flex; align-items: center; gap: 4px; font-size: 9px; color: #cbd5e1; margin-top: 2px; }
+    .stat-line b { width: 26px; color: #f8fafc; }
+    .bar-s { flex: 1; height: 4px; border-radius: 99px; background: rgba(255,255,255,0.14); overflow: hidden; }
+    .fill-hp { height: 100%; background: linear-gradient(90deg, #22c55e, #4ade80); }
+    .fill-mp { height: 100%; background: linear-gradient(90deg, #0ea5e9, #38bdf8); }
+    .fill-lb { height: 100%; background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+    .fill-lb.full { background: linear-gradient(90deg, #f472b6, #fde047); }
+
+    /* FFVIII Gunblade Trigger Ring + Multi-Step Renzokuken Counter */
+    .trigger-overlay {
+      position: fixed; inset: 0; z-index: 26;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; cursor: pointer;
+    }
+    .trigger-counter {
+      position: relative; z-index: 2;
+      padding: 5px 14px; border-radius: 999px;
+      font-size: 13px; font-weight: 900; letter-spacing: 0.14em; color: #fef08a;
+      background: linear-gradient(135deg, rgba(180, 83, 9, 0.92), rgba(15, 23, 42, 0.92));
+      border: 2px solid #fde047; box-shadow: 0 0 22px rgba(250, 204, 21, 0.55);
+      transform: translateY(-48px);
+    }
+    .trigger-target {
+      width: 82px; height: 82px; border-radius: 50%; border: 3px solid rgba(250, 204, 21, 0.9);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 900; color: #fef08a; background: rgba(15, 23, 42, 0.52);
+      text-align: center;
+    }
+    .trigger-ring {
+      position: absolute; border-radius: 50%; border: 3.5px solid #38bdf8;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.7); pointer-events: none;
+    }
+    .trigger-ring.sweet { border-color: #fde047; box-shadow: 0 0 28px rgba(253, 224, 71, 0.95); }
+
+    /* CinemaScope Attack Banner */
+    .cutscene-banner {
+      position: fixed; top: 27%; left: 0; right: 0; z-index: 25;
+      padding: 12px 20px; text-align: center;
+      background: linear-gradient(90deg, transparent, rgba(5,10,28,0.88) 25%, rgba(5,10,28,0.88) 75%, transparent);
+      border-top: 1px solid rgba(250, 204, 21, 0.55); border-bottom: 1px solid rgba(250, 204, 21, 0.55);
+      pointer-events: none;
+    }
+    .ban-sub { font-size: 10px; letter-spacing: 0.3em; color: #cbd5e1; font-weight: 800; }
+    .ban-main { font-size: clamp(22px, 4vw, 34px); font-weight: 800; letter-spacing: 0.1em; }
+
+    /* Floating Damage Popups + Click-to-Move Reticle */
+    #popupLayer { position: fixed; inset: 0; pointer-events: none; z-index: 20; overflow: hidden; }
+    .dmg-pop {
+      position: fixed; transform: translate(-50%, -50%); font-weight: 900;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9), 0 0 2px #000;
+      font-family: ui-sans-serif, system-ui, sans-serif;
+    }
+    .dmg-pop.sm { font-size: 14px; } .dmg-pop.md { font-size: 20px; }
+    .dmg-pop.lg { font-size: 24px; } .dmg-pop.xl { font-size: 32px; }
+    .move-reticle {
+      position: fixed; width: 28px; height: 14px; border-radius: 50%;
+      border: 2px solid rgba(253, 224, 71, 0.9);
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.75);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      animation: reticlePulse 0.9s ease-in-out infinite alternate;
+    }
+    @keyframes reticlePulse { from { transform: translate(-50%, -50%) scale(0.85); opacity: 0.65; } to { transform: translate(-50%, -50%) scale(1.18); opacity: 1; } }
+
+    /* Toast Feedback Banner */
+    #toastBanner {
+      position: fixed; bottom: calc(78px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%);
+      z-index: 45; padding: 7px 16px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 800; letter-spacing: 0.05em; color: #fef08a;
+      background: linear-gradient(155deg, rgba(16, 42, 118, 0.95), rgba(6, 15, 48, 0.98));
+      border: 1.5px solid #fde047; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+      pointer-events: none; transition: opacity 200ms ease; white-space: nowrap; max-width: 92vw;
+      overflow: hidden; text-overflow: ellipsis;
+    }
+
+    /* Live VKP1 Replay Indicator Pill */
+    #replayPill {
+      position: fixed; top: calc(56px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%);
+      z-index: 33; display: inline-flex; align-items: center; gap: 10px;
+      padding: 6px 14px; border-radius: 999px;
+      font-size: 11px; font-weight: 900; letter-spacing: 0.1em; color: #bae6fd;
+      background: linear-gradient(155deg, rgba(15, 23, 42, 0.9), rgba(30, 58, 138, 0.9));
+      border: 1.5px solid #38bdf8; box-shadow: 0 0 18px rgba(56, 189, 248, 0.45);
+    }
+    .rec-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #ef4444;
+      box-shadow: 0 0 10px #ef4444; animation: recBlink 0.9s infinite alternate;
+    }
+    @keyframes recBlink { from { opacity: 0.35; } to { opacity: 1; } }
+
+    /* Victory Overlay docked mode during VKP1 Replay so 3D camera shines unobstructed */
+    #victoryOverlay.replaying {
+      align-items: flex-end; padding-bottom: 18px;
+    }
+    #victoryOverlay.replaying .title-box {
+      width: min(640px, 94vw); padding: 12px 16px; background: linear-gradient(155deg, rgba(10, 26, 78, 0.80), rgba(5, 12, 36, 0.86));
+    }
+    #victoryOverlay.replaying .vic-grid,
+    #victoryOverlay.replaying #vicReceipt,
+    #victoryOverlay.replaying .eyebrow,
+    #victoryOverlay.replaying .game-title { display: none; }
+
+    /* Party Customization Modal */
+    .party-modal {
+      position: fixed; inset: 0; z-index: 35; background: rgba(2, 6, 20, 0.68);
+      display: flex; align-items: center; justify-content: center; padding: 12px;
+    }
+    .party-box { width: min(780px, 96vw); max-height: 90dvh; overflow-y: auto; padding: 14px 16px; }
+    .pm-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    .pm-head-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .pm-tabs { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 10px; }
+    .pm-tabs button {
+      padding: 6px 11px; border-radius: 5px; border: 1px solid rgba(203,213,225,0.45);
+      background: rgba(15, 23, 42, 0.72); color: #e2e8f0; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .pm-tabs button.active { background: #1d4ed8; border-color: #fde047; color: #fef08a; }
+    .hero-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
+    .hero-chip {
+      display: flex; gap: 7px; align-items: center; padding: 6px; border-radius: 6px; text-align: left;
+      border: 1px solid rgba(148,163,184,0.35); background: rgba(6, 15, 42, 0.8); color: #f8fafc; cursor: pointer; min-width: 0;
+    }
+    .hero-chip.selected { border-color: #fde047; background: rgba(30, 58, 138, 0.75); }
+    .hc-port { width: 38px; height: 38px; flex-shrink: 0; }
+    .hc-meta { min-width: 0; }
+    .hc-name { font-size: 11.5px; font-weight: 800; }
+    .hc-sub, .hc-stats { font-size: 8.5px; color: #94a3b8; }
+    .tag-act { background: #16a34a; padding: 1px 4px; border-radius: 3px; font-size: 8px; }
+    .tag-res { background: #475569; padding: 1px 4px; border-radius: 3px; font-size: 8px; }
+
+    .ff-section-title { font-size: 12px; font-weight: 800; color: #fde047; margin-bottom: 8px; }
+    .materia-link-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+    .mat-slot { flex: 1; min-width: 190px; display: flex; gap: 8px; align-items: center; padding: 8px; border-radius: 6px; background: rgba(15,23,42,0.72); border: 1px solid rgba(148,163,184,0.4); font-size: 11px; }
+    .mat-orb { width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 10px currentColor; }
+    .mat-link-bar { color: #fde047; font-weight: 900; letter-spacing: -1px; }
+    .ff-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .mini-head { font-size: 11px; font-weight: 700; color: #bae6fd; margin-bottom: 6px; }
+    .chip-grid { display: flex; flex-wrap: wrap; gap: 5px; }
+    .ff-choice {
+      display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 5px;
+      border: 1px solid rgba(148,163,184,0.4); background: rgba(15,23,42,0.72); color: #e2e8f0;
+      font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .ff-choice.on { border-color: #fde047; background: #1d4ed8; color: #fef08a; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .junc-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .junc-row { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border-radius: 6px; background: rgba(15,23,42,0.7); border: 1px solid rgba(148,163,184,0.35); }
+    .junc-lbl { font-weight: 800; color: #fde047; font-size: 12px; }
+    .ff-select { background: #0f172a; color: #f8fafc; border: 1px solid #7dd3fc; border-radius: 4px; padding: 4px 7px; font-size: 11px; }
+    .stock-row { display: flex; flex-wrap: wrap; gap: 5px; }
+    .stock-pill { font-size: 10.5px; padding: 3px 7px; border-radius: 4px; background: rgba(15,23,42,0.72); border: 1px solid rgba(125,211,252,0.3); }
+    .sg-svg { width: 100%; height: auto; background: rgba(3,8,24,0.82); border-radius: 8px; border: 1px solid rgba(125,211,252,0.3); }
+    .mini-note { font-size: 11px; color: #94a3b8; margin-top: 6px; }
+    .esper-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
+    .esper-card {
+      padding: 8px 10px; border-radius: 6px; text-align: left; display: flex; flex-direction: column; gap: 2px;
+      border: 1px solid rgba(148,163,184,0.4); background: rgba(15,23,42,0.75); color: #e2e8f0; cursor: pointer; font-size: 10.5px;
+    }
+    .esper-card.on { border-color: #fde047; background: rgba(29,78,216,0.55); }
+
+    /* Victory Receipt */
+    .vic-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; margin: 12px 0; text-align: left; font-size: 12px; }
+    .vic-stat { padding: 7px 10px; border-radius: 5px; background: rgba(15,23,42,0.7); border: 1px solid rgba(148,163,184,0.3); }
+    .vic-stat b { display: block; color: #fde047; font-size: 15px; }
+    .rc-badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 800; background: #14532d; color: #bbf7d0; border: 1px solid #4ade80; margin-bottom: 4px; }
+    .rc-hash { font-family: ui-monospace, monospace; font-size: 9.5px; color: #93c5fd; margin-top: 2px; }
+
+    /* Responsive Breakpoint for narrow panes (~653x724) and mobile */
+    @media (max-width: 820px) {
+      .hud-top { gap: 4px; left: 8px; right: 8px; }
+      .top-left { min-width: 0; gap: 4px; }
+      .top-right { gap: 3px; flex-shrink: 0; }
+      .hud-pill { padding: 0 6px; font-size: 9px; height: 28px; letter-spacing: 0.03em; }
+      .era-badge { padding: 3px 7px; max-width: 148px; }
+      .era-year { font-size: 10.5px; }
+      .era-sub { display: none; }
+      .hide-sm { display: none; }
+      .quest-pill { font-size: 9.5px; padding: 3px 8px; max-width: calc(100vw - 18px); }
+      .telemetry-drawer { top: calc(46px + env(safe-area-inset-top, 0px)); right: 8px; width: min(240px, calc(100vw - 16px)); }
+      .battle-top-stack { flex-direction: column; align-items: stretch; top: calc(46px + env(safe-area-inset-top, 0px)); gap: 5px; left: 8px; right: 8px; }
+      .enemy-panel { width: 100%; padding: 6px 9px; }
+      .ctb-ribbon { max-width: 100%; width: 100%; }
+      .battle-dock { grid-template-columns: 1fr; left: 8px; right: 8px; gap: 6px; }
+      .party-deck { gap: 4px; padding: 5px; }
+      .hero-card { padding: 4px; }
+      .hc-mini-port { width: 28px; height: 28px; }
+      .hero-strip { grid-template-columns: repeat(2, 1fr); }
+      .ff-grid-2, .junc-grid, .esper-grid { grid-template-columns: 1fr; }
+      .battle-log { display: none; }
+      .explore-bottom { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+      .era-dial { padding: 4px; gap: 4px; }
+      .era-btn { padding: 4px 7px; font-size: 10px; }
+      .prompt-pill { bottom: 62px; }
+      .ate-toast { top: 82px; left: 8px; width: min(300px, calc(100vw - 16px)); }
+      #btnInteract { display: none; }
+    }
+    @media (max-width: 560px) {
+      #hudBack { display: none; }
+      .era-badge { max-width: 145px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="glCanvas"></canvas>
+  <div id="diegeticLayer"></div>
+  <div id="popupLayer"></div>
+
+  <!-- Top Bar -->
+  <header class="hud-top hud-layer">
+    <div class="top-left-col">
+      <div class="top-left">
+        <a id="hudBack" class="hud-pill" href="index.html">← VÆKTOR</a>
+        <div class="era-badge ff-win">
+          <div id="eraTitle" class="era-year serif">1000 AD · Zeal-Lindblum Sanctuary</div>
+          <div id="eraSub" class="era-sub">Sunlit Era · Docked Epoch-Invincible</div>
+        </div>
+      </div>
+      <div id="questPill" class="quest-pill hidden">
+        <span class="q-dot"></span>
+        <span id="questText">Explore 1000 AD Sanctuary</span>
+      </div>
+    </div>
+    <div class="top-right">
+      <div class="hud-pill"><span id="rankBadge" class="rank-chip">D</span><span id="slvlBadge">S.Lv 4</span></div>
+      <button id="btnQuality" class="hud-pill qual-ultra" title="Cycle Quality Preset (ULTRA / HIGH / PERF)" aria-label="Cycle Quality Preset">ULTRA</button>
+      <button id="btnCamMode" class="hud-pill" title="Toggle Director / 360° Orbit Camera">DIRECTOR</button>
+      <button id="btnParty" class="hud-pill" aria-label="Party Menu">PARTY<span class="hide-sm"> [P]</span></button>
+      <button id="btnAudio" class="hud-pill" title="Toggle Audio">♪</button>
+      <button id="btnInfo" class="hud-pill" title="VÆKTOR Telemetry">i</button>
+    </div>
+  </header>
+
+  <!-- Orbit Hint Pill -->
+  <div id="orbitHint" class="orbit-hint hidden">ORBIT 360° · Drag to rotate · Scroll to zoom</div>
+
+  <!-- Live VKP1 Replay Pill -->
+  <div id="replayPill" class="hidden">
+    <span class="rec-dot"></span>
+    <span>REPLAYING VKP1…</span>
+    <button id="btnStopReplayPill" class="hud-pill sm">STOP</button>
+  </div>
+
+  <!-- Toast Feedback -->
+  <div id="toastBanner" class="hidden"></div>
+
+  <!-- Telemetry Drawer (Showcases VÆKTOR v3.13.0 Live!) -->
+  <aside id="telemetryDrawer" class="telemetry-drawer ff-win">
+    <div class="td-head">VÆKTOR v3.13.0 ENGINE</div>
+    <div class="td-grid">
+      <span class="td-k">SE(3) Core</span><span id="tdVaektor" class="td-v">FP64 WASM</span>
+      <span class="td-k">Pyreflies</span><span id="tdSimd" class="td-v">SIMD128</span>
+      <span class="td-k">BVH Visible</span><span id="tdCull" class="td-v">0 / 0</span>
+      <span class="td-k">INT8 Culled</span><span id="tdNodes" class="td-v">0 culled</span>
+      <span class="td-k">Time Era</span><span id="tdEra" class="td-v">1000</span>
+      <span class="td-k">Style Rank</span><span id="tdStyle" class="td-v">D (0)</span>
+      <span class="td-sep"></span>
+      <span class="td-k">FPS</span><span id="tdFps" class="td-v">—</span>
+      <span class="td-k">Frame</span><span id="tdFrameMs" class="td-v">— ms</span>
+      <span class="td-k">Draws / Tris</span><span id="tdDraws" class="td-v">0 / 0</span>
+      <span class="td-k">Quality</span><span id="tdQuality" class="td-v">ULTRA</span>
+      <span class="td-k">Cast Loaded</span><span id="tdActors" class="td-v">0 / 7</span>
+    </div>
+  </aside>
+
+  <!-- CinemaScope Bars (strictly behind HUD at z-index: 8) -->
+  <div class="scope-bar top"></div>
+  <div class="scope-bar bot"></div>
+
+  <!-- Title Overlay — Frameless AAA Showcase -->
+  <section id="titleOverlay" class="overlay-card">
+    <div class="title-hero-top">
+      <div class="eyebrow">VÆKTOR v3.13.0 · RIGMESH-3D · XL SIMD128 · ZERO THREE.JS</div>
+      <h1 class="game-title serif">CHRONO AETHER</h1>
+      <div class="game-sub serif">Echoes of the Sevenfold Crystal</div>
+    </div>
+    <div class="title-hero-bot">
+      <div class="pillars-row" style="margin:0">
+        <span class="pillar-tag">FFVI Espers & Ruin</span>
+        <span class="pillar-tag">FFVII Linked Materia</span>
+        <span class="pillar-tag">FFVIII Gunblade & Junction</span>
+        <span class="pillar-tag">FFIX Active Time Events</span>
+        <span class="pillar-tag">FFX CTB & Sphere Grid</span>
+        <span class="pillar-tag">Chrono Dual/Triple Techs</span>
+      </div>
+      <div id="bootStatus" class="boot-status">Initializing VÆKTOR RigMesh-3D Cast…</div>
+      <div id="titleActions" class="title-actions hidden">
+        <button id="btnNewGame" class="btn-primary">NEW CHRONICLE</button>
+        <button id="btnBossQuick" class="btn-secondary">BOSS SHOWCASE (∞ AD)</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Explore HUD -->
+  <div id="exploreHud" class="hud-layer hidden">
+    <div id="promptPill" class="prompt-pill ff-win hidden"></div>
+    <div id="touchDpad" class="touch-dpad" aria-label="Touch Movement Pad">
+      <div class="dpad-empty"></div>
+      <button class="dpad-btn" data-dir="up" aria-label="Move Up">▲</button>
+      <div class="dpad-empty"></div>
+      <button class="dpad-btn" data-dir="left" aria-label="Move Left">◀</button>
+      <button id="dpadAction" class="dpad-center" aria-label="Interact">E</button>
+      <button class="dpad-btn" data-dir="right" aria-label="Move Right">▶</button>
+      <div class="dpad-empty"></div>
+      <button class="dpad-btn" data-dir="down" aria-label="Move Down">▼</button>
+      <div class="dpad-empty"></div>
+    </div>
+    <div class="explore-bottom">
+      <div id="eraDial" class="era-dial ff-win">
+        <button class="era-btn active" data-era="1000">1000 AD</button>
+        <button class="era-btn" data-era="600">600 AD</button>
+        <button class="era-btn" data-era="1999">1999 AD</button>
+        <button class="era-btn" data-era="inf">∞ AD Boss</button>
+      </div>
+      <button class="hud-pill" id="btnInteract">WASD / Click Move · [E] Interact</button>
+    </div>
+  </div>
+
+  <!-- FFIX Active Time Event Toast -->
+  <div id="ateToast" class="ate-toast ff-win hidden">
+    <div id="ateTitle" class="ate-title"></div>
+    <div id="ateText" class="ate-text"></div>
+    <div id="ateChoices" class="ate-choices"></div>
+  </div>
+
+  <!-- Dialogue Box -->
+  <div id="dialogueBox" class="dialogue-box ff-win hidden">
+    <div id="dlgSpeaker" class="dlg-speaker"></div>
+    <div id="dlgText" class="dlg-text"></div>
+  </div>
+
+  <!-- Battle HUD -->
+  <div id="battleHud" class="hud-layer hidden">
+    <div class="battle-top-stack">
+      <div id="enemyPanel" class="enemy-panel ff-win"></div>
+      <div id="ctbRibbon" class="ctb-ribbon ff-win"></div>
+    </div>
+    <div id="battleLog" class="battle-log ff-win"></div>
+    <div class="battle-dock">
+      <div id="commandDeck" class="cmd-deck ff-win"></div>
+      <div id="partyDeck" class="party-deck ff-win"></div>
+    </div>
+  </div>
+
+  <!-- FFVIII Gunblade Trigger Ring + Multi-Step Renzokuken Counter -->
+  <div id="triggerOverlay" class="trigger-overlay hidden">
+    <div id="triggerCounter" class="trigger-counter hidden">HIT 1 / 3!</div>
+    <div id="triggerRing" class="trigger-ring"></div>
+    <div class="trigger-target">TRIGGER!<br><small>[SPACE]</small></div>
+  </div>
+
+  <!-- CinemaScope Attack Banner -->
+  <div id="cutsceneBanner" class="cutscene-banner hidden">
+    <div id="banSub" class="ban-sub"></div>
+    <div id="banMain" class="ban-main serif"></div>
+  </div>
+
+  <!-- Party Customization Modal -->
+  <div id="partyModal" class="party-modal hidden">
+    <div class="party-box ff-win">
+      <div class="pm-head">
+        <div class="serif" style="font-size:17px;color:#fef08a;font-weight:700">PARTY &amp; CRYSTAL CUSTOMIZATION</div>
+        <div class="pm-head-actions">
+          <button id="btnSaveChronicle" class="hud-pill sm" title="Save Chronicle to localStorage">SAVE</button>
+          <button id="btnLoadChronicle" class="hud-pill sm" title="Load Chronicle from localStorage">LOAD</button>
+          <button id="btnCloseParty" class="hud-pill sm">CLOSE [ESC]</button>
+        </div>
+      </div>
+      <div id="partyTabs" class="pm-tabs">
+        <button data-tab="materia" class="active">FFVII Materia</button>
+        <button data-tab="junction">FFVIII Junction</button>
+        <button data-tab="sphere">FFX Sphere Grid</button>
+        <button data-tab="espers">FFVI Espers &amp; Swap</button>
+      </div>
+      <div id="partyHeroStrip" class="hero-strip"></div>
+      <div id="partyBody"></div>
+    </div>
+  </div>
+
+  <!-- Victory Overlay with Ed25519 Signed Receipt & VKP1 Replay -->
+  <section id="victoryOverlay" class="overlay-card hidden">
+    <div class="title-box ff-win">
+      <div class="eyebrow">CHRONICLE COMPLETE · SEVENFOLD BALANCE RESTORED</div>
+      <h2 class="game-title serif" style="font-size:34px">VICTORY</h2>
+      <div class="vic-grid">
+        <div class="vic-stat">Style Rank<b id="vicRank">S</b></div>
+        <div class="vic-stat">Turns Taken<b id="vicTurns">0</b></div>
+        <div class="vic-stat">Trigger Crits<b id="vicCrits">0</b></div>
+        <div class="vic-stat">Parts Broken<b id="vicParts">0 / 3</b></div>
+        <div class="vic-stat" style="grid-column:1 / -1">Peak Single Hit<b id="vicMax">0</b></div>
+      </div>
+      <div id="vicReceipt" style="margin-bottom:14px"></div>
+      <div class="title-actions">
+        <button id="btnWatchReplay" class="btn-secondary">WATCH VKP1 REPLAY</button>
+        <button id="btnExportReceipt" class="btn-secondary">EXPORT ED25519 RECEIPT</button>
+        <button id="btnRetry" class="btn-primary">REMATCH BOSS</button>
+        <button id="btnReturnChronicle" class="btn-secondary">RETURN TO 1000 AD</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Defeat Overlay -->
+  <section id="defeatOverlay" class="overlay-card hidden">
+    <div class="title-box ff-win">
+      <div class="eyebrow">TIMELINE SHATTERED</div>
+      <h2 class="game-title serif" style="font-size:32px">DEFEATED</h2>
+      <p style="font-size:13px;color:#cbd5e1;margin:10px 0 18px">Return to the Altar of Time and reshape your Materia, Junctions, and Sphere Grid.</p>
+      <div class="title-actions">
+        <button id="btnRetryDef" class="btn-primary" onclick="location.reload()">RETRY</button>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./chrono-aether/app.mjs"></script>
+</body>
+</html>

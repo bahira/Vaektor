@@ -478,9 +478,14 @@ export function detectHumanoidLandmarks(mask, w, h, opts = {}) {
 
     // Lower body: legs below crotchY, plus hanging forearms/hands outside torso/hip span
     const armCutX = Math.max(torsoHalfW * 1.18, fgW * 0.24);
+    const centerLegRun = runs.reduce((best, r) => {
+      const d = Math.abs((r[0] + r[1]) * 0.5 - cxPx);
+      return d < best.d ? { r, d } : best;
+    }, { r: null, d: Infinity }).r;
     for (const r of runs) {
       const mid = (r[0] + r[1]) * 0.5;
-      const isOuterArmRun = yRel < 0.72 && Math.abs(mid - cxPx) > armCutX;
+      // Only separate runs detached from the central skirt/leg silhouette can be hanging arms/hands
+      const isOuterArmRun = yRel < 0.72 && r !== centerLegRun && Math.abs(mid - cxPx) > armCutX;
       if (isOuterArmRun) {
         const lbl = mid > cxPx ? 3 : 4;
         for (let x = r[0]; x <= r[1]; x++) if (mask[row + x]) partMap[row + x] = lbl;
@@ -489,12 +494,7 @@ export function detectHumanoidLandmarks(mask, w, h, opts = {}) {
       } else {
         for (let x = r[0]; x <= r[1]; x++) {
           if (!mask[row + x]) continue;
-          const dx = x - cxPx;
-          if (yRel < 0.72 && Math.abs(dx) > armCutX * 1.18) {
-            partMap[row + x] = dx > 0 ? 3 : 4;
-          } else {
-            partMap[row + x] = x >= cxPx ? 5 : 6;
-          }
+          partMap[row + x] = x >= cxPx ? 5 : 6;
         }
       }
     }
@@ -1791,9 +1791,67 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
   const tomoZ = tomo.zHalf;
   const maxZ = Math.max(0.06, tomo.maxZ || 0.16);
 
-  // 3. Smooth anatomical depth multiplier per part (aerodynamic wings 0.46x, heavy mech pods 1.18x)
+  // 3. Per-Part Anatomical Cross-Sectional Volume Calibration + Bridged Garment Detection
   const isMech = resolvedType === 'mech';
   const isWinged = resolvedType === 'winged';
+  const worldPerPx = (2 * halfW) / Math.max(1, w - 1);
+  const wH = Math.max(0.2, landmarks.worldH);
+  const yTopPx = landmarks.bbox.yTop;
+  const fgH = Math.max(4, landmarks.bbox.h);
+  const hipRel = landmarks.hipRel ?? Math.max(((landmarks.armpitY - landmarks.crownY) * (h - 1) / fgH) + 0.06, ((landmarks.crotchY - landmarks.crownY) * (h - 1) / fgH) - 0.05);
+  const yBotPx = landmarks.bbox.yBot;
+  const hipYPx = yTopPx + Math.round(fgH * hipRel);
+
+  // Detect continuous lower-garment rows (skirt/dress/robe/coat) where lLeg(5) & rLeg(6) touch directly
+  const bridgedLegRow = new Uint8Array(h);
+  const bridgeXL = new Int16Array(h).fill(-1);
+  const bridgeXR = new Int16Array(h).fill(-1);
+  const legBridgePx = new Uint8Array(w * h);
+  for (let y = Math.max(0, hipYPx); y <= Math.min(h - 1, yBotPx); y++) {
+    const row = y * w;
+    let foundAdj = false;
+    let adjX = -1;
+    for (let x = 0; x < w - 1; x++) {
+      const a = partMap[row + x], b = partMap[row + x + 1];
+      if ((a === 5 && b === 6) || (a === 6 && b === 5)) {
+        foundAdj = true;
+        adjX = x;
+        break;
+      }
+    }
+    if (!foundAdj) continue;
+    // Expand outward along contiguous leg pixels (5 or 6) across the garment midline
+    let xl = adjX, xr = adjX + 1;
+    while (xl > 0 && (partMap[row + xl - 1] === 5 || partMap[row + xl - 1] === 6)) xl--;
+    while (xr + 1 < w && (partMap[row + xr + 1] === 5 || partMap[row + xr + 1] === 6)) xr++;
+    // Require meaningful garment span so a single stray pixel doesn't trigger bridge mode
+    if (xr - xl + 1 >= Math.max(6, Math.round(w * 0.08))) {
+      bridgedLegRow[y] = 1;
+      bridgeXL[y] = xl;
+      bridgeXR[y] = xr;
+      for (let x = xl; x <= xr; x++) legBridgePx[row + x] = 1;
+    }
+  }
+
+  // Per-pixel contiguous same-part horizontal run bounds for head, torso, legs
+  const runXL = new Int16Array(w * h);
+  const runXR = new Int16Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    let x = 0;
+    while (x < w) {
+      const p = partMap[row + x];
+      if (!mask[row + x] || p === 0) { x++; continue; }
+      const x0 = x;
+      while (x < w && mask[row + x] && partMap[row + x] === p) x++;
+      const x1 = x - 1;
+      for (let k = x0; k <= x1; k++) {
+        runXL[row + k] = x0;
+        runXR[row + k] = x1;
+      }
+    }
+  }
+
   const multRaw = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) {
     const p = partMap[i];
@@ -1824,36 +1882,191 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
     }
   }
 
-  const halfThick = new Float32Array(w * h);
+  const halfThickRaw = new Float32Array(w * h);
+  const zCenterRaw = new Float32Array(w * h);
   const edgeMask = new Uint8Array(w * h);
+  const effDepthRatio = Math.max(0.35, opts.depthRatio ?? (isMech ? 0.72 : 0.68));
+  const armCylScale = (isMech ? 1.04 : 0.98) / effDepthRatio;
+  const maxTorsoHalfZ = (isMech ? 0.135 : 0.105) * wH;
+  const maxGarmentHalfZ = (isMech ? 0.118 : 0.088) * wH;
+  const maxArmHalfZ = (isMech ? 0.105 : 0.078) * wH;
+  const neckRelH = landmarks.neckRel ?? ((landmarks.neckY - landmarks.crownY) * (h - 1) / fgH);
+
+  // Measure waist/torso anchor half-depth so bridged skirts/coats transition smoothly with ZERO bubble shelf!
+  const waistAnchorZ = (isMech ? 0.112 : 0.086) * wH;
+  // Find lowest bridged row so garment hem tapers gently back toward leg thickness
+  let maxBridgedY = hipYPx;
+  for (let y = hipYPx; y <= yBotPx; y++) if (bridgedLegRow[y]) maxBridgedY = y;
+  const bridgeSpanY = Math.max(4, maxBridgedY - hipYPx);
+
   for (let y = 0; y < h; y++) {
+    const row = y * w;
+    const yRel = (y - yTopPx) / fgH;
+    const tLeg = clamp((yRel - hipRel) / Math.max(0.08, 1.0 - hipRel), 0, 1);
+    const soleFade = clamp((yBotPx - y) / Math.max(2, fgH * 0.03), 0.35, 1.0);
+    // Smooth crown & chin dome for head (avoids discontinuous tomoZ band across eyes!)
+    const tHead = clamp(yRel / Math.max(0.06, neckRelH), 0, 1);
+    const headProfile = tHead < 0.22
+      ? Math.sqrt(Math.max(0.08, tHead / 0.22))
+      : (tHead > 0.78 ? 1.0 - 0.36 * ((tHead - 0.78) / 0.22) : 1.0);
+    // Smooth foot/boot forward profile (shifts boot center slightly +Z)
+    const footW = (tLeg > 0.82 && !isWinged) ? Math.sin(clamp((tLeg - 0.82) / 0.18, 0, 1) * Math.PI) : 0;
+    // Smooth garment hem taper near bottom of skirt/coat
+    const tBridge = clamp((y - hipYPx) / bridgeSpanY, 0, 1);
+    const garmentTaper = 1.0 - 0.20 * (tBridge * tBridge);
+
     for (let x = 0; x < w; x++) {
-      const i = y * w + x;
+      const i = row + x;
       if (!mask[i]) continue;
       const isEdge = x === 0 || y === 0 || x === w - 1 || y === h - 1
         || !mask[i - 1] || !mask[i + 1] || !mask[i - w] || !mask[i + w];
       edgeMask[i] = isEdge ? 1 : 0;
       if (isEdge) {
-        halfThick[i] = 0.0; // Pinched watertight seam at z = 0!
-      } else {
-        const base = tomoZ[i] * mult[i];
-        const micro = (hm[i] - 0.35) * maxZ * 0.10;
-        const yRel = (y - landmarks.bbox.yTop) / Math.max(1, landmarks.bbox.h);
-        const chestSwell = partMap[i] === 2 ? Math.sin(clamp((yRel - 0.18) / 0.34, 0, 1) * Math.PI) * maxZ * 0.04 : 0;
-        halfThick[i] = Math.max(0.010, base + micro + chestSwell);
+        halfThickRaw[i] = 0.0; // Pinched watertight seam at z = 0!
+        zCenterRaw[i] = 0.0;
+        continue;
       }
+
+      const p = partMap[i];
+      const micro = (hm[i] - 0.35) * maxZ * 0.06;
+      let zVal = tomoZ[i] * mult[i];
+
+      if (p === 1) {
+        // Head: smooth rounded cranium ellipsoid with crown/chin dome (zero horizontal eye-line crease!)
+        const xl = runXL[i], xr = runXR[i];
+        const runPx = Math.max(1, xr - xl + 1);
+        const rx = 0.5 * runPx * worldPerPx;
+        const mid = 0.5 * (xl + xr);
+        const u = clamp((x - mid) / Math.max(0.5, 0.5 * (runPx - 1)), -1, 1);
+        const ellip = Math.sqrt(Math.max(0, 1 - u * u));
+        const targetR = clamp(rx * (isMech ? 0.96 : 0.92), 0.056 * wH, 0.112 * wH);
+        zVal = targetR * Math.pow(ellip, 0.85) * headProfile + micro * 0.45;
+      } else if (p === 2) {
+        // Torso: athletic oval chest/waist transitioning cleanly into neck & hips
+        const xl = runXL[i], xr = runXR[i];
+        const runPx = Math.max(1, xr - xl + 1);
+        const rx = 0.5 * runPx * worldPerPx;
+        const mid = 0.5 * (xl + xr);
+        const u = clamp((x - mid) / Math.max(0.5, 0.5 * (runPx - 1)), -1, 1);
+        const ellip = Math.sqrt(Math.max(0, 1 - u * u));
+        const zRatio = isMech ? 0.78 : 0.62;
+        const cylZ = clamp(rx * zRatio, 0.058 * wH, maxTorsoHalfZ) * Math.pow(ellip, 0.86);
+        const chestSwell = Math.sin(clamp((yRel - 0.18) / 0.30, 0, 1) * Math.PI) * 0.012 * wH * ellip;
+        zVal = cylZ + chestSwell + micro * 0.5;
+      } else if (p === 3 || p === 4) {
+        // Arms: diagonal-safe 8-ray tomography scaled to cylindrical proportion
+        const armRaw = tomoZ[i] * armCylScale;
+        const armFloor = Math.min(armRaw * 1.15, 0.036 * wH);
+        zVal = clamp(Math.max(armRaw, armFloor) + micro * 0.5, 0.014, maxArmHalfZ);
+      } else if (p === 5 || p === 6) {
+        if (legBridgePx[i]) {
+          // Case A: Unified skirt/coat/robe cross-section matched to waist depth above (NO bubble shelf!)
+          const xl = bridgeXL[y], xr = bridgeXR[y];
+          const runPx = Math.max(1, xr - xl + 1);
+          const rx = 0.5 * runPx * worldPerPx;
+          const mid = 0.5 * (xl + xr);
+          const u = clamp((x - mid) / Math.max(0.5, 0.5 * (runPx - 1)), -1, 1);
+          const ellip = Math.sqrt(Math.max(0, 1 - u * u));
+          const targetR = clamp(rx * 0.46, waistAnchorZ * 0.82, maxGarmentHalfZ) * garmentTaper;
+          zVal = targetR * Math.pow(ellip, 0.86) * soleFade + micro * 0.45;
+        } else {
+          // Case B: Individual separated leg — full cylindrical thigh/knee/calf + deeper boot/foot
+          const xl = runXL[i], xr = runXR[i];
+          const runPx = Math.max(1, xr - xl + 1);
+          const rx = 0.5 * runPx * worldPerPx;
+          const mid = 0.5 * (xl + xr);
+          const u = clamp((x - mid) / Math.max(0.5, 0.5 * (runPx - 1)), -1, 1);
+          const ellip = Math.sqrt(Math.max(0, 1 - u * u));
+
+          // Smooth zRatio: 1.00 thigh->calf, ramp to 1.32 boot, ease to 1.10 sole
+          let zRatio = 1.00;
+          if (tLeg > 0.80 && tLeg <= 0.95) {
+            const k = (tLeg - 0.80) / 0.15;
+            zRatio = 1.00 + (1.32 - 1.00) * (k * k * (3 - 2 * k));
+          } else if (tLeg > 0.95) {
+            const k = (tLeg - 0.95) / 0.05;
+            zRatio = 1.32 + (1.10 - 1.32) * k;
+          }
+
+          // Smooth anatomical capZ: upper thigh -> knee -> calf -> boot
+          let capMul;
+          if (tLeg < 0.48) {
+            const k = tLeg / 0.48;
+            capMul = isMech ? (0.098 + (0.082 - 0.098) * k) : (0.080 + (0.068 - 0.080) * k);
+          } else if (tLeg < 0.72) {
+            const k = (tLeg - 0.48) / 0.24;
+            capMul = isMech ? (0.082 + (0.084 - 0.082) * k) : (0.068 + (0.070 - 0.068) * k);
+          } else {
+            const k = Math.min(1, (tLeg - 0.72) / 0.20);
+            capMul = isMech ? (0.084 + (0.102 - 0.084) * k) : (0.070 + (0.088 - 0.070) * k);
+          }
+          const capZ = capMul * wH;
+          const floorZ = Math.min(rx * 1.32, (0.044 - 0.008 * tLeg) * wH);
+          const targetR = clamp(rx * zRatio, floorZ, capZ);
+          zVal = targetR * Math.pow(ellip, 0.86) * soleFade + micro * 0.4;
+          if (footW > 0) {
+            zCenterRaw[i] = 0.020 * wH * footW * ellip;
+          }
+        }
+      } else {
+        // Wings / pods: keep existing tomography depth multiplier
+        zVal = tomoZ[i] * mult[i] + micro;
+      }
+
+      halfThickRaw[i] = Math.max(0.010, zVal);
+    }
+  }
+
+  // Smooth halfThick (3 passes) and zCenter (1 pass) across head/torso/bridged-garment seams so waist & neck NEVER pinch!
+  const halfThick = new Float32Array(halfThickRaw);
+  const htTmp = new Float32Array(w * h);
+  const canSmoothPair = (pA, bridgedA, pB, bridgedB) => {
+    if (pA === pB) return true;
+    if (bridgedA && bridgedB && (pA === 5 || pA === 6) && (pB === 5 || pB === 6)) return true;
+    // Allow seamless depth flow across neck (1<->2) and waist/hip (2<->5,6)
+    if ((pA === 1 && pB === 2) || (pA === 2 && pB === 1)) return true;
+    if ((pA === 2 && (pB === 5 || pB === 6)) || ((pA === 5 || pA === 6) && pB === 2)) return true;
+    return false;
+  };
+  for (let pass = 0; pass < 3; pass++) {
+    htTmp.set(halfThick);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const i = row + x;
+        if (!mask[i] || edgeMask[i]) continue;
+        const pA = partMap[i], bA = legBridgePx[i];
+        let sum = htTmp[i] * 4.0, wt = 4.0;
+        if (x > 0 && mask[i - 1] && canSmoothPair(pA, bA, partMap[i - 1], legBridgePx[i - 1])) { sum += htTmp[i - 1]; wt += 1.0; }
+        if (x + 1 < w && mask[i + 1] && canSmoothPair(pA, bA, partMap[i + 1], legBridgePx[i + 1])) { sum += htTmp[i + 1]; wt += 1.0; }
+        if (y > 0 && mask[i - w] && canSmoothPair(pA, bA, partMap[i - w], legBridgePx[i - w])) { sum += htTmp[i - w]; wt += 1.0; }
+        if (y + 1 < h && mask[i + w] && canSmoothPair(pA, bA, partMap[i + w], legBridgePx[i + w])) { sum += htTmp[i + w]; wt += 1.0; }
+        halfThick[i] = Math.max(0.010, sum / wt);
+      }
+    }
+  }
+  const zCenter = new Float32Array(zCenterRaw);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = row + x;
+      if (!mask[i] || edgeMask[i]) { zCenter[i] = 0; continue; }
+      const pA = partMap[i], bA = legBridgePx[i];
+      let sum = zCenterRaw[i] * 4.0, wt = 4.0;
+      if (x > 0 && mask[i - 1] && canSmoothPair(pA, bA, partMap[i - 1], legBridgePx[i - 1])) { sum += zCenterRaw[i - 1]; wt += 1.0; }
+      if (x + 1 < w && mask[i + 1] && canSmoothPair(pA, bA, partMap[i + 1], legBridgePx[i + 1])) { sum += zCenterRaw[i + 1]; wt += 1.0; }
+      if (y > 0 && mask[i - w] && canSmoothPair(pA, bA, partMap[i - w], legBridgePx[i - w])) { sum += zCenterRaw[i - w]; wt += 1.0; }
+      if (y + 1 < h && mask[i + w] && canSmoothPair(pA, bA, partMap[i + w], legBridgePx[i + w])) { sum += zCenterRaw[i + w]; wt += 1.0; }
+      zCenter[i] = sum / wt;
     }
   }
 
   // 4. Build 6 closed watertight articulated submeshes (head, torso, lArm, rArm, lLeg, rLeg)
   //    + 5 textured spherical ball-joint caps (neck, lShoulder, rShoulder, lHip, rHip).
   //    Use fgH-relative landmark ratios so bands remain exact under vertical padding!
-  const yTopPx = landmarks.bbox.yTop;
-  const fgH = Math.max(4, landmarks.bbox.h);
   const neckRel = landmarks.neckRel ?? ((landmarks.neckY - landmarks.crownY) * (h - 1) / fgH);
   const shRel = landmarks.shoulderRel ?? ((landmarks.shoulderY - landmarks.crownY) * (h - 1) / fgH);
   const armpitRel = landmarks.armpitRel ?? ((landmarks.armpitY - landmarks.crownY) * (h - 1) / fgH);
-  const hipRel = landmarks.hipRel ?? Math.max(armpitRel + 0.06, ((landmarks.crotchY - landmarks.crownY) * (h - 1) / fgH) - 0.05);
   const crotchRel = landmarks.crotchRel ?? ((landmarks.crotchY - landmarks.crownY) * (h - 1) / fgH);
 
   const shYMin = yTopPx + Math.round(fgH * Math.max(0.10, shRel - 0.08));
@@ -1873,7 +2086,12 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
       if (!mask[ni] || nb === p) return false;
       if (p === 1) return nb === 2 && ny >= neckYMin && ny <= neckYMax;
       if (p === 3 || p === 4) return nb === 2 && ny >= shYMin && ny <= shYMax;
-      if (p === 5 || p === 6) return nb === 2 && ny >= hipYMin && ny <= hipYMax;
+      if (p === 5 || p === 6) {
+        if (nb === 2 && ny >= hipYMin && ny <= hipYMax) return true;
+        // 1px overlap strictly into sibling leg on bridged skirt/coat/robe rows eliminates midline canyon crack
+        if ((p === 5 ? nb === 6 : nb === 5) && legBridgePx[ni]) return true;
+        return false;
+      }
       if (p === 7 || p === 8) return nb === 2 && ny >= yTopPx && ny <= hipYMin;
       if (p === 2) {
         if (nb === 3 || nb === 4) return ny >= shYMin && ny <= shYMax;
@@ -1945,7 +2163,7 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
       const lo = v * 3;
       const isSeam = Math.abs(localPos[lo + 2]) < 1e-6;
       if (isSeam) {
-        const nx = nrmList[o], ny = nrmList[o + 1], nz = zSign * 0.28;
+        const nx = nrmList[o], ny = nrmList[o + 1], nz = zSign * 0.14;
         const l = Math.hypot(nx, ny, nz) || 1;
         nrmList[o] = nx / l; nrmList[o + 1] = ny / l; nrmList[o + 2] = nz / l;
       } else {
@@ -1958,8 +2176,10 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
 
   // Pre-allocated BFS queue for 4-ring cut-seam distance field
   const cutDistBuf = new Uint8Array(w * h);
+  const bridgeDistBuf = new Uint8Array(w * h);
   const bfsQueue = new Int32Array(w * h);
-  const CUT_BEVEL = [0.0, 0.42, 0.68, 0.85, 0.96, 1.0];
+  const CUT_BEVEL = [0.0, 0.72, 0.88, 0.96, 1.0, 1.0];
+  const BRIDGE_BEVEL = [0.0, 0.86, 0.95, 0.99, 1.0];
 
   const maxParts = (isWinged || isMech) ? 8 : 6;
   const partNames = [
@@ -1974,21 +2194,37 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
     for (let i = 0; i < w * h; i++) if (pMask[i]) pCount++;
     if (pCount === 0) continue;
 
-    // 4-ring BFS distance strictly from internal cut boundary pixels (adjacent to another fg part)
+    // 4-ring BFS distance from internal cut boundaries; track bridged garment midline separately for gentle bevel
     cutDistBuf.fill(255);
+    bridgeDistBuf.fill(255);
     let qHead = 0, qTail = 0;
+    let bqHead = 0, bqTail = 0;
+    const isLegPart = p === 5 || p === 6;
+    const sibPart = p === 5 ? 6 : 5;
     for (let y = 0; y < h; y++) {
       const row = y * w;
       for (let x = 0; x < w; x++) {
         const i = row + x;
         if (!pMask[i]) continue;
-        const touchesOtherFg = (x > 0 && !pMask[i - 1] && mask[i - 1])
-          || (x + 1 < w && !pMask[i + 1] && mask[i + 1])
-          || (y > 0 && !pMask[i - w] && mask[i - w])
-          || (y + 1 < h && !pMask[i + w] && mask[i + w]);
-        if (touchesOtherFg) {
+        let hitHard = false;
+        let hitBridge = false;
+        const checkNb = (ni) => {
+          if (pMask[ni] || !mask[ni]) return;
+          const nbP = partMap[ni];
+          if (isLegPart && legBridgePx[i] && nbP === sibPart && legBridgePx[ni]) hitBridge = true;
+          // Waist (torso<->leg) & neck (head<->torso) use soft tuck instead of wasp-pinch!
+          else if ((p === 2 && (nbP === 1 || nbP === 5 || nbP === 6)) || ((p === 1 || isLegPart) && nbP === 2)) hitBridge = true;
+          else hitHard = true;
+        };
+        if (x > 0) checkNb(i - 1);
+        if (x + 1 < w) checkNb(i + 1);
+        if (y > 0) checkNb(i - w);
+        if (y + 1 < h) checkNb(i + w);
+        if (hitHard) {
           cutDistBuf[i] = 0;
           bfsQueue[qTail++] = i;
+        } else if (hitBridge) {
+          bridgeDistBuf[i] = 0;
         }
       }
     }
@@ -2003,9 +2239,24 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
       if (y > 0 && pMask[idx - w] && cutDistBuf[idx - w] === 255) { cutDistBuf[idx - w] = nd; bfsQueue[qTail++] = idx - w; }
       if (y + 1 < h && pMask[idx + w] && cutDistBuf[idx + w] === 255) { cutDistBuf[idx + w] = nd; bfsQueue[qTail++] = idx + w; }
     }
+    if (isLegPart || p === 1 || p === 2) {
+      for (let i = 0; i < w * h; i++) if (bridgeDistBuf[i] === 0) bfsQueue[bqTail++] = i;
+      while (bqHead < bqTail) {
+        const idx = bfsQueue[bqHead++];
+        const nd = bridgeDistBuf[idx] + 1;
+        if (nd > 4) continue;
+        const y = (idx / w) | 0;
+        const x = idx - y * w;
+        if (x > 0 && pMask[idx - 1] && bridgeDistBuf[idx - 1] === 255) { bridgeDistBuf[idx - 1] = nd; bfsQueue[bqTail++] = idx - 1; }
+        if (x + 1 < w && pMask[idx + 1] && bridgeDistBuf[idx + 1] === 255) { bridgeDistBuf[idx + 1] = nd; bfsQueue[bqTail++] = idx + 1; }
+        if (y > 0 && pMask[idx - w] && bridgeDistBuf[idx - w] === 255) { bridgeDistBuf[idx - w] = nd; bfsQueue[bqTail++] = idx - w; }
+        if (y + 1 < h && pMask[idx + w] && bridgeDistBuf[idx + w] === 255) { bridgeDistBuf[idx + w] = nd; bfsQueue[bqTail++] = idx + w; }
+      }
+    }
 
     const pEdge = new Uint8Array(w * h);
     const pThick = new Float32Array(w * h);
+    const pZOff = new Float32Array(w * h);
     const pNx = new Float32Array(w * h);
     const pNy = new Float32Array(w * h);
 
@@ -2016,9 +2267,11 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
         if (!pMask[i]) continue;
         const isEdge = x === 0 || y === 0 || x === w - 1 || y === h - 1
           || !pMask[i - 1] || !pMask[i + 1] || !pMask[i - w] || !pMask[i + w];
+        const isBridgeSeam = isEdge && (isLegPart || p === 1 || p === 2) && bridgeDistBuf[i] === 0 && cutDistBuf[i] !== 0;
         pEdge[i] = isEdge ? 1 : 0;
-        if (isEdge) {
+        if (isEdge && !isBridgeSeam) {
           pThick[i] = 0.0;
+          pZOff[i] = 0.0;
           let gx = 0, gy = 0;
           for (let dy = -2; dy <= 2; dy++) {
             const ny = y + dy;
@@ -2033,10 +2286,17 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
           pNy[i] = gy / gl;
         } else {
           const cd = cutDistBuf[i];
-          const bevel = cd < CUT_BEVEL.length ? CUT_BEVEL[cd] : 1.0;
-          // Slight inward z-offset for torso prevents z-fighting against overlapping limb caps
-          const zBias = p === 2 ? 0.94 : (p === 1 ? 1.02 : 1.00);
+          const bd = bridgeDistBuf[i];
+          const hardBevel = cd < CUT_BEVEL.length ? CUT_BEVEL[cd] : 1.0;
+          const bridgeBevel = (isLegPart || p === 1 || p === 2) && bd < BRIDGE_BEVEL.length ? BRIDGE_BEVEL[bd] : 1.0;
+          // Bridged garment midline, neck & waist seams stay full and continuous (no pinched V-canyon!)
+          const bevel = isBridgeSeam ? 0.86 : Math.min(hardBevel, bridgeBevel);
+          // Slight inward z-offset for torso prevents z-fighting; sibling overlap tucked 0.97x
+          const isOverlapSib = isLegPart && partMap[i] === sibPart && legBridgePx[i];
+          const zBias = p === 2 ? 0.94 : (p === 1 ? 1.02 : (isOverlapSib ? 0.97 : 1.00));
           pThick[i] = halfThick[i] * zBias * bevel;
+          pZOff[i] = zCenter[i];
+          if (isBridgeSeam) { pNx[i] = 0; pNy[i] = 0; }
         }
       }
     }
@@ -2057,7 +2317,7 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
         const uF = clamp(uNorm, 0.004, 0.996) * 0.5;
         const o = i * 4;
         frontIdx[i] = pushV(
-          xAt(x), py, pThick[i],
+          xAt(x), py, pZOff[i] + pThick[i],
           pEdge[i] ? pNx[i] : 0, pEdge[i] ? pNy[i] : 0, pEdge[i] ? 0 : 1,
           uF, vNorm, data[o] / 255, data[o + 1] / 255, data[o + 2] / 255, p,
         );
@@ -2076,7 +2336,7 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
         const uB = 0.5 + (1.0 - clamp(uNorm, 0.004, 0.996)) * 0.5;
         const o = i * 4;
         backIdx[i] = pushV(
-          xAt(x), py, -pThick[i],
+          xAt(x), py, pZOff[i] - pThick[i],
           pEdge[i] ? pNx[i] : 0, pEdge[i] ? pNy[i] : 0, pEdge[i] ? 0 : -1,
           uB, vNorm, data[o] / 255, data[o + 1] / 255, data[o + 2] / 255, p,
         );
@@ -2140,7 +2400,6 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
   const capStartV = (posList.length / 3) | 0;
   const capStartI = idxList.length;
   const rp = rig.restBonePos;
-  const wH = Math.max(0.2, landmarks.worldH);
 
   // Clamp a world (wx, wy) coordinate to the nearest foreground mask pixel below maxSampleY
   const clampToMaskPx = (wx, wy, maxSampleY = Infinity) => {

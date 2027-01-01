@@ -1,0 +1,606 @@
+// CHRONO AETHER — Photorealistic Linear HDR GLSL ES 3.00 Shaders (Zero Three.js, Zero CDN)
+// VÆKTOR v3.13.0 Next-Gen Visual Pipeline:
+//   - Panoramic painted era cyclorama with smooth Phase 2 World of Ruin crossfade & horizon mist
+//   - Flush carved travertine/obsidian circular sanctuary terrace w/ beveled dark-bronze trim,
+//     REAL vertically-flipped planar panorama reflection perturbed by wet puddle ripples,
+//     hairline metallic-gold leaf Sevenfold Chrono-Crystal inlay, multi-lobe contact shadows,
+//     flickering 2700K brazier warm pools, and drifting atmospheric horizon mist
+//   - Fresnel-softened additive volumetric god-ray cones & Chrono-Gate time portal vortex
+//   - Materia-tinted HDR plasma Gunblade beam & motion-blur trails
+//   - Horizontal anamorphic cinema lens flare
+//   - Soft optical camera-facing Gaussian bokeh light motes (Zanarkand Pyreflies / cinema dust)
+
+export const PANO_VERT = `#version 300 es
+precision highp float;
+out vec2 vUv;
+void main() {
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  vUv = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.9999, 1.0);
+}
+`;
+
+export const PANO_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uTexA;
+uniform sampler2D uTexB;
+uniform float uMix;
+uniform float uParallaxX;
+uniform float uParallaxY;
+uniform float uExposure;
+uniform vec3 uTint;
+uniform vec3 uFogColor;
+uniform float uTime;
+out vec4 fragColor;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 41.23);
+  return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+
+void main() {
+  vec2 uv = vec2(
+    clamp((vUv.x - 0.5) * 0.86 + 0.5 + uParallaxX, 0.002, 0.998),
+    clamp((vUv.y - 0.5) * 0.90 + 0.52 + uParallaxY, 0.002, 0.998)
+  );
+  vec3 colA = pow(max(texture(uTexA, uv).rgb, vec3(0.0)), vec3(2.2));
+  vec3 colB = pow(max(texture(uTexB, uv).rgb, vec3(0.0)), vec3(2.2));
+  vec3 col = mix(colA, colB, clamp(uMix, 0.0, 1.0)) * uTint * uExposure;
+
+  // Soft drifting atmospheric horizon mist blending sky into terrace edge
+  float mistLayer = vnoise(vec2(vUv.x * 4.5 + uTime * 0.028, vUv.y * 6.0));
+  float horizonBand = exp(-pow((vUv.y - 0.24) * 5.2, 2.0));
+  col = mix(col, uFogColor * 0.94, horizonBand * (0.22 + 0.18 * mistLayer));
+
+  float floorFade = smoothstep(0.0, 0.22, vUv.y);
+  col = mix(uFogColor * 0.78, col, 0.30 + 0.70 * floorFade);
+
+  // Subtle living atmospheric radiance near upper sky
+  float shimmer = 0.97 + 0.03 * sin(uTime * 1.15 + vUv.x * 7.5 + vUv.y * 4.2);
+  col *= shimmer;
+
+  fragColor = vec4(max(col, vec3(0.0)), 1.0);
+}
+`;
+
+export const SANCTUARY_FLOOR_VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNorm;
+layout(location = 2) in vec2 aUv;
+uniform mat4 uViewProj;
+out vec3 vPosW;
+out vec2 vUv;
+void main() {
+  vPosW = aPos;
+  vUv = aUv;
+  gl_Position = uViewProj * vec4(aPos, 1.0);
+}
+`;
+
+export const SANCTUARY_FLOOR_FRAG = `#version 300 es
+precision highp float;
+in vec3 vPosW;
+in vec2 vUv;
+
+uniform vec3 uCamPos;
+uniform vec3 uBaseColor;
+uniform vec3 uAccentColor;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+uniform float uTime;
+uniform float uRuinMix;
+uniform float uWetness;
+uniform vec3 uLightPos[4];
+uniform vec3 uLightCol[4];
+uniform vec4 uShadows[16];     // (x, z, radius, alpha)
+uniform vec4 uScorches[4];     // (x, z, radius, heat)
+uniform vec3 uScorchColor;     // active elemental scorch tint
+uniform float uCircleBoost;    // intensifies subtly during summons / spell vortices
+uniform sampler2D uBgTexA;     // real active era panorama for planar reflection
+uniform sampler2D uBgTexB;     // ruin panorama for crossfade reflection
+uniform float uBgMix;
+uniform float uBgExposure;
+uniform float uBgParallaxX;
+uniform float uBgParallaxY;
+uniform vec2 uScreenSize;
+uniform vec3 uBrazierPos[6];   // 6 terrace braziers (warm 2700K golden pools)
+uniform vec3 uBrazierCol[6];   // flickering 2700K linear RGB intensities
+
+out vec4 fragColor;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * noise(p);
+    p *= 2.07;
+    a *= 0.5;
+  }
+  return v;
+}
+
+float ggxDist(float ndh, float rough) {
+  float a = rough * rough;
+  float a2 = max(a * a, 1e-4);
+  float d = ndh * ndh * (a2 - 1.0) + 1.0;
+  return a2 / (3.14159265 * d * d + 1e-5);
+}
+
+vec3 fresnelSchlick(float cosTh, vec3 F0) {
+  return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTh, 0.0, 1.0), 5.0);
+}
+
+void main() {
+  vec2 xz = vPosW.xz;
+  vec2 mc = xz - vec2(0.0, -0.8);
+  float r = length(mc);
+
+  // Softly extended outer terrace disc + atmospheric horizon mist apron
+  float outerDiscard = smoothstep(14.8, 13.6, r);
+  if (outerDiscard <= 0.004) discard;
+
+  float terraceMask = smoothstep(12.85, 12.22, r);
+  float angRaw = atan(mc.y, mc.x);
+
+  // Carved radial ashlar travertine / obsidian masonry blocks
+  float ringIdx = floor(r * 0.62);
+  float ringFrac = fract(r * 0.62);
+  float segCount = max(10.0, floor(6.0 + ringIdx * 6.0));
+  float segAngle = (angRaw + 3.14159265) / 6.2831853 * segCount + mod(ringIdx, 2.0) * 0.5;
+  float segId = floor(segAngle);
+  float segFrac = fract(segAngle);
+  float radialMortar = smoothstep(0.018, 0.062, min(ringFrac, 1.0 - ringFrac));
+  float arcWidth = 0.025 / max(0.35, r * 0.14);
+  float arcMortar = smoothstep(arcWidth, arcWidth * 3.0, min(segFrac, 1.0 - segFrac));
+  float mortar = min(radialMortar, arcMortar);
+  float blockVar = 0.86 + 0.24 * hash21(vec2(ringIdx * 3.7, segId * 1.9));
+
+  // Beveled dark-bronze / aged-brass outer terrace trim & recessed shadow channel
+  float trimInnerGroove = exp(-pow((r - 11.78) * 18.0, 2.0));
+  float trimBand = smoothstep(11.86, 11.96, r) * smoothstep(12.56, 12.42, r);
+  float trimBevelLip = exp(-pow((r - 12.42) * 16.0, 2.0));
+  float outerStepAO = smoothstep(11.70, 11.88, r) * smoothstep(12.10, 11.90, r);
+
+  // Organic mineral veining + subtle stone surface pitting
+  float warp = fbm(xz * 0.42);
+  float veinField = fbm(xz * 0.72 + vec2(warp * 1.85, -warp * 1.25));
+  float fineVein = smoothstep(0.47, 0.535, veinField) * 0.28 + smoothstep(0.68, 0.76, veinField) * 0.18;
+  float microGrain = fbm(xz * 5.2);
+
+  // Wet puddle distribution with gentle concentric rain-ripple perturbation
+  float puddle = smoothstep(0.40, 0.70, fbm(xz * 0.22 + vec2(2.7, -1.3))) * uWetness * terraceMask;
+  float rippleA = sin(r * 4.4 - uTime * 1.85 + warp * 5.0);
+  float rippleB = sin(dot(xz, vec2(3.1, -2.6)) + uTime * 2.3);
+  float rippleC = cos(dot(xz, vec2(-2.2, 3.7)) - uTime * 1.6);
+  vec2 rippleGrad = vec2(rippleA * 0.45 + rippleB * 0.35, rippleC * 0.45 - rippleB * 0.25) * (0.012 + 0.020 * puddle);
+
+  // Perturbed stone surface normal (honed stone -> glassy calm water in puddles)
+  float h0 = fbm(xz * 2.15) * 0.6 + microGrain * 0.4;
+  float hx = fbm(xz * 2.15 + vec2(0.045, 0.0)) * 0.6 + fbm((xz + vec2(0.045, 0.0)) * 5.2) * 0.4;
+  float hz = fbm(xz * 2.15 + vec2(0.0, 0.045)) * 0.6 + fbm((xz + vec2(0.0, 0.045)) * 5.2) * 0.4;
+  vec3 stoneN = normalize(vec3((h0 - hx) * 0.72 + (1.0 - mortar) * 0.12, 1.0, (h0 - hz) * 0.72 + (1.0 - mortar) * 0.12));
+  vec3 puddleN = normalize(vec3(rippleGrad.x, 1.0, rippleGrad.y));
+  vec3 bevelN = normalize(vec3(mc.x / max(r, 0.1) * trimBevelLip * 0.42, 1.0, mc.y / max(r, 0.1) * trimBevelLip * 0.42));
+  vec3 N = normalize(mix(mix(stoneN, puddleN, puddle * 0.88), bevelN, trimBand * 0.65));
+  vec3 V = normalize(uCamPos - vPosW);
+  float ndv = max(dot(N, V), 0.001);
+
+  // Base travertine / obsidian albedo
+  vec3 stoneAlbedo = uBaseColor * blockVar * (0.58 + 0.42 * mortar) * (0.90 + 0.18 * microGrain);
+  stoneAlbedo = mix(stoneAlbedo, uBaseColor * 1.24 + uAccentColor * 0.10, fineVein * (1.0 - puddle * 0.35));
+  // Subtle recessed dark-bronze groove around outer terrace edge
+  stoneAlbedo *= (1.0 - trimInnerGroove * 0.62 - outerStepAO * 0.32);
+  // Wet darkening (water films lower diffuse albedo realistically)
+  stoneAlbedo *= (1.0 - puddle * 0.38);
+
+  // Aged dark-bronze / brushed brass rim material
+  vec3 bronzeAlbedo = mix(vec3(0.24, 0.18, 0.11), vec3(0.46, 0.34, 0.18), trimBevelLip * 0.65 + 0.15 * microGrain);
+
+  // Subtle hairline metallic-gold leaf Sevenfold Chrono-Crystal inlay (regal, NEVER garish neon!)
+  float ang = angRaw + uTime * 0.022;
+  float angRev = angRaw - uTime * 0.036;
+  float hRing1 = exp(-pow((r - 3.25) * 44.0, 2.0));
+  float hRing2 = exp(-pow((r - 5.20) * 38.0, 2.0));
+  float hRing3 = exp(-pow((r - 7.80) * 40.0, 2.0));
+  float hRing4 = exp(-pow((r - 11.42) * 34.0, 2.0));
+  float hRingTrim = exp(-pow((r - 11.98) * 36.0, 2.0));
+  float starLine = exp(-pow(abs(sin(ang * 3.5)) * 42.0, 2.0)) * smoothstep(3.2, 3.4, r) * smoothstep(7.85, 7.65, r);
+  float starOuter = exp(-pow(abs(sin(angRev * 3.5 + 0.45)) * 48.0, 2.0)) * smoothstep(5.2, 5.4, r) * smoothstep(7.85, 7.65, r) * 0.55;
+  float ticks = step(0.93, fract((ang / 6.2831853) * 24.0)) * exp(-pow((r - 6.50) * 20.0, 2.0));
+  float minorTicks = step(0.96, fract((angRev / 6.2831853) * 48.0)) * exp(-pow((r - 10.75) * 26.0, 2.0)) * 0.65;
+  float goldLeaf = clamp(
+    hRing1 * 0.85 + hRing2 * 0.95 + hRing3 * 0.85 + hRing4 * 0.75 + hRingTrim * 0.72 +
+    starLine * 0.70 + starOuter + ticks * 0.65 + minorTicks,
+    0.0, 1.0
+  ) * terraceMask;
+
+  vec3 goldAlbedo = mix(vec3(0.84, 0.64, 0.28), vec3(0.96, 0.42, 0.16), uRuinMix * 0.55);
+  vec3 albedo = mix(stoneAlbedo, bronzeAlbedo, trimBand);
+  albedo = mix(albedo, goldAlbedo, goldLeaf * 0.92);
+
+  float metallic = clamp(trimBand * 0.82 + goldLeaf * 0.92, 0.0, 0.95);
+  float rough = mix(0.46, 0.055, puddle);
+  rough = mix(rough, 0.30, trimBand);
+  rough = mix(rough, 0.22, goldLeaf);
+
+  vec3 F0 = mix(vec3(0.04), albedo, metallic);
+  vec3 fres = fresnelSchlick(ndv, F0);
+
+  // REAL planar reflection of active era panorama (vertically flipped + ripple-perturbed!)
+  vec2 scrUv = gl_FragCoord.xy / max(uScreenSize, vec2(1.0));
+  vec2 refUv = vec2(scrUv.x, clamp(1.0 - scrUv.y * 0.92, 0.04, 0.96));
+  vec2 distort = rippleGrad * mix(1.4, 2.8, puddle) + stoneN.xz * mix(0.045, 0.008, puddle);
+  vec2 pUv = vec2(
+    clamp((refUv.x - 0.5) * 0.86 + 0.5 + uBgParallaxX + distort.x, 0.002, 0.998),
+    clamp((refUv.y - 0.5) * 0.90 + 0.52 + uBgParallaxY + distort.y, 0.002, 0.998)
+  );
+  vec3 panoA = pow(max(texture(uBgTexA, pUv).rgb, vec3(0.0)), vec3(2.2));
+  vec3 panoB = pow(max(texture(uBgTexB, pUv).rgb, vec3(0.0)), vec3(2.2));
+  vec3 envRefl = mix(panoA, panoB, clamp(uBgMix, 0.0, 1.0)) * uBgExposure;
+  // Slightly soften reflection on rough dry stone while keeping puddle reflections mirror-crisp
+  envRefl = mix(mix(envRefl, uFogColor * 0.92, rough * 0.65), envRefl, puddle * 0.85);
+
+  // Base diffuse + hemisphere ambient sky bounce
+  float hemi = 0.52 + 0.48 * N.y;
+  vec3 diffColor = albedo * (1.0 - metallic);
+  vec3 color = diffColor * mix(uFogColor * 0.68, vec3(0.32, 0.36, 0.42), hemi) * (0.48 + 0.14 * uRuinMix);
+
+  // Blend real planar reflection driven by Fresnel, puddle wetness, bronze rim & gold leaf
+  float reflStrength = clamp(0.14 + puddle * 0.82 + trimBand * 0.28 + goldLeaf * 0.55, 0.0, 0.96);
+  color += envRefl * fres * reflStrength * (0.58 + 0.52 * puddle + 0.65 * goldLeaf);
+
+  // Dynamic 4-light GGX response (hero blade, spell vortex, Chrono-Gate, rim)
+  for (int i = 0; i < 4; i++) {
+    vec3 lVec = uLightPos[i] - vPosW;
+    float d2 = dot(lVec, lVec);
+    vec3 L = lVec * inversesqrt(max(d2, 1e-4));
+    float att = 1.0 / (1.0 + d2 * 0.11);
+    float ndl = max(dot(N, L), 0.0);
+    vec3 H = normalize(L + V);
+    float D = ggxDist(max(dot(N, H), 0.0), max(rough, 0.05));
+    vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
+    vec3 spec = D * F * (0.25 / max(ndv * 0.85 + 0.15, 0.1));
+    color += (diffColor * ndl * 0.82 + min(spec, vec3(6.0)) * ndl) * uLightCol[i] * att;
+  }
+
+  // Flickering 2700K warm brazier pools onto wet marble, bronze trim & gold leaf
+  for (int i = 0; i < 6; i++) {
+    vec3 bVec = uBrazierPos[i] - vPosW;
+    float d2 = dot(bVec, bVec);
+    vec3 L = bVec * inversesqrt(max(d2, 1e-4));
+    float att = 1.0 / (1.0 + d2 * 0.095);
+    float ndl = max(dot(N, L), 0.0);
+    vec3 H = normalize(L + V);
+    float D = ggxDist(max(dot(N, H), 0.0), max(rough, 0.06));
+    vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
+    vec3 spec = min(D * F * 0.22, vec3(5.0)) * ndl;
+    color += (diffColor * ndl * 0.90 + spec * (0.8 + 0.8 * puddle)) * uBrazierCol[i] * att;
+  }
+
+  // Crisp multi-lobe contact shadows beneath every grounded character, NPC, chest & enemy
+  float shadowMul = 1.0;
+  for (int i = 0; i < 16; i++) {
+    vec4 s = uShadows[i];
+    if (s.w <= 0.01) continue;
+    vec2 dd = (xz - s.xy) / max(s.z, 0.1);
+    float sd2 = dot(dd, dd);
+    float coreLobe = exp(-sd2 * 7.8) * 0.66;
+    float penumbraLobe = exp(-sd2 * 1.95) * 0.36;
+    float occ = clamp(coreLobe + penumbraLobe, 0.0, 1.0) * s.w;
+    shadowMul *= (1.0 - occ * 0.78);
+  }
+  color *= shadowMul;
+
+  // Hairline metallic-gold leaf subtle shimmer (only blooms gently during summons / spells!)
+  vec3 inlayGlowCol = mix(vec3(0.98, 0.78, 0.36), uScorchColor, clamp(uCircleBoost * 0.55, 0.0, 0.85));
+  float subtlePulse = 0.84 + 0.16 * sin(uTime * 1.65 - r * 0.45);
+  color += inlayGlowCol * goldLeaf * subtlePulse * (0.09 + uRuinMix * 0.16 + uCircleBoost * 0.72);
+
+  // Elemental spell impact scorch rings
+  for (int i = 0; i < 4; i++) {
+    vec4 sc = uScorches[i];
+    if (sc.w <= 0.01) continue;
+    float sd = length(xz - sc.xy);
+    float burn = exp(-pow(sd / max(sc.z, 0.1), 2.0)) * sc.w;
+    float rim = exp(-pow((sd - sc.z * 0.9) * 5.0, 2.0)) * sc.w;
+    color = mix(color, color * 0.34, burn * 0.60);
+    color += uScorchColor * rim * 1.25;
+  }
+
+  // Soft drifting low-lying atmospheric horizon mist blending the terrace edge into the panorama
+  float edgeMistBand = smoothstep(9.2, 13.4, r);
+  float mistWisp = fbm(xz * 0.19 + vec2(uTime * 0.06, -uTime * 0.04));
+  float mistAlpha = edgeMistBand * (0.35 + 0.55 * mistWisp);
+  color = mix(color, uFogColor * 0.92, clamp(mistAlpha, 0.0, 0.92));
+
+  // Distance fog
+  float dist = length(uCamPos - vPosW);
+  float fog = 1.0 - exp(-pow(dist * uFogDensity, 1.32));
+  color = mix(color, uFogColor * 0.90, clamp(fog, 0.0, 0.86));
+
+  float outAlpha = clamp(terraceMask + edgeMistBand * mistWisp * 0.48, 0.0, 1.0) * outerDiscard;
+  fragColor = vec4(max(color, vec3(0.0)), outAlpha);
+}
+`;
+
+export const CONE_VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNorm;
+layout(location = 2) in vec2 aUv;
+uniform mat4 uViewProj;
+uniform vec3 uApex;
+uniform float uRTop;
+uniform float uRBot;
+uniform float uHeight;
+out vec2 vUv;
+out vec3 vPosW;
+out vec3 vNormW;
+void main() {
+  float r = mix(uRTop, uRBot, aUv.y);
+  vec3 wp = uApex + vec3(aPos.x * r, -aUv.y * uHeight, aPos.z * r);
+  vUv = aUv;
+  vPosW = wp;
+  vNormW = normalize(vec3(aNorm.x, 0.18, aNorm.z));
+  gl_Position = uViewProj * vec4(wp, 1.0);
+}
+`;
+
+export const CONE_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv;
+in vec3 vPosW;
+in vec3 vNormW;
+uniform vec3 uCamPos;
+uniform vec3 uColor;
+uniform float uIntensity;
+uniform float uTime;
+out vec4 fragColor;
+void main() {
+  vec3 V = normalize(uCamPos - vPosW);
+  float fres = pow(abs(dot(normalize(vNormW), V)), 1.85);
+  float vFade = smoothstep(0.0, 0.22, vUv.y) * pow(max(0.0, 1.0 - vUv.y), 1.55);
+  float wisp = 0.82 + 0.18 * sin(vUv.y * 7.0 - uTime * 0.95 + vUv.x * 12.566);
+  vec3 col = uColor * fres * vFade * wisp * uIntensity;
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+export const SABER_VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aUv;
+uniform mat4 uViewProj;
+out vec2 vUv;
+void main() {
+  vUv = aUv;
+  gl_Position = uViewProj * vec4(aPos, 1.0);
+}
+`;
+
+export const SABER_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform vec3 uColor;
+uniform vec3 uCoreColor;
+uniform float uIntensity;
+uniform float uIsTrail;
+uniform float uTime;
+out vec4 fragColor;
+void main() {
+  if (uIsTrail > 0.5) {
+    float along = smoothstep(0.0, 0.2, vUv.x) * (1.0 - smoothstep(0.75, 1.0, vUv.x));
+    float wake = pow(max(0.0, 1.0 - vUv.y), 2.1);
+    vec3 col = mix(uColor, uCoreColor, wake * 0.30) * wake * along * uIntensity * 0.62;
+    fragColor = vec4(col, 1.0);
+  } else {
+    float across = abs(vUv.x - 0.5) * 2.0;
+    float tipFade = smoothstep(1.0, 0.88, vUv.y) * smoothstep(0.0, 0.05, vUv.y);
+    float core = exp(-across * across * 18.0);
+    float inner = exp(-across * across * 4.2);
+    float outer = pow(max(0.0, 1.0 - across), 2.4);
+    float hum = 1.0 + 0.05 * sin(uTime * 50.0 + vUv.y * 24.0);
+    vec3 col = (uCoreColor * core * 2.4 + uColor * (inner * 1.15 + outer * 0.78) * hum) * tipFade * uIntensity;
+    fragColor = vec4(col, 1.0);
+  }
+}
+`;
+
+export const FLARE_VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aPos;
+uniform mat4 uViewProj;
+uniform mat4 uModel;
+out vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = uViewProj * uModel * vec4(aPos, 0.0, 1.0);
+}
+`;
+
+export const FLARE_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform vec3 uTint;
+uniform float uIntensity;
+out vec4 fragColor;
+void main() {
+  vec2 d = vUv - 0.5;
+  float streak = exp(-abs(d.y) * 34.0) * exp(-abs(d.x) * 3.8);
+  float core = exp(-dot(d, d) * 44.0);
+  vec3 col = uTint * (streak * 1.15 + core * 1.85) * uIntensity;
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+export const PORTAL_VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aPos;
+uniform mat4 uViewProj;
+uniform mat4 uModel;
+out vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = uViewProj * uModel * vec4(aPos, 0.0, 1.0);
+}
+`;
+
+export const PORTAL_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform float uTime;
+uniform vec3 uColorA;
+uniform vec3 uColorB;
+uniform float uIntensity;
+out vec4 fragColor;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.12);
+  return fract(p.x * p.y);
+}
+
+void main() {
+  vec2 d = (vUv - 0.5) * 2.0;
+  float r = length(d);
+  if (r > 1.0) discard;
+  float ang = atan(d.y, d.x);
+
+  float swirlA = sin(ang * 5.0 + r * 11.0 - uTime * 2.9) * 0.5 + 0.5;
+  float swirlB = sin(ang * 3.0 - r * 8.0 + uTime * 2.0) * 0.5 + 0.5;
+  float spiral = pow(swirlA * 0.65 + swirlB * 0.35, 2.0);
+
+  float clockTicks = step(0.76, fract((ang + uTime * 0.32) / 6.2831853 * 12.0)) *
+                     smoothstep(0.68, 0.72, r) * smoothstep(0.90, 0.86, r);
+
+  float rim = exp(-pow((r - 0.88) * 14.0, 2.0));
+  float core = exp(-r * r * 6.5);
+  float shimmer = 0.86 + 0.14 * sin(uTime * 4.4 + r * 18.0 + hash21(floor(d * 8.0)));
+  float edgeFade = smoothstep(1.0, 0.76, r);
+
+  vec3 col = mix(uColorB, uColorA, spiral) * (0.45 + spiral * 1.12);
+  col += uColorA * (rim * 1.75 + clockTicks * 1.05);
+  col += vec3(0.95, 0.98, 1.0) * core * 1.48;
+  col *= edgeFade * shimmer * uIntensity;
+
+  fragColor = vec4(col, edgeFade * 0.92);
+}
+`;
+
+// Camera-facing soft optical bokeh Pyreflies / cinema dust motes (billboard quads!)
+export const SWARM_VERT = `#version 300 es
+precision highp float;
+precision highp int;
+layout(location = 0) in vec3 aPos;       // billboard corner (-1..1, -1..1, 0)
+layout(location = 1) in vec3 aNorm;      // reserved for compatibility
+layout(location = 2) in vec4 aQuat;      // instance quaternion from XL SIMD128
+layout(location = 3) in vec4 aPosScale;  // instance (x, y, z, scale) from XL SIMD128
+
+uniform mat4 uViewProj;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform vec3 uCamPos;
+uniform float uSizeMul;
+uniform float uTime;
+
+out vec2 vLocalUv;
+out float vSeed;
+out float vHeight;
+out float vBokeh;
+out float vWarmth;
+
+void main() {
+  float seed = float(gl_InstanceID & 255) / 255.0;
+  float seedB = float((gl_InstanceID * 37) & 255) / 255.0;
+
+  // Soft distance-aware optical bokeh expansion (closer & distant motes blur wider like cinema lens)
+  vec3 center = aPosScale.xyz;
+  center.y += sin(uTime * 0.85 + seed * 25.13) * 0.14;
+  float dist = length(center - uCamPos);
+  float coc = clamp(abs(dist - 8.5) / 14.0, 0.0, 1.0);
+  float sizeVar = 0.72 + 0.88 * seedB;
+  float radius = max(0.035, aPosScale.w * uSizeMul * sizeVar * (1.0 + coc * 1.25));
+
+  // Strictly camera-facing billboard quad (zero spinning triangle edges!)
+  vec3 wp = center + (uCamRight * aPos.x + uCamUp * aPos.y) * radius;
+
+  vLocalUv = aPos.xy;
+  vSeed = seed;
+  vHeight = clamp(center.y / 8.5, 0.0, 1.0);
+  vBokeh = coc;
+  vWarmth = seedB;
+  gl_Position = uViewProj * vec4(wp, 1.0);
+}
+`;
+
+export const SWARM_FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+in vec2 vLocalUv;
+in float vSeed;
+in float vHeight;
+in float vBokeh;
+in float vWarmth;
+
+uniform vec3 uColorA;
+uniform vec3 uColorB;
+uniform float uTime;
+uniform float uBoost;
+
+out vec4 fragColor;
+
+void main() {
+  float r2 = dot(vLocalUv, vLocalUv);
+  if (r2 >= 1.0) discard;
+  float r = sqrt(r2);
+
+  // Soft radial-Gaussian optical bokeh halo + subtle defocused lens disc rim
+  float gaussian = exp(-r2 * mix(6.8, 3.6, vBokeh));
+  float bokehDisc = smoothstep(0.98, 0.72, r) * (0.52 + 0.48 * smoothstep(0.35, 0.78, r)) * vBokeh * 0.42;
+  float core = exp(-r2 * mix(28.0, 14.0, vBokeh));
+  float edgeMask = smoothstep(1.0, 0.62, r);
+
+  // Warm incandescent blackbody core blended gently with era palette accent
+  vec3 paletteCol = mix(uColorA, uColorB, fract(vSeed * 3.7 + vWarmth * 0.35));
+  vec3 blackbodyCore = mix(vec3(1.0, 0.80, 0.46), vec3(1.0, 0.96, 0.88), vWarmth);
+  vec3 col = paletteCol * (gaussian * 0.85 + bokehDisc) + mix(paletteCol, blackbodyCore, 0.68) * core * 1.15;
+
+  // Gentle organic shimmer & vertical height fade
+  float twinkle = 0.64 + 0.36 * sin(uTime * (1.8 + vWarmth * 1.6) + vSeed * 43.9);
+  float softY = smoothstep(0.0, 0.28, vHeight) * smoothstep(1.0, 0.68, vHeight);
+  float energy = edgeMask * twinkle * uBoost * (0.38 + 0.62 * softY) * (0.62 - 0.16 * vBokeh);
+
+  fragColor = vec4(col * energy, 1.0);
+}
+`;

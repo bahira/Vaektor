@@ -1,0 +1,2183 @@
+// CHRONO AETHER — Pure Node + Browser Simulation Core
+// Powered by VÆKTOR v3.13.0:
+//   - vaektor.wasm (FP64 SE(3) exp/log) + vaektor-xl-simd.wasm (2,048 zero-copy Pyrefly/spell swarm)
+//   - world-graph.mjs (4 interconnected time eras)
+//   - camera-director.mjs (SE(3) B-spline sweeps & CinemaScope cutscenes)
+//   - skeletal-rig.mjs (articulated SE(3) FK hero rigs)
+//   - rpg-systems.mjs (breakable boss parts, D->SSS Style Rank, evolving Gunblade WXP)
+//   - vkp1-codec.mjs (compressed battle replay)
+//   - ed25519-receipt.mjs (RFC 8032 Ed25519 signed victory chronicle receipt!)
+
+import { loadXlSimd } from '../engine/xl-simd.mjs';
+import { createWorldSpec, sampleBiomeAt, clampToWalkable } from '../engine/world-graph.mjs';
+import { lookAtPose, evalSE3CameraSpline, createShotTrack, evalCutsceneDirector } from '../engine/camera-director.mjs';
+import { createSkeleton, evaluateRig } from '../engine/skeletal-rig.mjs';
+import {
+  createTargetParts,
+  resolveTacticalStrike,
+  evalStyleRank,
+  evalWeaponProgression,
+  createQuestState,
+  applyQuestEvent,
+} from '../engine/rpg-systems.mjs';
+import { encodeVkp1Replay, decodeVkp1Replay } from '../engine/vkp1-codec.mjs';
+import { sha256Hex, signSe3Receipt, verifySe3Receipt } from '../engine/ed25519-receipt.mjs';
+import {
+  ERA_ORDER,
+  ERAS,
+  RUIN_PHASE_PALETTE,
+  ELEMENT_RGB,
+  MATERIA_CATALOG,
+  JUNCTION_SPELLS,
+  ESPER_CATALOG,
+  SPHERE_GRID_NODES,
+  HERO_TEMPLATES,
+  DUAL_TECHS,
+  TRIPLE_TECHS,
+  ATE_EVENTS,
+  NPCS_BY_ERA,
+  INTERACTABLES_BY_ERA,
+  ENCOUNTERS,
+} from './story-data.mjs';
+
+const MAX_SWARM_COUNT = 2048;
+const MIN_SWARM_COUNT = 256;
+const SWARM_COUNT = MAX_SWARM_COUNT;
+const INV_TWO_PI = 1 / (Math.PI * 2);
+const TWO_PI = Math.PI * 2;
+const INV_9_5 = 1 / 9.5;
+const INV_5_8 = 1 / 5.8;
+const CHRONICLE_SAVE_KEY = 'chrono_aether_chronicle_v1';
+const REPLAY_FRAME_DURATION = 0.55;
+const VALID_ELEMENTS = new Set(['fire', 'ice', 'lightning', 'holy', 'chrono', 'aether']);
+const WALK_CLAMP_OPTS = { radius: 0.8 };
+const SPHERE_GRID_BY_ID = new Map(SPHERE_GRID_NODES.map((n) => [n.id, n]));
+const jsPackTmp = new Float64Array(7);
+
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+function jsSe3Exp(rx, ry, rz, px, py, pz, out7) {
+  const th2 = px * px + py * py + pz * pz;
+  const th = Math.sqrt(th2);
+  let B, C, hs, cw;
+  if (th < 1e-4) {
+    B = 0.5 - th2 / 24 + (th2 * th2) / 720;
+    C = 1 / 6 - th2 / 120 + (th2 * th2) / 5040;
+    hs = 0.5 - th2 / 48 + (th2 * th2) / 3840;
+    cw = 1 - 0.125 * th2;
+  } else {
+    const half = 0.5 * th;
+    const sh = Math.sin(half), ch = Math.cos(half);
+    const inv = 1 / th, inv2 = inv * inv;
+    hs = sh * inv; cw = ch;
+    B = (2 * sh * sh) * inv2;
+    C = (th - 2 * sh * ch) * (inv2 * inv);
+  }
+  const cx1 = py * rz - pz * ry, cy1 = pz * rx - px * rz, cz1 = px * ry - py * rx;
+  const cx2 = py * cz1 - pz * cy1, cy2 = pz * cx1 - px * cz1, cz2 = px * cy1 - py * cx1;
+  out7[0] = cw; out7[1] = px * hs; out7[2] = py * hs; out7[3] = pz * hs;
+  out7[4] = rx + B * cx1 + C * cx2;
+  out7[5] = ry + B * cy1 + C * cy2;
+  out7[6] = rz + B * cz1 + C * cz2;
+  return out7;
+}
+
+function jsPack32(twists, scales, out, count) {
+  const tmp = jsPackTmp;
+  for (let i = 0; i < count; i++) {
+    const ti = i * 6;
+    jsSe3Exp(twists[ti], twists[ti + 1], twists[ti + 2], twists[ti + 3], twists[ti + 4], twists[ti + 5], tmp);
+    const oi = i * 8;
+    out[oi] = tmp[1]; out[oi + 1] = tmp[2]; out[oi + 2] = tmp[3]; out[oi + 3] = tmp[0];
+    out[oi + 4] = tmp[4]; out[oi + 5] = tmp[5]; out[oi + 6] = tmp[6]; out[oi + 7] = scales[i];
+  }
+  return out.subarray(0, count * 8);
+}
+
+// Inverse left-Jacobian mapping so exp(rho, phi) places each Pyrefly/shard at exact (tx, ty, tz)
+function writeTwistExact(twists, i, tx, ty, tz, px, py, pz) {
+  const th2 = px * px + py * py + pz * pz;
+  const th = Math.sqrt(th2);
+  let D;
+  if (th < 1e-3) {
+    D = 1 / 12 + th2 / 720;
+  } else {
+    const half = th * 0.5;
+    const sh = Math.sin(half);
+    D = Math.abs(sh) < 1e-5 ? (1 / 12) : (1 - (th * Math.cos(half)) / (2 * sh)) / th2;
+  }
+  const cx1 = py * tz - pz * ty, cy1 = pz * tx - px * tz, cz1 = px * ty - py * tx;
+  const cx2 = py * cz1 - pz * cy1, cy2 = pz * cx1 - px * cz1, cz2 = px * cy1 - py * cx1;
+  const o = i * 6;
+  twists[o] = tx - 0.5 * cx1 + D * cx2;
+  twists[o + 1] = ty - 0.5 * cy1 + D * cy2;
+  twists[o + 2] = tz - 0.5 * cz1 + D * cz2;
+  twists[o + 3] = px; twists[o + 4] = py; twists[o + 5] = pz;
+}
+
+// Zero-allocation canonical camera pose builders & exact SE(3) geodesic spline helpers
+function canonQuatInto(w, x, y, z, out, oo) {
+  const n = Math.hypot(w, x, y, z);
+  if (!(n > 1e-15) || !Number.isFinite(n)) {
+    out[oo] = 1; out[oo + 1] = 0; out[oo + 2] = 0; out[oo + 3] = 0;
+    return;
+  }
+  const inv = 1 / n;
+  w *= inv; x *= inv; y *= inv; z *= inv;
+  if (w < 0 || (w === 0 && (x < 0 || (x === 0 && (y < 0 || (y === 0 && z < 0)))))) {
+    w = -w; x = -x; y = -y; z = -z;
+  }
+  out[oo] = w === 0 ? 0 : w;
+  out[oo + 1] = x === 0 ? 0 : x;
+  out[oo + 2] = y === 0 ? 0 : y;
+  out[oo + 3] = z === 0 ? 0 : z;
+}
+
+function lookAtPoseInto(ex, ey, ez, tx, ty, tz, out) {
+  let zx = ex - tx, zy = ey - ty, zz = ez - tz;
+  let zl = Math.hypot(zx, zy, zz);
+  if (!(zl > 1e-12) || !Number.isFinite(zl)) { zx = 0; zy = 0; zz = 1; zl = 1; }
+  const invZ = 1 / zl;
+  zx *= invZ; zy *= invZ; zz *= invZ;
+
+  // up = (0, 1, 0): up x z = (zz, 0, -zx)
+  let xx = zz, xy = 0, xz = -zx;
+  let xl = Math.hypot(xx, xy, xz);
+  if (xl < 1e-8) {
+    // Collinear up vector guard matching camera-director.mjs
+    if (Math.abs(zz) < 0.9) {
+      // (0, 0, -1) x z = (zy, -zx, 0)
+      xx = zy; xy = -zx; xz = 0;
+    } else {
+      // (1, 0, 0) x z = (0, -zz, zy)
+      xx = 0; xy = -zz; xz = zy;
+    }
+    xl = Math.hypot(xx, xy, xz) || 1;
+  }
+  const invX = 1 / xl;
+  xx *= invX; xy *= invX; xz *= invX;
+
+  // yAxis = z x xAxis
+  const yx = zy * xz - zz * xy;
+  const yy = zz * xx - zx * xz;
+  const yz = zx * xy - zy * xx;
+
+  const m00 = xx, m01 = yx, m02 = zx;
+  const m10 = xy, m11 = yy, m12 = zy;
+  const m20 = xz, m21 = yz, m22 = zz;
+  const trace = m00 + m11 + m22;
+  let qw, qx, qy, qz;
+  if (trace > 0) {
+    const s = 0.5 / Math.sqrt(trace + 1.0);
+    qw = 0.25 / s; qx = (m21 - m12) * s; qy = (m02 - m20) * s; qz = (m10 - m01) * s;
+  } else if (m00 > m11 && m00 > m22) {
+    const s = 2.0 * Math.sqrt(1.0 + m00 - m11 - m22);
+    qw = (m21 - m12) / s; qx = 0.25 * s; qy = (m01 + m10) / s; qz = (m02 + m20) / s;
+  } else if (m11 > m22) {
+    const s = 2.0 * Math.sqrt(1.0 + m11 - m00 - m22);
+    qw = (m02 - m20) / s; qx = (m01 + m10) / s; qy = 0.25 * s; qz = (m12 + m21) / s;
+  } else {
+    const s = 2.0 * Math.sqrt(1.0 + m22 - m00 - m11);
+    qw = (m10 - m01) / s; qx = (m02 + m20) / s; qy = (m12 + m21) / s; qz = 0.25 * s;
+  }
+  canonQuatInto(qw, qx, qy, qz, out, 0);
+  out[4] = ex; out[5] = ey; out[6] = ez;
+  return out;
+}
+
+function se3Spline2Into(p0, p0Off, p1, p1Off, u, out, relBuf, xiBuf, expBuf, tmpBuf) {
+  if (u <= 0) {
+    canonQuatInto(p0[p0Off], p0[p0Off + 1], p0[p0Off + 2], p0[p0Off + 3], out, 0);
+    out[4] = p0[p0Off + 4]; out[5] = p0[p0Off + 5]; out[6] = p0[p0Off + 6];
+    return out;
+  }
+  if (u >= 1) {
+    canonQuatInto(p1[p1Off], p1[p1Off + 1], p1[p1Off + 2], p1[p1Off + 3], out, 0);
+    out[4] = p1[p1Off + 4]; out[5] = p1[p1Off + 5]; out[6] = p1[p1Off + 6];
+    return out;
+  }
+
+  // Exact Kim-Kim-Shin 2-pose cubic B-spline weight: b2 = (1 + 3u + 3u^2 - 2u^3) / 6
+  const u2 = u * u;
+  const b2 = (1 + 3 * u + 3 * u2 - 2 * u2 * u) / 6;
+
+  // Normalize p0 into tmpBuf
+  canonQuatInto(p0[p0Off], p0[p0Off + 1], p0[p0Off + 2], p0[p0Off + 3], tmpBuf, 0);
+  const p0w = tmpBuf[0], p0x = tmpBuf[1], p0y = tmpBuf[2], p0z = tmpBuf[3];
+  const p0tx = p0[p0Off + 4], p0ty = p0[p0Off + 5], p0tz = p0[p0Off + 6];
+
+  // p0^-1 rotation is (p0w, -p0x, -p0y, -p0z)
+  const iw = p0w, ix = -p0x, iy = -p0y, iz = -p0z;
+  const p1w = p1[p1Off], p1x = p1[p1Off + 1], p1y = p1[p1Off + 2], p1z = p1[p1Off + 3];
+
+  // rel = p0^-1 * p1
+  const rw = iw * p1w - ix * p1x - iy * p1y - iz * p1z;
+  const rx = iw * p1x + ix * p1w + iy * p1z - iz * p1y;
+  const ry = iw * p1y - ix * p1z + iy * p1w + iz * p1x;
+  const rz = iw * p1z + ix * p1y - iy * p1x + iz * p1w;
+  canonQuatInto(rw, rx, ry, rz, relBuf, 0);
+
+  // Translation delta rotated by p0^-1
+  const dx = p1[p1Off + 4] - p0tx, dy = p1[p1Off + 5] - p0ty, dz = p1[p1Off + 6] - p0tz;
+  const qx2 = 2 * (iy * dz - iz * dy);
+  const qy2 = 2 * (iz * dx - ix * dz);
+  const qz2 = 2 * (ix * dy - iy * dx);
+  const rtx = dx + iw * qx2 + (iy * qz2 - iz * qy2);
+  const rty = dy + iw * qy2 + (iz * qx2 - ix * qz2);
+  const rtz = dz + iw * qz2 + (ix * qy2 - iy * qx2);
+
+  // xi = b2 * log(rel)
+  const lw = relBuf[0], lx = relBuf[1], ly = relBuf[2], lz = relBuf[3];
+  const lv = Math.hypot(lx, ly, lz);
+  const th = 2 * Math.atan2(lv, lw);
+  let wx, wy, wz;
+  if (lv < 1e-8) {
+    const k = 2 - (lv * lv) / 3;
+    wx = lx * k; wy = ly * k; wz = lz * k;
+  } else {
+    const k = th / lv;
+    wx = lx * k; wy = ly * k; wz = lz * k;
+  }
+  const th2 = th * th;
+  const invC = th < 1e-5
+    ? (1 / 12 + th2 / 720 + (th2 * th2) / 30240)
+    : (1 - (th * Math.cos(th * 0.5)) / (2 * Math.sin(th * 0.5))) / th2;
+  const c1x = wy * rtz - wz * rty, c1y = wz * rtx - wx * rtz, c1z = wx * rty - wy * rtx;
+  const c2x = wy * c1z - wz * c1y, c2y = wz * c1x - wx * c1z, c2z = wx * c1y - wy * c1x;
+  xiBuf[0] = (rtx - 0.5 * c1x + invC * c2x) * b2;
+  xiBuf[1] = (rty - 0.5 * c1y + invC * c2y) * b2;
+  xiBuf[2] = (rtz - 0.5 * c1z + invC * c2z) * b2;
+  xiBuf[3] = wx * b2; xiBuf[4] = wy * b2; xiBuf[5] = wz * b2;
+
+  // expBuf = exp(xi)
+  jsSe3Exp(xiBuf[0], xiBuf[1], xiBuf[2], xiBuf[3], xiBuf[4], xiBuf[5], expBuf);
+  canonQuatInto(expBuf[0], expBuf[1], expBuf[2], expBuf[3], expBuf, 0);
+
+  // out = p0 * expBuf (safe when out === p0)
+  const ew = expBuf[0], ex = expBuf[1], ey = expBuf[2], ez = expBuf[3];
+  const etx = expBuf[4], ety = expBuf[5], etz = expBuf[6];
+  const otx2 = 2 * (p0y * etz - p0z * ety);
+  const oty2 = 2 * (p0z * etx - p0x * etz);
+  const otz2 = 2 * (p0x * ety - p0y * etx);
+  const fw = p0w * ew - p0x * ex - p0y * ey - p0z * ez;
+  const fx = p0w * ex + p0x * ew + p0y * ez - p0z * ey;
+  const fy = p0w * ey - p0x * ez + p0y * ew + p0z * ex;
+  const fz = p0w * ez + p0x * ey - p0y * ex + p0z * ew;
+  canonQuatInto(fw, fx, fy, fz, out, 0);
+  out[4] = p0tx + etx + p0w * otx2 + (p0y * otz2 - p0z * oty2);
+  out[5] = p0ty + ety + p0w * oty2 + (p0z * otx2 - p0x * otz2);
+  out[6] = p0tz + etz + p0w * otz2 + (p0x * oty2 - p0y * otx2);
+  return out;
+}
+
+function buildHeroSkeleton() {
+  return createSkeleton([
+    { name: 'root', parent: -1, restPose: [1, 0, 0, 0, 0, 0.92, 0] },
+    { name: 'torso', parent: 0, restPose: [1, 0, 0, 0, 0, 0.14, 0] },
+    { name: 'head', parent: 1, restPose: [1, 0, 0, 0, 0, 0.62, 0] },
+    { name: 'arm_l', parent: 1, restPose: [1, 0, 0, 0, -0.34, 0.34, 0] },
+    { name: 'arm_r', parent: 1, restPose: [1, 0, 0, 0, 0.34, 0.34, 0] },
+    { name: 'leg_l', parent: 0, restPose: [1, 0, 0, 0, -0.15, -0.02, 0] },
+    { name: 'leg_r', parent: 0, restPose: [1, 0, 0, 0, 0.15, -0.02, 0] },
+  ]);
+}
+
+function createDioramaWorld() {
+  return createWorldSpec({
+    bounds: { minX: -12.6, maxX: 12.6, minZ: -11.4, maxZ: 11.4 },
+    biomes: [
+      { id: 'sanctuary', name: 'Sanctuary Courtyard', climate: 'temperate', surface: 'stone', rect: [-14, 14, -14, 14], priority: 1, baseHeight: 0 },
+    ],
+    hillAmp: 0,
+  });
+}
+
+function makeInitialHero(tpl) {
+  return {
+    id: tpl.id,
+    name: tpl.name,
+    title: tpl.title,
+    lineage: tpl.lineage,
+    accent: tpl.accent,
+    cloakColor: tpl.cloakColor.slice(),
+    armorColor: tpl.armorColor.slice(),
+    hairColor: tpl.hairColor.slice(),
+    weaponType: tpl.weaponType,
+    baseStats: { ...tpl.baseStats },
+    hp: tpl.baseStats.maxHp,
+    mp: tpl.baseStats.maxMp,
+    limit: 35,
+    hasted: false,
+    slowed: false,
+    materia: tpl.defaultMateria.slice(), // [magicId, supportId] linked pair
+    esper: tpl.defaultEsper,
+    junction: { ...tpl.defaultJunction },
+    skills: tpl.skills.slice(),
+    wxp: 0,
+    ct: 20,
+    atkAnim: 0,
+    hurtAnim: 0,
+    bonus: { str: 0, mag: 0, vit: 0, spd: 0, maxHp: 0, maxMp: 0 },
+  };
+}
+
+export async function createChronoSim(opts = {}) {
+  let vaektorExports = null;
+  let xlBatch = null;
+  let usingVaektorWasm = false;
+  let usingXlSimd = false;
+
+  try {
+    let vBytes = opts.vaektorWasmBytes || null;
+    if (!vBytes && opts.wasmUrl && typeof fetch === 'function') {
+      const res = await fetch(opts.wasmUrl);
+      if (res.ok) vBytes = new Uint8Array(await res.arrayBuffer());
+    }
+    if (vBytes) {
+      const { instance } = await WebAssembly.instantiate(vBytes, {});
+      vaektorExports = instance.exports;
+      usingVaektorWasm = typeof vaektorExports.vaektor_se3_exp === 'function';
+    }
+  } catch { /* fallback to pure FP64 JS */ }
+
+  try {
+    const xlSrc = opts.xlWasmBytes || opts.xlWasmUrl;
+    if (xlSrc) {
+      const xl = await loadXlSimd(xlSrc);
+      xlBatch = xl.createSwarmBatch(SWARM_COUNT);
+      usingXlSimd = true;
+    }
+  } catch { /* fallback to pure JS pack32 */ }
+
+  let activeSwarmCount = MAX_SWARM_COUNT;
+  const fallbackTwists = new Float32Array(MAX_SWARM_COUNT * 6);
+  const fallbackScales = new Float32Array(MAX_SWARM_COUNT);
+  const fallbackOut32 = new Float32Array(MAX_SWARM_COUNT * 8);
+
+  // Precomputed flat Float32Arrays for zero-alloc swarm physics
+  const swarmBaseAng = new Float32Array(MAX_SWARM_COUNT);
+  const swarmVortexAngSpd = new Float32Array(MAX_SWARM_COUNT);
+  const swarmVortexRadBase = new Float32Array(MAX_SWARM_COUNT);
+  const swarmVortexYOff = new Float32Array(MAX_SWARM_COUNT);
+  const swarmVortexScale = new Float32Array(MAX_SWARM_COUNT);
+  const swarmVortexPhase = new Float32Array(MAX_SWARM_COUNT);
+  const swarmAmbAngSpd = new Float32Array(MAX_SWARM_COUNT);
+  const swarmAmbRad = new Float32Array(MAX_SWARM_COUNT);
+  const swarmAmbYOff = new Float32Array(MAX_SWARM_COUNT);
+  const swarmAmbYSpd = new Float32Array(MAX_SWARM_COUNT);
+  const swarmAmbScale = new Float32Array(MAX_SWARM_COUNT);
+  const swarmRotSpd = new Float32Array(MAX_SWARM_COUNT);
+  const swarmRotOff = new Float32Array(MAX_SWARM_COUNT);
+
+  for (let i = 0; i < MAX_SWARM_COUNT; i++) {
+    const a = ((i * 2654435761) >>> 0) / 4294967296;
+    const b = ((i * 2246822519) >>> 0) / 4294967296;
+    const c = ((i * 3266489917) >>> 0) / 4294967296;
+    const d = ((i * 668265263) >>> 0) / 4294967296;
+    swarmBaseAng[i] = a * TWO_PI;
+    swarmVortexAngSpd[i] = 4.2 + b * 2.5;
+    swarmVortexRadBase[i] = 1.0 + c * 5.2;
+    swarmVortexYOff[i] = b * 6.0;
+    swarmVortexScale[i] = 0.55 + d * 0.95;
+    swarmVortexPhase[i] = d;
+    swarmAmbAngSpd[i] = 0.04 + b * 0.08;
+    swarmAmbRad[i] = 2.0 + c * 18.0;
+    swarmAmbYOff[i] = d * 9.5;
+    swarmAmbYSpd[i] = 0.35 + b * 0.55;
+    swarmAmbScale[i] = 0.20 + b * 0.42;
+    swarmRotSpd[i] = 0.8 + c * 2.0;
+    swarmRotOff[i] = a * 6.28;
+  }
+
+  // Pre-allocated camera & spline scratch buffers (zero per-frame GC)
+  const cameraPoseBuf = lookAtPoseInto(0, 7.6, 15.6, 0, 1.4, 2.0, new Float64Array(7));
+  const desiredPoseBuf = new Float64Array(7);
+  const splineRelBuf = new Float64Array(7);
+  const splineXiBuf = new Float64Array(6);
+  const splineExpBuf = new Float64Array(7);
+  const splineTmpBuf = new Float64Array(7);
+
+  // Pre-allocated palette blend output buffers (zero per-frame GC)
+  const _palSkyTop = [0, 0, 0];
+  const _palSkyHorizon = [0, 0, 0];
+  const _palSkyBottom = [0, 0, 0];
+  const _palSunDir = [0, 0, 0];
+  const _palSunColor = [0, 0, 0];
+  const _palAmbientColor = [0, 0, 0];
+  const _palFogColor = [0, 0, 0];
+  const _palPyreflyColor = [0, 0, 0];
+  const _palPyreflyAlt = [0, 0, 0];
+  const _paletteOut = {
+    skyTop: _palSkyTop,
+    skyHorizon: _palSkyHorizon,
+    skyBottom: _palSkyBottom,
+    sunDir: _palSunDir,
+    sunColor: _palSunColor,
+    ambientColor: _palAmbientColor,
+    fogColor: _palFogColor,
+    pyreflyColor: _palPyreflyColor,
+    pyreflyAlt: _palPyreflyAlt,
+  };
+  let _paletteEraId = null;
+
+  // Dirty-flagged hero stats cache
+  let statsVersion = 0;
+  const heroStatsCache = new Map();
+
+  const world = createDioramaWorld();
+  const heroSkeleton = buildHeroSkeleton();
+  const heroTwistsBuf = new Float64Array(heroSkeleton.count * 6);
+  const heroRigScratchMap = new Map();
+  let decodedReplayBuffer = null;
+  let decodedReplayCount = 0;
+
+  const state = {
+    mode: 'title', // 'title' | 'explore' | 'battle' | 'victory' | 'defeat'
+    time: 0,
+    eraId: '1000',
+    playerX: 0,
+    playerZ: 7.2,
+    playerYaw: Math.PI,
+    moving: false,
+    trail: [{ x: 0, z: 7.2, yaw: Math.PI }, { x: 0, z: 8.4, yaw: Math.PI }, { x: 0, z: 9.6, yaw: Math.PI }],
+    heroes: HERO_TEMPLATES.map(makeInitialHero),
+    activeIds: ['cael', 'lyra', 'vivi'],
+    reserveId: 'garnet',
+    ownedMateria: ['fire', 'blizzard', 'thunder', 'cure', 'time', 'all', 'added_cut', 'hp_absorb', 'swift_cast'],
+    ownedEspers: ['ifrit', 'phoenix', 'bahamut'],
+    spellStock: { fira: 18, blizzara: 14, thundara: 18, haste: 12, curaga: 16, flare: 8, ultima: 4, fulllife: 6 },
+    unlockedNodes: new Set(['sg_center']),
+    sphereLevels: 4,
+    gp: 120,
+    styleScore: 0,
+    styleRank: 'D',
+    openedChests: new Set(),
+    drainedPoints: new Set(),
+    seenAtes: new Set(),
+    defeatedEncounters: new Set(),
+    pendingAte: null,
+    dialogue: null,
+    quest: createQuestState({
+      mainStages: ['Investigate 1000 AD', 'Break 600 AD Magitek', 'Draw 1999 AD Mako', 'Vanquish Lavos-Sin'],
+      sideQuests: [
+        { id: 'q_ate', eventType: 'ate', need: 2, rewardWxp: 80 },
+        { id: 'q_draw', eventType: 'draw', need: 2, rewardWxp: 60 },
+      ],
+      initialSummons: ['phoenix', 'ifrit'],
+    }),
+    // Battle runtime state
+    battle: null,
+    // Visual / CinemaScope / Trigger state
+    flash: 0,
+    flashColor: [1.0, 0.92, 0.65],
+    traumaShake: 0,
+    spellVortexTimer: 0,
+    spellVortexColor: [1.0, 0.85, 0.35],
+    lastSpellElement: null,
+    wingBreakBurstTimer: 0,
+    brokenWingSide: null,
+    summonTimer: 0,
+    summonName: null,
+    cutsceneBanner: null,
+    cutsceneTrack: null,
+    cutsceneTime: 0,
+    cameraBlend: 0,
+    cameraPose: cameraPoseBuf,
+    popups: [],
+    replayPoses: [],
+    replayBytes: null,
+    replaying: false,
+    replayTime: 0,
+    replayPosesDecoded: 0,
+    victoryReceipt: null,
+    receiptValid: false,
+    events: [],
+    ruinPhase: false,
+    ruinMix: 0,
+    weaponProgress: evalWeaponProgression(0),
+    battleLog: [],
+    stats: { turnsTaken: 0, crits: 0, partsBroken: 0, techsUsed: 0, maxHit: 0 },
+  };
+
+  function emitEvent(type, data = {}) {
+    state.events.push({ type, t: state.time, ...data });
+    if (state.events.length > 60) state.events.shift();
+  }
+
+  function addPopup(text, x, y, z, color = '#ffffff', size = 'md') {
+    state.popups.push({ text, x, y, z, color, size, life: 1.35, maxLife: 1.35 });
+  }
+
+  function logBattle(msg) {
+    state.battleLog.push(msg);
+    if (state.battleLog.length > 6) state.battleLog.shift();
+  }
+
+  function getHeroById(id) {
+    return state.heroes.find((h) => h.id === id) || state.heroes[0];
+  }
+
+  function computeHeroStats(hero) {
+    if (!hero) return null;
+    const j = hero.junction;
+    const jStr = j.str, jMag = j.mag, jVit = j.vit, jSpd = j.spd;
+    const sStr = jStr ? (state.spellStock[jStr] || 0) : 0;
+    const sMag = jMag ? (state.spellStock[jMag] || 0) : 0;
+    const sVit = jVit ? (state.spellStock[jVit] || 0) : 0;
+    const sSpd = jSpd ? (state.spellStock[jSpd] || 0) : 0;
+    const hb = hero.bonus;
+    const unlockedSize = state.unlockedNodes.size;
+
+    let entry = heroStatsCache.get(hero.id);
+    if (
+      entry &&
+      entry.version === statsVersion &&
+      entry.hasted === hero.hasted &&
+      entry.slowed === hero.slowed &&
+      entry.esper === hero.esper &&
+      entry.wxp === hero.wxp &&
+      entry.unlockedSize === unlockedSize &&
+      entry.jStr === jStr && entry.jMag === jMag && entry.jVit === jVit && entry.jSpd === jSpd &&
+      entry.sStr === sStr && entry.sMag === sMag && entry.sVit === sVit && entry.sSpd === sSpd &&
+      entry.bStr === hb.str && entry.bMag === hb.mag && entry.bVit === hb.vit &&
+      entry.bSpd === hb.spd && entry.bHp === hb.maxHp && entry.bMp === hb.maxMp
+    ) {
+      return entry.stats;
+    }
+
+    const base = hero.baseStats;
+    let str = base.str + hb.str;
+    let mag = base.mag + hb.mag;
+    let vit = base.vit + hb.vit;
+    let spd = base.spd + hb.spd;
+    let maxHp = base.maxHp + hb.maxHp;
+    let maxMp = base.maxMp + hb.maxMp;
+
+    // FFX Sphere Grid bonuses (O(1) Map lookup)
+    for (const nodeId of state.unlockedNodes) {
+      const node = SPHERE_GRID_BY_ID.get(nodeId);
+      if (node && node.stat) {
+        const ns = node.stat;
+        if (ns.str) str += ns.str;
+        if (ns.mag) mag += ns.mag;
+        if (ns.vit) vit += ns.vit;
+        if (ns.spd) spd += ns.spd;
+        if (ns.maxHp) maxHp += ns.maxHp;
+        if (ns.maxMp) maxMp += ns.maxMp;
+      }
+    }
+
+    // FFVI Esper resonance
+    const esper = ESPER_CATALOG[hero.esper];
+    if (esper && esper.bonus) {
+      const eb = esper.bonus;
+      if (eb.str) str += eb.str;
+      if (eb.mag) mag += eb.mag;
+      if (eb.vit) vit += eb.vit;
+      if (eb.spd) spd += eb.spd;
+      if (eb.maxHp) maxHp += eb.maxHp;
+    }
+
+    // FFVIII Draw & Junction scaling
+    if (jStr) {
+      const sp = JUNCTION_SPELLS[jStr];
+      if (sp) str += Math.round((sp.str || 0) * (12 + Math.min(100, Math.max(0, sStr)) * 0.65));
+    }
+    if (jMag) {
+      const sp = JUNCTION_SPELLS[jMag];
+      if (sp) mag += Math.round((sp.mag || 0) * (12 + Math.min(100, Math.max(0, sMag)) * 0.65));
+    }
+    if (jVit) {
+      const sp = JUNCTION_SPELLS[jVit];
+      if (sp) vit += Math.round((sp.vit || 0) * (12 + Math.min(100, Math.max(0, sVit)) * 0.65));
+    }
+    if (jSpd) {
+      const sp = JUNCTION_SPELLS[jSpd];
+      if (sp) spd += Math.round((sp.spd || 0) * (12 + Math.min(100, Math.max(0, sSpd)) * 0.65));
+    }
+
+    // Evolving Gunblade bonus for Cael
+    if (hero.id === 'cael') {
+      const wp = evalWeaponProgression(hero.wxp);
+      str = Math.round(str * wp.multipliers.dmgMul);
+    }
+
+    if (hero.hasted) spd = Math.round(spd * 1.42);
+    if (hero.slowed) spd = Math.round(spd * 0.68);
+    str = Math.max(10, str);
+    mag = Math.max(10, mag);
+    vit = Math.max(8, vit);
+    spd = Math.max(10, spd);
+
+    if (!entry) {
+      entry = {
+        version: -1,
+        hasted: false, slowed: false, esper: null, wxp: 0, unlockedSize: 0,
+        jStr: null, jMag: null, jVit: null, jSpd: null,
+        sStr: 0, sMag: 0, sVit: 0, sSpd: 0,
+        bStr: 0, bMag: 0, bVit: 0, bSpd: 0, bHp: 0, bMp: 0,
+        stats: { str, mag, vit, spd, maxHp, maxMp },
+      };
+      heroStatsCache.set(hero.id, entry);
+    } else {
+      const out = entry.stats;
+      out.str = str; out.mag = mag; out.vit = vit; out.spd = spd; out.maxHp = maxHp; out.maxMp = maxMp;
+    }
+    entry.version = statsVersion;
+    entry.hasted = hero.hasted;
+    entry.slowed = hero.slowed;
+    entry.esper = hero.esper;
+    entry.wxp = hero.wxp;
+    entry.unlockedSize = unlockedSize;
+    entry.jStr = jStr; entry.jMag = jMag; entry.jVit = jVit; entry.jSpd = jSpd;
+    entry.sStr = sStr; entry.sMag = sMag; entry.sVit = sVit; entry.sSpd = sSpd;
+    entry.bStr = hb.str; entry.bMag = hb.mag; entry.bVit = hb.vit;
+    entry.bSpd = hb.spd; entry.bHp = hb.maxHp; entry.bMp = hb.maxMp;
+    return entry.stats;
+  }
+
+  function setSwarmBudget(count) {
+    const n = Number.isFinite(count) ? Math.round(count) : MAX_SWARM_COUNT;
+    activeSwarmCount = clamp(n, MIN_SWARM_COUNT, MAX_SWARM_COUNT);
+    return activeSwarmCount;
+  }
+
+  function getWeaponMateriaRgb(hero) {
+    const m = MATERIA_CATALOG[hero.materia[0]];
+    return m ? m.rgb : [0.28, 0.82, 1.0];
+  }
+
+  function addStyle(delta) {
+    state.styleScore = clamp(state.styleScore + delta, 0, 260);
+    state.styleRank = evalStyleRank(state.styleScore).rank;
+  }
+
+  function setSpellElement(el) {
+    const valid = el && VALID_ELEMENTS.has(el) ? el : null;
+    state.lastSpellElement = valid;
+    if (valid && ELEMENT_RGB[valid]) {
+      state.spellVortexColor = ELEMENT_RGB[valid].slice();
+    }
+    return valid;
+  }
+
+  function startNewChronicle() {
+    state.mode = 'explore';
+    state.eraId = '1000';
+    state.playerX = ERAS['1000'].spawn[0];
+    state.playerZ = ERAS['1000'].spawn[1];
+    state.playerYaw = Math.PI;
+    state.battle = null;
+    state.ruinPhase = false;
+    state.ruinMix = 0;
+    state.lastSpellElement = null;
+    state.wingBreakBurstTimer = 0;
+    state.brokenWingSide = null;
+    state.summonTimer = 0;
+    state.summonName = null;
+    state.replaying = false;
+    state.replayTime = 0;
+    state.replayPosesDecoded = 0;
+    decodedReplayBuffer = null;
+    decodedReplayCount = 0;
+    state.victoryReceipt = null;
+    state.receiptValid = false;
+    state.replayBytes = null;
+    state.replayPoses = [];
+    state.dialogue = null;
+    state.stats = { turnsTaken: 0, crits: 0, partsBroken: 0, techsUsed: 0, maxHit: 0 };
+    triggerAte('ate_epoch_oath');
+    emitEvent('start');
+  }
+
+  function shiftEra(nextEraId) {
+    if (!ERAS[nextEraId]) return false;
+    state.eraId = nextEraId;
+    state.playerX = ERAS[nextEraId].spawn[0];
+    state.playerZ = ERAS[nextEraId].spawn[1];
+    state.playerYaw = Math.PI;
+    state.trail = [
+      { x: state.playerX, z: state.playerZ, yaw: Math.PI },
+      { x: state.playerX, z: state.playerZ + 1.2, yaw: Math.PI },
+      { x: state.playerX, z: state.playerZ + 2.4, yaw: Math.PI },
+    ];
+    state.flash = 0.72;
+    state.flashColor = [0.68, 0.90, 1.0];
+    state.ruinPhase = false;
+    const eraIdx = ERA_ORDER.indexOf(nextEraId);
+    if (eraIdx > state.quest.mainStageIdx) {
+      state.quest = applyQuestEvent(state.quest, { type: 'main_advance', amount: eraIdx - state.quest.mainStageIdx }).state;
+    }
+    const eraAte = ATE_EVENTS.find((a) => a.era === nextEraId && !state.seenAtes.has(a.id));
+    if (eraAte) triggerAte(eraAte.id);
+    emitEvent('era', { eraId: nextEraId });
+    return true;
+  }
+
+  function triggerAte(ateId) {
+    const ate = ATE_EVENTS.find((a) => a.id === ateId);
+    if (!ate || state.seenAtes.has(ateId)) return false;
+    state.pendingAte = ate;
+    return true;
+  }
+
+  function resolveAteChoice(choiceIdx = 0) {
+    const ate = state.pendingAte;
+    if (!ate) return null;
+    const ch = ate.choices[clamp(choiceIdx, 0, ate.choices.length - 1)];
+    state.seenAtes.add(ate.id);
+    state.pendingAte = null;
+    applyReward(ch.reward || {});
+    state.quest = applyQuestEvent(state.quest, { type: 'ate', id: ate.id }).state;
+    emitEvent('ate_resolved', { id: ate.id, choice: ch.label });
+    return ch;
+  }
+
+  function applyReward(r) {
+    if (r.gp) state.gp += r.gp;
+    if (r.sphereLevels) state.sphereLevels += r.sphereLevels;
+    if (r.materia && !state.ownedMateria.includes(r.materia)) state.ownedMateria.push(r.materia);
+    if (r.esper && !state.ownedEspers.includes(r.esper)) state.ownedEspers.push(r.esper);
+    if (r.spell) { state.spellStock[r.spell] = Math.min(100, (state.spellStock[r.spell] || 0) + (r.amount || 8)); statsVersion++; }
+    if (r.spell2) { state.spellStock[r.spell2] = Math.min(100, (state.spellStock[r.spell2] || 0) + (r.amount2 || 8)); statsVersion++; }
+    if (r.wxp) {
+      for (const h of state.heroes) h.wxp += r.wxp;
+      state.weaponProgress = evalWeaponProgression(getHeroById('cael').wxp);
+      statsVersion++;
+    }
+    if (r.partyBonus) {
+      for (const h of state.heroes) {
+        h.bonus.str += r.partyBonus.str || 0;
+        h.bonus.mag += r.partyBonus.mag || 0;
+      }
+      statsVersion++;
+    }
+    if (r.limit) {
+      for (const h of state.heroes) h.limit = clamp(h.limit + r.limit, 0, 100);
+    }
+    if (r.healFull) {
+      for (const h of state.heroes) {
+        const st = computeHeroStats(h);
+        h.hp = st.maxHp;
+        h.mp = st.maxMp;
+      }
+    }
+  }
+
+  function setMateriaSlot(heroId, slotIdx, materiaId) {
+    const h = getHeroById(heroId);
+    if (!h || !MATERIA_CATALOG[materiaId]) return false;
+    if (!state.ownedMateria.includes(materiaId)) return false;
+    h.materia[clamp(slotIdx, 0, 1)] = materiaId;
+    statsVersion++;
+    emitEvent('materia', { heroId, slotIdx, materiaId });
+    return true;
+  }
+
+  function setJunctionSlot(heroId, statKey, spellId) {
+    const h = getHeroById(heroId);
+    if (!h || !['str', 'mag', 'vit', 'spd'].includes(statKey)) return false;
+    if (spellId && !JUNCTION_SPELLS[spellId]) return false;
+    h.junction[statKey] = spellId || null;
+    statsVersion++;
+    emitEvent('junction', { heroId, statKey, spellId });
+    return true;
+  }
+
+  function equipEsper(heroId, esperId) {
+    const h = getHeroById(heroId);
+    if (!h || !ESPER_CATALOG[esperId] || !state.ownedEspers.includes(esperId)) return false;
+    h.esper = esperId;
+    statsVersion++;
+    const st = computeHeroStats(h);
+    h.hp = Math.min(h.hp, st.maxHp);
+    emitEvent('esper', { heroId, esperId });
+    return true;
+  }
+
+  function unlockSphereNode(nodeId) {
+    const node = SPHERE_GRID_BY_ID.get(nodeId);
+    if (!node || state.unlockedNodes.has(nodeId)) return { ok: false, reason: 'ALREADY_UNLOCKED_OR_MISSING' };
+    if (state.sphereLevels < node.cost) return { ok: false, reason: 'INSUFFICIENT_SLVL' };
+    // Must be adjacent to an already-unlocked node
+    const connected = Array.from(state.unlockedNodes).some((uId) => {
+      const u = SPHERE_GRID_BY_ID.get(uId);
+      return (u && u.links.includes(nodeId)) || node.links.includes(uId);
+    });
+    if (!connected) return { ok: false, reason: 'NOT_ADJACENT' };
+    state.sphereLevels -= node.cost;
+    state.unlockedNodes.add(nodeId);
+    statsVersion++;
+    for (const h of state.heroes) {
+      if (node.stat?.maxHp) h.hp += node.stat.maxHp;
+      if (node.stat?.maxMp) h.mp += node.stat.maxMp;
+    }
+    emitEvent('sphere_unlock', { nodeId });
+    return { ok: true, node };
+  }
+
+  function swapActiveHero(activeIdx, reserveId = state.reserveId) {
+    const idx = clamp(activeIdx, 0, state.activeIds.length - 1);
+    if (!HERO_TEMPLATES.some((t) => t.id === reserveId)) return false;
+    if (state.activeIds.includes(reserveId)) return false;
+    const outId = state.activeIds[idx];
+    state.activeIds[idx] = reserveId;
+    state.reserveId = outId;
+    const incoming = getHeroById(reserveId);
+    incoming.ct = 0; // FFX instant 0-cost swap!
+    if (state.battle) logBattle(`SWAP! ${incoming.name} takes the field!`);
+    emitEvent('swap', { outId, inId: reserveId });
+    return true;
+  }
+
+  function tryInteract() {
+    if (state.mode !== 'explore') return null;
+    if (state.dialogue) {
+      state.dialogue.idx += 1;
+      if (state.dialogue.idx >= state.dialogue.lines.length) state.dialogue = null;
+      return { kind: 'dialogue_step' };
+    }
+    const era = ERAS[state.eraId];
+    // 1. Chrono-Gate?
+    if (Math.hypot(state.playerX - era.gatePos[0], state.playerZ - era.gatePos[1]) < 3.4) {
+      const nextIdx = (ERA_ORDER.indexOf(state.eraId) + 1) % ERA_ORDER.length;
+      shiftEra(ERA_ORDER[nextIdx]);
+      return { kind: 'gate', eraId: ERA_ORDER[nextIdx] };
+    }
+    // 2. Encounter trigger?
+    if (era.encounterId && !state.defeatedEncounters.has(era.encounterId)) {
+      if (Math.hypot(state.playerX - era.encounterPos[0], state.playerZ - era.encounterPos[1]) < 3.6) {
+        startBattle(era.encounterId);
+        return { kind: 'battle', encounterId: era.encounterId };
+      }
+    }
+    // 3. Chests & Draw Points
+    const items = INTERACTABLES_BY_ERA[state.eraId] || [];
+    for (const it of items) {
+      if (Math.hypot(state.playerX - it.x, state.playerZ - it.z) < 2.8) {
+        if (it.kind === 'chest' && !state.openedChests.has(it.id)) {
+          state.openedChests.add(it.id);
+          applyReward(it.reward || {});
+          addPopup('RELIC FOUND!', it.x, 1.8, it.z, '#fde047', 'lg');
+          state.dialogue = { speaker: it.label, lines: ['Acquired Chrono Relic! Check PARTY menu to equip Materia, Esper, or Sphere Grid nodes.'], idx: 0 };
+          emitEvent('chest', { id: it.id });
+          return { kind: 'chest', item: it };
+        }
+        if (it.kind === 'draw' && !state.drainedPoints.has(it.id)) {
+          state.drainedPoints.add(it.id);
+          state.spellStock[it.spell] = Math.min(100, (state.spellStock[it.spell] || 0) + (it.amount || 10));
+          statsVersion++;
+          state.quest = applyQuestEvent(state.quest, { type: 'draw', id: it.id }).state;
+          addPopup(`+${it.amount} ${JUNCTION_SPELLS[it.spell]?.name || it.spell}`, it.x, 1.8, it.z, '#38bdf8', 'lg');
+          return { kind: 'draw', item: it };
+        }
+      }
+    }
+    // 4. NPCs
+    const npcs = NPCS_BY_ERA[state.eraId] || [];
+    for (const npc of npcs) {
+      if (Math.hypot(state.playerX - npc.x, state.playerZ - npc.z) < 3.0) {
+        state.dialogue = { speaker: npc.name, role: npc.role, lines: npc.lines.slice(), idx: 0 };
+        return { kind: 'npc', npc };
+      }
+    }
+    return null;
+  }
+
+  function isFlankOrBehindApproach(era) {
+    if (!era || !era.encounterPos) return false;
+    const [ex, ez] = era.encounterPos;
+    const dx = state.playerX - ex;
+    const dz = state.playerZ - ez;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 1e-3) return false;
+    const facing = typeof era.encounterFacing === 'number'
+      ? era.encounterFacing
+      : Math.atan2(era.spawn[0] - ex, era.spawn[1] - ez);
+    const fx = Math.sin(facing);
+    const fz = Math.cos(facing);
+    const dot = (dx / dist) * fx + (dz / dist) * fz;
+    // dot < 0.25 => approached from flank or behind enemy's forward arc
+    return dot < 0.25;
+  }
+
+  function startBattle(encounterId, battleOpts = {}) {
+    const enc = ENCOUNTERS[encounterId];
+    if (!enc) return false;
+    const era = ERAS[enc.era];
+    const preemptive = typeof battleOpts.preemptive === 'boolean'
+      ? battleOpts.preemptive
+      : (state.mode === 'explore' && state.eraId === enc.era && isFlankOrBehindApproach(era));
+
+    state.mode = 'battle';
+    state.eraId = enc.era;
+    state.ruinPhase = false;
+    state.lastSpellElement = null;
+    state.wingBreakBurstTimer = 0;
+    state.brokenWingSide = null;
+    state.summonTimer = 0;
+    state.summonName = null;
+    state.replaying = false;
+    state.replayTime = 0;
+    state.dialogue = null;
+    state.battleLog = [preemptive ? `PREEMPTIVE STRIKE! ${enc.name} caught off guard!` : `${enc.name} engages!`];
+    state.replayPoses = [];
+
+    const enemies = enc.enemies.map((e) => ({
+      ...e,
+      hp: e.maxHp,
+      ct: preemptive ? 62 : 28,
+      slowed: false,
+      defBroken: false,
+      hurtAnim: 0,
+      atkAnim: 0,
+      parts: e.parts ? createTargetParts(e.maxHp, e.parts) : [],
+    }));
+    state.activeIds.forEach((id, idx) => {
+      const h = getHeroById(id);
+      if (preemptive) {
+        h.ct = idx === 0 ? 0 : idx * 10;
+        h.limit = clamp(h.limit + 40, 0, 100);
+      } else {
+        h.ct = h.id === 'cael' ? 4 : h.id === 'lyra' ? 14 : 22;
+      }
+      h.atkAnim = 0; h.hurtAnim = 0;
+    });
+
+    state.battle = {
+      encounterId: enc.id,
+      name: enc.name,
+      isBoss: Boolean(enc.isBoss),
+      preemptive,
+      xp: enc.xp,
+      wxp: enc.wxp,
+      sphereGain: enc.sphereGain,
+      enemies,
+      selectedEnemyIdx: 0,
+      selectedPartIdx: 0,
+      turnActor: null, // { side: 'hero'|'enemy', id }
+      enemyActTimer: 0,
+      triggerWindow: null, // { heroId, action, t, duration, sweetStart, sweetEnd, hitIndex, totalHits, hitsLanded }
+      chainStep: 0,
+      risk: 0,
+    };
+
+    if (preemptive) {
+      addPopup('PREEMPTIVE STRIKE!', 0, 2.9, 1.4, '#38bdf8', 'xl');
+      state.cutsceneBanner = { title: 'PREEMPTIVE STRIKE', name: '+40% LIMIT · FIRST TURN', color: '#38bdf8', timer: 1.8 };
+      state.flash = 0.52;
+      state.flashColor = [0.35, 0.85, 1.0];
+      emitEvent('preemptive', { encounterId });
+    }
+
+    // Smooth SE(3) sweep into battle camera
+    state.cutsceneTrack = createShotTrack([
+      {
+        id: 'battle_intro',
+        duration: 1.35,
+        label: enc.isBoss ? 'APOTHEOSIS' : 'ENCOUNTER',
+        subtitle: enc.name,
+        keyframes: [
+          { eye: [10.5, 6.2, 13.0], target: [0, 1.8, -1.5] },
+          { eye: [6.4, 4.4, 10.6], target: [0, 1.6, -1.2] },
+        ],
+      },
+    ]);
+    state.cutsceneTime = 0;
+    recordReplaySample();
+
+    advanceToNextTurn();
+    emitEvent('battle_start', { encounterId, preemptive });
+    return true;
+  }
+
+  function startBossShowcase() {
+    shiftEra('inf');
+    // Power up party generously for epic boss showcase while leaving all customization live
+    state.sphereLevels = Math.max(state.sphereLevels, 6);
+    state.spellStock.ultima = Math.max(state.spellStock.ultima, 18);
+    state.spellStock.flare = Math.max(state.spellStock.flare, 20);
+    statsVersion++;
+    for (const h of state.heroes) {
+      const st = computeHeroStats(h);
+      h.hp = st.maxHp;
+      h.mp = st.maxMp;
+      h.limit = 100;
+    }
+    state.pendingAte = null;
+    return startBattle('lavos_sin_boss', { preemptive: false });
+  }
+
+  function getAliveHeroes() {
+    return state.activeIds.map(getHeroById).filter((h) => h.hp > 0);
+  }
+
+  function getAliveEnemies() {
+    return state.battle ? state.battle.enemies.filter((e) => e.hp > 0) : [];
+  }
+
+  function runCtbSimulation(preview = null) {
+    if (!state.battle) return [];
+    const actors = [];
+    for (const id of state.activeIds) {
+      const h = getHeroById(id);
+      if (h.hp <= 0) continue;
+      const st = computeHeroStats(h);
+      let spd = st.spd;
+      let ct = h.ct;
+      if (preview && (preview.type === 'haste' || preview.type === 'time_warp') && !h.hasted) spd *= 1.42;
+      if (preview && preview.actorId === h.id && preview.ctCost) ct += 100 * preview.ctCost;
+      actors.push({ side: 'hero', id: h.id, name: h.name, accent: h.accent, ct, spd, tickRate: 1 + spd * 0.04 });
+    }
+    for (const e of state.battle.enemies) {
+      if (e.hp <= 0) continue;
+      let spd = e.spd * (e.slowed ? 0.65 : 1.0);
+      let ct = e.ct;
+      if (preview && (preview.type === 'time_warp' || preview.slowEnemies) && !e.slowed) spd *= 0.65;
+      if (preview && preview.delayAmt && (!preview.targetId || preview.targetId === e.id)) ct += preview.delayAmt;
+      actors.push({ side: 'enemy', id: e.id, name: e.name, accent: '#f87171', ct, spd, tickRate: 1 + spd * 0.04 });
+    }
+    const order = [];
+    const clones = actors.map((a) => ({ ...a }));
+    for (let slot = 0; slot < 8 && clones.length > 0; slot++) {
+      clones.sort((a, b) => (a.ct / a.tickRate) - (b.ct / b.tickRate));
+      const next = clones[0];
+      const dt = Math.max(0, next.ct);
+      for (const c of clones) c.ct = Math.max(0, c.ct - dt);
+      order.push({ side: next.side, id: next.id, name: next.name, accent: next.accent, slot });
+      next.ct += 100 / Math.max(0.5, next.tickRate * 0.65);
+    }
+    return order;
+  }
+
+  function computeCtbTimeline(preview = null) {
+    if (!state.battle) return [];
+    const order = runCtbSimulation(preview);
+    if (!preview) {
+      return order.map((entry) => ({ ...entry, deltaSlots: 0 }));
+    }
+    const baseline = runCtbSimulation(null);
+    const baseById = new Map();
+    for (const entry of baseline) {
+      if (!baseById.has(entry.id)) baseById.set(entry.id, []);
+      baseById.get(entry.id).push(entry.slot);
+    }
+    const seenCount = new Map();
+    return order.map((entry) => {
+      const occ = seenCount.get(entry.id) || 0;
+      seenCount.set(entry.id, occ + 1);
+      const baseSlots = baseById.get(entry.id);
+      const baseSlot = baseSlots && occ < baseSlots.length ? baseSlots[occ] : 8;
+      // Positive deltaSlots = moved earlier/sooner; negative = pushed later
+      return { ...entry, deltaSlots: baseSlot - entry.slot };
+    });
+  }
+
+  function advanceToNextTurn() {
+    if (!state.battle) return;
+    const aliveE = getAliveEnemies();
+    if (aliveE.length === 0) { finishVictory(); return; }
+    const aliveH = getAliveHeroes();
+    if (aliveH.length === 0) { state.mode = 'defeat'; return; }
+
+    // Ensure selected enemy is alive
+    if (!state.battle.enemies[state.battle.selectedEnemyIdx] || state.battle.enemies[state.battle.selectedEnemyIdx].hp <= 0) {
+      state.battle.selectedEnemyIdx = state.battle.enemies.findIndex((e) => e.hp > 0);
+      state.battle.selectedPartIdx = 0;
+    }
+
+    const tl = computeCtbTimeline();
+    if (tl.length === 0) return;
+    const first = tl[0];
+    // Pull everyone's CT down proportionally so the winner sits at 0
+    let minCt = Infinity;
+    for (const id of state.activeIds) {
+      const h = getHeroById(id);
+      if (h.hp > 0) minCt = Math.min(minCt, h.ct);
+    }
+    for (const e of aliveE) minCt = Math.min(minCt, e.ct);
+    if (Number.isFinite(minCt) && minCt > 0) {
+      for (const id of state.activeIds) { const h = getHeroById(id); if (h.hp > 0) h.ct = Math.max(0, h.ct - minCt); }
+      for (const e of aliveE) e.ct = Math.max(0, e.ct - minCt);
+    }
+
+    state.battle.turnActor = { side: first.side, id: first.id };
+    if (first.side === 'enemy') {
+      state.battle.enemyActTimer = 0.85;
+    }
+  }
+
+  function checkBossPhaseTransition(enemy) {
+    if (!enemy || enemy.kind !== 'boss' || state.ruinPhase) return;
+    const halo = enemy.parts?.find((p) => p.id === 'halo_crown');
+    if (enemy.hp <= enemy.maxHp * 0.5 || (halo && halo.broken)) {
+      state.ruinPhase = true;
+      state.flash = 1.0;
+      state.traumaShake = 1.0;
+      state.flashColor = [1.0, 0.25, 0.12];
+      state.spellVortexTimer = 2.6;
+      state.spellVortexColor = [1.0, 0.28, 0.08];
+      logBattle('WORLD OF RUIN! Lavos-Sin sheds its halo — Apotheosis begins!');
+      addPopup('WORLD OF RUIN!', enemy.x, 4.6, enemy.z, '#ff6b4a', 'xl');
+      state.cutsceneTrack = createShotTrack([
+        {
+          id: 'ruin_shift',
+          duration: 2.2,
+          label: 'PHASE II · WORLD OF RUIN',
+          subtitle: 'Lavos-Sin: Angelic Apotheosis',
+          keyframes: [
+            { eye: [-5.8, 3.0, 4.2], target: [enemy.x, 2.8, enemy.z] },
+            { eye: [6.2, 5.2, 10.2], target: [0, 1.8, -1.6] },
+          ],
+        },
+      ]);
+      state.cutsceneTime = 0;
+      emitEvent('phase_ruin');
+    }
+  }
+
+  function applyDamageToEnemy(enemy, rawDmg, opts = {}) {
+    const partIdx = opts.partIdx ?? -1;
+    let part = null;
+    if (enemy.parts && enemy.parts.length > 0 && partIdx >= 0 && enemy.parts[partIdx]) {
+      part = enemy.parts[partIdx];
+    }
+    const defEff = enemy.defBroken ? enemy.def * 0.45 : enemy.def;
+    const weakMul = opts.element && opts.element === enemy.weak ? 1.45 : 1.0;
+    const critMul = opts.isCrit ? 1.75 : 1.0;
+    const dmg = Math.max(12, Math.round((rawDmg - defEff * 0.65) * weakMul * critMul * (opts.partMul || 1.0)));
+
+    enemy.hp = Math.max(0, enemy.hp - dmg);
+    enemy.hurtAnim = 0.42;
+    state.stats.maxHit = Math.max(state.stats.maxHit, dmg);
+    if (opts.isCrit) state.stats.crits += 1;
+
+    let partBrokenNow = false;
+    if (part && !part.broken) {
+      const res = resolveTacticalStrike({
+        atk: dmg * 0.65,
+        def: 0,
+        risk: state.battle.risk,
+        part,
+        chainStep: state.battle.chainStep,
+        rollHit: 0.01,
+        rollCrit: opts.isCrit ? 0.01 : 0.99,
+      });
+      part.hp = res.partHpAfter;
+      if (res.newlyBroken) {
+        part.broken = true;
+        partBrokenNow = true;
+        state.stats.partsBroken += 1;
+        state.wingBreakBurstTimer = 1.6;
+        state.brokenWingSide = part.id === 'wing_magitek' ? 'left' : part.id === 'wing_chrono' ? 'right' : 'halo';
+        state.traumaShake = Math.min(1.2, state.traumaShake + 0.6);
+        addStyle(32);
+        logBattle(`PART BREAK! ${part.name} shattered — ${part.effect}!`);
+        addPopup(`BREAK! ${part.name}`, enemy.x + (part.offset[0] || 0), 3.6, enemy.z, '#facc15', 'lg');
+        if (part.id === 'wing_chrono') {
+          enemy.slowed = true;
+          enemy.ct += 55;
+        }
+        emitEvent('part_break', { partId: part.id, side: state.brokenWingSide });
+      }
+    }
+
+    const color = opts.isCrit ? '#fde047' : weakMul > 1 ? '#38bdf8' : '#ffffff';
+    addPopup(`${dmg}${opts.isCrit ? '!' : ''}`, enemy.x + (Math.random() - 0.5) * 0.8, 2.3 + Math.random() * 0.6, enemy.z, color, opts.isCrit ? 'xl' : 'md');
+    addStyle(opts.isCrit ? 22 : 12);
+    checkBossPhaseTransition(enemy);
+    return { dmg, partBrokenNow, defeated: enemy.hp <= 0 };
+  }
+
+  function recordReplaySample() {
+    if (state.replayPoses.length >= 240) return;
+    const p = state.cameraPose;
+    state.replayPoses.push(Float64Array.from(p));
+  }
+
+  function executeHeroAction(action) {
+    if (state.mode !== 'battle' || !state.battle || !state.battle.turnActor) return { ok: false, reason: 'NO_ACTIVE_TURN' };
+    if (state.battle.turnActor.side !== 'hero') return { ok: false, reason: 'ENEMY_TURN' };
+    const hero = getHeroById(state.battle.turnActor.id);
+    if (!hero || hero.hp <= 0) return { ok: false, reason: 'HERO_KO' };
+
+    // Handle Gunblade Trigger / Multi-Step Renzokuken chain start if requested
+    if (action.kind === 'skill' && !action.skipTrigger) {
+      const sk = hero.skills.find((s) => s.id === action.skillId);
+      if (sk && sk.trigger && !state.battle.triggerWindow) {
+        const isChain = sk.id === 'omnislash_rift' || (sk.triggerHits && sk.triggerHits > 1);
+        const totalHits = isChain ? (sk.triggerHits || 3) : 1;
+        state.battle.triggerWindow = {
+          heroId: hero.id,
+          action,
+          t: 0,
+          duration: 1.05,
+          sweetStart: isChain ? 0.54 : 0.56,
+          sweetEnd: 0.84,
+          hitIndex: 0,
+          totalHits,
+          hitsLanded: 0,
+        };
+        return { ok: true, awaitingTrigger: true, totalHits };
+      }
+    }
+
+    const isCrit = Boolean(action.triggerHit);
+    const hs = computeHeroStats(hero);
+    const b = state.battle;
+    const targetEnemy = b.enemies[clamp(action.enemyIdx ?? b.selectedEnemyIdx, 0, b.enemies.length - 1)] || getAliveEnemies()[0];
+    if (!targetEnemy) return { ok: false, reason: 'NO_TARGET' };
+    const partIdx = action.partIdx ?? b.selectedPartIdx;
+
+    let ctCost = 1.0;
+    const supportId = hero.materia[1];
+    const magicId = hero.materia[0];
+    const magicMat = MATERIA_CATALOG[magicId];
+    hero.atkAnim = 0.55;
+    state.stats.turnsTaken += 1;
+
+    if (action.kind === 'materia') {
+      if (!magicMat) return { ok: false, reason: 'NO_MATERIA' };
+      if (hero.mp < magicMat.mp) return { ok: false, reason: 'LOW_MP' };
+      hero.mp -= magicMat.mp;
+      if (supportId === 'swift_cast') ctCost = 0.70;
+      const isAll = supportId === 'all' || magicMat.aoe;
+
+      if (magicMat.heal) {
+        const healAmt = Math.round(hs.mag * 4.8 * magicMat.power);
+        for (const id of state.activeIds) {
+          const ally = getHeroById(id);
+          const as = computeHeroStats(ally);
+          ally.hp = Math.min(as.maxHp, ally.hp + healAmt);
+        }
+        setSpellElement('holy');
+        state.spellVortexTimer = 1.0;
+        addPopup(`+${healAmt}`, 0, 2.2, 3.2, '#4ade80', 'lg');
+        logBattle(`${hero.name} casts ${magicMat.spell}${isAll ? ' [ALL]' : ''}! +${healAmt} HP!`);
+      } else if (magicMat.haste) {
+        for (const id of state.activeIds) getHeroById(id).hasted = true;
+        statsVersion++;
+        setSpellElement('chrono');
+        state.spellVortexTimer = 1.0;
+        logBattle(`${hero.name} casts Haste! Party CTB accelerated!`);
+        addPopup('HASTE!', 0, 2.4, 3.2, '#c084fc', 'lg');
+      } else {
+        setSpellElement(magicMat.element || 'aether');
+        const targets = isAll ? getAliveEnemies() : [targetEnemy];
+        let totalDmg = 0;
+        for (const en of targets) {
+          const res = applyDamageToEnemy(en, hs.mag * 4.6 * magicMat.power * (isAll && targets.length > 1 ? 0.85 : 1.0), {
+            element: magicMat.element, partIdx: en === targetEnemy ? partIdx : -1, isCrit,
+          });
+          totalDmg += res.dmg;
+        }
+        if (supportId === 'hp_absorb') {
+          const drain = Math.round(totalDmg * 0.30);
+          hero.hp = Math.min(hs.maxHp, hero.hp + drain);
+          addPopup(`+${drain}`, 0, 1.9, 3.0, '#34d399', 'sm');
+        }
+        if (supportId === 'added_cut' && targetEnemy.hp > 0) {
+          applyDamageToEnemy(targetEnemy, hs.str * 2.2, { isCrit: false });
+          logBattle(`Added-Cut triggers a bonus slash!`);
+        }
+        state.spellVortexTimer = 1.1;
+        state.spellVortexColor = magicMat.rgb;
+        state.flash = 0.55;
+        state.flashColor = magicMat.rgb;
+        logBattle(`${hero.name} casts ${magicMat.spell}${isAll ? ' [ALL]' : ''}!`);
+      }
+    } else if (action.kind === 'draw') {
+      const spId = targetEnemy.drawSpell || 'fira';
+      const amt = 8 + Math.floor(hs.mag * 0.14);
+      state.spellStock[spId] = Math.min(100, (state.spellStock[spId] || 0) + amt);
+      statsVersion++;
+      state.quest = applyQuestEvent(state.quest, { type: 'draw', id: spId }).state;
+      addPopup(`DREW ${amt} ${JUNCTION_SPELLS[spId]?.name || spId}`, targetEnemy.x, 3.0, targetEnemy.z, '#38bdf8', 'lg');
+      logBattle(`${hero.name} draws ${amt}× ${JUNCTION_SPELLS[spId]?.name || spId}!`);
+      ctCost = 0.85;
+    } else if (action.kind === 'dual_tech') {
+      const tech = DUAL_TECHS.find((t) => t.id === action.techId);
+      if (!tech) return { ok: false, reason: 'NO_TECH' };
+      const hA = getHeroById(tech.heroes[0]);
+      const hB = getHeroById(tech.heroes[1]);
+      if (hA.mp < tech.mp * 0.5 || hB.mp < tech.mp * 0.5) return { ok: false, reason: 'LOW_MP' };
+      hA.mp -= Math.round(tech.mp * 0.5);
+      hB.mp -= Math.round(tech.mp * 0.5);
+      state.stats.techsUsed += 1;
+      setSpellElement(tech.element || 'aether');
+      for (const en of getAliveEnemies()) {
+        applyDamageToEnemy(en, (computeHeroStats(hA).str + computeHeroStats(hB).mag) * 2.8 * tech.power, {
+          element: tech.element, isCrit: true, partMul: tech.partMul || 1.25, partIdx: en === targetEnemy ? partIdx : -1,
+        });
+        if (tech.delayAmt) en.ct += tech.delayAmt;
+      }
+      if (tech.healPct) {
+        for (const id of state.activeIds) {
+          const al = getHeroById(id);
+          const as = computeHeroStats(al);
+          al.hp = Math.min(as.maxHp, al.hp + Math.round(as.maxHp * tech.healPct));
+        }
+      }
+      state.cutsceneBanner = { title: 'DUAL TECH', name: tech.name, color: tech.color, timer: 1.8 };
+      state.spellVortexTimer = 1.5;
+      state.flash = 0.8;
+      state.flashColor = state.spellVortexColor.slice();
+      logBattle(`DUAL TECH: ${tech.name}!`);
+    } else if (action.kind === 'triple_tech') {
+      const tech = TRIPLE_TECHS.find((t) => t.id === action.techId);
+      if (!tech) return { ok: false, reason: 'NO_TECH' };
+      for (const hid of tech.heroes) {
+        const hh = getHeroById(hid);
+        hh.mp = Math.max(0, hh.mp - Math.round(tech.mp / 3));
+        hh.limit = Math.max(0, hh.limit - 25);
+      }
+      state.stats.techsUsed += 1;
+      setSpellElement(tech.element || 'aether');
+      for (const en of getAliveEnemies()) {
+        applyDamageToEnemy(en, hs.str * 6.5 * tech.power * 0.65 + hs.mag * 6.2 * tech.power * 0.45, {
+          element: tech.element, isCrit: true, partMul: 1.55, partIdx: en === targetEnemy ? partIdx : -1,
+        });
+      }
+      if (tech.healPct) {
+        for (const id of state.activeIds) {
+          const al = getHeroById(id);
+          const as = computeHeroStats(al);
+          al.hp = Math.min(as.maxHp, al.hp + Math.round(as.maxHp * tech.healPct));
+        }
+      }
+      state.cutsceneBanner = { title: 'TRIPLE TECH', name: tech.name, color: tech.color, timer: 2.3 };
+      state.cutsceneTrack = createShotTrack([
+        {
+          id: 'triple_cutscene',
+          duration: 1.8,
+          label: 'TRIPLE TECH',
+          subtitle: tech.name,
+          keyframes: [
+            { eye: [-6.8, 3.2, 7.6], target: [0, 1.8, -1.6] },
+            { eye: [7.2, 4.8, 9.8], target: [0, 1.8, -1.6] },
+          ],
+        },
+      ]);
+      state.cutsceneTime = 0;
+      state.spellVortexTimer = 2.1;
+      state.spellVortexColor = [1.0, 0.90, 0.25];
+      state.flash = 0.95;
+      state.traumaShake = 0.85;
+      state.flashColor = [1.0, 0.95, 0.65];
+      logBattle(`TRIPLE TECH: ${tech.name}!`);
+    } else if (action.kind === 'swap') {
+      swapActiveHero(action.activeIdx ?? state.activeIds.indexOf(hero.id), action.reserveId ?? state.reserveId);
+      ctCost = 0.1;
+    } else {
+      // Standard Skill / Limit / Summon
+      const sk = hero.skills.find((s) => s.id === action.skillId) || hero.skills[0];
+      if (sk.mp > 0) {
+        if (hero.mp < sk.mp) return { ok: false, reason: 'LOW_MP' };
+        hero.mp -= sk.mp;
+      }
+      if (sk.limitCost) {
+        if (hero.limit < sk.limitCost) return { ok: false, reason: 'LOW_LIMIT' };
+        hero.limit = 0;
+      }
+      ctCost = sk.ctCost ?? 1.0;
+
+      if (sk.kind === 'summon') {
+        const esp = ESPER_CATALOG[hero.esper] || ESPER_CATALOG.bahamut;
+        state.summonTimer = 3.2;
+        state.summonName = esp.name;
+        state.spellVortexTimer = 2.6;
+        setSpellElement(esp.element || 'aether');
+        state.flash = 0.9;
+        state.flashColor = [0.82, 0.62, 1.0];
+        state.cutsceneBanner = { title: esp.name.toUpperCase(), name: esp.summonTitle, color: esp.color, timer: 2.6 };
+        for (const en of getAliveEnemies()) {
+          applyDamageToEnemy(en, hs.mag * 5.8 * esp.summonPower, { element: esp.element, isCrit: true, partMul: 1.45, partIdx: en === targetEnemy ? partIdx : -1 });
+        }
+        if (esp.reviveParty) {
+          for (const id of state.activeIds) {
+            const al = getHeroById(id);
+            const as = computeHeroStats(al);
+            al.hp = as.maxHp;
+          }
+        }
+        logBattle(`${hero.name} summons ${esp.name}: ${esp.summonTitle}!`);
+        emitEvent('summon', { esperId: esp.id, name: esp.name });
+      } else if (sk.kind === 'heal') {
+        const amt = Math.round(hs.mag * 4.6 * (sk.power || 2.0));
+        for (const id of state.activeIds) {
+          const al = getHeroById(id);
+          const as = computeHeroStats(al);
+          al.hp = Math.min(as.maxHp, al.hp + amt);
+        }
+        setSpellElement('holy');
+        state.spellVortexTimer = 1.0;
+        addPopup(`+${amt}`, 0, 2.2, 3.0, '#4ade80', 'lg');
+        logBattle(`${hero.name} sings ${sk.name}! Party healed +${amt}!`);
+      } else if (sk.kind === 'haste') {
+        for (const id of state.activeIds) getHeroById(id).hasted = true;
+        statsVersion++;
+        for (const en of getAliveEnemies()) en.slowed = true;
+        setSpellElement('chrono');
+        state.spellVortexTimer = 1.2;
+        addPopup('HASTE / SLOW', 0, 2.4, 2.0, '#c084fc', 'lg');
+        logBattle(`${hero.name} casts Time-Warp! Party Hasted, Foes Slowed!`);
+      } else {
+        const hitsLanded = action.hitsLanded ?? (isCrit ? 1 : 0);
+        const totalHits = action.totalHits ?? 1;
+        const isChainLimit = sk.id === 'omnislash_rift' && totalHits > 1;
+        const chainMul = isChainLimit ? (1 + hitsLanded * 0.32) : 1.0;
+        const baseAtk = (sk.kind === 'magic' ? hs.mag * 5.2 : hs.str * 4.4) * (sk.power || 1.0) * chainMul;
+        const targets = sk.aoe ? getAliveEnemies() : [targetEnemy];
+        const hits = sk.hits || 1;
+        const elem = sk.element || (hero.id === 'cael' ? magicMat?.element : null) || null;
+        if (elem) {
+          setSpellElement(elem);
+          if (sk.kind === 'magic' || sk.kind === 'limit' || sk.aoe) state.spellVortexTimer = Math.max(state.spellVortexTimer, 1.15);
+        }
+        for (let hi = 0; hi < hits; hi++) {
+          for (const en of targets) {
+            if (en.hp <= 0) continue;
+            applyDamageToEnemy(en, baseAtk / (hits > 1 ? 1.25 : 1.0), {
+              element: elem,
+              isCrit,
+              partIdx: en === targetEnemy ? partIdx : -1,
+              partMul: sk.partMul || 1.0,
+            });
+            if (sk.kind === 'break') en.defBroken = true;
+            if (sk.kind === 'delay') en.ct += sk.delayAmt || 40;
+          }
+        }
+        if (sk.kind === 'steal') {
+          const spId = targetEnemy.drawSpell || 'haste';
+          state.spellStock[spId] = Math.min(100, (state.spellStock[spId] || 0) + 6);
+          statsVersion++;
+          addPopup(`STOLE ${JUNCTION_SPELLS[spId]?.name || spId}`, targetEnemy.x, 3.2, targetEnemy.z, '#34d399', 'md');
+        }
+        if (isChainLimit) {
+          state.traumaShake = Math.min(1.2, state.traumaShake + 0.55);
+          state.flash = 0.92;
+          state.flashColor = [1.0, 0.94, 0.55];
+          state.spellVortexTimer = 1.8;
+          state.cutsceneBanner = {
+            title: 'OMNISLASH RIFT',
+            name: hitsLanded === totalHits ? `PERFECT ${hitsLanded}/${totalHits} CHAIN!` : `${hitsLanded}/${totalHits} TRIGGER FINISHER`,
+            color: '#fde047',
+            timer: 1.6,
+          };
+          logBattle(`${hero.name} finishes ${sk.name} [${hitsLanded}/${totalHits} HITS]!`);
+        } else if (isCrit) {
+          state.flash = 0.72;
+          state.flashColor = [1.0, 0.90, 0.45];
+          state.cutsceneBanner = { title: 'RENZOKUKEN', name: 'TRIGGER CRITICAL!', color: '#fde047', timer: 1.0 };
+          logBattle(`${hero.name} uses ${sk.name} [TRIGGER CRIT!]!`);
+        } else {
+          logBattle(`${hero.name} uses ${sk.name}!`);
+        }
+      }
+    }
+
+    hero.limit = clamp(hero.limit + (isCrit ? 28 : 16), 0, 100);
+    hero.wxp += 22;
+    statsVersion++;
+    if (hero.id === 'cael') state.weaponProgress = evalWeaponProgression(hero.wxp);
+    hero.ct += Math.round(100 * ctCost);
+    b.chainStep = Math.min(4, b.chainStep + 1);
+    b.risk = Math.min(100, b.risk + 8);
+    recordReplaySample();
+    advanceToNextTurn();
+    return { ok: true, isCrit };
+  }
+
+  function fireTriggerInput() {
+    const tw = state.battle?.triggerWindow;
+    if (!tw) return { hit: false, active: false };
+    const hit = tw.t >= tw.sweetStart && tw.t <= tw.sweetEnd;
+    const totalHits = tw.totalHits || 1;
+    const finishedIdx = tw.hitIndex || 0;
+
+    if (hit) {
+      tw.hitsLanded = (tw.hitsLanded || 0) + 1;
+      if (totalHits > 1) {
+        const hero = getHeroById(tw.heroId);
+        const hs = computeHeroStats(hero);
+        const b = state.battle;
+        const targetEnemy = b.enemies[clamp(tw.action.enemyIdx ?? b.selectedEnemyIdx, 0, b.enemies.length - 1)] || getAliveEnemies()[0];
+        state.traumaShake = Math.min(1.2, state.traumaShake + 0.36);
+        state.flash = Math.max(state.flash, 0.55);
+        state.flashColor = [1.0, 0.92, 0.45];
+        hero.atkAnim = 0.45;
+        if (targetEnemy && targetEnemy.hp > 0) {
+          const bonusMul = 1.0 + tw.hitsLanded * 0.22;
+          applyDamageToEnemy(targetEnemy, hs.str * 1.45 * bonusMul, {
+            element: 'aether',
+            isCrit: true,
+            partIdx: tw.action.partIdx ?? b.selectedPartIdx,
+          });
+          logBattle(`RENZOKUKEN HIT ${finishedIdx + 1}/${totalHits}!`);
+        }
+      }
+    } else if (totalHits > 1) {
+      const targetEnemy = state.battle.enemies[clamp(tw.action.enemyIdx ?? state.battle.selectedEnemyIdx, 0, state.battle.enemies.length - 1)];
+      if (targetEnemy) addPopup('MISS', targetEnemy.x, 3.0, targetEnemy.z, '#94a3b8', 'md');
+    }
+
+    const hitsLanded = tw.hitsLanded || 0;
+    const allEnemiesDown = getAliveEnemies().length === 0;
+    if (finishedIdx + 1 < totalHits && !allEnemiesDown) {
+      tw.hitIndex = finishedIdx + 1;
+      tw.t = 0;
+      tw.duration = Math.max(0.82, 1.02 - tw.hitIndex * 0.08);
+      return { hit, active: true, hitIndex: finishedIdx, totalHits, hitsLanded, complete: false };
+    }
+
+    const saved = { ...tw.action, skipTrigger: true, triggerHit: hitsLanded > 0, hitsLanded, totalHits };
+    state.battle.triggerWindow = null;
+    if (allEnemiesDown) {
+      state.stats.turnsTaken += 1;
+      recordReplaySample();
+      advanceToNextTurn();
+    } else {
+      executeHeroAction(saved);
+    }
+    return { hit, active: true, hitIndex: finishedIdx, totalHits, hitsLanded, complete: true };
+  }
+
+  function executeEnemyTurn(enemy) {
+    const alive = getAliveHeroes();
+    if (alive.length === 0) { state.mode = 'defeat'; return; }
+    enemy.atkAnim = 0.6;
+    const isBoss = enemy.kind === 'boss';
+    const reactorAlive = enemy.parts?.some((p) => p.id === 'wing_magitek' && !p.broken);
+    const pendulumAlive = enemy.parts?.some((p) => p.id === 'wing_chrono' && !p.broken);
+
+    if (isBoss && state.ruinPhase) {
+      const dmg = Math.round(enemy.str * (reactorAlive ? 2.45 : 1.75));
+      for (const h of alive) {
+        const as = computeHeroStats(h);
+        const taken = Math.max(18, Math.round(dmg - as.vit * 0.8));
+        h.hp = Math.max(0, h.hp - taken);
+        h.hurtAnim = 0.45;
+        h.limit = clamp(h.limit + 22, 0, 100);
+      }
+      state.flash = 0.68;
+      state.flashColor = [1.0, 0.25, 0.14];
+      state.cutsceneBanner = { title: 'LAVOS-SIN', name: reactorAlive ? 'MAKO-MEGAFLARE' : 'HOLLOW NOVA', color: '#fb7185', timer: 1.4 };
+      addPopup(`-${dmg}`, 0, 2.2, 3.0, '#fb7185', 'xl');
+      logBattle(`Lavos-Sin unleashes ${reactorAlive ? 'Mako-Megaflare' : 'weakened Hollow Nova'}!`);
+    } else if (isBoss && pendulumAlive && Math.random() < 0.45) {
+      for (const h of alive) h.ct += 28;
+      addPopup('TIME COMPRESSION', 0, 2.6, 2.0, '#c084fc', 'lg');
+      logBattle(`Lavos-Sin casts Time Compression! Party delayed.`);
+    } else {
+      const victim = alive[Math.floor(Math.random() * alive.length)];
+      const vs = computeHeroStats(victim);
+      const taken = Math.max(14, Math.round(enemy.str * 2.2 - vs.vit * 0.7));
+      victim.hp = Math.max(0, victim.hp - taken);
+      victim.hurtAnim = 0.42;
+      victim.limit = clamp(victim.limit + 18, 0, 100);
+      addPopup(`-${taken}`, 0, 2.0, 3.2, '#f87171', 'md');
+      logBattle(`${enemy.name} strikes ${victim.name} for ${taken}!`);
+    }
+    enemy.ct += 105;
+    advanceToNextTurn();
+  }
+
+  function finishVictory() {
+    const b = state.battle;
+    if (!b) return;
+    state.defeatedEncounters.add(b.encounterId);
+    state.sphereLevels += b.sphereGain || 2;
+    state.gp += b.isBoss ? 500 : 120;
+    for (const h of state.heroes) {
+      h.wxp += b.wxp || 60;
+      statsVersion++;
+      const st = computeHeroStats(h);
+      h.hp = Math.max(Math.round(st.maxHp * 0.5), h.hp);
+    }
+    state.weaponProgress = evalWeaponProgression(getHeroById('cael').wxp);
+
+    // Encode VKP1 compressed SE(3) battle camera replay
+    if (state.replayPoses.length >= 2) {
+      const flat = new Float64Array(state.replayPoses.length * 7);
+      state.replayPoses.forEach((p, i) => flat.set(p, i * 7));
+      try {
+        const encRes = encodeVkp1Replay(flat);
+        state.replayBytes = encRes.bytes;
+        decodeVkp1Replay(state.replayBytes); // sanity round-trip
+      } catch { state.replayBytes = null; }
+    }
+
+    if (b.isBoss) {
+      // Mint RFC 8032 Ed25519 Signed Victory Chronicle Receipt (VÆKTOR v3.13.0!)
+      const seedHex = sha256Hex(`chrono-aether:${b.encounterId}:${state.stats.turnsTaken}:${state.stats.maxHit}:v3.13.0`);
+      const payload = {
+        game: 'CHRONO-AETHER',
+        version: '1.0.0',
+        engine: 'VAEKTOR-3.13.0',
+        boss: 'LAVOS-SIN',
+        style_rank: state.styleRank,
+        turns_taken: state.stats.turnsTaken,
+        crits: state.stats.crits,
+        parts_broken: state.stats.partsBroken,
+        techs_used: state.stats.techsUsed,
+        max_hit: state.stats.maxHit,
+        replay_bytes: state.replayBytes ? state.replayBytes.length : 0,
+      };
+      state.victoryReceipt = signSe3Receipt(payload, seedHex);
+      state.receiptValid = verifySe3Receipt(state.victoryReceipt).valid;
+      state.mode = 'victory';
+      emitEvent('victory', { boss: true, receiptValid: state.receiptValid });
+    } else {
+      addPopup('VICTORY!', 0, 2.8, 0, '#fde047', 'xl');
+      state.battle = null;
+      state.mode = 'explore';
+      emitEvent('victory', { boss: false });
+    }
+  }
+
+  function startReplay() {
+    if (!state.replayBytes || state.replayBytes.length === 0) {
+      return { ok: false, reason: 'NO_REPLAY' };
+    }
+    try {
+      const decoded = decodeVkp1Replay(state.replayBytes);
+      if (!decoded || decoded.count < 2) {
+        return { ok: false, reason: 'REPLAY_TOO_SHORT' };
+      }
+      decodedReplayBuffer = decoded.poses;
+      decodedReplayCount = decoded.count;
+      state.replayPosesDecoded = decoded.count;
+      state.replaying = true;
+      state.replayTime = 0;
+      const duration = Math.max(REPLAY_FRAME_DURATION, (decoded.count - 1) * REPLAY_FRAME_DURATION);
+      emitEvent('replay_start', { count: decoded.count, duration });
+      return { ok: true, count: decoded.count, duration, ratio: decoded.ratio };
+    } catch (err) {
+      return { ok: false, reason: 'DECODE_ERROR', message: err?.message || String(err) };
+    }
+  }
+
+  function stopReplay() {
+    state.replaying = false;
+    state.replayTime = 0;
+    emitEvent('replay_stop');
+    return { ok: true };
+  }
+
+  function getQuestObjective() {
+    if (state.mode === 'victory') return 'Chronicle Complete — Lavos-Sin Vanquished!';
+    if (state.mode === 'defeat') return 'Fallen in Battle — Retry the Chronicle';
+    if (state.mode === 'battle' && state.battle) {
+      if (state.ruinPhase) return 'Phase II: Shatter Lavos-Sin in the World of Ruin!';
+      if (state.battle.isBoss) return 'Break Lavos-Sin’s Wings & Halo Crown';
+      return `Defeat ${state.battle.name}`;
+    }
+    if (state.eraId === '1000') {
+      return state.defeatedEncounters.has('zeal_sentinels')
+        ? 'Enter North Chrono-Gate → 600 AD Mist Bastion'
+        : 'Defeat Clockwork Sentinels or enter Chrono-Gate → 600 AD';
+    }
+    if (state.eraId === '600') {
+      return state.defeatedEncounters.has('mist_magitek')
+        ? 'Enter North Chrono-Gate → 1999 AD Magitek Spire'
+        : 'Break the Magitek Walker Mk.VI in Mist Bastion';
+    }
+    if (state.eraId === '1999') {
+      return state.defeatedEncounters.has('reactor_guard')
+        ? 'Cross Chrono-Gate → ∞ AD Farplane'
+        : 'Draw Ultima/Flare & clear the Reactor Guard';
+    }
+    if (state.eraId === 'inf') {
+      return state.defeatedEncounters.has('lavos_sin_boss')
+        ? 'Chronicle Complete — Lavos-Sin Vanquished!'
+        : 'Confront Lavos-Sin at the End of Time';
+    }
+    return state.quest.mainStages?.[state.quest.mainStageIdx] || 'Restore the Sevenfold Crystal';
+  }
+
+  function saveChronicle(storage) {
+    const store = storage || (typeof globalThis !== 'undefined' ? globalThis.localStorage : null);
+    if (!store || typeof store.setItem !== 'function') return { ok: false, reason: 'NO_STORAGE' };
+    const payload = {
+      version: 1,
+      savedAt: Date.now(),
+      eraId: state.eraId,
+      playerX: state.playerX,
+      playerZ: state.playerZ,
+      playerYaw: state.playerYaw,
+      activeIds: state.activeIds.slice(),
+      reserveId: state.reserveId,
+      ownedMateria: state.ownedMateria.slice(),
+      ownedEspers: state.ownedEspers.slice(),
+      spellStock: { ...state.spellStock },
+      unlockedNodes: Array.from(state.unlockedNodes),
+      sphereLevels: state.sphereLevels,
+      gp: state.gp,
+      styleScore: state.styleScore,
+      styleRank: state.styleRank,
+      openedChests: Array.from(state.openedChests),
+      drainedPoints: Array.from(state.drainedPoints),
+      seenAtes: Array.from(state.seenAtes),
+      defeatedEncounters: Array.from(state.defeatedEncounters),
+      stats: { ...state.stats },
+      heroes: state.heroes.map((h) => ({
+        id: h.id,
+        hp: h.hp,
+        mp: h.mp,
+        limit: h.limit,
+        hasted: h.hasted,
+        slowed: h.slowed,
+        materia: h.materia.slice(),
+        esper: h.esper,
+        junction: { ...h.junction },
+        wxp: h.wxp,
+        bonus: { ...h.bonus },
+      })),
+    };
+    const json = JSON.stringify(payload);
+    const hash = sha256Hex(json);
+    const envelope = JSON.stringify({ payload, sha256: hash });
+    store.setItem(CHRONICLE_SAVE_KEY, envelope);
+    emitEvent('chronicle_saved', { sha256: hash });
+    return { ok: true, key: CHRONICLE_SAVE_KEY, sha256: hash, bytes: envelope.length, savedAt: payload.savedAt };
+  }
+
+  function loadChronicle(storage) {
+    const store = storage || (typeof globalThis !== 'undefined' ? globalThis.localStorage : null);
+    if (!store || typeof store.getItem !== 'function') return { ok: false, reason: 'NO_STORAGE' };
+    const raw = store.getItem(CHRONICLE_SAVE_KEY);
+    if (!raw) return { ok: false, reason: 'NO_SAVE' };
+    let envelope;
+    try {
+      envelope = JSON.parse(raw);
+    } catch {
+      return { ok: false, reason: 'CORRUPT_JSON' };
+    }
+    if (!envelope || !envelope.payload || typeof envelope.sha256 !== 'string') {
+      return { ok: false, reason: 'INVALID_ENVELOPE' };
+    }
+    const expected = sha256Hex(JSON.stringify(envelope.payload));
+    if (expected !== envelope.sha256) {
+      return { ok: false, reason: 'HASH_MISMATCH', expected, got: envelope.sha256 };
+    }
+    const p = envelope.payload;
+    if (ERAS[p.eraId]) state.eraId = p.eraId;
+    if (Number.isFinite(p.playerX)) state.playerX = p.playerX;
+    if (Number.isFinite(p.playerZ)) state.playerZ = p.playerZ;
+    if (Number.isFinite(p.playerYaw)) state.playerYaw = p.playerYaw;
+    if (Array.isArray(p.activeIds) && p.activeIds.length === 3) state.activeIds = p.activeIds.slice();
+    if (typeof p.reserveId === 'string') state.reserveId = p.reserveId;
+    if (Array.isArray(p.ownedMateria)) state.ownedMateria = p.ownedMateria.slice();
+    if (Array.isArray(p.ownedEspers)) state.ownedEspers = p.ownedEspers.slice();
+    if (p.spellStock && typeof p.spellStock === 'object') state.spellStock = { ...p.spellStock };
+    if (Array.isArray(p.unlockedNodes)) state.unlockedNodes = new Set(p.unlockedNodes);
+    if (Number.isFinite(p.sphereLevels)) state.sphereLevels = p.sphereLevels;
+    if (Number.isFinite(p.gp)) state.gp = p.gp;
+    if (Number.isFinite(p.styleScore)) state.styleScore = p.styleScore;
+    if (typeof p.styleRank === 'string') state.styleRank = p.styleRank;
+    if (Array.isArray(p.openedChests)) state.openedChests = new Set(p.openedChests);
+    if (Array.isArray(p.drainedPoints)) state.drainedPoints = new Set(p.drainedPoints);
+    if (Array.isArray(p.seenAtes)) state.seenAtes = new Set(p.seenAtes);
+    if (Array.isArray(p.defeatedEncounters)) state.defeatedEncounters = new Set(p.defeatedEncounters);
+    if (p.stats && typeof p.stats === 'object') state.stats = { ...state.stats, ...p.stats };
+    if (Array.isArray(p.heroes)) {
+      for (const saved of p.heroes) {
+        const h = getHeroById(saved.id);
+        if (!h || h.id !== saved.id) continue;
+        if (Number.isFinite(saved.hp)) h.hp = saved.hp;
+        if (Number.isFinite(saved.mp)) h.mp = saved.mp;
+        if (Number.isFinite(saved.limit)) h.limit = saved.limit;
+        h.hasted = Boolean(saved.hasted);
+        h.slowed = Boolean(saved.slowed);
+        if (Array.isArray(saved.materia)) h.materia = saved.materia.slice(0, 2);
+        if (typeof saved.esper === 'string' && ESPER_CATALOG[saved.esper]) h.esper = saved.esper;
+        if (saved.junction && typeof saved.junction === 'object') h.junction = { ...saved.junction };
+        if (Number.isFinite(saved.wxp)) h.wxp = saved.wxp;
+        if (saved.bonus && typeof saved.bonus === 'object') h.bonus = { ...h.bonus, ...saved.bonus };
+      }
+    }
+    state.weaponProgress = evalWeaponProgression(getHeroById('cael').wxp);
+    statsVersion++;
+    state.mode = 'explore';
+    state.battle = null;
+    state.dialogue = null;
+    state.pendingAte = null;
+    state.replaying = false;
+    state.replayTime = 0;
+    state.ruinPhase = false;
+    state.trail = [
+      { x: state.playerX, z: state.playerZ, yaw: state.playerYaw },
+      { x: state.playerX, z: state.playerZ + 1.2, yaw: state.playerYaw },
+      { x: state.playerX, z: state.playerZ + 2.4, yaw: state.playerYaw },
+    ];
+    emitEvent('chronicle_loaded', { sha256: envelope.sha256, eraId: state.eraId });
+    return { ok: true, sha256: envelope.sha256, eraId: state.eraId, savedAt: p.savedAt };
+  }
+
+  function step(dtRaw, input = {}) {
+    const dt = clamp(dtRaw || 0.016, 0.001, 0.05);
+    state.time += dt;
+    state.flash = Math.max(0, state.flash - dt * 1.9);
+    state.traumaShake = Math.max(0, state.traumaShake - dt * 1.65);
+    state.spellVortexTimer = Math.max(0, state.spellVortexTimer - dt);
+    state.wingBreakBurstTimer = Math.max(0, state.wingBreakBurstTimer - dt);
+    state.summonTimer = Math.max(0, state.summonTimer - dt);
+    if (state.summonTimer <= 0 && state.summonName) state.summonName = null;
+    state.ruinMix += ((state.ruinPhase ? 1 : 0) - state.ruinMix) * Math.min(1, dt * 1.4);
+
+    if (state.cutsceneBanner) {
+      state.cutsceneBanner.timer -= dt;
+      if (state.cutsceneBanner.timer <= 0) state.cutsceneBanner = null;
+    }
+
+    const popups = state.popups;
+    if (popups.length > 0) {
+      let writeIdx = 0;
+      for (let i = 0; i < popups.length; i++) {
+        const p = popups[i];
+        p.life -= dt;
+        p.y += dt * 0.9;
+        if (p.life > 0) {
+          if (writeIdx !== i) popups[writeIdx] = p;
+          writeIdx++;
+        }
+      }
+      if (writeIdx !== popups.length) popups.length = writeIdx;
+    }
+
+    const heroes = state.heroes;
+    for (let i = 0; i < heroes.length; i++) {
+      const h = heroes[i];
+      if (h.atkAnim > 0) h.atkAnim = h.atkAnim > dt ? h.atkAnim - dt : 0;
+      if (h.hurtAnim > 0) h.hurtAnim = h.hurtAnim > dt ? h.hurtAnim - dt : 0;
+    }
+
+    if (state.mode === 'explore' && !state.dialogue) {
+      const mx = input.moveX || 0;
+      const mz = input.moveZ || 0;
+      const mag = Math.hypot(mx, mz);
+      state.moving = mag > 0.08;
+      if (state.moving) {
+        const speed = 6.2;
+        const nx = state.playerX + (mx / Math.max(1, mag)) * speed * dt;
+        const nz = state.playerZ + (mz / Math.max(1, mag)) * speed * dt;
+        const clamped = clampToWalkable(world, nx, nz, WALK_CLAMP_OPTS);
+        // Keep out of deepest pond center slightly unless crossing bridge
+        state.playerX = clamped[0];
+        state.playerZ = clamped[1];
+        state.playerYaw = Math.atan2(mx, mz);
+        const head = state.trail[0];
+        if (Math.hypot(state.playerX - head.x, state.playerZ - head.z) > 0.25) {
+          state.trail.unshift({ x: state.playerX, z: state.playerZ, yaw: state.playerYaw });
+          if (state.trail.length > 24) state.trail.pop();
+        }
+      }
+      // Subtle auto-engage if player walks directly into an undefeated encounter
+      const era = ERAS[state.eraId];
+      if (era.encounterId && !state.defeatedEncounters.has(era.encounterId)) {
+        if (Math.hypot(state.playerX - era.encounterPos[0], state.playerZ - era.encounterPos[1]) < 2.2) {
+          startBattle(era.encounterId);
+        }
+      }
+    }
+
+    if (state.mode === 'battle' && state.battle) {
+      const enemies = state.battle.enemies;
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (e.hurtAnim > 0) e.hurtAnim = e.hurtAnim > dt ? e.hurtAnim - dt : 0;
+        if (e.atkAnim > 0) e.atkAnim = e.atkAnim > dt ? e.atkAnim - dt : 0;
+      }
+      if (state.battle.triggerWindow) {
+        const tw = state.battle.triggerWindow;
+        tw.t += dt;
+        if (tw.t >= tw.duration) {
+          const totalHits = tw.totalHits || 1;
+          const finishedIdx = tw.hitIndex || 0;
+          if (finishedIdx + 1 < totalHits) {
+            const targetEnemy = enemies[clamp(tw.action.enemyIdx ?? state.battle.selectedEnemyIdx, 0, enemies.length - 1)];
+            if (targetEnemy) addPopup('MISS', targetEnemy.x, 3.0, targetEnemy.z, '#94a3b8', 'md');
+            tw.hitIndex = finishedIdx + 1;
+            tw.t = 0;
+            tw.duration = Math.max(0.82, 1.02 - tw.hitIndex * 0.08);
+          } else {
+            const hitsLanded = tw.hitsLanded || 0;
+            const saved = { ...tw.action, skipTrigger: true, triggerHit: hitsLanded > 0, hitsLanded, totalHits };
+            state.battle.triggerWindow = null;
+            executeHeroAction(saved);
+          }
+        }
+      } else if (state.battle.turnActor?.side === 'enemy') {
+        state.battle.enemyActTimer -= dt;
+        if (state.battle.enemyActTimer <= 0) {
+          const en = enemies.find((e) => e.id === state.battle.turnActor.id && e.hp > 0);
+          if (en) executeEnemyTurn(en);
+          else advanceToNextTurn();
+        }
+      }
+    }
+
+    // Zero-allocation SE(3) Camera Director evaluation (with live VKP1 replay playback override)
+    if (state.replaying && decodedReplayBuffer && decodedReplayCount >= 2) {
+      const totalDur = Math.max(REPLAY_FRAME_DURATION, (decodedReplayCount - 1) * REPLAY_FRAME_DURATION);
+      state.replayTime = (state.replayTime + dt) % totalDur;
+      const u = clamp(state.replayTime / REPLAY_FRAME_DURATION, 0, decodedReplayCount - 1);
+      const i0 = Math.floor(u);
+      const i1 = Math.min(decodedReplayCount - 1, i0 + 1);
+      const alpha = u - i0;
+      se3Spline2Into(
+        decodedReplayBuffer, i0 * 7,
+        decodedReplayBuffer, i1 * 7,
+        alpha, cameraPoseBuf,
+        splineRelBuf, splineXiBuf, splineExpBuf, splineTmpBuf
+      );
+    } else if (state.cutsceneTrack) {
+      state.cutsceneTime += dt;
+      const res = evalCutsceneDirector(state.cutsceneTrack, state.cutsceneTime);
+      cameraPoseBuf.set(res.pose);
+      if (res.finished) state.cutsceneTrack = null;
+    } else if (state.mode === 'title') {
+      const a = state.time * 0.16;
+      lookAtPoseInto(
+        Math.sin(a) * 14.5, 6.2 + Math.sin(a * 0.7) * 0.6, Math.cos(a) * 14.5,
+        0, 1.8, -1.5,
+        cameraPoseBuf
+      );
+    } else if (state.mode === 'battle' || state.mode === 'victory') {
+      const sway = Math.sin(state.time * 0.35) * 0.9;
+      lookAtPoseInto(5.8 + sway, 4.4, 10.6, 0, 1.65, -1.2, cameraPoseBuf);
+    } else {
+      lookAtPoseInto(
+        state.playerX * 0.55, 7.6, state.playerZ + 9.2,
+        state.playerX * 0.8, 1.1, state.playerZ - 1.2,
+        desiredPoseBuf
+      );
+      se3Spline2Into(
+        cameraPoseBuf, 0,
+        desiredPoseBuf, 0,
+        0.14, cameraPoseBuf,
+        splineRelBuf, splineXiBuf, splineExpBuf, splineTmpBuf
+      );
+    }
+
+    // Populate activeSwarmCount zero-copy XL SIMD128 Pyrefly / Lifestream / Spell Vortex instances
+    const tw = xlBatch ? xlBatch.twists : fallbackTwists;
+    const sc = xlBatch ? xlBatch.scales : fallbackScales;
+    const count = activeSwarmCount;
+    const vortex = state.spellVortexTimer > 0;
+    const t = state.time;
+
+    let i = 0;
+    if (vortex) {
+      const vEnd = count < 640 ? count : 640;
+      const t2 = t * 2.0;
+      const t24 = t * 2.4;
+      for (; i < vEnd; i++) {
+        const ang = swarmBaseAng[i] + t * swarmVortexAngSpd[i];
+        const rad = swarmVortexRadBase[i] * (0.4 + 0.6 * Math.sin(t2 + swarmVortexPhase[i]));
+        const tx = Math.cos(ang) * rad;
+        const yr = swarmVortexYOff[i] + t24;
+        const ty = 0.6 + (yr - Math.floor(yr * INV_5_8) * 5.8);
+        const tz = -2.2 + Math.sin(ang) * rad;
+        const rot = t * swarmRotSpd[i] + swarmRotOff[i];
+        const px = rot * 0.35, py = rot, pz = 0.2;
+        const th2 = px * px + py * py + pz * pz;
+        const th = Math.sqrt(th2);
+        let D;
+        if (th < 1e-3) {
+          D = 0.08333333333333333 + th2 * 0.001388888888888889;
+        } else {
+          const half = th * 0.5;
+          const sh = Math.sin(half);
+          D = Math.abs(sh) < 1e-5 ? 0.08333333333333333 : (1 - (th * Math.cos(half)) / (2 * sh)) / th2;
+        }
+        const cx1 = py * tz - pz * ty, cy1 = pz * tx - px * tz, cz1 = px * ty - py * tx;
+        const cx2 = py * cz1 - pz * cy1, cy2 = pz * cx1 - px * cz1, cz2 = px * cy1 - py * cx1;
+        const o = i * 6;
+        tw[o] = tx - 0.5 * cx1 + D * cx2;
+        tw[o + 1] = ty - 0.5 * cy1 + D * cy2;
+        tw[o + 2] = tz - 0.5 * cz1 + D * cz2;
+        tw[o + 3] = px; tw[o + 4] = py; tw[o + 5] = pz;
+        sc[i] = swarmVortexScale[i];
+      }
+    }
+
+    for (; i < count; i++) {
+      const ang = swarmBaseAng[i] + t * swarmAmbAngSpd[i];
+      const rad = swarmAmbRad[i];
+      const tx = Math.cos(ang) * rad;
+      const yr = swarmAmbYOff[i] + t * swarmAmbYSpd[i];
+      const ty = (yr - Math.floor(yr * INV_9_5) * 9.5) + 0.4;
+      const tz = Math.sin(ang) * rad;
+      const rot = t * swarmRotSpd[i] + swarmRotOff[i];
+      const px = rot * 0.35, py = rot, pz = 0.2;
+      const th2 = px * px + py * py + pz * pz;
+      const th = Math.sqrt(th2);
+      let D;
+      if (th < 1e-3) {
+        D = 0.08333333333333333 + th2 * 0.001388888888888889;
+      } else {
+        const half = th * 0.5;
+        const sh = Math.sin(half);
+        D = Math.abs(sh) < 1e-5 ? 0.08333333333333333 : (1 - (th * Math.cos(half)) / (2 * sh)) / th2;
+      }
+      const cx1 = py * tz - pz * ty, cy1 = pz * tx - px * tz, cz1 = px * ty - py * tx;
+      const cx2 = py * cz1 - pz * cy1, cy2 = pz * cx1 - px * cz1, cz2 = px * cy1 - py * cx1;
+      const o = i * 6;
+      tw[o] = tx - 0.5 * cx1 + D * cx2;
+      tw[o + 1] = ty - 0.5 * cy1 + D * cy2;
+      tw[o + 2] = tz - 0.5 * cz1 + D * cz2;
+      tw[o + 3] = px; tw[o + 4] = py; tw[o + 5] = pz;
+      sc[i] = swarmAmbScale[i];
+    }
+
+    const swarmOut = xlBatch ? xlBatch.expPack32(count) : jsPack32(tw, sc, fallbackOut32, count);
+    return swarmOut;
+  }
+
+  function evaluateHeroRig(hero, index, dt = 0) {
+    const walkAmp = state.mode === 'explore' && state.moving ? 0.55 : 0;
+    const phase = state.time * 8.5 + index * 1.4;
+    const atkTilt = hero.atkAnim > 0 ? Math.sin(hero.atkAnim * Math.PI * 1.8) * 0.45 : 0;
+    heroTwistsBuf.fill(0);
+    // Subtle breathing / walking SE(3) joint twists
+    heroTwistsBuf[1 * 6 + 3] = 0.06 + atkTilt; // torso pitch
+    heroTwistsBuf[2 * 6 + 4] = Math.sin(state.time * 1.4 + index) * 0.08; // head sway
+    heroTwistsBuf[3 * 6 + 3] = Math.sin(phase) * walkAmp - atkTilt * 0.4;
+    heroTwistsBuf[4 * 6 + 3] = -Math.sin(phase) * walkAmp - atkTilt * 1.6;
+    heroTwistsBuf[5 * 6 + 3] = -Math.sin(phase) * walkAmp;
+    heroTwistsBuf[6 * 6 + 3] = Math.sin(phase) * walkAmp;
+    let scratch = heroRigScratchMap.get(hero.id);
+    if (!scratch) {
+      const n = heroSkeleton.count;
+      scratch = {
+        worldPoses: new Float64Array(n * 7),
+        skinPoses: new Float64Array(n * 7),
+        skinDualQuats: new Float32Array(n * 8),
+        deltaPoses: new Float64Array(n * 7),
+        localFinal: new Float64Array(n * 7),
+      };
+      heroRigScratchMap.set(hero.id, scratch);
+    }
+    return evaluateRig(heroSkeleton, heroTwistsBuf, scratch);
+  }
+
+  function lerp3Into(a, b, m, dst) {
+    dst[0] = a[0] + (b[0] - a[0]) * m;
+    dst[1] = a[1] + (b[1] - a[1]) * m;
+    dst[2] = a[2] + (b[2] - a[2]) * m;
+  }
+
+  function getActivePalette() {
+    const era = ERAS[state.eraId] || ERAS['1000'];
+    const m = state.ruinMix;
+    if (m <= 0.01) return era;
+    if (_paletteEraId !== state.eraId) {
+      Object.assign(_paletteOut, era);
+      _paletteOut.skyTop = _palSkyTop;
+      _paletteOut.skyHorizon = _palSkyHorizon;
+      _paletteOut.skyBottom = _palSkyBottom;
+      _paletteOut.sunDir = _palSunDir;
+      _paletteOut.sunColor = _palSunColor;
+      _paletteOut.ambientColor = _palAmbientColor;
+      _paletteOut.fogColor = _palFogColor;
+      _paletteOut.pyreflyColor = _palPyreflyColor;
+      _paletteOut.pyreflyAlt = _palPyreflyAlt;
+      _paletteEraId = state.eraId;
+    }
+    lerp3Into(era.skyTop, RUIN_PHASE_PALETTE.skyTop, m, _palSkyTop);
+    lerp3Into(era.skyHorizon, RUIN_PHASE_PALETTE.skyHorizon, m, _palSkyHorizon);
+    lerp3Into(era.skyBottom, RUIN_PHASE_PALETTE.skyBottom, m, _palSkyBottom);
+    lerp3Into(era.sunDir, RUIN_PHASE_PALETTE.sunDir, m, _palSunDir);
+    lerp3Into(era.sunColor, RUIN_PHASE_PALETTE.sunColor, m, _palSunColor);
+    lerp3Into(era.ambientColor, RUIN_PHASE_PALETTE.ambientColor, m, _palAmbientColor);
+    lerp3Into(era.fogColor, RUIN_PHASE_PALETTE.fogColor, m, _palFogColor);
+    lerp3Into(era.pyreflyColor, RUIN_PHASE_PALETTE.pyreflyColor, m, _palPyreflyColor);
+    lerp3Into(era.pyreflyAlt, RUIN_PHASE_PALETTE.pyreflyAlt, m, _palPyreflyAlt);
+    return _paletteOut;
+  }
+
+  function getNearbyPrompt() {
+    if (state.mode !== 'explore' || state.dialogue) return null;
+    const era = ERAS[state.eraId];
+    if (Math.hypot(state.playerX - era.gatePos[0], state.playerZ - era.gatePos[1]) < 3.4) {
+      const nextEra = ERAS[ERA_ORDER[(ERA_ORDER.indexOf(state.eraId) + 1) % ERA_ORDER.length]];
+      return `[E] Chrono-Gate → ${nextEra.year} ${nextEra.shortName}`;
+    }
+    if (era.encounterId && !state.defeatedEncounters.has(era.encounterId)) {
+      if (Math.hypot(state.playerX - era.encounterPos[0], state.playerZ - era.encounterPos[1]) < 3.8) {
+        return `[E] Engage ${ENCOUNTERS[era.encounterId].name}`;
+      }
+    }
+    for (const it of (INTERACTABLES_BY_ERA[state.eraId] || [])) {
+      if (Math.hypot(state.playerX - it.x, state.playerZ - it.z) < 2.8) {
+        if (it.kind === 'chest' && !state.openedChests.has(it.id)) return `[E] Open ${it.label}`;
+        if (it.kind === 'draw' && !state.drainedPoints.has(it.id)) return `[E] Draw from ${it.label}`;
+      }
+    }
+    for (const npc of (NPCS_BY_ERA[state.eraId] || [])) {
+      if (Math.hypot(state.playerX - npc.x, state.playerZ - npc.z) < 3.0) return `[E] Speak with ${npc.name}`;
+    }
+    return null;
+  }
+
+  // Initial swarm tick
+  const initialSwarm = step(0.016, {});
+
+  return {
+    state,
+    get swarmCount() { return activeSwarmCount; },
+    setSwarmBudget,
+    usingVaektorWasm,
+    usingXlSimd,
+    initialSwarm,
+    step,
+    startNewChronicle,
+    startBossShowcase,
+    shiftEra,
+    tryInteract,
+    startBattle,
+    executeHeroAction,
+    fireTriggerInput,
+    resolveAteChoice,
+    setMateriaSlot,
+    setJunctionSlot,
+    equipEsper,
+    unlockSphereNode,
+    swapActiveHero,
+    computeHeroStats,
+    computeCtbTimeline,
+    getWeaponMateriaRgb,
+    getActivePalette,
+    getNearbyPrompt,
+    getQuestObjective,
+    saveChronicle,
+    loadChronicle,
+    startReplay,
+    stopReplay,
+    evaluateHeroRig,
+    getHeroById,
+    sampleGroundHeight: (x, z) => sampleBiomeAt(world, x, z).walkHeight,
+    getTelemetry() {
+      return {
+        mode: state.mode,
+        eraId: state.eraId,
+        styleRank: state.styleRank,
+        styleScore: state.styleScore,
+        usingVaektorWasm,
+        usingXlSimd,
+        swarmCount: activeSwarmCount,
+        ruinPhase: state.ruinPhase,
+        lastSpellElement: state.lastSpellElement,
+        brokenWingSide: state.brokenWingSide,
+        replaying: state.replaying,
+        replayPosesDecoded: state.replayPosesDecoded,
+        summonName: state.summonName,
+        turnsTaken: state.stats.turnsTaken,
+        partsBroken: state.stats.partsBroken,
+        receiptValid: state.receiptValid,
+        replayBytes: state.replayBytes ? state.replayBytes.length : 0,
+      };
+    },
+  };
+}
