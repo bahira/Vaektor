@@ -2216,13 +2216,21 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
       const lo = v * 3;
       const isSeam = Math.abs(localPos[lo + 2]) < 1e-6;
       if (isSeam) {
-        const nx = nrmList[o], ny = nrmList[o + 1], nz = 0.0;
-        const l = Math.hypot(nx, ny, nz) || 1;
-        nrmList[o] = nx / l; nrmList[o + 1] = ny / l; nrmList[o + 2] = nz / l;
+        const nx = nrmList[o], ny = nrmList[o + 1];
+        const l = Math.hypot(nx, ny);
+        if (l > 1e-8) {
+          nrmList[o] = nx / l; nrmList[o + 1] = ny / l; nrmList[o + 2] = 0.0;
+        } else {
+          nrmList[o] = 0.0; nrmList[o + 1] = 0.0; nrmList[o + 2] = zSign;
+        }
       } else {
         const nx = sm[lo], ny = sm[lo + 1], nz = sm[lo + 2];
-        const l = Math.hypot(nx, ny, nz) || 1;
-        nrmList[o] = nx / l; nrmList[o + 1] = ny / l; nrmList[o + 2] = nz / l;
+        const l = Math.hypot(nx, ny, nz);
+        if (l > 1e-8) {
+          nrmList[o] = nx / l; nrmList[o + 1] = ny / l; nrmList[o + 2] = nz / l;
+        } else {
+          nrmList[o] = 0.0; nrmList[o + 1] = 0.0; nrmList[o + 2] = zSign;
+        }
       }
     }
   };
