@@ -105,7 +105,7 @@ function createMcpClient({ framed = false, extraHeaders = [] } = {}) {
   return { request, batchRequest, notify, close };
 }
 
-test('vaektor-mcp 2025-06-18 NDJSON: 45 tools, 13 resources, 7 prompts, batch, structured errors', async () => {
+test('vaektor-mcp 2025-06-18 NDJSON: 50 tools, 14 resources, 7 prompts, batch, structured errors', async () => {
   const client = createMcpClient({ framed: false });
   try {
     const init = await client.request('initialize', {
@@ -141,9 +141,9 @@ test('vaektor-mcp 2025-06-18 NDJSON: 45 tools, 13 resources, 7 prompts, batch, s
     assert.deepEqual(batchResp[0].result, {});
     assert.deepEqual(batchResp[1].result, { resourceTemplates: [] });
 
-    // 45 tools with annotations + outputSchema
+    // 50 tools with annotations + outputSchema
     const toolsList = await client.request('tools/list');
-    assert.equal(toolsList.result.tools.length, 45);
+    assert.equal(toolsList.result.tools.length, 50);
     for (const t of toolsList.result.tools) {
       assert.equal(typeof t.title, 'string');
       assert.equal(t.annotations?.readOnlyHint, true);
@@ -153,9 +153,9 @@ test('vaektor-mcp 2025-06-18 NDJSON: 45 tools, 13 resources, 7 prompts, batch, s
       assert.ok(t.outputSchema, `Missing outputSchema on ${t.name}`);
     }
 
-    // 13 resources
+    // 14 resources
     const resList = await client.request('resources/list');
-    assert.equal(resList.result.resources.length, 13);
+    assert.equal(resList.result.resources.length, 14);
     for (const r of resList.result.resources) {
       const read = await client.request('resources/read', { uri: r.uri });
       assert.equal(read.result.contents.length, 1);
@@ -759,7 +759,7 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   assert.ok(v.stdout.includes('3.13.0') && v.stdout.includes('2025-06-18'));
 
   const h = await execFileAsync(process.execPath, [SERVER_PATH, '--help']);
-  assert.ok(h.stdout.includes('Tools (45)'));
+  assert.ok(h.stdout.includes('Tools (50)'));
 
   const sc = await execFileAsync(process.execPath, [SERVER_PATH, '--selfcheck']);
   assert.equal(JSON.parse(sc.stdout).pass, true);
@@ -770,8 +770,8 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   const doc = await execFileAsync(process.execPath, [SETUP_PATH, '--doctor', '--json']);
   const report = JSON.parse(doc.stdout);
   assert.equal(report.pass, true);
-  assert.equal(report.counts.tools, 45);
-  assert.equal(report.counts.resources, 13);
+  assert.equal(report.counts.tools, 50);
+  assert.equal(report.counts.resources, 14);
   assert.equal(report.counts.prompts, 7);
   assert.equal(report.framing.multiHeaderContentLength, true);
   assert.ok(report.compactJsonSavings.savedPct > 25);
@@ -987,6 +987,97 @@ test('vaektor-mcp supports vaektor_visual_oracle, vaektor_meshlet_build, Hi-Z cu
     assert.equal(rs.result.isError, undefined);
     assert.ok(rs.result.structuredContent.raySynapseCode?.includes('export const VAEKTOR_ASSET_MANIFEST'));
     assert.ok(rs.result.structuredContent.raySynapseCode?.includes('look: "dusk"'));
+  } finally {
+    const { stderr } = await client.close();
+    assert.equal(stderr, '');
+  }
+});
+
+test('vaektor-mcp Grok-5 craft tools (5) and vaektor://craft-playbook resource', async () => {
+  const client = createMcpClient({ framed: false });
+  try {
+    await client.request('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'grok5-craft-test', version: '1.0.0' },
+    });
+
+    const call = async (name, args = {}) => {
+      const resp = await client.request('tools/call', { name, arguments: args });
+      assert.ok(resp.result, `Expected result for ${name}: ${JSON.stringify(resp)}`);
+      assert.equal(resp.result.content[0].text.includes('\n'), false, `Expected compact JSON for ${name}`);
+      return resp.result;
+    };
+
+    // 1. vaektor_craft_audit (bad + clean)
+    const badAudit = await call('vaektor_craft_audit', {
+      html: '<script src="https://cdn.jsdelivr.net/npm/a.js"></script><script>ctx.filter="blur(4px)";</script>',
+    });
+    assert.equal(badAudit.isError, undefined);
+    assert.equal(badAudit.structuredContent.ok, false);
+    assert.ok(badAudit.structuredContent.defects.length >= 2);
+
+    const cleanAudit = await call('vaektor_craft_audit', {
+      html: '<!doctype html><meta name="viewport" content="width=device-width,viewport-fit=cover"><style>body{height:100dvh}@media (prefers-reduced-motion: reduce){}</style><script>document.addEventListener("visibilitychange",()=>{});</script>',
+    });
+    assert.equal(cleanAudit.structuredContent.ok, true);
+    assert.equal(cleanAudit.structuredContent.score, 100);
+
+    // 2. vaektor_foley_recipe (list + single recipe + invalid)
+    const foleyList = await call('vaektor_foley_recipe', {});
+    assert.equal(foleyList.structuredContent.count, 12);
+    assert.equal(Object.keys(foleyList.structuredContent.presets).length, 12);
+    assert.equal(foleyList.structuredContent.recipe, null);
+
+    const foleyOne = await call('vaektor_foley_recipe', { presetId: 'ceramic-crack' });
+    assert.equal(foleyOne.structuredContent.recipe.presetId, 'ceramic-crack');
+    assert.ok(foleyOne.structuredContent.recipe.codeSnippet.includes('.catch('));
+
+    const foleyBad = await call('vaektor_foley_recipe', { presetId: 'nope' });
+    assert.equal(foleyBad.isError, true);
+
+    // 3. vaektor_craft_tokens
+    const tok = await call('vaektor_craft_tokens', { palette: 'celestial-brass', includeReset: true, includeFoil: true });
+    assert.equal(tok.isError, undefined);
+    assert.equal(tok.structuredContent.paletteId, 'celestial-brass');
+    assert.equal(tok.structuredContent.paletteIds.length, 8);
+    assert.ok(tok.structuredContent.css.includes('@property --vk-foil-angle'));
+    assert.ok(tok.structuredContent.grainDataURI.startsWith('data:image/svg+xml,'));
+
+    // 4. vaektor_sim_kernel_step across all 7 ops
+    for (const [op, extra] of [
+      ['boids', { count: 32, steps: 3 }],
+      ['wave', { width: 16, height: 16, steps: 4 }],
+      ['gray-scott', { width: 16, height: 16, steps: 3, preset: 'mitosis' }],
+      ['chladni', { count: 32, steps: 3, mode: 'circular', n: 2, m: 3 }],
+      ['lbm', { width: 16, height: 10, steps: 2 }],
+      ['dijkstra', { width: 5, height: 5 }],
+      ['log-zoom', { logScale: -9 }],
+    ]) {
+      const sim = await call('vaektor_sim_kernel_step', { op, ...extra });
+      assert.equal(sim.isError, undefined, `${op}: ${JSON.stringify(sim.structuredContent)}`);
+      assert.equal(sim.structuredContent.op, op);
+      assert.ok(Array.isArray(sim.structuredContent.preview) && sim.structuredContent.preview.length > 0);
+    }
+
+    // 5. vaektor_bake_craft_texture (size <= 128 cap verified)
+    const tex = await call('vaektor_bake_craft_texture', { kind: 'zellige-glaze', size: 24, seed: 7 });
+    assert.equal(tex.isError, undefined);
+    assert.equal(tex.structuredContent.kind, 'zellige-glaze');
+    assert.equal(tex.structuredContent.size, 24);
+    assert.equal(tex.structuredContent.stats.albedoMean.length, 3);
+    assert.equal(tex.structuredContent.sampleBytes.albedo.length, 16);
+    assert.equal(tex.structuredContent.sampleBytes.normal.length, 16);
+    assert.equal(tex.structuredContent.sampleBytes.orm.length, 16);
+
+    // Resource #14: vaektor://craft-playbook
+    const pb = await client.request('resources/read', { uri: 'vaektor://craft-playbook' });
+    const pbText = pb.result.contents[0].text;
+    assert.equal(pb.result.contents[0].mimeType, 'text/markdown');
+    assert.ok(pbText.includes('vaektor-craft-xl.wasm'));
+    assert.ok(pbText.includes('auditCraftHtml'));
+    assert.ok(pbText.includes('zellige-glaze'));
+    assert.ok(pbText.includes('celestial-brass'));
   } finally {
     const { stderr } = await client.close();
     assert.equal(stderr, '');

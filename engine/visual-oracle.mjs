@@ -350,3 +350,180 @@ export function evaluateVisualOracle({ rgba = null, width = 0, height = 0, items
     hints,
   };
 }
+
+/**
+ * Statically audits single-file/showcase HTML for Grok-5 craft invariants & anti-patterns.
+ * Pure string analysis (zero DOM / Node deps).
+ */
+export function auditCraftHtml(htmlSource = '', opts = {}) {
+  const src = String(htmlSource ?? '');
+  const checks = [];
+  const defects = [];
+  const warnings = [];
+
+  const record = (id, ok, severity, message, fix) => {
+    checks.push({ id, ok, severity, message });
+    if (!ok) {
+      const entry = { id, severity, message, fix };
+      if (severity === 'defect') defects.push(entry);
+      else warnings.push(entry);
+    }
+  };
+
+  // 1. external-cdn (defect)
+  const cdnMatch = src.match(/https?:\/\/[^\s"'<>)]*(?:cdn\.|unpkg|jsdelivr|fonts\.googleapis|pexels|cdnjs)[^\s"'<>)]*/i);
+  record(
+    'external-cdn',
+    !cdnMatch,
+    'defect',
+    cdnMatch ? `External CDN/asset URL found: ${cdnMatch[0]}` : 'Zero external CDN URLs.',
+    'Inline all assets/scripts/styles and use local/system font stacks.'
+  );
+
+  // 2. reduced-motion (defect)
+  const hasReducedMotion = /prefers-reduced-motion/i.test(src);
+  record(
+    'reduced-motion',
+    hasReducedMotion,
+    'defect',
+    hasReducedMotion ? 'Respects prefers-reduced-motion.' : 'Missing prefers-reduced-motion handling.',
+    'Add @media (prefers-reduced-motion: reduce) CSS and matchMedia guard in JS.'
+  );
+
+  // 3. visibility-pause (defect)
+  const hasVisPause = /\b(?:visibilitychange|pagehide)\b/.test(src);
+  record(
+    'visibility-pause',
+    hasVisPause,
+    'defect',
+    hasVisPause ? 'Handles visibilitychange/pagehide lifecycle pause.' : 'Missing visibilitychange/pagehide pause handler.',
+    'Pause rAF loops on visibilitychange (document.hidden) and pagehide; resume on pageshow/visible.'
+  );
+
+  // 4. webgl-context-loss (defect if WebGL used)
+  const usesWebGL = /getContext\s*\(\s*['"]webgl2?['"]|\bcreateGL2\s*\(/i.test(src);
+  const hasContextLost = /webglcontextlost/i.test(src);
+  record(
+    'webgl-context-loss',
+    !usesWebGL || hasContextLost,
+    'defect',
+    !usesWebGL
+      ? 'No WebGL context detected (n/a).'
+      : (hasContextLost ? 'Handles webglcontextlost recovery/fallback.' : 'Uses WebGL without webglcontextlost handler.'),
+    'Listen for webglcontextlost (call e.preventDefault()), restore on webglcontextrestored, or swap via cloneNode(false) to Canvas2D.'
+  );
+
+  // 5. dpr-cap (warning if devicePixelRatio used uncapped)
+  const usesDpr = /\bdevicePixelRatio\b/.test(src);
+  const hasDprCap = /Math\.min\s*\([^)]*devicePixelRatio/i.test(src)
+    || /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:window\.)?devicePixelRatio[\s\S]{0,160}Math\.min\s*\([^)]*\1\b/i.test(src);
+  record(
+    'dpr-cap',
+    !usesDpr || hasDprCap,
+    'warning',
+    !usesDpr
+      ? 'No devicePixelRatio usage detected.'
+      : (hasDprCap ? 'devicePixelRatio is capped via Math.min.' : 'devicePixelRatio used without Math.min cap.'),
+    'Cap DPR via Math.min(window.devicePixelRatio || 1, isCoarse ? 1.5 : 2.0).'
+  );
+
+  // 6. canvas-filter-blur (defect)
+  const filterBlurMatch = src.match(/\.filter\s*=\s*['"`][^'"`]*blur/i);
+  record(
+    'canvas-filter-blur',
+    !filterBlurMatch,
+    'defect',
+    filterBlurMatch ? `Safari-hazardous Canvas2D filter blur found: ${filterBlurMatch[0]}` : "No Canvas2D ctx.filter = 'blur(...)' hazard.",
+    'Replace ctx.filter blur with generateMipBlurRGBA() or multi-pass box/shader blur.'
+  );
+
+  // 7. forced-reflow (warning)
+  const styleThenRead = /\.style\.[^\n;]{1,80}[;\n][\s\S]{0,140}\.(?:offsetWidth|offsetHeight)\b/.test(src);
+  const offsetReads = (src.match(/\.(?:offsetWidth|offsetHeight)\b/g) || []).length;
+  const hasForcedReflow = styleThenRead || offsetReads >= 3;
+  record(
+    'forced-reflow',
+    !hasForcedReflow,
+    'warning',
+    hasForcedReflow ? `Potential forced layout reflow detected (${offsetReads} offsetWidth/offsetHeight reads).` : 'No forced reflow pattern detected.',
+    'Batch layout reads before style writes or cache element dimensions via ResizeObserver.'
+  );
+
+  // 8. uncaught-audio-resume (warning)
+  let uncaughtResume = false;
+  const resumeRe = /\.resume\s*\(/g;
+  let rm;
+  while ((rm = resumeRe.exec(src)) !== null) {
+    const after = src.slice(rm.index, rm.index + 80);
+    const before = src.slice(Math.max(0, rm.index - 120), rm.index);
+    if (!/\.catch\s*\(/.test(after) && !/\btry\s*\{/.test(before)) {
+      uncaughtResume = true;
+      break;
+    }
+  }
+  record(
+    'uncaught-audio-resume',
+    !uncaughtResume,
+    'warning',
+    uncaughtResume ? 'Found .resume() call without .catch() or surrounding try block.' : 'No uncaught .resume() calls.',
+    'Guard AudioContext resume with ac.resume().catch(() => {}) inside user-gesture handlers.'
+  );
+
+  // 9. unguarded-localstorage (warning)
+  let unguardedStorage = false;
+  const lsRe = /\blocalStorage\./g;
+  let lm;
+  while ((lm = lsRe.exec(src)) !== null) {
+    const before = src.slice(Math.max(0, lm.index - 240), lm.index);
+    if (!/\btry\s*\{/.test(before)) {
+      unguardedStorage = true;
+      break;
+    }
+  }
+  record(
+    'unguarded-localstorage',
+    !unguardedStorage,
+    'warning',
+    unguardedStorage ? 'Found localStorage access without nearby try/catch guard.' : 'localStorage access guarded or absent.',
+    'Wrap all localStorage getItem/setItem/removeItem calls in try/catch.'
+  );
+
+  // 10. unseeded-random (warning)
+  const randCount = (src.match(/\bMath\.random\s*\(/g) || []).length;
+  const hasSeededHelper = /\b(?:mulberry32|xorshift|sfc32|seed)\b/i.test(src);
+  const unseeded = randCount > 0 && !hasSeededHelper;
+  record(
+    'unseeded-random',
+    !unseeded,
+    'warning',
+    unseeded ? `Found ${randCount} Math.random() call(s) without a seeded PRNG helper.` : (randCount === 0 ? 'Zero Math.random() calls.' : 'Seeded PRNG helper present alongside randomness.'),
+    'Use a deterministic seeded PRNG (mulberry32/xorshift/sfc32) for reproducible renders.'
+  );
+
+  // 11. viewport-fit (warning)
+  const hasViewportFit = /viewport-fit\s*=\s*cover/i.test(src);
+  const has100dvh = /\b100dvh\b/i.test(src);
+  const viewportOk = hasViewportFit && has100dvh;
+  const missingVp = [!hasViewportFit ? 'viewport-fit=cover' : '', !has100dvh ? '100dvh' : ''].filter(Boolean).join(' and ');
+  record(
+    'viewport-fit',
+    viewportOk,
+    'warning',
+    viewportOk ? 'Includes viewport-fit=cover and 100dvh.' : `Missing ${missingVp}.`,
+    'Set meta viewport with viewport-fit=cover and size root container to height: 100dvh.'
+  );
+
+  const rawScore = 100 - defects.length * 18 - warnings.length * 6;
+  const score = Math.max(0, Math.min(100, rawScore));
+  const ok = defects.length === 0;
+  const summary = `${ok ? 'PASS' : 'FAIL'} ${score}/100 (${defects.length} defect${defects.length === 1 ? '' : 's'}, ${warnings.length} warning${warnings.length === 1 ? '' : 's'})`;
+
+  return {
+    ok,
+    score,
+    checks,
+    defects,
+    warnings,
+    summary,
+  };
+}

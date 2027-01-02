@@ -7,6 +7,9 @@ export const BLUEPRINT_TEMPLATES = Object.freeze([
   'hd2d-action-rpg',
   'arena-fighter',
   'expand-existing',
+  'interactive-essay',
+  'kinetic-artifact',
+  'simulation-lab',
 ]);
 
 function slugify(str) {
@@ -37,6 +40,12 @@ export function generateSceneBlueprint(opts = {}) {
     'Keep every committed asset file < 5 MiB (WebP/JPG + 160-192 kbps MP3).',
     'Support mobile 100dvh, viewport-fit=cover, safe-area insets, and DPR cap <= 1.5 on coarse pointers.',
     'Expose window.__scene / ?scene=... URL hooks and ?hud=0 for automated Playwright QA.',
+    'Pause rAF loops on visibilitychange and pagehide; resume cleanly on pageshow/visible.',
+    'Respect prefers-reduced-motion: reduce in both CSS @media and JS animation loops.',
+    'Handle webglcontextlost recovery (preventDefault + webglcontextrestored) with cloneNode(false) Canvas2D fallback.',
+    "Ban Safari-hazardous ctx.filter = 'blur(...)'; use generateMipBlurRGBA or multi-pass shader/box blur.",
+    'Use a pure seeded PRNG (e.g. mulberry32) instead of Math.random() for deterministic renders.',
+    'Wrap all localStorage access in try/catch for private/sandboxed browsing contexts.',
   ];
 
   const baseQA = [
@@ -154,6 +163,109 @@ export function generateSceneBlueprint(opts = {}) {
         'vaektor_particle_sim(count=180, speedMax=14)',
       ],
       qaChecklist: baseQA.concat(['Verify hitbox collision sparks and destructible debris stay finite and grounded.']),
+    };
+  }
+
+  if (template === 'interactive-essay') {
+    return {
+      template,
+      name,
+      slug,
+      invariants,
+      files: [
+        {
+          path: `docs/${slug}.html`,
+          role: 'Zero-CDN editorial scrollytelling shell with museum-paper craft tokens, tabular numerals, and reduced-motion layout.',
+          imports: [`./${slug}.mjs`],
+          exports: [],
+          snippet: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${name}</title></head><body><main id="essay"></main><canvas id="c"></canvas><script type="module" src="./${slug}.mjs"></script></body></html>`,
+        },
+        {
+          path: `docs/${slug}.mjs`,
+          role: 'Scroll/chapter-driven diagram controller pairing craft tokens, procedural paper/halftone plates, and lifecycle pause.',
+          imports: ['./engine/craft-tokens.mjs', './engine/procedural-textures.mjs', './engine/visual-oracle.mjs'],
+          exports: ['window.__scene'],
+          snippet: `import { buildCraftCSS, createLifecycleController, createSafeStorage, mulberry32 } from './engine/craft-tokens.mjs';\nimport { generatePBRTextureSet, generateMipBlurRGBA } from './engine/procedural-textures.mjs';`,
+        },
+      ],
+      mcpWorkflow: [
+        'vaektor_scene_scaffold(template="interactive-essay")',
+        'vaektor_visual_oracle(op="audit_html")',
+        'vaektor_bake_texture_pack(kind="riso-halftone")',
+      ],
+      qaChecklist: baseQA.concat([
+        'Run auditCraftHtml() and confirm ok === true with 0 defects and 0 CDN URLs.',
+        'Verify chapter typography never clips at 390x844 and respects prefers-reduced-motion.',
+      ]),
+    };
+  }
+
+  if (template === 'kinetic-artifact') {
+    return {
+      template,
+      name,
+      slug,
+      invariants,
+      files: [
+        {
+          path: `docs/${slug}.html`,
+          role: 'Standalone tactile kinetic instrument/art object shell with touch gestures, safe-area HUD, and Canvas2D failover.',
+          imports: [`./${slug}.mjs`],
+          exports: [],
+          snippet: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${name}</title></head><body><canvas id="c"></canvas><script type="module" src="./${slug}.mjs"></script></body></html>`,
+        },
+        {
+          path: `docs/${slug}.mjs`,
+          role: 'Raw WebGL2 + Shader Craft surface with tactile PBR textures, Voronoi/cloth dynamics, and gesture-gated foley synth.',
+          imports: ['./vaektor-gl2.mjs', './engine/craft-tokens.mjs', './engine/shader-craft.mjs', './engine/procedural-textures.mjs', './engine/foley-synth.mjs'],
+          exports: ['window.__scene'],
+          snippet: `import { createPostFX } from './vaektor-gl2.mjs';\nimport { createLifecycleController, swapCanvasTo2D } from './engine/craft-tokens.mjs';\nimport { createFoleySynth } from './engine/foley-synth.mjs';\nimport { generatePBRTextureSet } from './engine/procedural-textures.mjs';`,
+        },
+      ],
+      mcpWorkflow: [
+        'vaektor_scene_scaffold(template="kinetic-artifact")',
+        'vaektor_cloth_step(cols=10, rows=10, maxStretch=1.25)',
+        'vaektor_foley_recipe(presetId="ceramic-crack")',
+        'vaektor_visual_oracle(op="audit_html")',
+      ],
+      qaChecklist: baseQA.concat([
+        'Verify webglcontextlost triggers graceful recovery or cloneNode(false) Canvas2D fallback.',
+        'Verify foley audio unlocks only inside user gesture and catches .resume() rejections.',
+      ]),
+    };
+  }
+
+  if (template === 'simulation-lab') {
+    return {
+      template,
+      name,
+      slug,
+      invariants,
+      files: [
+        {
+          path: `docs/${slug}.html`,
+          role: 'Interactive physics/PDE laboratory shell with tabular parameter readouts, keyboard shortcuts, and snapshot export.',
+          imports: [`./${slug}.mjs`],
+          exports: [],
+          snippet: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${name}</title></head><body><canvas id="c"></canvas><aside id="panel"></aside><script type="module" src="./${slug}.mjs"></script></body></html>`,
+        },
+        {
+          path: `docs/${slug}.mjs`,
+          role: 'Deterministic typed-array solvers (wave, Gray-Scott, Chladni, boids, LBM) with optional WASM32 SIMD128 acceleration.',
+          imports: ['./engine/sim-kernels.mjs', './engine/craft-tokens.mjs', './engine/procedural-textures.mjs', './engine/visual-oracle.mjs'],
+          exports: ['window.__scene'],
+          snippet: `import { createWaveField, stepWaveField, createGrayScottState, stepGrayScott, loadCraftXl } from './engine/sim-kernels.mjs';\nimport { createLifecycleController, createSafeStorage, mulberry32 } from './engine/craft-tokens.mjs';`,
+        },
+      ],
+      mcpWorkflow: [
+        'vaektor_scene_scaffold(template="simulation-lab")',
+        'vaektor_reaction_diffusion_preset(preset="coral")',
+        'vaektor_visual_oracle(op="audit_html")',
+      ],
+      qaChecklist: baseQA.concat([
+        'Verify zero NaN/Infinity across 1000 simulation substeps and CFL bounds.',
+        'Verify visibilitychange pauses compute loop cleanly and localStorage state uses try/catch.',
+      ]),
     };
   }
 

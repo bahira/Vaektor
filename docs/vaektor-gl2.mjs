@@ -700,6 +700,10 @@ export function createPostFX(gl, opts = {}) {
     uniform vec3 uLift;
     uniform vec3 uGamma;
     uniform vec3 uGain;
+    uniform float uGrain;
+    uniform float uHalftone;
+    uniform float uPaperGrain;
+    uniform float uTime;
     out vec4 fragColor;
     vec3 aces(vec3 x) {
       return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
@@ -734,6 +738,27 @@ export function createPostFX(gl, opts = {}) {
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = clamp(mix(vec3(luma), col, uSaturation), 0.0, 1.0);
       col = pow(col, vec3(1.0 / 2.2));
+      // Opt-in 45-degree halftone dot screen (skipped when uHalftone == 0.0)
+      if (uHalftone > 0.0) {
+        vec2 hp = gl_FragCoord.xy * 0.25;
+        vec2 rhp = vec2(hp.x + hp.y, hp.x - hp.y) * 0.70710678;
+        float dist = length(fract(rhp) - 0.5);
+        float cLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        float dotMask = smoothstep(dist - 0.08, dist + 0.08, sqrt(clamp(cLuma, 0.0, 1.0)) * 0.62);
+        vec3 htCol = mix(col * 0.22, col * 1.12 + vec3(0.04), dotMask);
+        col = mix(col, clamp(htCol, 0.0, 1.0), clamp(uHalftone, 0.0, 1.0));
+      }
+      // Opt-in warm tactile paper tooth (skipped when uPaperGrain == 0.0)
+      if (uPaperGrain > 0.0) {
+        float tooth = hash12(floor(gl_FragCoord.xy * 0.5)) * 0.6 + hash12(gl_FragCoord.xy * 1.37) * 0.4 - 0.5;
+        col += tooth * vec3(1.04, 0.98, 0.88) * uPaperGrain;
+      }
+      // Opt-in animated film grain (skipped when uGrain == 0.0)
+      if (uGrain > 0.0) {
+        float gSeed = fract(uTime * 13.713) * 197.0;
+        float fg = hash12(gl_FragCoord.xy + vec2(gSeed, gSeed * 0.618)) - 0.5;
+        col += fg * uGrain;
+      }
       col += (hash12(gl_FragCoord.xy) - 0.5) * (1.0 / 255.0);
       fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
@@ -763,6 +788,7 @@ export function createPostFX(gl, opts = {}) {
   const uContrast = U(compProg, 'uContrast'), uSaturation = U(compProg, 'uSaturation');
   const uTemp = U(compProg, 'uTemp'), uTint = U(compProg, 'uTint');
   const uLift = U(compProg, 'uLift'), uGamma = U(compProg, 'uGamma'), uGain = U(compProg, 'uGain');
+  const uGrain = U(compProg, 'uGrain'), uHalftone = U(compProg, 'uHalftone'), uPaperGrain = U(compProg, 'uPaperGrain'), uCompTime = U(compProg, 'uTime');
   const uCsScene = csProg ? U(csProg, 'uScene') : null;
   const uCsDepth = csProg ? U(csProg, 'uDepth') : null;
   const uCsInvVP = csProg ? U(csProg, 'uInvViewProj') : null;
@@ -911,6 +937,9 @@ export function createPostFX(gl, opts = {}) {
   const defExposure = opts.exposure ?? 1.05;
   const defVig = opts.vignette ?? 0.28;
   const defCa = opts.ca ?? 0.0022;
+  const defGrain = opts.grain ?? 0.0;
+  const defHalftone = opts.halftone ?? 0.0;
+  const defPaperGrain = opts.paperGrain ?? 0.0;
 
   return {
     get isHDR() { return hasFloat; },
@@ -1102,6 +1131,10 @@ export function createPostFX(gl, opts = {}) {
       gl.uniform3fv(uLift, g.lift ?? DEF_ZERO3);
       gl.uniform3fv(uGamma, g.gamma ?? DEF_ONE3);
       gl.uniform3fv(uGain, g.gain ?? DEF_ONE3);
+      gl.uniform1f(uGrain, override?.grain ?? defGrain);
+      gl.uniform1f(uHalftone, override?.halftone ?? defHalftone);
+      gl.uniform1f(uPaperGrain, override?.paperGrain ?? defPaperGrain);
+      gl.uniform1f(uCompTime, override?.time ?? fogOpt?.time ?? 0.0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       gl.activeTexture(gl.TEXTURE0);

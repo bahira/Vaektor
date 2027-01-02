@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 
 /* ============================================================================
- * VÆKTOR v3.12.0 — 2027 Swiss Aerospace WebGL2 + Real-WASM SE(3) Engine
+ * VÆKTOR v3.13.0 — 2027 Swiss Aerospace WebGL2 + Real-WASM SE(3) Engine
  * Zero external CDN. Zero bare imports. Driven by ./vaektor.wasm (11 054 B).
  * ============================================================================ */
 

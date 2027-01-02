@@ -138,6 +138,37 @@ export function createClothGrid({
   return cloth;
 }
 
+function buildDefaultPinTethers(cloth) {
+  if (!cloth.pinIndices || cloth.pinIndices.length === 0) return [];
+  const p = cloth.positions;
+  const w = cloth.invMass;
+  const vc = cloth.vertexCount;
+  const tethers = [];
+  for (let i = 0; i < vc; i++) {
+    if (w[i] === 0) continue;
+    const oV = i * 3;
+    let bestPin = -1;
+    let bestD2 = Infinity;
+    for (let k = 0; k < cloth.pinIndices.length; k++) {
+      const pi = cloth.pinIndices[k];
+      const oP = pi * 3;
+      const dx = p[oV] - p[oP];
+      const dy = p[oV + 1] - p[oP + 1];
+      const dz = p[oV + 2] - p[oP + 2];
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestPin = pi;
+      }
+    }
+    const restDist = Math.sqrt(bestD2);
+    if (bestPin >= 0 && Number.isFinite(restDist) && restDist > 1e-9) {
+      tethers.push([i, bestPin, restDist]);
+    }
+  }
+  return tethers;
+}
+
 export function stepCloth(cloth, dt, opts = {}) {
   const safeDt = Math.max(1e-4, Math.min(0.05, dt));
   const substeps = Math.max(1, Math.min(8, opts.substeps ?? 4));
@@ -152,6 +183,19 @@ export function stepCloth(cloth, dt, opts = {}) {
   const colliders = opts.colliders ?? [];
   const colliderMargin = opts.colliderMargin ?? 0.04;
   const pinTargets = opts.pinTargets ?? null;
+  const maxStretch = opts.maxStretch === Infinity
+    ? Infinity
+    : (Number.isFinite(opts.maxStretch) && opts.maxStretch > 0 ? opts.maxStretch : 1.25);
+  const tetherOpt = opts.pinTethers;
+  let activeTethers = null;
+  if (tetherOpt !== false && Number.isFinite(maxStretch)) {
+    if (Array.isArray(tetherOpt)) {
+      activeTethers = tetherOpt;
+    } else if (cloth.pinIndices && cloth.pinIndices.length > 0) {
+      if (!cloth._pinTethers) cloth._pinTethers = buildDefaultPinTethers(cloth);
+      activeTethers = cloth._pinTethers;
+    }
+  }
 
   const p = cloth.positions;
   const pp = cloth.prevPositions;
@@ -214,18 +258,45 @@ export function stepCloth(cloth, dt, opts = {}) {
       const a = cA[c], b = cB[c];
       const wA = w[a], wB = w[b];
       const wSum = wA + wB;
-      if (wSum === 0) continue;
+      if (!(wSum > 0) || !Number.isFinite(wSum)) continue;
       const oA = a * 3, oB = b * 3;
       const dx = p[oB] - p[oA], dy = p[oB + 1] - p[oA + 1], dz = p[oB + 2] - p[oA + 2];
       const len = Math.hypot(dx, dy, dz);
-      if (len < 1e-9) continue;
-      const C = len - cRest[c];
+      // Guard zero-length / degenerate edges against division by zero / NaN
+      if (!(len > 1e-9) || !Number.isFinite(len)) continue;
+      const rest = cRest[c];
+      if (!Number.isFinite(rest)) continue;
+      const C = len - rest;
       const alphaTilde = cComp[c] / h2;
-      const dl = (-C - alphaTilde * lambdas[c]) / (wSum + alphaTilde);
+      const denom = wSum + alphaTilde;
+      if (!(denom > 1e-12) || !Number.isFinite(denom)) continue;
+      const dl = (-C - alphaTilde * lambdas[c]) / denom;
+      if (!Number.isFinite(dl)) continue;
       lambdas[c] += dl;
       const invLen = dl / len;
       if (wA > 0) { p[oA] -= dx * invLen * wA; p[oA + 1] -= dy * invLen * wA; p[oA + 2] -= dz * invLen * wA; }
       if (wB > 0) { p[oB] += dx * invLen * wB; p[oB + 1] += dy * invLen * wB; p[oB + 2] += dz * invLen * wB; }
+    }
+
+    // 2b. Optional long-range pin tethers preventing super-elastic stretch under strong gusts
+    if (activeTethers && activeTethers.length > 0) {
+      for (let t = 0; t < activeTethers.length; t++) {
+        const spec = activeTethers[t];
+        const vi = Array.isArray(spec) ? spec[0] : (spec.vertex ?? spec.a);
+        const pi = Array.isArray(spec) ? spec[1] : (spec.pin ?? spec.b);
+        const baseDist = Array.isArray(spec) ? spec[2] : (spec.maxDist ?? spec.restDist);
+        if (vi < 0 || vi >= vc || pi < 0 || pi >= vc || w[vi] === 0) continue;
+        if (!Number.isFinite(baseDist) || baseDist <= 1e-9) continue;
+        const limit = Array.isArray(spec) || spec.maxDist === undefined ? baseDist * maxStretch : baseDist;
+        const oV = vi * 3, oP = pi * 3;
+        const dx = p[oV] - p[oP], dy = p[oV + 1] - p[oP + 1], dz = p[oV + 2] - p[oP + 2];
+        const d = Math.hypot(dx, dy, dz);
+        if (!(d > 1e-9) || !Number.isFinite(d) || d <= limit) continue;
+        const sc = limit / d;
+        p[oV] = p[oP] + dx * sc;
+        p[oV + 1] = p[oP + 1] + dy * sc;
+        p[oV + 2] = p[oP + 2] + dz * sc;
+      }
     }
 
     // 3. Exact SE(3) hitbox colliders & floor clamp
@@ -246,12 +317,13 @@ export function stepCloth(cloth, dt, opts = {}) {
   recomputeClothNormals(cloth);
 
   // Telemetry
-  let maxStretch = 0;
+  let maxStretchOut = 0;
   for (let c = 0; c < cc; c++) {
     const a = cA[c] * 3, b = cB[c] * 3;
     const len = Math.hypot(p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]);
+    if (!Number.isFinite(len)) continue;
     const st = Math.abs(len - cRest[c]) / Math.max(1e-6, cRest[c]);
-    if (st > maxStretch) maxStretch = st;
+    if (st > maxStretchOut) maxStretchOut = st;
   }
   let ke = 0;
   for (let i = 0; i < vc; i++) {
@@ -260,7 +332,7 @@ export function stepCloth(cloth, dt, opts = {}) {
     const vx = (p[o] - pp[o]) / h, vy = (p[o + 1] - pp[o + 1]) / h, vz = (p[o + 2] - pp[o + 2]) / h;
     ke += 0.5 * (1 / w[i]) * (vx * vx + vy * vy + vz * vz);
   }
-  cloth.maxStretch = maxStretch;
+  cloth.maxStretch = maxStretchOut;
   cloth.kineticEnergy = ke;
-  return { maxStretch, kineticEnergy: ke, time: cloth.time };
+  return { maxStretch: maxStretchOut, kineticEnergy: ke, time: cloth.time };
 }

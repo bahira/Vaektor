@@ -1,0 +1,119 @@
+{
+  "schema": "xlc.facts.v1",
+  "xlc_version": "2.2.0",
+  "target": "c",
+  "source": null,
+  "summary": {
+    "total_functions": 2,
+    "exported_functions": 2,
+    "prop_functions": 0,
+    "vectorized_loops": 0,
+    "scalar_loops": 2,
+    "zero_alloc_exports": 2,
+    "zero_io_exports": 2,
+    "pure_exports": 2
+  },
+  "functions": [
+    {
+      "name": "wave_step_f32",
+      "c_symbol": "xl_wave_step_f32",
+      "exported": true,
+      "is_prop": false,
+      "line": 12,
+      "module": null,
+      "attrs": [
+        "export",
+        "no_alloc",
+        "no_io"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [],
+      "transitive_calls": [],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 1,
+        "total_for_loops": 1,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [
+        {
+          "line": 25,
+          "var": "idx",
+          "vectorized": false,
+          "lowering": "scalar",
+          "reason": "not_vectorizable_body",
+          "isas": {}
+        }
+      ],
+      "c_lines": 39,
+      "c_bytes": 1375
+    },
+    {
+      "name": "chladni_step_f32",
+      "c_symbol": "xl_chladni_step_f32",
+      "exported": true,
+      "is_prop": false,
+      "line": 53,
+      "module": null,
+      "attrs": [
+        "export",
+        "no_alloc",
+        "no_io"
+      ],
+      "capabilities": {
+        "declared": [
+          "no_alloc",
+          "no_io"
+        ],
+        "inferred_zero_alloc": true,
+        "inferred_zero_io": true,
+        "inferred_pure": true
+      },
+      "allocates": [],
+      "io": [],
+      "extern_calls": [],
+      "calls": [
+        "floor"
+      ],
+      "transitive_calls": [
+        "floor"
+      ],
+      "simd": {
+        "vectorized_loops": 0,
+        "scalar_loops": 1,
+        "total_for_loops": 1,
+        "while_loops": 0,
+        "max_lanes": 0,
+        "isas": [],
+        "used_stream_stores": false
+      },
+      "loops": [
+        {
+          "line": 76,
+          "var": "i",
+          "vectorized": false,
+          "lowering": "scalar",
+          "reason": "not_vectorizable_body",
+          "isas": {}
+        }
+      ],
+      "c_lines": 162,
+      "c_bytes": 5819
+    }
+  ],
+  "receipt_sha256": "aee78445e71c8c7701f656173921033c9aafa8a0c68edcaaafc44229748bb213"
+}

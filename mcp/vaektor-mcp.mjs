@@ -122,8 +122,33 @@ import {
   LOOK_PRESETS,
   LOOK_PRESET_IDS,
   auditSceneGrounding,
+  auditCraftHtml,
   buildMeshletClusters,
   cullMeshletClusters,
+  FOLEY_PRESETS,
+  buildFoleyGraphSpec,
+  CRAFT_PALETTES,
+  buildGrainDataURI,
+  buildCraftCSS,
+  createBoidsState,
+  stepBoids,
+  createWaveField,
+  splatWaveImpulse,
+  stepWaveField,
+  GRAY_SCOTT_PRESETS,
+  createGrayScottState,
+  stepGrayScott,
+  chladniField,
+  createChladniGrains,
+  stepChladniGrains,
+  createLBM2D,
+  stepLBM2D,
+  dijkstraGrid,
+  evalLogSpaceZoom,
+  CRAFT_SHADER_SNIPPETS,
+  PBR_TEXTURE_KINDS,
+  generatePBRTextureSet,
+  BLUEPRINT_TEMPLATES,
 } from '../engine/index.mjs';
 import { decodeBase64ImageRGBA, loadImageFileRGBA, RIGMESH_ASSET_PRESETS, RIGMESH_ASSET_PRESET_IDS } from '../scripts/image-io.mjs';
 import { parseGLB, computeAutoSkin } from '../docs/vaektor-glb.mjs';
@@ -156,7 +181,7 @@ const SERVER_INSTRUCTIONS = [
   'Use vaektor_convert_pose to convert losslessly between vaektor [wxyz,t], xyzw (Three.js/glTF/ROS), Matrix4 (col/row-major), Euler (XYZ/ZYX), and axis-angle.',
   'Use vaektor_img_to_scene (ImgToVÆKTOR) to turn any image path, base64/data-URL, built-in preset, or external .glb into a 3D PBR mesh (relief/extrude/depth-layers/voxel/pbr-card/holostack/voxel-tomo/articulated RigMesh-3D with optional back-view dual atlas & 20-bone DQS), GLB/OBJ/Unity C#/Godot 4 GDScript export, SE(3) turntable poses, standalone Raw WebGL2 HTML/ESM, Three.js SkinnedMesh/HoloStack-3D snippet, and optional 0-import XL WASM32 SIMD128 acceleration.',
   'Use vaektor_pipeline to chain up to 32 tool calls in one round-trip with $prev / $step[i].field references.',
-  'Game/scene builders: vaektor_camera_director, vaektor_world_layout, vaektor_rpg_simulate, vaektor_glb_inspect, vaektor_mesh_generate, vaektor_particle_sim, vaektor_scene_scaffold, vaektor_frustum_cull, vaektor_receipt_verify, vaektor_megascans_inspect, vaektor_visual_oracle, vaektor_meshlet_build, and vaektor_img_to_scene mirror the 24 browser-verbatim docs/engine/*.mjs modules.',
+  'Game/scene builders: vaektor_camera_director, vaektor_world_layout, vaektor_rpg_simulate, vaektor_glb_inspect, vaektor_mesh_generate, vaektor_particle_sim, vaektor_scene_scaffold, vaektor_frustum_cull, vaektor_receipt_verify, vaektor_megascans_inspect, vaektor_visual_oracle, vaektor_meshlet_build, vaektor_img_to_scene, vaektor_craft_audit, vaektor_foley_recipe, vaektor_craft_tokens, vaektor_sim_kernel_step, and vaektor_bake_craft_texture mirror the 30 browser-verbatim docs/engine/*.mjs modules.',
   'Algebraic Jewels & Ecosystem v2.6.1: vaektor_exact_numerics (Kulisch92/Welford/Mahler 2-U), vaektor_freivalds_verify (F_{2^61-1}), vaektor_valuation_rbf_filter (0-mul IEEE-754 0 FN), vaektor_se3_mitm_search & vaektor_se3_mitm_benchmark, vaektor_receipt_verify (pure-JS RFC 8032 Ed25519 vaektor.se3.receipt.v1 / xl.mind.se3.receipt.v1), and vaektor_frustum_cull (INT8 signed-interval BVH, 0 FN).',
   'Canonical half-turn sign is enforced at theta=pi (q == -q). Left Jacobian inverse guards theta=2*pi*k singularities (code: SINGULARITY_2PI).',
 ].join(' ');
@@ -233,18 +258,70 @@ const ALGEBRAIC_JEWELS_JSON = JSON.stringify({
   ],
 }, null, 2);
 
+const CRAFT_PLAYBOOK_MD = [
+  '# VÆKTOR Grok-5 Craft Playbook',
+  '',
+  'Zero-CDN, zero-Three.js browser craft standards shipped across `30/30` mirrored `docs/engine/*.mjs` modules.',
+  '',
+  '## 1. Mandatory Invariants (`auditCraftHtml`)',
+  '- Zero external CDN URLs (`cdn.`, `unpkg`, `jsdelivr`, `fonts.googleapis`, `pexels`, `cdnjs`).',
+  '- Respect `prefers-reduced-motion: reduce` in both CSS `@media` and JS animation loops.',
+  '- Pause rAF loops on `visibilitychange` (`document.hidden`) and `pagehide`; resume on `pageshow`/visible.',
+  '- Handle `webglcontextlost` (`e.preventDefault()`) + `webglcontextrestored`, or swap via `cloneNode(false)` (`swapCanvasTo2D`) to Canvas2D.',
+  '- Cap `devicePixelRatio` via `Math.min(...)` (`<= 1.5` coarse, `<= 2.0` fine + pixel budget).',
+  "- Ban Safari-hazardous `ctx.filter = 'blur(...)'`; use `generateMipBlurRGBA(src, w, h, radius)` or shader blur.",
+  '- Avoid forced reflows (`offsetWidth`/`offsetHeight` right after style writes).',
+  '- Guard `AudioContext.resume()` with `.catch(() => {})` or `try/catch` inside user gestures.',
+  '- Guard all `localStorage` access in `try/catch` (or use `createSafeStorage`).',
+  '- Use pure seeded PRNG (`mulberry32`) instead of unseeded `Math.random()`.',
+  '- Set `viewport-fit=cover`, `100dvh`, `safe-area-inset-*`, `clamp()`, and `overflow-wrap: anywhere`.',
+  '',
+  `## 2. Procedural PBR & Craft Textures (\`${PBR_TEXTURE_KINDS.length}\` kinds)`,
+  PBR_TEXTURE_KINDS.map((k) => `- \`${k}\``).join('\n'),
+  '- Helper: `generateMipBlurRGBA(srcRgba, width, height, radius = 2)` (RGBA8 box/pyramid mip blur).',
+  '',
+  `## 3. Procedural Foley Presets (\`${Object.keys(FOLEY_PRESETS).length}\` presets)`,
+  Object.entries(FOLEY_PRESETS).map(([id, p]) => `- \`${id}\` (${p.kind}, ${p.filterType} @ ${p.cutoffHz} Hz, Q=${p.q})`).join('\n'),
+  '- API: `createFoleySynth`, `buildFoleyGraphSpec(presetId)`, `generateNoiseSamples(kind, len, seed)`, `generateHallImpulse(sr, dur, decay, seed)`.',
+  '',
+  `## 4. Editorial Craft Palettes (\`${Object.keys(CRAFT_PALETTES).length}\` palettes)`,
+  Object.entries(CRAFT_PALETTES).map(([id, p]) => `- \`${id}\` (${p.mode}, bg \`${p.bg}\`, accent \`${p.accent}\`)`).join('\n'),
+  '- Helpers: `buildCraftCSS({ palette, scope, includeReset, includeFoil })`, `buildGrainDataURI(kind, opacity, size)`, `createLifecycleController`, `createSafeStorage`, `swapCanvasTo2D`, `mulberry32`.',
+  '',
+  `## 5. GLSL ES 3.00 Craft Shader Snippets (\`${Object.keys(CRAFT_SHADER_SNIPPETS).length}\` snippets)`,
+  Object.entries(CRAFT_SHADER_SNIPPETS).map(([id, s]) => `- \`${id}\` — ${s.title} (${s.uniforms.join(', ')})`).join('\n'),
+  '- Pure-JS reference evaluators: `evalThinFilmRGB(cosTheta, thicknessNm, iorFilm)`, `evalBayer4(x, y)`.',
+  '',
+  `## 6. Scene Blueprint Templates (\`${BLUEPRINT_TEMPLATES.length}\` templates)`,
+  BLUEPRINT_TEMPLATES.map((t) => `- \`${t}\``).join('\n'),
+  '',
+  '## 7. `docs/vaektor-craft-xl.wasm` (0-import XL WASM32 SIMD128)',
+  '- Loader: `loadCraftXl(wasmUrlOrBytes)` -> `{ backend: "xl-simd128"|"js", stats, stepWave(...), stepChladni(...) }`.',
+  '- Exports: `memory`, `xl_wasm_reset`, `xl_wasm_alloc`, `xl_wave_step_f32(prev, curr, next, w, h, total, c2_in, damp)`, `xl_chladni_step_f32(px, py, vx, vy, count, n_mode, m_mode, dt, excitation, damp)`.',
+  '- `wave` kernel clamps `c2` to CFL ceiling `0.48`; `chladni` kernel runs analytical polynomial-sin square standing waves.',
+  '- Parallel WGSL compute shader: `xl/vaektor_craft_sim.wgsl` (`@workgroup_size(64)`).',
+  '',
+  '## 8. Companion Craft Sim Kernels (`engine/sim-kernels.mjs`)',
+  '- `createBoidsState` / `stepBoids` (O(N) counting sort, `Uint32Array`, zero row-wrap leak)',
+  '- `createWaveField` / `splatWaveImpulse` / `stepWaveField` (CFL-clamped 2D wave heightfield)',
+  `- \`createGrayScottState\` / \`stepGrayScott\` (9-point isotropic RD; presets: ${Object.keys(GRAY_SCOTT_PRESETS).join(', ')})`,
+  '- `chladniField` / `createChladniGrains` / `stepChladniGrains` (square & circular Bessel/Ritz)',
+  '- `createLBM2D` / `stepLBM2D` (D2Q9 + Smagorinsky eddy viscosity)',
+  '- `curlNoise2D`, `dijkstraGrid` (binary min-heap), `evalLogSpaceZoom` (Float64 `1e-15..1e21 m`).',
+].join('\n');
+
 const GAME_SYSTEMS_JSON = JSON.stringify({
   browserEngineModules: [
-    { file: 'docs/engine/cloth.mjs', mcpTools: ['vaektor_cloth_step'], summary: 'XPBD cloth grid simulation with wind gusts & sphere/OBB colliders' },
+    { file: 'docs/engine/cloth.mjs', mcpTools: ['vaektor_cloth_step'], summary: 'XPBD cloth grid simulation with wind gusts, zero-length guards, pin tethers & sphere/OBB colliders' },
     { file: 'docs/engine/hitboxes.mjs', mcpTools: ['vaektor_hitbox_check'], summary: 'SE(3) sphere/capsule/OBB collision detection & raycasting' },
     { file: 'docs/engine/mesh-ops.mjs', mcpTools: ['vaektor_mesh_generate'], summary: 'UV sphere, torus, grid, capsule, box, smooth normals, tangents, subdivision, OBJ I/O' },
     { file: 'docs/engine/particles.mjs', mcpTools: ['vaektor_particle_sim'], summary: 'Zero-alloc SoA particle burst simulation packed for WebGL2 upload' },
-    { file: 'docs/engine/procedural-textures.mjs', mcpTools: [], summary: '5 deterministic PBR texture sets (albedo/normal/roughness/metallic)' },
+    { file: 'docs/engine/procedural-textures.mjs', mcpTools: ['vaektor_bake_craft_texture'], summary: '12 deterministic seamless PBR/craft texture sets + generateMipBlurRGBA fallback' },
     { file: 'docs/engine/skeletal-rig.mjs', mcpTools: ['vaektor_rig_evaluate'], summary: 'Hierarchical skeleton evaluation & GPU DQS mesh skinning' },
     { file: 'docs/engine/camera-director.mjs', mcpTools: ['vaektor_camera_director'], summary: 'SE(3) lookAt/orbit/C² B-spline shot director & portrait-aware follow cam' },
     { file: 'docs/engine/world-graph.mjs', mcpTools: ['vaektor_world_layout'], summary: 'Multi-biome world spec, rivers/bridges, barriers, rooms, BFS portal pathing & QA validator' },
     { file: 'docs/engine/rpg-systems.mjs', mcpTools: ['vaektor_rpg_simulate'], summary: 'Tactical strikes, breakable parts, Style Rank D->SSS, evolving weapons, quests & sandbox-safe saves' },
-    { file: 'docs/engine/scene-blueprint.mjs', mcpTools: ['vaektor_scene_scaffold'], summary: 'Zero-CDN starter blueprints & QA checklists for new games or expansions' },
+    { file: 'docs/engine/scene-blueprint.mjs', mcpTools: ['vaektor_scene_scaffold'], summary: 'Zero-CDN starter blueprints & hardened QA checklists (7 templates incl. 3 craft archetypes)' },
     { file: 'docs/engine/exact-numerics.mjs', mcpTools: ['vaektor_exact_numerics', 'vaektor_freivalds_verify'], summary: 'Kulisch92 0-ULP FP64 accumulator, compensated Sum2/Dot2, Welford stats, Freivalds F_{2^61-1}, Mahler (2-U) FFT & SHA-256 receipts' },
     { file: 'docs/engine/valuation-filter.mjs', mcpTools: ['vaektor_valuation_rbf_filter'], summary: '0-mul IEEE-754 bit-order & dyadic valuation RBF/Gaussian pre-filter (0 FN) + 64-bit BITBUCKET Dual-Bound & MSD entropy auto-tuner' },
     { file: 'docs/engine/se3-mitm.mjs', mcpTools: ['vaektor_se3_mitm_search', 'vaektor_se3_mitm_benchmark'], summary: 'Greedy-clustered zero-alloc SE(3) Z₂ MITM with exact SO(3) operator-norm bound, entropy auto-tuner & optional 0-import WASM loader' },
@@ -256,12 +333,18 @@ const GAME_SYSTEMS_JSON = JSON.stringify({
     { file: 'docs/engine/ed25519-receipt.mjs', mcpTools: ['vaektor_receipt_verify'], summary: 'Zero-dep pure-JS FIPS 180-4 SHA-256/SHA-512 & RFC 8032 Ed25519 receipt signer/verifier (vaektor.se3.receipt.v1 + xeno-lang v2.6.1 xl.mind.se3.receipt.v1)' },
     { file: 'docs/engine/frustum-cull.mjs', mcpTools: ['vaektor_frustum_cull'], summary: 'Zero-dep Gribb-Hartmann 6-plane frustum culling & conservative INT8 signed-interval BVH broadphase (0 false negatives)' },
     { file: 'docs/engine/megascans-loader.mjs', mcpTools: ['vaektor_megascans_inspect'], summary: 'Zero-dep Fab / Quixel Megascans filename classifier, metadata parser, Web Streams ZIP extractor, DX/GL normal flip, height-to-normal, ORM packer & multi-primitive GLB parser' },
-    { file: 'docs/engine/visual-oracle.mjs', mcpTools: ['vaektor_visual_oracle'], summary: '8 calibrated look presets, Rec.709 photometry auditor & anti-floating grounding oracle (VK-* codes)' },
+    { file: 'docs/engine/visual-oracle.mjs', mcpTools: ['vaektor_visual_oracle', 'vaektor_craft_audit'], summary: '8 calibrated look presets, Rec.709 photometry auditor, anti-floating grounding oracle & static HTML craft auditor' },
     { file: 'docs/engine/render-passes.mjs', mcpTools: [], summary: 'Analytical Capsule Body Shade (fitRigCapsules, packCapsuleBuffer, CAPSULE_BODY_SHADE_GLSL)' },
     { file: 'docs/engine/meshlet-clusters.mjs', mcpTools: ['vaektor_meshlet_build'], summary: 'Spatial Morton meshlet builder, normal-cone backface & Hi-Z cluster culler + docs/vaektor-webgpu-meshlets.wgsl' },
+    { file: 'docs/engine/foley-synth.mjs', mcpTools: ['vaektor_foley_recipe'], summary: 'Zero-CDN procedural Web Audio foley synth (12 presets), deterministic white/pink/brown noise, stereo hall IR & DSP graph recipes' },
+    { file: 'docs/engine/craft-tokens.mjs', mcpTools: ['vaektor_craft_tokens'], summary: '8 editorial palettes, SVG feTurbulence grain data URI, buildCraftCSS, mulberry32, safe storage, lifecycle governor & cloneNode(false) Canvas2D swap' },
+    { file: 'docs/engine/sim-kernels.mjs', mcpTools: ['vaektor_sim_kernel_step'], summary: 'Counting-sort Uint32 boids, CFL wave-eq, Gray-Scott RD, Chladni square/circular, D2Q9 LBM, curl noise, heap Dijkstra, Float64 log zoom & 0-import XL SIMD128 loader' },
+    { file: 'docs/engine/shader-craft.mjs', mcpTools: [], summary: '9 GLSL ES 3.00 craft shader snippets + pure-JS evalThinFilmRGB & evalBayer4 evaluators' },
+    { file: 'docs/engine/chrono-xl.mjs', mcpTools: [], summary: 'CHRONO AETHER 0-import XL WASM32 SIMD128 swarm/debris runtime + JS fallback' },
+    { file: 'docs/engine/webgpu-meshlets.mjs', mcpTools: [], summary: 'Optional WebGPU compute meshlet culler with CPU fallback' },
   ],
   standaloneWebGL2Modules: [
-    { file: 'docs/vaektor-gl2.mjs', resource: 'vaektor://gl2-engine', summary: 'Raw WebGL2 Cook-Torrance PBR, HDR Bloom, Volumetric Fog, SSAO, Bokeh DoF, SSS & ACES Color Grading' },
+    { file: 'docs/vaektor-gl2.mjs', resource: 'vaektor://gl2-engine', summary: 'Raw WebGL2 Cook-Torrance PBR, HDR Bloom, Volumetric Fog, SSAO, Bokeh DoF, SSS, ACES Color Grading & opt-in grain/halftone/paper post-FX' },
     { file: 'docs/vaektor-glb.mjs', resource: 'vaektor://glb-engine', mcpTools: ['vaektor_glb_inspect'], summary: 'Zero-Three.js GLB 2.0 loader, auto-rigger (battle_pose/a_pose), GPU DQS & cel/PBR/ink renderer' },
   ],
 }, null, 2);
@@ -333,7 +416,7 @@ const RESOURCES = [
   {
     uri: 'vaektor://game-systems',
     name: 'Reusable Browser Game & Scene Modules',
-    description: 'Catalog mapping all 18 verbatim docs/engine/*.mjs modules plus WebGL2/GLB engines to MCP tools',
+    description: 'Catalog mapping all 30 verbatim docs/engine/*.mjs modules plus WebGL2/GLB engines to MCP tools',
     mimeType: 'application/json',
     inlineText: GAME_SYSTEMS_JSON,
   },
@@ -357,6 +440,13 @@ const RESOURCES = [
     description: 'Ported Kulisch92, Freivalds F_{2^61-1}, Mahler (2-U), 0-mul valuation RBF filter, BITBUCKET dual-bound, and greedy SE(3) MITM catalog',
     mimeType: 'application/json',
     inlineText: ALGEBRAIC_JEWELS_JSON,
+  },
+  {
+    uri: 'vaektor://craft-playbook',
+    name: 'Grok-5 Craft Playbook',
+    description: 'Compact markdown reference for Grok-5 craft invariants, 12 PBR/craft textures, 12 foley presets, 8 palettes, 9 shader snippets, 7 blueprint templates, and vaektor-craft-xl.wasm API',
+    mimeType: 'text/markdown',
+    inlineText: CRAFT_PLAYBOOK_MD,
   },
 ];
 
@@ -2156,6 +2246,243 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'vaektor_craft_audit',
+    title: 'Grok-5 HTML Craft Invariant Auditor',
+    description: 'Statically audits single-file or showcase HTML for Grok-5 craft invariants (zero CDN, prefers-reduced-motion, visibilitychange/pagehide pause, webglcontextlost, DPR cap, ctx.filter blur ban, forced reflow, AudioContext resume catch, localStorage try/catch, seeded PRNG, viewport-fit/100dvh).',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        html: { type: 'string', description: 'HTML source code to audit.' },
+        opts: { type: 'object', description: 'Optional audit options object.' },
+      },
+      required: ['html'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        ok: { type: 'boolean' },
+        score: { type: 'integer', minimum: 0, maximum: 100 },
+        checks: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              ok: { type: 'boolean' },
+              severity: { type: 'string', enum: ['defect', 'warning'] },
+              message: { type: 'string' },
+            },
+            required: ['id', 'ok', 'severity', 'message'],
+            additionalProperties: false,
+          },
+        },
+        defects: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              severity: { type: 'string' },
+              message: { type: 'string' },
+              fix: { type: 'string' },
+            },
+            required: ['id', 'severity', 'message', 'fix'],
+            additionalProperties: false,
+          },
+        },
+        warnings: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              severity: { type: 'string' },
+              message: { type: 'string' },
+              fix: { type: 'string' },
+            },
+            required: ['id', 'severity', 'message', 'fix'],
+            additionalProperties: false,
+          },
+        },
+        summary: { type: 'string' },
+      },
+      required: ['ok', 'score', 'checks', 'defects', 'warnings', 'summary'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_foley_recipe',
+    title: 'Procedural Web Audio Foley Recipe Generator',
+    description: 'Returns a pure-data DSP graph specification and runnable zero-CDN Web Audio snippet for one of 12 procedural foley presets, or lists all 12 presets when presetId is omitted.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        presetId: {
+          type: 'string',
+          enum: Object.keys(FOLEY_PRESETS),
+          description: 'Optional foley preset ID. Omit to list all 12 presets.',
+        },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        count: { type: 'integer' },
+        presetIds: { type: 'array', items: { type: 'string' } },
+        presets: { type: 'object' },
+        recipe: {
+          type: ['object', 'null'],
+          properties: {
+            presetId: { type: 'string' },
+            preset: { type: 'object' },
+            nodes: { type: 'array', items: { type: 'string' } },
+            graph: { type: 'object' },
+            codeSnippet: { type: 'string' },
+          },
+          required: ['presetId', 'preset', 'nodes', 'graph', 'codeSnippet'],
+          additionalProperties: false,
+        },
+      },
+      required: ['count', 'presetIds'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_craft_tokens',
+    title: 'Editorial Craft Palette Tokens & CSS Builder',
+    description: 'Returns editorial palette tokens, zero-CDN craft CSS (buildCraftCSS with @property foil, tabular numerals, clamp(), 100dvh, safe-area insets, prefers-reduced-motion), and SVG feTurbulence grain data URI for any of 8 curated palettes.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        palette: {
+          type: 'string',
+          enum: Object.keys(CRAFT_PALETTES),
+          description: 'Palette ID (default: museum-paper).',
+        },
+        scope: { type: 'string', description: 'CSS selector scope (default: :root).' },
+        includeReset: { type: 'boolean', description: 'Include minimal box-sizing/body reset (default: true).' },
+        includeFoil: { type: 'boolean', description: 'Include @property conic holographic foil rules (default: true).' },
+        grainKind: {
+          type: 'string',
+          enum: ['paper', 'film', 'plaster', 'linen', 'noise'],
+          description: 'Optional SVG feTurbulence grain kind override.',
+        },
+        grainSize: { type: 'integer', minimum: 32, maximum: 512, description: 'SVG grain tile size (default: 180).' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        paletteId: { type: 'string' },
+        paletteIds: { type: 'array', items: { type: 'string' } },
+        tokens: { type: 'object' },
+        css: { type: 'string' },
+        grainDataURI: { type: 'string' },
+      },
+      required: ['paletteId', 'paletteIds', 'tokens', 'css', 'grainDataURI'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_sim_kernel_step',
+    title: 'Craft Simulation Kernel Step Runner',
+    description: 'Runs a deterministic small step batch for one of the VÆKTOR craft simulation kernels (boids, wave, gray-scott, chladni, lbm, dijkstra, log-zoom), returning summary stats and a compact preview slice.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: {
+          type: 'string',
+          enum: ['boids', 'wave', 'gray-scott', 'chladni', 'lbm', 'dijkstra', 'log-zoom'],
+          description: 'Simulation kernel operation to execute.',
+        },
+        steps: { type: 'integer', minimum: 0, maximum: 32, description: 'Number of deterministic substeps (default: 4).' },
+        width: { type: 'integer', minimum: 4, maximum: 64, description: 'Grid width for field/path ops.' },
+        height: { type: 'integer', minimum: 4, maximum: 64, description: 'Grid height for field/path ops.' },
+        count: { type: 'integer', minimum: 1, maximum: 512, description: 'Agent/grain count for boids or chladni.' },
+        preset: { type: 'string', enum: Object.keys(GRAY_SCOTT_PRESETS), description: 'Gray-Scott preset (default: coral).' },
+        mode: { type: 'string', enum: ['square', 'circular'], description: 'Chladni plate geometry (default: square).' },
+        n: { type: 'number', description: 'Chladni mode index n (default: 3).' },
+        m: { type: 'number', description: 'Chladni mode index m (default: 5).' },
+        logScale: { type: 'number', minimum: -15, maximum: 21, description: 'log10(meters) for log-zoom op (default: -9).' },
+        seed: { type: 'integer', description: 'Deterministic seed (default: 42).' },
+      },
+      required: ['op'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string' },
+        steps: { type: 'integer' },
+        stats: { type: 'object' },
+        preview: { type: 'array' },
+      },
+      required: ['op', 'steps', 'stats', 'preview'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_bake_craft_texture',
+    title: 'Seamless PBR & Craft Texture Baker',
+    description: 'Bakes any of 12 deterministic seamless tileable PBR/craft texture sets (size capped at <= 128 for compact MCP JSON), returning channel mean stats and small RGBA byte samples.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: {
+          type: 'string',
+          enum: [...PBR_TEXTURE_KINDS],
+          description: 'Texture kind (default: pebbles-dome).',
+        },
+        size: {
+          type: 'integer',
+          minimum: 8,
+          maximum: 128,
+          description: 'Square tile resolution in pixels (capped at 128, default: 32).',
+        },
+        seed: { type: 'integer', description: 'Deterministic seed (default: 42).' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string' },
+        size: { type: 'integer' },
+        stats: {
+          type: 'object',
+          properties: {
+            albedoMean: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+            roughMean: { type: 'number' },
+            metalMean: { type: 'number' },
+            aoMean: { type: 'number' },
+          },
+          required: ['albedoMean', 'roughMean', 'metalMean', 'aoMean'],
+          additionalProperties: false,
+        },
+        sampleBytes: {
+          type: 'object',
+          properties: {
+            albedo: { type: 'array', items: { type: 'integer' } },
+            normal: { type: 'array', items: { type: 'integer' } },
+            orm: { type: 'array', items: { type: 'integer' } },
+          },
+          required: ['albedo', 'normal', 'orm'],
+          additionalProperties: false,
+        },
+      },
+      required: ['kind', 'size', 'stats', 'sampleBytes'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 function asFiniteVec(val, len, label) {
@@ -3774,6 +4101,236 @@ async function callTool(name, args, runtime) {
         maxTris: set.maxTris,
         wgslShader: 'docs/vaektor-webgpu-meshlets.wgsl',
         culling,
+      };
+    }
+
+    case 'vaektor_craft_audit': {
+      if (typeof a.html !== 'string') {
+        throw new RangeError('html must be a string');
+      }
+      const opts = a.opts && typeof a.opts === 'object' ? a.opts : {};
+      return auditCraftHtml(a.html, opts);
+    }
+
+    case 'vaektor_foley_recipe': {
+      const presetIds = Object.keys(FOLEY_PRESETS);
+      if (a.presetId === undefined || a.presetId === null || a.presetId === '') {
+        return {
+          count: presetIds.length,
+          presetIds,
+          presets: { ...FOLEY_PRESETS },
+          recipe: null,
+        };
+      }
+      if (typeof a.presetId !== 'string' || !Object.prototype.hasOwnProperty.call(FOLEY_PRESETS, a.presetId)) {
+        throw new RangeError(`Unknown foley presetId "${String(a.presetId)}". Valid IDs: ${presetIds.join(', ')}`);
+      }
+      return {
+        count: presetIds.length,
+        presetIds,
+        recipe: buildFoleyGraphSpec(a.presetId),
+      };
+    }
+
+    case 'vaektor_craft_tokens': {
+      const paletteIds = Object.keys(CRAFT_PALETTES);
+      const paletteId = a.palette ?? 'museum-paper';
+      if (typeof paletteId !== 'string' || !Object.prototype.hasOwnProperty.call(CRAFT_PALETTES, paletteId)) {
+        throw new RangeError(`Unknown palette "${String(paletteId)}". Valid IDs: ${paletteIds.join(', ')}`);
+      }
+      const tokens = CRAFT_PALETTES[paletteId];
+      const scope = typeof a.scope === 'string' && a.scope.trim() ? a.scope.trim() : ':root';
+      const includeReset = a.includeReset !== false;
+      const includeFoil = a.includeFoil !== false;
+      const grainKind = a.grainKind ?? (tokens.mode === 'light' ? 'paper' : 'film');
+      const grainSize = Math.max(32, Math.min(512, Math.floor(Number(a.grainSize ?? 180))));
+      return {
+        paletteId,
+        paletteIds,
+        tokens,
+        css: buildCraftCSS({ palette: paletteId, scope, includeReset, includeFoil }),
+        grainDataURI: buildGrainDataURI(grainKind, tokens.grainOpacity, grainSize),
+      };
+    }
+
+    case 'vaektor_sim_kernel_step': {
+      const op = a.op;
+      const steps = Math.max(0, Math.min(32, Math.floor(Number(a.steps ?? 4))));
+      const seed = Number.isFinite(Number(a.seed)) ? Math.floor(Number(a.seed)) : 42;
+      const r4 = (v) => Number(Number(v).toFixed(4));
+      switch (op) {
+        case 'boids': {
+          const count = Math.max(1, Math.min(512, Math.floor(Number(a.count ?? 64))));
+          const b = createBoidsState(count, { width: 10, height: 6, depth: 10, seed });
+          for (let s = 0; s < steps; s++) stepBoids(b, 0.016);
+          let meanSpeed = 0;
+          for (let i = 0; i < b.count; i++) meanSpeed += Math.hypot(b.vx[i], b.vy[i], b.vz[i]);
+          meanSpeed /= b.count;
+          const previewCount = Math.min(4, b.count);
+          const preview = Array.from({ length: previewCount }, (_, i) => [r4(b.px[i]), r4(b.py[i]), r4(b.pz[i])]);
+          return {
+            op,
+            steps,
+            stats: { count: b.count, numCells: b.numCells, meanSpeed: r4(meanSpeed), uint32Indexed: b.cellCounts instanceof Uint32Array },
+            preview,
+          };
+        }
+        case 'wave': {
+          const w = Math.max(4, Math.min(64, Math.floor(Number(a.width ?? 24))));
+          const h = Math.max(4, Math.min(64, Math.floor(Number(a.height ?? 24))));
+          const field = createWaveField(w, h);
+          splatWaveImpulse(field, 0.5, 0.5, 0.14, 0.8);
+          for (let s = 0; s < steps; s++) stepWaveField(field, 0.016);
+          let maxAbs = 0;
+          let energy = 0;
+          for (let i = 0; i < field.curr.length; i++) {
+            const v = field.curr[i];
+            if (Math.abs(v) > maxAbs) maxAbs = Math.abs(v);
+            energy += v * v;
+          }
+          const mid = ((h >> 1) * w) + (w >> 1);
+          const sliceStart = Math.max(0, mid - 4);
+          const preview = Array.from(field.curr.subarray(sliceStart, Math.min(field.curr.length, sliceStart + 8)), r4);
+          return {
+            op,
+            steps,
+            stats: { width: w, height: h, maxAbs: r4(maxAbs), energy: r4(energy), time: r4(field.time) },
+            preview,
+          };
+        }
+        case 'gray-scott': {
+          const w = Math.max(8, Math.min(64, Math.floor(Number(a.width ?? 24))));
+          const h = Math.max(8, Math.min(64, Math.floor(Number(a.height ?? 24))));
+          const preset = typeof a.preset === 'string' && Object.prototype.hasOwnProperty.call(GRAY_SCOTT_PRESETS, a.preset) ? a.preset : 'coral';
+          const gs = createGrayScottState(w, h, preset, seed);
+          stepGrayScott(gs, steps);
+          let uMean = 0;
+          let vMean = 0;
+          let vMax = 0;
+          for (let i = 0; i < gs.v.length; i++) {
+            uMean += gs.u[i];
+            vMean += gs.v[i];
+            if (gs.v[i] > vMax) vMax = gs.v[i];
+          }
+          const total = gs.v.length;
+          const mid = ((h >> 1) * w) + (w >> 1);
+          const sliceStart = Math.max(0, mid - 4);
+          const preview = Array.from(gs.v.subarray(sliceStart, Math.min(total, sliceStart + 8)), r4);
+          return {
+            op,
+            steps: gs.stepCount,
+            stats: { width: w, height: h, preset: gs.preset, uMean: r4(uMean / total), vMean: r4(vMean / total), vMax: r4(vMax) },
+            preview,
+          };
+        }
+        case 'chladni': {
+          const count = Math.max(1, Math.min(512, Math.floor(Number(a.count ?? 64))));
+          const mode = a.mode === 'circular' ? 'circular' : 'square';
+          const nMode = Number.isFinite(Number(a.n)) ? Number(a.n) : 3;
+          const mMode = Number.isFinite(Number(a.m)) ? Number(a.m) : 5;
+          const grains = createChladniGrains(count, seed);
+          for (let s = 0; s < steps; s++) stepChladniGrains(grains, 0.016, { n: nMode, m: mMode, mode });
+          let meanAbsField = 0;
+          for (let i = 0; i < grains.count; i++) {
+            meanAbsField += Math.abs(chladniField(grains.px[i], grains.py[i], nMode, mMode, mode));
+          }
+          const previewCount = Math.min(4, grains.count);
+          const preview = Array.from({ length: previewCount }, (_, i) => [r4(grains.px[i]), r4(grains.py[i])]);
+          return {
+            op,
+            steps,
+            stats: { count: grains.count, mode, n: nMode, m: mMode, meanAbsField: r4(meanAbsField / grains.count) },
+            preview,
+          };
+        }
+        case 'lbm': {
+          const w = Math.max(8, Math.min(64, Math.floor(Number(a.width ?? 24))));
+          const h = Math.max(8, Math.min(32, Math.floor(Number(a.height ?? 12))));
+          const lbm = createLBM2D(w, h, { omega: 1.65, inflow: 0.08, smagorinsky: 0.12 });
+          stepLBM2D(lbm, steps);
+          let maxSpeed = 0;
+          let meanRho = 0;
+          for (let i = 0; i < lbm.speed.length; i++) {
+            if (lbm.speed[i] > maxSpeed) maxSpeed = lbm.speed[i];
+            meanRho += lbm.rho[i];
+          }
+          const preview = Array.from(lbm.speed.subarray(w * (h >> 1), w * (h >> 1) + Math.min(8, w)), r4);
+          return {
+            op,
+            steps: lbm.stepCount,
+            stats: { width: w, height: h, maxSpeed: r4(maxSpeed), meanRho: r4(meanRho / lbm.rho.length) },
+            preview,
+          };
+        }
+        case 'dijkstra': {
+          const w = Math.max(4, Math.min(32, Math.floor(Number(a.width ?? 5))));
+          const h = Math.max(4, Math.min(32, Math.floor(Number(a.height ?? 5))));
+          const costs = new Float32Array(w * h);
+          costs.fill(1);
+          // Simple deterministic central barrier with opening on right edge
+          const midY = h >> 1;
+          for (let x = 0; x < w - 1; x++) costs[midY * w + x] = 0;
+          const res = dijkstraGrid(costs, w, h, 0, w * h - 1);
+          return {
+            op,
+            steps: 1,
+            stats: { width: w, height: h, cost: res.cost, visited: res.visited, pathLen: res.path.length },
+            preview: Array.from(res.path.subarray(0, 16)),
+          };
+        }
+        case 'log-zoom': {
+          const ls = Number.isFinite(Number(a.logScale)) ? Number(a.logScale) : -9;
+          const scale = Math.pow(10, Math.max(-15, Math.min(21, ls)));
+          const pts = [[scale, 0], [scale * 1.5, scale * 0.5], [scale * 10, 0]];
+          const res = evalLogSpaceZoom(ls, [scale * 0.5, 0], pts);
+          return {
+            op,
+            steps: 1,
+            stats: { logScale: ls, exponent: res.exponent, label: res.label, scaleMeters: res.scaleMeters },
+            preview: res.projected.map((p) => ({ x: r4(p.x), y: r4(p.y), visible: p.visible })),
+          };
+        }
+        default:
+          throw new RangeError(`Unsupported sim kernel op "${String(op)}"`);
+      }
+    }
+
+    case 'vaektor_bake_craft_texture': {
+      const kind = a.kind ?? 'pebbles-dome';
+      if (typeof kind !== 'string' || !PBR_TEXTURE_KINDS.includes(kind)) {
+        throw new RangeError(`Unknown texture kind "${String(kind)}". Valid kinds: ${PBR_TEXTURE_KINDS.join(', ')}`);
+      }
+      const rawSize = Math.floor(Number(a.size ?? 32));
+      const size = Math.max(8, Math.min(128, Number.isFinite(rawSize) ? rawSize : 32));
+      const seed = Number.isFinite(Number(a.seed)) ? Math.floor(Number(a.seed)) : 42;
+      const tex = generatePBRTextureSet(kind, size, seed);
+      const pxCount = tex.width * tex.height;
+      let sumR = 0, sumG = 0, sumB = 0, sumAO = 0, sumRough = 0, sumMetal = 0;
+      for (let i = 0; i < pxCount; i++) {
+        const o = i * 4;
+        sumR += tex.albedo[o];
+        sumG += tex.albedo[o + 1];
+        sumB += tex.albedo[o + 2];
+        sumAO += tex.orm[o];
+        sumRough += tex.orm[o + 1];
+        sumMetal += tex.orm[o + 2];
+      }
+      const inv = 1 / (pxCount * 255);
+      const r4 = (v) => Number(v.toFixed(4));
+      return {
+        kind,
+        size: tex.width,
+        stats: {
+          albedoMean: [r4(sumR * inv), r4(sumG * inv), r4(sumB * inv)],
+          roughMean: r4(sumRough * inv),
+          metalMean: r4(sumMetal * inv),
+          aoMean: r4(sumAO * inv),
+        },
+        sampleBytes: {
+          albedo: Array.from(tex.albedo.subarray(0, 16)),
+          normal: Array.from(tex.normal.subarray(0, 16)),
+          orm: Array.from(tex.orm.subarray(0, 16)),
+        },
       };
     }
 

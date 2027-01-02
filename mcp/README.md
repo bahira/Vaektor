@@ -29,7 +29,7 @@ node mcp/setup.mjs --install cursor --write  # merge cleanly
 
 Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./mcp/vaektor-mcp.mjs`).
 
-## Tools (`40`)
+## Tools (`50`)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -66,17 +66,27 @@ Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./
 | `vaektor_glb_inspect` | Headless GLB 2.0 parser & auto-rig inspector (`base64` or repo-jailed `path`, `≤ 10 MiB`) |
 | `vaektor_mesh_generate` | Indexed polygon primitives (`sphere`, `torus`, `grid`, `capsule`, `box`) + optional OBJ export |
 | `vaektor_particle_sim` | Deterministic SoA particle burst simulation (gravity, drag, turbulence, floor bounce, forces) |
-| `vaektor_scene_scaffold` | Zero-CDN architecture blueprints, ESM snippets, MCP workflows & QA checklists (`4` templates) |
+| `vaektor_scene_scaffold` | Zero-CDN architecture blueprints, ESM snippets, MCP workflows & QA checklists (`7` templates incl. `interactive-essay`, `kinetic-artifact`, `simulation-lab`) |
 | `vaektor_se3_mitm_search` | Exact `SE(3)` Meet-in-the-Middle pose-library search modulo `q ~ -q` with tight `Rop` bound, greedy clustering & auto-tuner |
 | `vaektor_exact_numerics` | Exact Kulisch FP64 sum/dot (0 ULP), Welford stats, Mahler `(2-U)` circulant log-det + SHA-256 receipt |
 | `vaektor_freivalds_verify` | Zero-trust Freivalds verification over `F_{2^61-1}` (`matvec`, `matmul`, `conv1d`, `linear_system`) |
 | `vaektor_valuation_rbf_filter` | 0-mul IEEE-754 bit-order / dyadic valuation-window RBF & Gaussian pre-filter (`0 FN`) |
 | `vaektor_se3_mitm_benchmark` | Benchmarks greedy `SE(3)` MITM vs brute force w/ `θ=π` antipodal flip check & entropy cert |
-| `vaektor_img_to_scene` | ImgToVÆKTOR: image/base64/`.glb`/preset (`8` presets incl. `vanguard-sentinel`, `aurelia-seraph`, `titan-ix`, `fenrir-07`) → 3D PBR mesh (`8` modes), Pareto frontier, turntable poses, GLB/OBJ/HTML/ESM/Three.js |
+| `vaektor_img_to_scene` | ImgToVÆKTOR: image/base64/`.glb`/preset (`9` presets incl. `vanguard-sentinel`, `aurelia-seraph`, `titan-ix`, `fenrir-07`) → 3D PBR mesh (`8` modes), Pareto frontier, turntable poses, GLB/OBJ/HTML/ESM/Three.js/Unity/Godot/RaySynapse |
+| `vaektor_receipt_verify` | Pure-JS RFC 8032 Ed25519 + SHA-256/512 receipt signer/verifier (`vaektor.se3.receipt.v1` / `xl.mind.se3.receipt.v1`) |
+| `vaektor_frustum_cull` | Conservative INT8 signed-interval BVH frustum + optional Hi-Z occlusion culling (`0 FN`) |
+| `vaektor_megascans_inspect` | Fab / Quixel Megascans filename classifier, manifest parser, ZIP/GLB inspector & PBR channel packer |
+| `vaektor_visual_oracle` | 8 calibrated Look Presets + scene grounding auditor (`VK-GEO-FLOATING`, `VK-GEO-SUNKEN`) |
+| `vaektor_meshlet_build` | Spatial Morton meshlet builder, normal-cone backface cull & WGSL compute shader path |
+| `vaektor_craft_audit` | Static Grok-5 HTML craft invariant auditor (`auditCraftHtml`: 11 checks, defects/warnings, 0–100 score) |
+| `vaektor_foley_recipe` | Procedural Web Audio foley DSP graph & runnable snippet for `12` zero-CDN presets (or list all) |
+| `vaektor_craft_tokens` | Editorial design palette tokens (`8` palettes), zero-CDN `buildCraftCSS`, & SVG grain data URI |
+| `vaektor_sim_kernel_step` | Deterministic small step batch for `boids`, `wave`, `gray-scott`, `chladni`, `lbm`, `dijkstra`, or `log-zoom` |
+| `vaektor_bake_craft_texture` | Seamless tileable PBR/craft texture baker (`12` kinds, capped `size <= 128`) returning mean stats & byte sample |
 
-## Resources (`13`)
+## Resources (`14`)
 
-`vaektor://receipt` · `vaektor://claims` · `vaektor://abi` · `vaektor://skill` · `vaektor://conventions` · `vaektor://engine-types` · `vaektor://readme` · `vaektor://gl2-engine` · `vaektor://glb-engine` · `vaektor://game-systems` · `vaektor://examples` · `vaektor://top10` · `vaektor://algebraic-jewels`
+`vaektor://receipt` · `vaektor://claims` · `vaektor://abi` · `vaektor://skill` · `vaektor://conventions` · `vaektor://engine-types` · `vaektor://readme` · `vaektor://gl2-engine` · `vaektor://glb-engine` · `vaektor://game-systems` · `vaektor://examples` · `vaektor://top10` · `vaektor://algebraic-jewels` · `vaektor://craft-playbook`
 
 ## Prompts (`7`)
 

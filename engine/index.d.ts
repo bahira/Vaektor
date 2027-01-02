@@ -229,6 +229,34 @@ export function simulateFractureBurst(
   opts?: { count?: number; origin?: ArrayLike<number>; spread?: number; blastOrigin?: ArrayLike<number>; blastRadius?: number; blastImpulse?: number; dt?: number; steps?: number; gravity?: number; floorY?: number; seed?: number }
 ): { count: number; steps: number; dt: number; airborneCount: number; groundedCount: number; maxSpeed: number; finalKineticEnergy: number; poses: number[][]; bounds: { min: number[]; max: number[] } };
 
+export interface VoronoiUVCell {
+  id: number;
+  site: [number, number];
+  polygon: Array<[number, number]>;
+  centroid: [number, number];
+  area: number;
+  neighbors: number[];
+  bfsDepth: number;
+}
+export interface VoronoiUVEdge {
+  id: number;
+  a: [number, number];
+  b: [number, number];
+  cellA: number;
+  cellB: number;
+  mid: [number, number];
+  length: number;
+  points: Array<[number, number]>;
+}
+export function fractureVoronoiUV(opts?: {
+  width?: number;
+  height?: number;
+  seedPoints?: number | Array<[number, number]>;
+  jitter?: number;
+  seed?: number;
+  impactUV?: [number, number] | null;
+}): { cells: VoronoiUVCell[]; edges: VoronoiUVEdge[]; bfsOrder: number[]; totalEdges: number };
+
 export interface CrowdAgent {
   kind: 'vehicle' | 'pedestrian';
   laneAxis?: 'x' | 'z';
@@ -278,6 +306,7 @@ export function parseOBJ(text: string): MeshData;
 export const PBR_TEXTURE_KINDS: ReadonlyArray<string>;
 export interface PBRTextureSet { width: number; height: number; albedo: Uint8Array; normal: Uint8Array; orm: Uint8Array; }
 export function generatePBRTextureSet(kind?: string, size?: number, seed?: number): PBRTextureSet;
+export function generateMipBlurRGBA(srcRgba: Uint8Array | Uint8ClampedArray | ArrayLike<number>, width: number, height: number, radius?: number): Uint8Array;
 
 export interface SkeletonBoneSpec { name?: string; parent?: number; restPose?: ArrayLike<number>; }
 export interface Skeleton { count: number; names: string[]; nameToIndex: Map<string, number>; parents: Int32Array; restPoses: Float64Array; bindWorldPoses: Float64Array; invBindPoses: Float64Array; }
@@ -301,7 +330,7 @@ export function resolvePointHitbox(pt: ArrayLike<number>, hb: Hitbox, pose: Arra
 
 export interface ClothState { cols: number; rows: number; vx: number; vy: number; vertexCount: number; positions: Float32Array; prevPositions: Float32Array; normals: Float32Array; uvs: Float32Array; indices: Uint16Array; invMass: Float32Array; pinIndices: number[]; constraintCount: number; time: number; maxStretch: number; kineticEnergy: number; }
 export function createClothGrid(opts?: { cols?: number; rows?: number; width?: number; height?: number; origin?: number[]; pins?: 'top-row' | 'top-corners' | 'left-edge' | number[]; compliance?: number; bendCompliance?: number; massPerVertex?: number }): ClothState;
-export function stepCloth(cloth: ClothState, dt: number, opts?: { substeps?: number; gravity?: number[]; wind?: number[]; windGust?: number; damping?: number; aeroDrag?: number; floorY?: number; colliders?: Array<{ hitbox: Hitbox; pose: ArrayLike<number> }>; colliderMargin?: number; pinTargets?: Array<[number, ArrayLike<number>]> | null }): { maxStretch: number; kineticEnergy: number; time: number };
+export function stepCloth(cloth: ClothState, dt: number, opts?: { substeps?: number; gravity?: number[]; wind?: number[]; windGust?: number; damping?: number; aeroDrag?: number; floorY?: number; colliders?: Array<{ hitbox: Hitbox; pose: ArrayLike<number> }>; colliderMargin?: number; pinTargets?: Array<[number, ArrayLike<number>]> | null; pinTethers?: boolean | Array<[number, number, number] | { vertex?: number; a?: number; pin?: number; b?: number; maxDist?: number; restDist?: number }>; maxStretch?: number }): { maxStretch: number; kineticEnergy: number; time: number };
 export function recomputeClothNormals(cloth: ClothState): Float32Array;
 
 export interface ParticleSystem { maxParticles: number; activeCount: number; packed: Float32Array; pos: Float32Array; vel: Float32Array; alive: Uint8Array; }
@@ -654,7 +683,10 @@ export function encodePNGIsomorphic(width: number, height: number, rgba: Uint8Cl
 export function exportGLB(mesh: ImgToVaektorMesh, opts?: { name?: string; metallic?: number; roughness?: number; doubleSided?: boolean; textures?: ImgToVaektorTextureSet | null; albedo?: RGBAImage; pngBytes?: Uint8Array; includeVertexColors?: boolean }): Uint8Array;
 export function exportOBJFromAsset(asset: ImgToVaektorAsset): string;
 export function generateVaektorCode(asset: Partial<ImgToVaektorAsset>, opts?: ImgToVaektorOptions): string;
-export function generateVaektorHTML(asset: ImgToVaektorAsset): string;
+export function generateVaektorHTML(
+  asset: ImgToVaektorAsset,
+  opts?: { palette?: 'dark' | 'paper' | 'brass'; [key: string]: unknown },
+): string;
 
 // --- ImgToVÆKTOR SOLID Registries, DIP Pipeline & Pareto Frontier ---
 export interface ContractRegistry<T extends { id: string }> {
@@ -1228,4 +1260,294 @@ export function loadChronoXl(wasmSource?: string | URL | ArrayBuffer | ArrayBuff
   exports: Record<string, unknown>;
   createArenas(maxSwarm?: number, maxDebris?: number): ChronoXlArenas;
 }>;
+
+// --- Visual Oracle Craft HTML Static Auditor ---
+export interface CraftHtmlAuditEntry {
+  id: string;
+  severity: 'defect' | 'warning';
+  message: string;
+  fix: string;
+}
+export interface CraftHtmlAuditResult {
+  ok: boolean;
+  score: number;
+  checks: Array<{ id: string; ok: boolean; severity: 'defect' | 'warning'; message: string }>;
+  defects: CraftHtmlAuditEntry[];
+  warnings: CraftHtmlAuditEntry[];
+  summary: string;
+}
+export function auditCraftHtml(htmlSource?: string, opts?: Record<string, unknown>): CraftHtmlAuditResult;
+
+// --- Procedural Foley & Ambience Synthesizer (foley-synth) ---
+export interface FoleyPreset {
+  readonly kind: 'bed' | 'transient' | 'modal' | 'texture' | 'impact';
+  readonly baseFreq: number;
+  readonly decayMs: number;
+  readonly filterType: string;
+  readonly cutoffHz: number;
+  readonly q: number;
+  readonly noiseMix: number;
+  readonly reverbSend: number;
+  readonly delaySend: number;
+  readonly gain: number;
+  readonly description: string;
+}
+export const FOLEY_PRESETS: Readonly<Record<string, FoleyPreset>>;
+export function generateNoiseSamples(kind?: 'white' | 'pink' | 'brown', length?: number, seed?: number): Float32Array;
+export function generateHallImpulse(sampleRate?: number, durationSec?: number, decay?: number, seed?: number): {
+  left: Float32Array;
+  right: Float32Array;
+  sampleRate: number;
+  durationSec: number;
+};
+export function buildFoleyGraphSpec(presetId?: string): {
+  presetId: string;
+  preset: FoleyPreset;
+  nodes: string[];
+  graph: Record<string, unknown>;
+  codeSnippet: string;
+};
+export interface FoleySynth {
+  readonly isSupported: boolean;
+  readonly isUnlocked: boolean;
+  unlock(): Promise<boolean>;
+  trigger(presetId: string, opts?: { gain?: number; pitch?: number; freq?: number; decayMs?: number }): boolean;
+  setBed(presetId: string, level?: number): boolean;
+  setMuted(nextMuted: boolean): void;
+  dispose(): void;
+  getActiveVoices(): number;
+}
+export function createFoleySynth(opts?: { seed?: number; maxVoices?: number; masterGain?: number }): FoleySynth;
+
+// --- Editorial Craft Tokens, CSS Builder, Lifecycle & Canvas Failover (craft-tokens) ---
+export interface CraftPalette {
+  readonly id: string;
+  readonly label: string;
+  readonly mode: 'dark' | 'light';
+  readonly bg: string;
+  readonly surface: string;
+  readonly surfaceAlt: string;
+  readonly ink: string;
+  readonly inkMuted: string;
+  readonly accent: string;
+  readonly accentSoft: string;
+  readonly border: string;
+  readonly grainOpacity: number;
+  readonly fontDisplay: string;
+  readonly fontBody: string;
+  readonly fontMono: string;
+}
+export const CRAFT_PALETTES: Readonly<Record<string, CraftPalette>>;
+export function mulberry32(seed?: number): () => number;
+export function buildGrainDataURI(kind?: 'paper' | 'film' | 'plaster' | 'linen' | 'noise', opacity?: number, size?: number): string;
+export function buildCraftCSS(opts?: { palette?: string | CraftPalette; scope?: string; includeReset?: boolean; includeFoil?: boolean }): string;
+export function createSafeStorage(namespace?: string): {
+  get<T = unknown>(key: string, fallback?: T): T;
+  set(key: string, value: unknown): boolean;
+  remove(key: string): boolean;
+};
+export interface LifecycleState {
+  running: boolean;
+  paused: boolean;
+  reducedMotion: boolean;
+  attractMode: boolean;
+  elapsedSec: number;
+  frameCount: number;
+  dt: number;
+}
+export interface LifecycleController {
+  start(): void;
+  stop(): void;
+  isPaused(): boolean;
+  isReducedMotion(): boolean;
+  isAttractMode(): boolean;
+  notifyInteraction(): void;
+  computeDpr(w: number, h: number, rawDpr?: number, isCoarse?: boolean): number;
+  tick(rawDt?: number): LifecycleState;
+  getState(): LifecycleState;
+}
+export function createLifecycleController(opts?: {
+  onFrame?: ((dt: number, state: LifecycleState) => void) | null;
+  onPause?: ((state: LifecycleState) => void) | null;
+  onResume?: ((state: LifecycleState) => void) | null;
+  onIdleChange?: ((attract: boolean, state: LifecycleState) => void) | null;
+  idleMs?: number;
+  maxDprFine?: number;
+  maxDprCoarse?: number;
+  maxPixels?: number;
+  dtMax?: number;
+}): LifecycleController;
+export function swapCanvasTo2D(canvas: unknown): { canvas: unknown; ctx: unknown };
+
+// --- Craft Simulation Kernels & XL WASM32 SIMD128 Loader (sim-kernels) ---
+export interface BoidsState {
+  count: number;
+  width: number;
+  height: number;
+  depth: number;
+  is2D: boolean;
+  cellSize: number;
+  gx: number;
+  gy: number;
+  gz: number;
+  numCells: number;
+  px: Float32Array;
+  py: Float32Array;
+  pz: Float32Array;
+  vx: Float32Array;
+  vy: Float32Array;
+  vz: Float32Array;
+  ax: Float32Array;
+  ay: Float32Array;
+  az: Float32Array;
+  cellCounts: Uint32Array;
+  cellOffsets: Uint32Array;
+  cellCursor: Uint32Array;
+  sortedIndices: Uint32Array;
+  agentCell: Uint32Array;
+}
+export function createBoidsState(
+  count?: number,
+  opts?: { width?: number; height?: number; depth?: number; cellSize?: number; seed?: number },
+): BoidsState;
+export function stepBoids(
+  state: BoidsState,
+  dt?: number,
+  opts?: {
+    perception?: number;
+    separationDist?: number;
+    cohesion?: number;
+    alignment?: number;
+    separation?: number;
+    boundsWeight?: number;
+    targetWeight?: number;
+    target?: ArrayLike<number> | null;
+    maxSpeed?: number;
+    minSpeed?: number;
+    maxForce?: number;
+    margin?: number;
+  },
+): BoidsState;
+export interface WaveField {
+  width: number;
+  height: number;
+  prev: Float32Array;
+  curr: Float32Array;
+  next: Float32Array;
+  time: number;
+}
+export function createWaveField(width?: number, height?: number): WaveField;
+export function splatWaveImpulse(field: WaveField, u?: number, v?: number, radius?: number, strength?: number): WaveField;
+export function stepWaveField(field: WaveField, dt?: number, opts?: { damping?: number; waveSpeed?: number }): WaveField;
+export interface GrayScottPreset {
+  readonly f: number;
+  readonly k: number;
+  readonly du: number;
+  readonly dv: number;
+  readonly label: string;
+}
+export const GRAY_SCOTT_PRESETS: Readonly<Record<string, GrayScottPreset>>;
+export interface GrayScottState {
+  width: number;
+  height: number;
+  u: Float32Array;
+  v: Float32Array;
+  uNext: Float32Array;
+  vNext: Float32Array;
+  preset: string;
+  params: { f: number; k: number; du: number; dv: number; label: string };
+  stepCount: number;
+}
+export function createGrayScottState(width?: number, height?: number, preset?: string, seed?: number): GrayScottState;
+export function stepGrayScott(state: GrayScottState, steps?: number, opts?: { f?: number; k?: number; du?: number; dv?: number; dt?: number }): GrayScottState;
+export function chladniField(x: number, y: number, n?: number, m?: number, mode?: 'square' | 'circular'): number;
+export interface ChladniGrains {
+  count: number;
+  px: Float32Array;
+  py: Float32Array;
+  vx: Float32Array;
+  vy: Float32Array;
+  seed: number;
+}
+export function createChladniGrains(count?: number, seed?: number): ChladniGrains;
+export function stepChladniGrains(
+  grains: ChladniGrains,
+  dt?: number,
+  opts?: { n?: number; m?: number; mode?: 'square' | 'circular'; excitation?: number; damping?: number },
+): ChladniGrains;
+export interface LBM2DState {
+  width: number;
+  height: number;
+  omega: number;
+  inflow: number;
+  smagorinsky: number;
+  f: Float32Array;
+  fTmp: Float32Array;
+  obstacle: Uint8Array;
+  rho: Float32Array;
+  ux: Float32Array;
+  uy: Float32Array;
+  speed: Float32Array;
+  stepCount: number;
+}
+export function createLBM2D(
+  width?: number,
+  height?: number,
+  opts?: { omega?: number; inflow?: number; smagorinsky?: number },
+): LBM2DState;
+export function stepLBM2D(lbm: LBM2DState, steps?: number): LBM2DState;
+export function curlNoise2D(x: number, y: number, seed?: number): [number, number];
+export function dijkstraGrid(
+  costs: ArrayLike<number>,
+  width: number,
+  height: number,
+  startIdx: number,
+  goalIdx: number,
+): { path: Int32Array; cost: number; visited: number };
+export function evalLogSpaceZoom(
+  logScale: number,
+  anchor?: [number, number] | { x?: number; y?: number },
+  worldPoints?: Array<[number, number] | { x?: number; y?: number }>,
+): {
+  scaleMeters: number;
+  exponent: number;
+  label: string;
+  projected: Array<{ x: number; y: number; visible: boolean }>;
+};
+export interface CraftXlBackend {
+  backend: 'js' | 'xl-simd128';
+  stats: {
+    wasmBytes: number;
+    zeroImport: boolean;
+    hasSimd128: boolean;
+    exports: string[];
+    lastWaveMs: number;
+    lastChladniMs: number;
+    calls: number;
+  };
+  stepWave(prev: Float32Array, curr: Float32Array, next: Float32Array, w: number, h: number, c2: number, damp: number): Float32Array;
+  stepChladni(px: Float32Array, py: Float32Array, vx: Float32Array, vy: Float32Array, count: number, n: number, m: number, dt: number, exc: number, damp: number): { px: Float32Array; py: Float32Array; vx: Float32Array; vy: Float32Array };
+}
+export function loadCraftXl(wasmUrl?: string | URL | ArrayBuffer | ArrayBufferView | null): Promise<CraftXlBackend>;
+
+// --- GLSL ES 3.00 Craft Shader Library (shader-craft) ---
+export const THIN_FILM_IRIDESCENCE_GLSL: string;
+export const CHROMATIC_CAUSTICS_GLSL: string;
+export const DROP_FISHEYE_REFRACTION_GLSL: string;
+export const HALFTONE_DITHER_GLSL: string;
+export const INK_WASH_PAPER_GLSL: string;
+export const BILINEAR_BLUR5_GLSL: string;
+export const PSEUDO_HDR_BLOOM_GLSL: string;
+export const SILHOUETTE_RIM_GLSL: string;
+export const PERIODIC_SHADOW_ATLAS_GLSL: string;
+export interface CraftShaderSnippet {
+  readonly id: string;
+  readonly title: string;
+  readonly glsl: string;
+  readonly description: string;
+  readonly uniforms: ReadonlyArray<string>;
+}
+export const CRAFT_SHADER_SNIPPETS: Readonly<Record<string, CraftShaderSnippet>>;
+export function evalThinFilmRGB(cosTheta: number, thicknessNm?: number, iorFilm?: number): [number, number, number];
+export function evalBayer4(x: number, y: number): number;
 

@@ -266,3 +266,279 @@ export function simulateFractureBurst(opts = {}) {
     bounds: { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] },
   };
 }
+
+function clipPolyHalfPlane(poly, nx, ny, rhs) {
+  if (poly.length === 0) return [];
+  const out = [];
+  const eps = 1e-9;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const da = nx * a[0] + ny * a[1] - rhs;
+    const db = nx * b[0] + ny * b[1] - rhs;
+    const inA = da <= eps;
+    const inB = db <= eps;
+    if (inA && inB) {
+      out.push(b);
+    } else if (inA && !inB) {
+      const denom = da - db;
+      if (Math.abs(denom) > 1e-12) {
+        const t = da / denom;
+        out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      }
+    } else if (!inA && inB) {
+      const denom = da - db;
+      if (Math.abs(denom) > 1e-12) {
+        const t = da / denom;
+        out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      }
+      out.push(b);
+    }
+  }
+  return out;
+}
+
+function polyAreaCentroid(poly) {
+  const n = poly.length;
+  if (n < 3) return { area: 0, centroid: [0, 0] };
+  let a2 = 0, cx = 0, cy = 0;
+  for (let i = 0; i < n; i++) {
+    const p0 = poly[i];
+    const p1 = poly[(i + 1) % n];
+    const cr = p0[0] * p1[1] - p1[0] * p0[1];
+    a2 += cr;
+    cx += (p0[0] + p1[0]) * cr;
+    cy += (p0[1] + p1[1]) * cr;
+  }
+  if (Math.abs(a2) < 1e-12) {
+    let sx = 0, sy = 0;
+    for (let i = 0; i < n; i++) { sx += poly[i][0]; sy += poly[i][1]; }
+    return { area: 0, centroid: [sx / n, sy / n] };
+  }
+  const area = Math.abs(a2) * 0.5;
+  return { area, centroid: [cx / (3 * a2), cy / (3 * a2)] };
+}
+
+function edgeKey(a, b) {
+  const q = (v) => Math.round(v * 100000);
+  const ka = `${q(a[0])},${q(a[1])}`;
+  const kb = `${q(b[0])},${q(b[1])}`;
+  return ka < kb ? { key: `${ka}|${kb}`, flipped: false } : { key: `${kb}|${ka}`, flipped: true };
+}
+
+/**
+ * Deterministic UV Voronoi fracture using Sutherland-Hodgman half-plane clipping.
+ * Emits convex shards, shared jagged kintsugi seams, and BFS molten-seam propagation order.
+ */
+export function fractureVoronoiUV({
+  width = 1,
+  height = 1,
+  seedPoints = 8,
+  jitter = 0.03,
+  seed = 42,
+  impactUV = null,
+} = {}) {
+  const W = Number.isFinite(width) && width > 0 ? width : 1;
+  const H = Number.isFinite(height) && height > 0 ? height : 1;
+  const rng = mulberry32(seed);
+  const safeJitter = Number.isFinite(jitter) && jitter >= 0 ? jitter : 0;
+
+  let sites = [];
+  if (Array.isArray(seedPoints) && seedPoints.length > 0) {
+    sites = seedPoints.map((pt, idx) => {
+      const u = Number.isFinite(pt[0]) ? Math.max(0, Math.min(W, pt[0])) : (idx + 0.5) / seedPoints.length * W;
+      const v = Number.isFinite(pt[1]) ? Math.max(0, Math.min(H, pt[1])) : 0.5 * H;
+      return [u, v];
+    });
+  } else {
+    const count = Math.max(1, Math.min(64, Math.floor(Number.isFinite(seedPoints) ? seedPoints : 8)));
+    for (let i = 0; i < count; i++) {
+      // Stratified golden-angle + jitter distribution avoids degenerate slivers
+      const r = Math.sqrt((i + 0.5) / count) * 0.44;
+      const th = i * 2.3999632297 + rng() * 0.45;
+      const u = Math.max(W * 0.04, Math.min(W * 0.96, W * (0.5 + Math.cos(th) * r + (rng() - 0.5) * 0.14)));
+      const v = Math.max(H * 0.04, Math.min(H * 0.96, H * (0.5 + Math.sin(th) * r + (rng() - 0.5) * 0.14)));
+      sites.push([u, v]);
+    }
+  }
+
+  // Deterministic deduplication nudge for coincident seed sites
+  for (let i = 0; i < sites.length; i++) {
+    for (let j = i + 1; j < sites.length; j++) {
+      if (Math.hypot(sites[j][0] - sites[i][0], sites[j][1] - sites[i][1]) < 1e-4) {
+        sites[j][0] = Math.min(W, sites[j][0] + 1e-3 * (j + 1));
+        sites[j][1] = Math.min(H, sites[j][1] + 0.7e-3 * (j + 1));
+      }
+    }
+  }
+
+  const baseRect = [[0, 0], [W, 0], [W, H], [0, H]];
+  const cells = [];
+  const edgeMap = new Map();
+  const minDim = Math.min(W, H);
+
+  for (let i = 0; i < sites.length; i++) {
+    const si = sites[i];
+    let poly = baseRect.map((p) => [p[0], p[1]]);
+    for (let j = 0; j < sites.length; j++) {
+      if (i === j) continue;
+      const sj = sites[j];
+      const nx = sj[0] - si[0];
+      const ny = sj[1] - si[1];
+      if (nx * nx + ny * ny < 1e-12) continue;
+      const mx = (si[0] + sj[0]) * 0.5;
+      const my = (si[1] + sj[1]) * 0.5;
+      const rhs = nx * mx + ny * my;
+      poly = clipPolyHalfPlane(poly, nx, ny, rhs);
+      if (poly.length < 3) break;
+    }
+
+    // Deduplicate near-identical consecutive vertices
+    const clean = [];
+    for (let k = 0; k < poly.length; k++) {
+      const cur = poly[k];
+      const prev = clean[clean.length - 1];
+      if (!prev || Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) > 1e-6) {
+        clean.push(cur);
+      }
+    }
+    if (clean.length > 2 && Math.hypot(clean[0][0] - clean[clean.length - 1][0], clean[0][1] - clean[clean.length - 1][1]) <= 1e-6) {
+      clean.pop();
+    }
+
+    const { area, centroid } = polyAreaCentroid(clean);
+    cells.push({
+      id: i,
+      site: [si[0], si[1]],
+      polygon: clean,
+      centroid,
+      area,
+      neighbors: [],
+      bfsDepth: -1,
+    });
+
+    for (let k = 0; k < clean.length; k++) {
+      const a = clean[k];
+      const b = clean[(k + 1) % clean.length];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6) continue;
+      const ek = edgeKey(a, b);
+      const entry = edgeMap.get(ek.key);
+      if (!entry) {
+        edgeMap.set(ek.key, {
+          a: ek.flipped ? [b[0], b[1]] : [a[0], a[1]],
+          b: ek.flipped ? [a[0], a[1]] : [b[0], b[1]],
+          cellA: i,
+          cellB: -1,
+        });
+      } else if (entry.cellB === -1 && entry.cellA !== i) {
+        entry.cellB = i;
+      }
+    }
+  }
+
+  // Extract shared interior edges & perturb deterministically into jagged kintsugi seams
+  const edges = [];
+  const adj = cells.map(() => []);
+  let eIdx = 0;
+  for (const raw of edgeMap.values()) {
+    if (raw.cellB === -1) continue;
+    const dx = raw.b[0] - raw.a[0];
+    const dy = raw.b[1] - raw.a[1];
+    const segLen = Math.hypot(dx, dy);
+    if (segLen < 1e-6) continue;
+    const nx = -dy / segLen;
+    const ny = dx / segLen;
+    const edgeRng = mulberry32((seed ^ Math.imul(raw.cellA + 1, 73856093) ^ Math.imul(raw.cellB + 1, 19349663)) >>> 0);
+    const amp = safeJitter * minDim;
+    const segs = amp > 0 ? 4 : 1;
+    const points = [];
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs;
+      const env = (s === 0 || s === segs) ? 0 : Math.sin(t * Math.PI);
+      const off = env * (edgeRng() - 0.5) * 2 * amp;
+      points.push([
+        Math.max(0, Math.min(W, raw.a[0] + dx * t + nx * off)),
+        Math.max(0, Math.min(H, raw.a[1] + dy * t + ny * off)),
+      ]);
+    }
+    let length = 0;
+    for (let s = 1; s < points.length; s++) {
+      length += Math.hypot(points[s][0] - points[s - 1][0], points[s][1] - points[s - 1][1]);
+    }
+    const mid = points[Math.floor(points.length / 2)];
+    edges.push({
+      id: eIdx,
+      a: [raw.a[0], raw.a[1]],
+      b: [raw.b[0], raw.b[1]],
+      cellA: raw.cellA,
+      cellB: raw.cellB,
+      mid: [mid[0], mid[1]],
+      length,
+      points,
+    });
+    if (!adj[raw.cellA].includes(raw.cellB)) adj[raw.cellA].push(raw.cellB);
+    if (!adj[raw.cellB].includes(raw.cellA)) adj[raw.cellB].push(raw.cellA);
+    eIdx++;
+  }
+
+  // Pick impact seed cell (default cell 0 or closest to impactUV)
+  let startCell = 0;
+  if (Array.isArray(impactUV) && Number.isFinite(impactUV[0]) && Number.isFinite(impactUV[1])) {
+    let bestD = Infinity;
+    for (let i = 0; i < cells.length; i++) {
+      const d = Math.hypot(cells[i].site[0] - impactUV[0], cells[i].site[1] - impactUV[1]);
+      if (d < bestD) { bestD = d; startCell = i; }
+    }
+  }
+
+  // Deterministic BFS molten-seam propagation order
+  const visited = new Uint8Array(cells.length);
+  const bfsOrder = [];
+  const queue = [];
+  const enqueue = (cid, depth) => {
+    if (visited[cid]) return;
+    visited[cid] = 1;
+    cells[cid].bfsDepth = depth;
+    queue.push(cid);
+  };
+  if (cells.length > 0) {
+    enqueue(startCell, 0);
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      bfsOrder.push(cur);
+      const nb = adj[cur].slice().sort((a, b) => a - b);
+      cells[cur].neighbors = nb;
+      for (let k = 0; k < nb.length; k++) {
+        enqueue(nb[k], cells[cur].bfsDepth + 1);
+      }
+    }
+    for (let i = 0; i < cells.length; i++) {
+      if (!visited[i]) {
+        enqueue(i, 0);
+        while (queue.length > 0) {
+          const cur = queue.shift();
+          bfsOrder.push(cur);
+          const nb = adj[cur].slice().sort((a, b) => a - b);
+          cells[cur].neighbors = nb;
+          for (let k = 0; k < nb.length; k++) enqueue(nb[k], cells[cur].bfsDepth + 1);
+        }
+      }
+    }
+  }
+
+  // Annotate each edge with its BFS propagation rank based on earlier-visited incident cell
+  const rankByCell = new Int32Array(cells.length);
+  for (let r = 0; r < bfsOrder.length; r++) rankByCell[bfsOrder[r]] = r;
+  edges.sort((e1, e2) => {
+    const r1 = Math.min(rankByCell[e1.cellA], rankByCell[e1.cellB]);
+    const r2 = Math.min(rankByCell[e2.cellA], rankByCell[e2.cellB]);
+    return r1 !== r2 ? r1 - r2 : e1.id - e2.id;
+  });
+
+  return {
+    cells,
+    edges,
+    bfsOrder,
+    totalEdges: edges.length,
+  };
+}

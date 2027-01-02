@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en" data-mode="pond">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="ATELIER VÆKTOR — Zero-CDN, Zero-Three.js Raw WebGL2 craft showcase: caustic koi pond, thin-film iridescence with Gray-Scott morphogenesis, and acoustic brass Chladni resonance plate with kintsugi gold seams.">
+  <meta name="theme-color" content="#071916">
+  <title>ATELIER VÆKTOR · Generative Craft Studies</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23071916'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23d4af57' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%2348b99c'/%3E%3C/svg%3E">
+  <style id="atelier-critical">
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: #071916;
+      color: #f3efe6;
+    }
+    #atelierCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+  <link rel="stylesheet" href="./atelier-craft/style.css">
+</head>
+<body data-mode="pond" data-time="noon">
+  <a href="#controls" class="skip-link">Skip to controls</a>
+
+  <main id="stage" aria-label="Interactive generative study stage">
+    <canvas id="atelierCanvas" width="1280" height="720" aria-label="Atelier Væktor live visual canvas"></canvas>
+    <div id="grainOverlay" class="grain-overlay" aria-hidden="true"></div>
+
+    <!-- Mode-specific museum graphic accents (pointer-events: none) -->
+    <div class="mode-ornament ornament-pond" aria-hidden="true">
+      <div class="vertical-seal">
+        <span class="seal-jp">静池</span>
+        <span class="seal-en">STUDY I · CAUSTICS</span>
+      </div>
+      <div class="pond-caption">
+        <span class="caption-index vk-tabular">01</span>
+        <span class="caption-line">Still Pond</span>
+      </div>
+    </div>
+
+    <div class="mode-ornament ornament-iridescent" aria-hidden="true">
+      <div class="specimen-frame">
+        <span class="corner tl"></span>
+        <span class="corner tr"></span>
+        <span class="corner bl"></span>
+        <span class="corner br"></span>
+      </div>
+      <div class="spectrum-legend">
+        <span class="spectrum-bar"></span>
+        <span class="spectrum-label vk-tabular">410–670 nm · n = 1.38</span>
+      </div>
+      <div class="pond-caption">
+        <span class="caption-index vk-tabular">02</span>
+        <span class="caption-line">Thin-Film Lab</span>
+      </div>
+    </div>
+
+    <div class="mode-ornament ornament-chladni" aria-hidden="true">
+      <svg id="chladniReticle" class="chladni-reticle" viewBox="-20 -20 640 640" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="300" cy="300" r="268" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.75"/>
+        <circle cx="300" cy="300" r="282" stroke="currentColor" stroke-opacity="0.14" stroke-width="0.75" stroke-dasharray="2 6"/>
+        <g id="reticleTicks" stroke="currentColor" stroke-linecap="square"></g>
+        <text x="300" y="2" text-anchor="middle" fill="currentColor" fill-opacity="0.68" font-size="10" letter-spacing="2.4">000°</text>
+        <text x="602" y="304" text-anchor="middle" fill="currentColor" fill-opacity="0.68" font-size="10" letter-spacing="2.4">090°</text>
+        <text x="300" y="608" text-anchor="middle" fill="currentColor" fill-opacity="0.68" font-size="10" letter-spacing="2.4">180°</text>
+        <text x="-2" y="304" text-anchor="middle" fill="currentColor" fill-opacity="0.68" font-size="10" letter-spacing="2.4">270°</text>
+      </svg>
+      <div class="pond-caption">
+        <span class="caption-index vk-tabular">03</span>
+        <span class="caption-line">Acoustic Plate</span>
+      </div>
+    </div>
+  </main>
+
+  <!-- Slim Topbar (<= 44px) -->
+  <header class="topbar" role="banner">
+    <div class="topbar-left">
+      <a href="./index.html" class="back-link" aria-label="Back to Væktor showcase index">
+        <span class="back-arrow" aria-hidden="true">←</span>
+        <span class="back-text">VÆKTOR</span>
+      </a>
+      <span class="topbar-divider" aria-hidden="true"></span>
+      <h1 class="brand-title">ATELIER<span class="brand-sub">&nbsp;VÆKTOR</span></h1>
+    </div>
+
+    <nav class="mode-rail" aria-label="Installation modes">
+      <button type="button" class="mode-btn is-active" data-mode-btn="pond" aria-pressed="true" title="Still Pond (1)">
+        <span class="mode-num vk-tabular">01</span>
+        <span class="mode-label-full">Still Pond</span>
+        <span class="mode-label-short">Pond</span>
+      </button>
+      <button type="button" class="mode-btn" data-mode-btn="iridescent" aria-pressed="false" title="Iridescent Lab (2)">
+        <span class="mode-num vk-tabular">02</span>
+        <span class="mode-label-full">Iridescent</span>
+        <span class="mode-label-short">Lab</span>
+      </button>
+      <button type="button" class="mode-btn" data-mode-btn="chladni" aria-pressed="false" title="Resonance Plate (3)">
+        <span class="mode-num vk-tabular">03</span>
+        <span class="mode-label-full">Resonance</span>
+        <span class="mode-label-short">Plate</span>
+      </button>
+    </nav>
+
+    <div class="topbar-actions">
+      <button type="button" id="audioToggle" class="icon-btn" aria-pressed="false" aria-label="Toggle procedural audio" title="Audio Mute (M)">
+        <svg class="icon-svg icon-sound-on" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 8h3l4-3.5v11L6 12H3V8z"/>
+          <path d="M13 7.2a4 4 0 0 1 0 5.6"/>
+          <path d="M15.4 4.8a7.4 7.4 0 0 1 0 10.4"/>
+        </svg>
+        <svg class="icon-svg icon-sound-off" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 8h3l4-3.5v11L6 12H3V8z"/>
+          <path d="M13.5 7.5l4 5"/>
+          <path d="M17.5 7.5l-4 5"/>
+        </svg>
+      </button>
+      <button type="button" id="drawerToggle" class="icon-btn" aria-expanded="false" aria-controls="infoDrawer" aria-label="Open craft notes and parameters" title="Info &amp; Controls (D)">
+        <svg class="icon-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <circle cx="10" cy="10" r="7.5"/>
+          <path d="M10 9.2v4.3"/>
+          <circle cx="10" cy="6.6" r="0.6" fill="currentColor" stroke="none"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Floating Bottom Control Pill -->
+  <section id="controls" class="dock" role="region" aria-label="Active study controls">
+    <!-- Pond controls -->
+    <div class="dock-group is-active" data-dock="pond">
+      <span class="dock-hint">Tap water to ripple</span>
+      <div class="chip-row" role="group" aria-label="Time of day lighting">
+        <button type="button" class="chip" data-tod="dawn" aria-pressed="false">Dawn</button>
+        <button type="button" class="chip is-active" data-tod="noon" aria-pressed="true">Noon</button>
+        <button type="button" class="chip" data-tod="dusk" aria-pressed="false">Dusk</button>
+        <button type="button" class="chip" data-tod="lantern" aria-pressed="false">Lantern</button>
+      </div>
+      <button type="button" class="action-btn" data-action="pulse" title="Drop ripple (Space)">Ripple</button>
+    </div>
+
+    <!-- Iridescent controls -->
+    <div class="dock-group" data-dock="iridescent">
+      <label class="slider-pill" for="thicknessSlider">
+        <span class="slider-label">Film</span>
+        <input type="range" id="thicknessSlider" min="180" max="980" step="5" value="440">
+        <output id="thicknessReadout" for="thicknessSlider" class="vk-tabular">440&nbsp;nm</output>
+      </label>
+      <div class="chip-row" role="group" aria-label="Reaction-diffusion pattern">
+        <button type="button" class="chip is-active" data-rd="coral" aria-pressed="true">Coral</button>
+        <button type="button" class="chip" data-rd="mitosis" aria-pressed="false">Mitosis</button>
+        <button type="button" class="chip" data-rd="spots" aria-pressed="false">Spots</button>
+      </div>
+      <button type="button" class="action-btn" data-action="pulse" title="Ring harmonic chime (Space)">Ping</button>
+    </div>
+
+    <!-- Chladni controls -->
+    <div class="dock-group" data-dock="chladni">
+      <div class="chip-row" role="group" aria-label="Chladni resonance modes">
+        <button type="button" class="chip vk-tabular" data-nm="2,3" aria-pressed="false">2·3</button>
+        <button type="button" class="chip vk-tabular is-active" data-nm="3,5" aria-pressed="true">3·5</button>
+        <button type="button" class="chip vk-tabular" data-nm="4,7" aria-pressed="false">4·7</button>
+        <button type="button" class="chip vk-tabular" data-nm="5,6" aria-pressed="false">5·6</button>
+      </div>
+      <div class="chip-row" role="group" aria-label="Plate geometry">
+        <button type="button" class="chip is-active" data-plate="circle" aria-pressed="true">Circle</button>
+        <button type="button" class="chip" data-plate="square" aria-pressed="false">Square</button>
+      </div>
+      <span id="freqReadout" class="freq-pill vk-tabular" aria-label="Estimated resonance frequency">428 Hz</span>
+      <button type="button" class="action-btn action-brass" data-action="pulse" title="Strike brass plate (Space)">Strike</button>
+    </div>
+  </section>
+
+  <!-- Collapsible Curatorial & Parameter Drawer (closed by default) -->
+  <aside id="infoDrawer" class="drawer" aria-hidden="true" aria-label="Study details and fine parameters">
+    <div class="drawer-header">
+      <div>
+        <p class="drawer-eyebrow">VÆKTOR CRAFT ARCHIVE</p>
+        <h2 id="drawerTitle" class="drawer-title">Still Pond — Caustic Sanctuary</h2>
+      </div>
+      <button type="button" id="drawerClose" class="icon-btn" aria-label="Close details drawer">
+        <svg class="icon-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path d="M5 5l10 10M15 5L5 15"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <p id="drawerDesc" class="drawer-copy">
+        Chromatic Voronoi caustics refract through a live CFL-clamped 2D wave-equation heightfield over procedural river pebbles while koi glide under O(N) spatial counting-sort boids.
+      </p>
+
+      <div class="drawer-section">
+        <h3 class="section-heading">Fine Tuning</h3>
+
+        <label class="param-row" for="gainSlider">
+          <span>Master audio gain</span>
+          <output id="gainReadout" for="gainSlider" class="vk-tabular">55%</output>
+          <input type="range" id="gainSlider" min="0" max="100" step="1" value="55">
+        </label>
+
+        <div class="param-mode-only" data-param="pond">
+          <label class="param-row" for="waveDampSlider">
+            <span>Ripple persistence</span>
+            <output id="waveDampReadout" for="waveDampSlider" class="vk-tabular">0.992</output>
+            <input type="range" id="waveDampSlider" min="0.960" max="0.997" step="0.001" value="0.992">
+          </label>
+        </div>
+
+        <div class="param-mode-only" data-param="iridescent">
+          <label class="param-row" for="rdSpeedSlider">
+            <span>Morphogenesis rate</span>
+            <output id="rdSpeedReadout" for="rdSpeedSlider" class="vk-tabular">4×</output>
+            <input type="range" id="rdSpeedSlider" min="0" max="10" step="1" value="4">
+          </label>
+        </div>
+
+        <div class="param-mode-only" data-param="chladni">
+          <label class="param-row" for="modeNSlider">
+            <span>Harmonic index n</span>
+            <output id="modeNReadout" for="modeNSlider" class="vk-tabular">3</output>
+            <input type="range" id="modeNSlider" min="1" max="9" step="1" value="3">
+          </label>
+          <label class="param-row" for="modeMSlider">
+            <span>Harmonic index m</span>
+            <output id="modeMReadout" for="modeMSlider" class="vk-tabular">5</output>
+            <input type="range" id="modeMSlider" min="1" max="9" step="1" value="5">
+          </label>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <h3 class="section-heading">Runtime Telemetry</h3>
+        <dl class="telemetry-grid vk-tabular">
+          <div><dt>Renderer</dt><dd id="telBackend">Initializing…</dd></div>
+          <div><dt>Sim Kernel</dt><dd id="telSimBackend">JS</dd></div>
+          <div><dt>Frame Rate</dt><dd id="telFps">—</dd></div>
+          <div><dt>DPR / Cap</dt><dd id="telDpr">—</dd></div>
+          <div><dt>Agents</dt><dd id="telEntities">—</dd></div>
+          <div><dt>Motion</dt><dd id="telMotion">Full</dd></div>
+        </dl>
+        <div class="drawer-btn-row">
+          <button type="button" id="backendSwitchBtn" class="ghost-btn">Switch to Canvas2D</button>
+          <button type="button" id="hudToggleBtn" class="ghost-btn">Hide HUD (H)</button>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <h3 class="section-heading">Craft Modules</h3>
+        <ul class="module-list">
+          <li><code>engine/foley-synth.mjs</code> — Brownian beds, hall IR, tanh bus</li>
+          <li><code>engine/craft-tokens.mjs</code> — Zero-CDN palettes, lifecycle, safe 2D swap</li>
+          <li><code>engine/sim-kernels.mjs</code> — O(N) boids, CFL wave, Gray-Scott, Chladni</li>
+          <li><code>engine/shader-craft.mjs</code> — 6-λ Snell film, Voronoi caustics, grain</li>
+        </ul>
+      </div>
+
+      <div class="drawer-section">
+        <h3 class="section-heading">Shortcuts</h3>
+        <p class="shortcuts-copy">
+          <kbd>1</kbd> Pond · <kbd>2</kbd> Lab · <kbd>3</kbd> Plate · <kbd>Space</kbd> Pulse/Strike · <kbd>M</kbd> Mute · <kbd>H</kbd> HUD · <kbd>D</kbd> Drawer
+        </p>
+      </div>
+    </div>
+  </aside>
+
+  <div id="a11yAnnounce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+  <noscript>
+    <div style="position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:#071916;color:#f3efe6;font-family:Georgia,serif;text-align:center;">
+      <p>ATELIER VÆKTOR requires JavaScript to run its real-time Raw WebGL2 and Canvas2D studies.</p>
+    </div>
+  </noscript>
+
+  <script type="module" src="./atelier-craft/app.mjs"></script>
+</body>
+</html>

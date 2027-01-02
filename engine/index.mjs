@@ -83,7 +83,12 @@ export {
 } from './dual-quat.mjs';
 export { runSe3FuzzSuite } from './fuzzer.mjs';
 export { encodeSeekableVKP1, seekVKP1Pose, diffTrajectories } from './trajectory-diff.mjs';
-export { createFractureField, stepFractureBodies, simulateFractureBurst } from './rigid-fracture.mjs';
+export {
+  createFractureField,
+  stepFractureBodies,
+  simulateFractureBurst,
+  fractureVoronoiUV,
+} from './rigid-fracture.mjs';
 export { stepCrowdAgents, simulateCrowdFlow } from './crowd-traffic.mjs';
 
 export {
@@ -101,7 +106,11 @@ export {
   parseOBJ,
   exportOBJ,
 } from './mesh-ops.mjs';
-export { PBR_TEXTURE_KINDS, generatePBRTextureSet } from './procedural-textures.mjs';
+export {
+  PBR_TEXTURE_KINDS,
+  generatePBRTextureSet,
+  generateMipBlurRGBA,
+} from './procedural-textures.mjs';
 export { createSkeleton, evaluateRig, skinMeshDQS, sampleRigClip } from './skeletal-rig.mjs';
 export {
   computeHitboxAABB,
@@ -359,6 +368,7 @@ export {
   analyzeFramePhotometry,
   auditSceneGrounding,
   evaluateVisualOracle,
+  auditCraftHtml,
 } from './visual-oracle.mjs';
 
 export {
@@ -391,4 +401,57 @@ export {
   stepChronoDebrisJS,
   loadChronoXl,
 } from './chrono-xl.mjs';
+
+export {
+  FOLEY_PRESETS,
+  generateNoiseSamples,
+  generateHallImpulse,
+  buildFoleyGraphSpec,
+  createFoleySynth,
+} from './foley-synth.mjs';
+
+export {
+  CRAFT_PALETTES,
+  mulberry32,
+  buildGrainDataURI,
+  buildCraftCSS,
+  createSafeStorage,
+  createLifecycleController,
+  swapCanvasTo2D,
+} from './craft-tokens.mjs';
+
+export {
+  createBoidsState,
+  stepBoids,
+  createWaveField,
+  splatWaveImpulse,
+  stepWaveField,
+  GRAY_SCOTT_PRESETS,
+  createGrayScottState,
+  stepGrayScott,
+  chladniField,
+  createChladniGrains,
+  stepChladniGrains,
+  createLBM2D,
+  stepLBM2D,
+  curlNoise2D,
+  dijkstraGrid,
+  evalLogSpaceZoom,
+  loadCraftXl,
+} from './sim-kernels.mjs';
+
+export {
+  THIN_FILM_IRIDESCENCE_GLSL,
+  CHROMATIC_CAUSTICS_GLSL,
+  DROP_FISHEYE_REFRACTION_GLSL,
+  HALFTONE_DITHER_GLSL,
+  INK_WASH_PAPER_GLSL,
+  BILINEAR_BLUR5_GLSL,
+  PSEUDO_HDR_BLOOM_GLSL,
+  SILHOUETTE_RIM_GLSL,
+  PERIODIC_SHADOW_ATLAS_GLSL,
+  CRAFT_SHADER_SNIPPETS,
+  evalThinFilmRGB,
+  evalBayer4,
+} from './shader-craft.mjs';
 

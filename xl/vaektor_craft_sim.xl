@@ -1,0 +1,183 @@
+// VÆKTOR XL multi-target Craft Simulation kernels.
+// Single source compiles to:
+//   - Freestanding 0-import WASM32 SIMD128 (docs/vaektor-craft-xl.wasm)
+//   - Parallel WebGPU WGSL compute @workgroup_size(64) (xl/vaektor_craft_sim.wgsl, docs/vaektor-craft-xl.wgsl)
+//
+// Zero heap allocation, zero libm imports.
+// Accelerates:
+//   1. 2D CFL-clamped wave equation stencil (wave_step_f32)
+//   2. Square-plate Chladni standing-wave grain solver (chladni_step_f32)
+
+@export @no_alloc @no_io
+fn wave_step_f32(
+  prev: f32[total],
+  curr: f32[total],
+  next: f32[total],
+  w: usize,
+  h: usize,
+  total: usize,
+  c2_in: f32,
+  damp: f32
+) -> void {
+  // Top-level loop enables parallel @compute @workgroup_size(64) WGSL emit.
+  let c2_lo: f32 = 0.0
+  let c2_hi: f32 = 0.48
+  for idx in 0..total {
+    let y: usize = idx / w
+    let x: usize = idx - y * w
+    let c2: f32 = c2_in
+    if c2 < c2_lo {
+      c2 = c2_lo
+    } else if c2 > c2_hi {
+      c2 = c2_hi
+    }
+    if y > 0 && y + 1 < h && x > 0 && x + 1 < w {
+      let c: f32 = curr[idx]
+      let lap: f32 = curr[idx - 1] + curr[idx + 1] + curr[idx - w] + curr[idx + w] - 4.0 * c
+      let v: f32 = (2.0 * c - prev[idx] + c2 * lap) * damp
+      if v != v {
+        v = 0.0
+      } else if v > 4.0 {
+        v = 4.0
+      } else if v < -4.0 {
+        v = -4.0
+      }
+      next[idx] = v
+    } else {
+      next[idx] = 0.0
+    }
+  }
+}
+
+@export @no_alloc @no_io
+fn chladni_step_f32(
+  px: f32[count],
+  py: f32[count],
+  vx: f32[count],
+  vy: f32[count],
+  count: usize,
+  n_mode: f32,
+  m_mode: f32,
+  dt: f32,
+  excitation: f32,
+  damp: f32
+) -> void {
+  // Square-plate Chladni field on normalized [-1, 1]^2:
+  //   F(x, y) = cos(n * pi * x) * cos(m * pi * y) - cos(m * pi * x) * cos(n * pi * y)
+  // Drives grains down the gradient of 0.5 * F(x, y)^2 toward nodal lines (F == 0).
+  let pi: f32 = 3.141592653589793
+  let two_pi: f32 = 6.283185307179586
+  let half_pi: f32 = 1.5707963267948966
+  let inv_2pi: f32 = 0.15915494309189535
+  let n_pi: f32 = n_mode * pi
+  let m_pi: f32 = m_mode * pi
+  let inv_scale: f32 = 1.0 / (1.0 + 0.15 * (n_pi + m_pi))
+
+  for i in 0..count {
+    let cdt: f32 = dt
+    if cdt < 0.0 {
+      cdt = 0.0
+    } else if cdt > 0.05 {
+      cdt = 0.05
+    }
+    let exc: f32 = excitation
+    if exc < 0.0 {
+      exc = 0.0
+    }
+
+    let x: f32 = px[i]
+    let y: f32 = py[i]
+
+    // cos(u) = sin(u + pi/2) via range-reduced degree-7 Taylor polynomial
+    let a0: f32 = n_pi * x + half_pi
+    let k0: f32 = floor(a0 * inv_2pi + 0.5)
+    let r0: f32 = a0 - k0 * two_pi
+    if r0 > half_pi { r0 = pi - r0 } else if r0 < -half_pi { r0 = -pi - r0 }
+    let r02: f32 = r0 * r0
+    let cnx: f32 = r0 * (1.0 + r02 * (-0.16666667 + r02 * (0.0083333315 - r02 * 0.0001984090)))
+
+    let a1: f32 = n_pi * x
+    let k1: f32 = floor(a1 * inv_2pi + 0.5)
+    let r1: f32 = a1 - k1 * two_pi
+    if r1 > half_pi { r1 = pi - r1 } else if r1 < -half_pi { r1 = -pi - r1 }
+    let r12: f32 = r1 * r1
+    let snx: f32 = r1 * (1.0 + r12 * (-0.16666667 + r12 * (0.0083333315 - r12 * 0.0001984090)))
+
+    let a2: f32 = m_pi * x + half_pi
+    let k2: f32 = floor(a2 * inv_2pi + 0.5)
+    let r2: f32 = a2 - k2 * two_pi
+    if r2 > half_pi { r2 = pi - r2 } else if r2 < -half_pi { r2 = -pi - r2 }
+    let r22: f32 = r2 * r2
+    let cmx: f32 = r2 * (1.0 + r22 * (-0.16666667 + r22 * (0.0083333315 - r22 * 0.0001984090)))
+
+    let a3: f32 = m_pi * x
+    let k3: f32 = floor(a3 * inv_2pi + 0.5)
+    let r3: f32 = a3 - k3 * two_pi
+    if r3 > half_pi { r3 = pi - r3 } else if r3 < -half_pi { r3 = -pi - r3 }
+    let r32: f32 = r3 * r3
+    let smx: f32 = r3 * (1.0 + r32 * (-0.16666667 + r32 * (0.0083333315 - r32 * 0.0001984090)))
+
+    let b0: f32 = n_pi * y + half_pi
+    let kb0: f32 = floor(b0 * inv_2pi + 0.5)
+    let rb0: f32 = b0 - kb0 * two_pi
+    if rb0 > half_pi { rb0 = pi - rb0 } else if rb0 < -half_pi { rb0 = -pi - rb0 }
+    let rb02: f32 = rb0 * rb0
+    let cny: f32 = rb0 * (1.0 + rb02 * (-0.16666667 + rb02 * (0.0083333315 - rb02 * 0.0001984090)))
+
+    let b1: f32 = n_pi * y
+    let kb1: f32 = floor(b1 * inv_2pi + 0.5)
+    let rb1: f32 = b1 - kb1 * two_pi
+    if rb1 > half_pi { rb1 = pi - rb1 } else if rb1 < -half_pi { rb1 = -pi - rb1 }
+    let rb12: f32 = rb1 * rb1
+    let sny: f32 = rb1 * (1.0 + rb12 * (-0.16666667 + rb12 * (0.0083333315 - rb12 * 0.0001984090)))
+
+    let b2: f32 = m_pi * y + half_pi
+    let kb2: f32 = floor(b2 * inv_2pi + 0.5)
+    let rb2: f32 = b2 - kb2 * two_pi
+    if rb2 > half_pi { rb2 = pi - rb2 } else if rb2 < -half_pi { rb2 = -pi - rb2 }
+    let rb22: f32 = rb2 * rb2
+    let cmy: f32 = rb2 * (1.0 + rb22 * (-0.16666667 + rb22 * (0.0083333315 - rb22 * 0.0001984090)))
+
+    let b3: f32 = m_pi * y
+    let kb3: f32 = floor(b3 * inv_2pi + 0.5)
+    let rb3: f32 = b3 - kb3 * two_pi
+    if rb3 > half_pi { rb3 = pi - rb3 } else if rb3 < -half_pi { rb3 = -pi - rb3 }
+    let rb32: f32 = rb3 * rb3
+    let smy: f32 = rb3 * (1.0 + rb32 * (-0.16666667 + rb32 * (0.0083333315 - rb32 * 0.0001984090)))
+
+    let fval: f32 = cnx * cmy - cmx * cny
+    let dfdx: f32 = -n_pi * snx * cmy + m_pi * smx * cny
+    let dfdy: f32 = -m_pi * cnx * smy + n_pi * cmx * sny
+
+    let fx: f32 = -fval * dfdx * inv_scale * exc * 1.4
+    let fy: f32 = -fval * dfdy * inv_scale * exc * 1.4
+
+    let nvx: f32 = (vx[i] + fx * cdt) * damp
+    let nvy: f32 = (vy[i] + fy * cdt) * damp
+    if nvx != nvx { nvx = 0.0 }
+    if nvy != nvy { nvy = 0.0 }
+
+    let nx: f32 = x + nvx * cdt
+    let ny: f32 = y + nvy * cdt
+
+    if nx < -1.0 {
+      nx = -1.0
+      nvx = -nvx * 0.35
+    } else if nx > 1.0 {
+      nx = 1.0
+      nvx = -nvx * 0.35
+    }
+    if ny < -1.0 {
+      ny = -1.0
+      nvy = -nvy * 0.35
+    } else if ny > 1.0 {
+      ny = 1.0
+      nvy = -nvy * 0.35
+    }
+
+    px[i] = nx
+    py[i] = ny
+    vx[i] = nvx
+    vy[i] = nvy
+  }
+}
