@@ -42,6 +42,10 @@ float hash21(vec2 p) {
   return fract(p.x * p.y);
 }
 
+float sq(float x) {
+  return x * x;
+}
+
 float vnoise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
@@ -65,7 +69,7 @@ void main() {
   // Soft drifting atmospheric horizon mist blending sky into terrace edge (disabled for fixed-camera pre-rendered scenes)
   if (uMix >= -1.0) {
     float mistLayer = vnoise(vec2(vUv.x * 4.5 + uTime * 0.028, vUv.y * 6.0));
-    float horizonBand = exp(-pow((vUv.y - 0.24) * 5.2, 2.0));
+    float horizonBand = exp(-sq((vUv.y - 0.24) * 5.2));
     col = mix(col, uFogColor * 0.94, horizonBand * (0.22 + 0.18 * mistLayer) * uMistAmt);
     float floorFade = smoothstep(0.0, 0.22, vUv.y);
     col = mix(uFogColor * 0.78, col, 1.0 - (0.70 * (1.0 - floorFade)) * uMistAmt);
@@ -128,6 +132,10 @@ uniform vec3 uBrazierCol[12];  // flickering 2700K linear RGB intensities
 
 out vec4 fragColor;
 
+float sq(float x) {
+  return x * x;
+}
+
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
   p += dot(p, p + 45.32);
@@ -180,7 +188,7 @@ void main() {
     // Epoch-Invincible curved ship deck hull (cloud sea visible beneath rails!)
     float bowT = clamp((xz.y + 18.5) / 7.5, 0.0, 1.0);
     float sternT = clamp((17.8 - xz.y) / 4.2, 0.0, 1.0);
-    float halfBeam = 7.45 * pow(bowT, 0.56) * mix(0.76, 1.0, sternT);
+    float halfBeam = 7.45 * pow(max(bowT, 1e-6), 0.56) * mix(0.76, 1.0, sternT);
     if (xz.y < -18.5 || xz.y > 17.8 || abs(xz.x) > halfBeam) discard;
     terraceMask = smoothstep(halfBeam, halfBeam - 0.32, abs(xz.x));
   } else {
@@ -228,12 +236,12 @@ void main() {
     float plankVar = 0.84 + 0.26 * hash21(vec2(plankId * 3.1, floor(xz.y * 0.26 + jointOffset) * 2.3));
     albedo = mix(vec3(0.28, 0.14, 0.06), vec3(0.48, 0.26, 0.12), woodGrain * 0.7 + 0.3 * plankVar) * (0.48 + 0.52 * stoneMortar);
     // Brass rail curb & inlaid helm compass at z = -12.6
-    float edgeDist = 7.45 * pow(clamp((xz.y + 18.5) / 7.5, 0.0, 1.0), 0.56) - abs(xz.x);
+    float edgeDist = 7.45 * pow(max(clamp((xz.y + 18.5) / 7.5, 0.0, 1.0), 1e-6), 0.56) - abs(xz.x);
     trimBand = smoothstep(0.42, 0.12, edgeDist);
     albedo = mix(albedo, vec3(0.62, 0.46, 0.20), trimBand * 0.85);
     float helmD = length(xz - vec2(0.0, -12.6));
-    float compass = exp(-pow((helmD - 2.1) * 28.0, 2.0)) + exp(-pow((helmD - 1.1) * 32.0, 2.0)) +
-                    exp(-pow(abs(sin(atan(xz.y + 12.6, xz.x) * 4.0)) * 32.0, 2.0)) * smoothstep(2.15, 1.9, helmD);
+    float compass = exp(-sq((helmD - 2.1) * 28.0)) + exp(-sq((helmD - 1.1) * 32.0)) +
+                    exp(-sq(abs(sin(atan(xz.y + 12.6, xz.x) * 4.0)) * 32.0)) * smoothstep(2.15, 1.9, helmD);
     goldLeaf = clamp(compass, 0.0, 1.0);
     albedo = mix(albedo, vec3(0.92, 0.72, 0.30), goldLeaf * 0.9);
     metallic = clamp(trimBand * 0.75 + goldLeaf * 0.9, 0.0, 0.92);
@@ -255,7 +263,7 @@ void main() {
     vec2 rf = fract(xz * 0.95) - 0.5;
     float rpPhase = fract(uTime * 1.3 + hash21(rc) * 7.0);
     float rpDist = length(rf - (vec2(hash21(rc + 3.1), hash21(rc + 8.7)) - 0.5) * 0.45);
-    float rainRing = exp(-pow((rpDist - rpPhase * 0.48) * 26.0, 2.0)) * (1.0 - rpPhase);
+    float rainRing = exp(-sq((rpDist - rpPhase * 0.48) * 26.0)) * (1.0 - rpPhase);
     rippleGrad += (rf / max(rpDist, 0.05)) * rainRing * 0.08;
     // Central reflecting canal outside stone bridge (|x| > 4.2 around z = -1.5)
     float canalBand = smoothstep(3.15, 2.55, abs(xz.y + 1.5)) * smoothstep(3.65, 4.45, abs(xz.x));
@@ -283,7 +291,7 @@ void main() {
     float dryMask = clamp(max(daisMask, aisleMask), 0.0, 1.0);
     waterMask = (1.0 - dryMask) * terraceMask;
     albedo = mix(uBaseColor * (0.68 + 0.32 * stoneMortar), uBaseColor * 1.25 + uAccentColor * 0.12, fineVein);
-    float caustic = pow(max(0.0, fbm(xz * 0.78 + vec2(uTime * 0.18, uTime * 0.12)) - 0.32) * 1.65, 2.0);
+    float caustic = sq(max(0.0, fbm(xz * 0.78 + vec2(uTime * 0.18, uTime * 0.12)) - 0.32) * 1.65);
     // Colorful stained-glass projections (rose / azure / amber)
     float sgA = exp(-dot(xz - vec2(-5.5, 4.0), xz - vec2(-5.5, 4.0)) * 0.045);
     float sgB = exp(-dot(xz - vec2(5.5, -1.5), xz - vec2(5.5, -1.5)) * 0.045);
@@ -292,7 +300,7 @@ void main() {
     emissiveAdd += vec3(0.20, 0.58, 0.88) * caustic * waterMask * 0.26;
     puddle = clamp(max(puddle * 0.65, waterMask * 0.92), 0.0, 1.0);
     rough = mix(0.32, 0.04, puddle);
-    float hRing = exp(-pow((length(xz - vec2(0.0, -4.0)) - 3.6) * 28.0, 2.0)) + exp(-pow((length(xz - vec2(0.0, -4.0)) - 6.2) * 26.0, 2.0));
+    float hRing = exp(-sq((length(xz - vec2(0.0, -4.0)) - 3.6) * 28.0)) + exp(-sq((length(xz - vec2(0.0, -4.0)) - 6.2) * 26.0));
     goldLeaf = clamp(hRing, 0.0, 1.0);
     albedo = mix(albedo, vec3(0.84, 0.72, 0.98), goldLeaf * 0.85);
     metallic = goldLeaf * 0.78;
@@ -330,7 +338,7 @@ void main() {
     vec3 coreCol = mix(vec3(0.04, 0.58, 0.38), vec3(0.32, 1.0, 0.72), swirl);
     albedo = mix(albedo, coreCol * 0.4, pitMask);
     emissiveAdd += coreCol * pitMask * (1.25 - spokes * 0.45) * 1.15;
-    float edgeGlow = exp(-pow((r - 4.75) * 9.0, 2.0));
+    float edgeGlow = exp(-sq((r - 4.75) * 9.0));
     emissiveAdd += vec3(0.14, 0.96, 0.68) * edgeGlow * 0.85;
     metallic = mix(0.68, 0.0, pitMask);
     rough = mix(0.32, 0.08, pitMask);
@@ -351,7 +359,7 @@ void main() {
 
     float trimInner = zRad - 1.07;
     float trimOuter = zRad - 0.29;
-    float trimInnerGroove = exp(-pow((r - trimInner) * 14.0, 2.0));
+    float trimInnerGroove = exp(-sq((r - trimInner) * 14.0));
     trimBand = smoothstep(trimInner + 0.08, trimInner + 0.22, r) * smoothstep(trimOuter, trimOuter - 0.20, r);
     float outerStepAO = smoothstep(trimInner - 0.12, trimInner + 0.06, r) * smoothstep(trimInner + 0.30, trimInner + 0.08, r);
 
@@ -382,14 +390,14 @@ void main() {
     float ang = angRaw + uTime * 0.022;
     float angRev = angRaw - uTime * 0.036;
     float sF = zRad / 12.85;
-    float hRing1 = exp(-pow((r - 3.25 * sF) * 32.0, 2.0));
-    float hRing2 = exp(-pow((r - 5.20 * sF) * 28.0, 2.0));
-    float hRing3 = exp(-pow((r - 7.80 * sF) * 28.0, 2.0));
-    float hRing4 = exp(-pow((r - 11.42 * sF) * 24.0, 2.0));
-    float starLine = exp(-pow(abs(sin(ang * 3.5)) * 36.0, 2.0)) * smoothstep(3.2 * sF, 3.4 * sF, r) * smoothstep(7.85 * sF, 7.65 * sF, r);
-    float starOuter = exp(-pow(abs(sin(angRev * 3.5 + 0.45)) * 42.0, 2.0)) * smoothstep(5.2 * sF, 5.4 * sF, r) * smoothstep(7.85 * sF, 7.65 * sF, r) * 0.55;
-    float ticks = step(0.93, fract((ang / 6.2831853) * 24.0)) * exp(-pow((r - 6.50 * sF) * 16.0, 2.0));
-    float minorTicks = step(0.96, fract((angRev / 6.2831853) * 48.0)) * exp(-pow((r - 10.75 * sF) * 20.0, 2.0)) * 0.65;
+    float hRing1 = exp(-sq((r - 3.25 * sF) * 32.0));
+    float hRing2 = exp(-sq((r - 5.20 * sF) * 28.0));
+    float hRing3 = exp(-sq((r - 7.80 * sF) * 28.0));
+    float hRing4 = exp(-sq((r - 11.42 * sF) * 24.0));
+    float starLine = exp(-sq(abs(sin(ang * 3.5)) * 36.0)) * smoothstep(3.2 * sF, 3.4 * sF, r) * smoothstep(7.85 * sF, 7.65 * sF, r);
+    float starOuter = exp(-sq(abs(sin(angRev * 3.5 + 0.45)) * 42.0)) * smoothstep(5.2 * sF, 5.4 * sF, r) * smoothstep(7.85 * sF, 7.65 * sF, r) * 0.55;
+    float ticks = step(0.93, fract((ang / 6.2831853) * 24.0)) * exp(-sq((r - 6.50 * sF) * 16.0));
+    float minorTicks = step(0.96, fract((angRev / 6.2831853) * 48.0)) * exp(-sq((r - 10.75 * sF) * 20.0)) * 0.65;
     goldLeaf = clamp(hRing1 * 0.85 + hRing2 * 0.95 + hRing3 * 0.85 + hRing4 * 0.75 + starLine * 0.70 + starOuter + ticks * 0.65 + minorTicks, 0.0, 1.0) * terraceMask * (1.0 - waterMask);
 
     vec3 goldAlbedo = mix(vec3(0.84, 0.64, 0.28), vec3(0.96, 0.42, 0.16), uRuinMix * 0.55);
@@ -401,7 +409,7 @@ void main() {
     rough = mix(rough, 0.22, goldLeaf);
     if (uGroundStyle == 6 || uGroundStyle == 7) {
       // Farplane / Altar: luminous memory ripples on mirror obsidian
-      float memWave = exp(-pow(sin(r * 0.85 - uTime * 1.15) * 6.0, 2.0)) * 0.14;
+      float memWave = exp(-sq(sin(r * 0.85 - uTime * 1.15) * 6.0)) * 0.14;
       emissiveAdd += mix(vec3(0.42, 0.72, 1.0), vec3(1.0, 0.78, 0.30), 0.5 + 0.5 * sin(ang * 2.0)) * memWave;
       rough = min(rough, 0.18);
     }
@@ -515,8 +523,8 @@ void main() {
     vec4 sc = uScorches[i];
     if (sc.w <= 0.01) continue;
     float sd = length(xz - sc.xy);
-    float burn = exp(-pow(sd / max(sc.z, 0.1), 2.0)) * sc.w;
-    float rim = exp(-pow((sd - sc.z * 0.9) * 5.0, 2.0)) * sc.w;
+    float burn = exp(-sq(sd / max(sc.z, 0.1))) * sc.w;
+    float rim = exp(-sq((sd - sc.z * 0.9) * 5.0)) * sc.w;
     color = mix(color, color * 0.34, burn * 0.60);
     color += uScorchColor * rim * 1.25;
   }
@@ -529,7 +537,7 @@ void main() {
 
   // Distance fog
   float dist = length(uCamPos - vPosW);
-  float fog = 1.0 - exp(-pow(dist * uFogDensity, 1.32));
+  float fog = 1.0 - exp(-pow(max(dist * uFogDensity, 1e-6), 1.32));
   color = mix(color, uFogColor * 0.90, clamp(fog, 0.0, 0.84));
 
   float outAlpha = uGroundStyle == 1
@@ -670,6 +678,10 @@ uniform vec3 uColorB;
 uniform float uIntensity;
 out vec4 fragColor;
 
+float sq(float x) {
+  return x * x;
+}
+
 float hash21(vec2 p) {
   p = fract(p * vec2(127.1, 311.7));
   p += dot(p, p + 34.12);
@@ -685,13 +697,13 @@ void main() {
   float swirlA = sin(ang * 5.0 + r * 12.0 - uTime * 2.6) * 0.5 + 0.5;
   float swirlB = sin(ang * 3.0 - r * 9.0 + uTime * 1.9) * 0.5 + 0.5;
   float swirlC = sin(ang * 8.0 + r * 16.0 - uTime * 3.4) * 0.5 + 0.5;
-  float spiral = pow(swirlA * 0.55 + swirlB * 0.30 + swirlC * 0.15, 2.1);
+  float spiral = pow(max(swirlA * 0.55 + swirlB * 0.30 + swirlC * 0.15, 1e-6), 2.1);
 
   float clockTicks = step(0.76, fract((ang + uTime * 0.30) / 6.2831853 * 12.0)) *
                      smoothstep(0.68, 0.72, r) * smoothstep(0.88, 0.84, r);
 
-  float innerRing = exp(-pow((r - 0.56) * 20.0, 2.0));
-  float rim = exp(-pow((r - 0.90) * 14.0, 2.0));
+  float innerRing = exp(-sq((r - 0.56) * 20.0));
+  float rim = exp(-sq((r - 0.90) * 14.0));
   float core = exp(-r * r * 12.0);
   float shimmer = 0.90 + 0.10 * sin(uTime * 4.0 + r * 16.0 + hash21(floor(d * 8.0)));
   vec2 stUv = (d + vec2(uTime * 0.018, -uTime * 0.014)) * 11.0;
@@ -831,6 +843,10 @@ uniform vec3 uPoolCols[8];     // linear RGB color of each ground pool
 uniform float uTime;
 out vec4 fragColor;
 
+float sq(float x) {
+  return x * x;
+}
+
 void main() {
   vec2 xz = vPosW.xz;
 
@@ -854,7 +870,7 @@ void main() {
     if (p.w <= 0.01) continue;
     float d = length(xz - p.xy) / max(p.z, 0.15);
     float disc = exp(-d * d * 2.4) * 0.34;
-    float ring = exp(-pow((d - 0.78) * 10.0, 2.0)) * (0.65 + 0.35 * sin(uTime * 3.0 + float(i) * 1.7));
+    float ring = exp(-sq((d - 0.78) * 10.0)) * (0.65 + 0.35 * sin(uTime * 3.0 + float(i) * 1.7));
     float amt = (disc + ring) * p.w;
     glow += uPoolCols[i] * amt;
     glowA = max(glowA, clamp(amt * 0.65, 0.0, 0.72));
@@ -887,6 +903,10 @@ uniform vec2 uShipPos;
 uniform vec3 uCamPos;
 uniform mat4 uInvViewProj;
 out vec4 fragColor;
+
+float sq(float x) {
+  return x * x;
+}
 
 float hash21(vec2 p) {
   p = fract(p * vec2(127.1, 311.7));
@@ -938,7 +958,7 @@ void main() {
   // Faint celestial ring arc across high upper sky (Arcadia wonder)
   if (dir.y > 0.08) {
     float arcCoord = dir.x * 0.52 + dir.y * 0.85 + 0.14;
-    float arcBand = exp(-pow((arcCoord - 0.68) * 32.0, 2.0)) * smoothstep(0.08, 0.34, dir.y);
+    float arcBand = exp(-sq((arcCoord - 0.68) * 32.0)) * smoothstep(0.08, 0.34, dir.y);
     col += vec3(0.65, 0.82, 1.0) * arcBand * 0.11;
   }
 
@@ -968,8 +988,8 @@ void main() {
 
     float lowDeck = smoothstep(0.18, 0.78, fbm(cloudPLow));
     vec3 abyssCol = mix(vec3(0.06, 0.14, 0.38), vec3(0.14, 0.26, 0.56), lowDeck);
-    vec3 cloudShadow = mix(vec3(0.16, 0.28, 0.54), vec3(0.38, 0.36, 0.52), pow(sunAmt, 2.0) * 0.65);
-    vec3 cloudLit = mix(vec3(0.84, 0.88, 0.96), vec3(1.32, 0.92, 0.54), pow(sunAmt, 1.8) * 0.82);
+    vec3 cloudShadow = mix(vec3(0.16, 0.28, 0.54), vec3(0.38, 0.36, 0.52), sq(sunAmt) * 0.65);
+    vec3 cloudLit = mix(vec3(0.84, 0.88, 0.96), vec3(1.32, 0.92, 0.54), pow(max(sunAmt, 1e-6), 1.8) * 0.82);
     vec3 cloudCol = mix(cloudShadow, cloudLit, clamp(cBillow * 0.60 + crest * 0.52, 0.0, 1.0));
     // Golden shaft glow cast directly onto the drifting cloud tops
     cloudCol += goldenGlow * shaftMask * 0.34 * cBillow;
@@ -982,12 +1002,12 @@ void main() {
     // High wispy sunlit cirrus clouds catching golden-hour rims
     vec2 skyP = dir.xz / (dir.y + 0.24) * 1.15 + vec2(uTime * 0.015, uTime * 0.004);
     float wisp = smoothstep(0.46, 0.86, fbm(skyP));
-    vec3 wispCol = mix(vec3(0.98, 0.95, 0.92), vec3(1.28, 0.92, 0.62), pow(sunAmt, 2.2) * 0.75);
+    vec3 wispCol = mix(vec3(0.98, 0.95, 0.92), vec3(1.28, 0.92, 0.62), pow(max(sunAmt, 1e-6), 2.2) * 0.75);
     col = mix(col, wispCol, wisp * 0.42 * smoothstep(0.0, 0.22, dir.y));
   }
 
   // Horizon aerial depth haze unifying sky dome and floating islands
-  float hBand = exp(-pow(dir.y * 5.8, 2.0));
+  float hBand = exp(-sq(dir.y * 5.8));
   col = mix(col, mix(horizon, goldenGlow * 0.95, pow(sunAmt, 3.0) * 0.52), hBand * 0.26);
 
   fragColor = vec4(max(col, vec3(0.0)), 1.0);
@@ -1015,6 +1035,10 @@ uniform vec3 uColorA;
 uniform vec3 uColorB;
 out vec4 fragColor;
 
+float sq(float x) {
+  return x * x;
+}
+
 void main() {
   float p = clamp(uProgress, 0.0, 1.0);
   if (p <= 0.001 || p >= 0.999) discard;
@@ -1031,11 +1055,11 @@ void main() {
   float closeT = smoothstep(0.0, 0.42, p);
   float openT = smoothstep(0.42, 1.0, p);
   float irisR = mix(1.35, 0.04, closeT) + openT * 1.48;
-  float ringEdge = exp(-pow((r - irisR) * 18.0, 2.0));
+  float ringEdge = exp(-sq((r - irisR) * 18.0));
   float outerDark = smoothstep(irisR - 0.05, irisR + 0.14, r) * (1.0 - openT);
 
   // Peak warp flash right around handoff (p = 0.42)
-  float flashPeak = exp(-pow((p - 0.42) * 5.8, 2.0));
+  float flashPeak = exp(-sq((p - 0.42) * 5.8));
   vec3 tint = mix(uColorA, uColorB, swirl);
   vec3 col = mix(vec3(0.02, 0.04, 0.10), tint * (1.2 + rays * 0.9), clamp(ringEdge + rays * 0.45 * (1.0 - openT), 0.0, 1.0));
   col = mix(col, vec3(1.0, 0.96, 0.88), flashPeak * 0.85);
@@ -1228,6 +1252,10 @@ uniform vec3 uCamPos;
 uniform float uTime;
 out vec4 fragColor;
 
+float sq(float x) {
+  return x * x;
+}
+
 float hash21(vec2 p) {
   p = fract(p * vec2(127.1, 311.7));
   p += dot(p, p + 34.56);
@@ -1292,11 +1320,11 @@ void main() {
   // Faint luminous veins on NW Mako canyon & NE Farplane obsidian atoll
   vec3 em = vec3(0.0);
   if (nwAsh > 0.15) {
-    float vein = exp(-pow(abs(sin(xz.x * 0.22 + xz.y * 0.16 + n1 * 4.0)) * 12.0, 2.0));
+    float vein = exp(-sq(abs(sin(xz.x * 0.22 + xz.y * 0.16 + n1 * 4.0)) * 12.0));
     em += vec3(0.08, 0.85, 0.55) * vein * nwAsh * smoothstep(0.2, 1.6, h) * 0.48;
   }
   if (neFarp > 0.15) {
-    float fVein = exp(-pow(abs(sin(xz.x * 0.18 - xz.y * 0.20 + n2 * 3.0)) * 12.0, 2.0));
+    float fVein = exp(-sq(abs(sin(xz.x * 0.18 - xz.y * 0.20 + n2 * 3.0)) * 12.0));
     em += vec3(0.95, 0.74, 0.26) * fVein * neFarp * smoothstep(0.2, 1.6, h) * 0.44;
   }
 
@@ -1309,7 +1337,7 @@ void main() {
 
   // Crisp atmospheric horizon distance haze uniting terrain with cloud-sea horizon
   float dist = length(uCamPos - vPosW);
-  float fog = 1.0 - exp(-pow(dist * 0.0031, 1.45));
+  float fog = 1.0 - exp(-pow(max(dist * 0.0031, 1e-6), 1.45));
   vec3 haze = vec3(0.66, 0.76, 0.88);
   lit = mix(lit, haze, clamp(fog, 0.0, 0.62));
 
@@ -1374,7 +1402,7 @@ void main() {
   col += vec3(1.4, 1.16, 0.74) * spec;
 
   float dist = length(uCamPos - vPosW);
-  float fog = 1.0 - exp(-pow(dist * 0.0033, 1.45));
+  float fog = 1.0 - exp(-pow(max(dist * 0.0033, 1e-6), 1.45));
   col = mix(col, vec3(0.66, 0.76, 0.88), clamp(fog, 0.0, 0.64));
   fragColor = vec4(col, 0.92 * outerFade);
 }

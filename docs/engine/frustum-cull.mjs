@@ -18,6 +18,11 @@ export function extractFrustumPlanes(viewProj) {
   if (!viewProj || viewProj.length < 16) {
     throw new RangeError('extractFrustumPlanes: expected 16-element column-major 4x4 matrix');
   }
+  for (let i = 0; i < 16; i++) {
+    if (!Number.isFinite(viewProj[i])) {
+      throw new RangeError(`extractFrustumPlanes: non-finite matrix element at index ${i}`);
+    }
+  }
   const m0 = viewProj[0],  m4 = viewProj[4],  m8  = viewProj[8],  m12 = viewProj[12];
   const m1 = viewProj[1],  m5 = viewProj[5],  m9  = viewProj[9],  m13 = viewProj[13];
   const m2 = viewProj[2],  m6 = viewProj[6],  m10 = viewProj[10], m14 = viewProj[14];
@@ -39,16 +44,30 @@ export function extractFrustumPlanes(viewProj) {
     const ny = raw[o + 1];
     const nz = raw[o + 2];
     const d = raw[o + 3];
+    if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz) || !Number.isFinite(d)) {
+      throw new RangeError(`extractFrustumPlanes: plane ${i} overflowed to non-finite value`);
+    }
     const len = Math.hypot(nx, ny, nz);
     if (len > 0) {
-      const inv = 1 / len;
-      planes[o] = nx * inv;
-      planes[o + 1] = ny * inv;
-      planes[o + 2] = nz * inv;
-      planes[o + 3] = d * inv;
+      const pnx = nx / len;
+      const pny = ny / len;
+      const pnz = nz / len;
+      const pd = d / len;
+      if (!Number.isFinite(pnx) || !Number.isFinite(pny) || !Number.isFinite(pnz) || !Number.isFinite(pd)) {
+        throw new RangeError(`extractFrustumPlanes: normalized plane ${i} is non-finite`);
+      }
+      planes[o] = pnx;
+      planes[o + 1] = pny;
+      planes[o + 2] = pnz;
+      planes[o + 3] = pd;
     }
   }
   return planes;
+}
+
+function centerMid(lo, hi) {
+  const d = hi - lo;
+  return Number.isFinite(d) ? lo + 0.5 * d : 0.5 * lo + 0.5 * hi;
 }
 
 /**
@@ -58,6 +77,12 @@ export function extractFrustumPlanes(viewProj) {
 export function testAABBFrustum(planes, min, max) {
   const minX = min[0], minY = min[1], minZ = min[2];
   const maxX = max[0], maxY = max[1], maxZ = max[2];
+  if (
+    !Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(minZ) ||
+    !Number.isFinite(maxX) || !Number.isFinite(maxY) || !Number.isFinite(maxZ)
+  ) {
+    return FRUSTUM_INTERSECT;
+  }
   let allInside = true;
 
   for (let i = 0; i < 24; i += 4) {
@@ -65,16 +90,22 @@ export function testAABBFrustum(planes, min, max) {
     const ny = planes[i + 1];
     const nz = planes[i + 2];
     const d = planes[i + 3];
+    if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz) || !Number.isFinite(d)) {
+      return FRUSTUM_INTERSECT;
+    }
 
     const px = nx >= 0 ? maxX : minX;
     const py = ny >= 0 ? maxY : minY;
     const pz = nz >= 0 ? maxZ : minZ;
-    if (nx * px + ny * py + nz * pz + d < 0) return FRUSTUM_OUTSIDE;
+    const dp = nx * px + ny * py + nz * pz + d;
+    if (Number.isNaN(dp)) return FRUSTUM_INTERSECT;
+    if (dp < 0) return FRUSTUM_OUTSIDE;
 
     const qx = nx >= 0 ? minX : maxX;
     const qy = ny >= 0 ? minY : maxY;
     const qz = nz >= 0 ? minZ : maxZ;
-    if (nx * qx + ny * qy + nz * qz + d < 0) allInside = false;
+    const dq = nx * qx + ny * qy + nz * qz + d;
+    if (Number.isNaN(dq) || dq < 0) allInside = false;
   }
 
   return allInside ? FRUSTUM_INSIDE : FRUSTUM_INTERSECT;
@@ -85,12 +116,20 @@ export function testAABBFrustum(planes, min, max) {
  * Returns 0 (OUTSIDE), 1 (INTERSECT), or 2 (INSIDE).
  */
 export function testSphereFrustum(planes, center, radius) {
+  if (!Number.isFinite(radius) || !Number.isFinite(center[0]) || !Number.isFinite(center[1]) || !Number.isFinite(center[2])) {
+    return FRUSTUM_INTERSECT;
+  }
   if (radius < 0) return FRUSTUM_OUTSIDE;
   const cx = center[0], cy = center[1], cz = center[2];
   let allInside = true;
 
   for (let i = 0; i < 24; i += 4) {
-    const dist = planes[i] * cx + planes[i + 1] * cy + planes[i + 2] * cz + planes[i + 3];
+    const nx = planes[i], ny = planes[i + 1], nz = planes[i + 2], d = planes[i + 3];
+    if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz) || !Number.isFinite(d)) {
+      return FRUSTUM_INTERSECT;
+    }
+    const dist = nx * cx + ny * cy + nz * cz + d;
+    if (Number.isNaN(dist)) return FRUSTUM_INTERSECT;
     if (dist < -radius) return FRUSTUM_OUTSIDE;
     if (dist < radius) allInside = false;
   }
@@ -109,6 +148,12 @@ function normalizeAABBInput(aabbs) {
       const o = i * 6;
       const x0 = aabbs[o], y0 = aabbs[o + 1], z0 = aabbs[o + 2];
       const x1 = aabbs[o + 3], y1 = aabbs[o + 4], z1 = aabbs[o + 5];
+      if (
+        !Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(z0) ||
+        !Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(z1)
+      ) {
+        throw new RangeError(`buildQuantizedBVH: non-finite AABB coordinate at item ${i}`);
+      }
       flat[o]     = x0 <= x1 ? x0 : x1;
       flat[o + 1] = y0 <= y1 ? y0 : y1;
       flat[o + 2] = z0 <= z1 ? z0 : z1;
@@ -127,9 +172,18 @@ function normalizeAABBInput(aabbs) {
   const flat = new Float64Array(count * 6);
   for (let i = 0; i < count; i++) {
     const b = aabbs[i];
+    if (!b || !b.min || !b.max) {
+      throw new TypeError(`buildQuantizedBVH: invalid AABB entry at item ${i}`);
+    }
     const o = i * 6;
     const x0 = b.min[0], y0 = b.min[1], z0 = b.min[2];
     const x1 = b.max[0], y1 = b.max[1], z1 = b.max[2];
+    if (
+      !Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(z0) ||
+      !Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(z1)
+    ) {
+      throw new RangeError(`buildQuantizedBVH: non-finite AABB coordinate at item ${i}`);
+    }
     flat[o]     = x0 <= x1 ? x0 : x1;
     flat[o + 1] = y0 <= y1 ? y0 : y1;
     flat[o + 2] = z0 <= z1 ? z0 : z1;
@@ -181,9 +235,9 @@ export function buildQuantizedBVH(aabbs, opts = {}) {
   const rootMin = new Float64Array([rMinX, rMinY, rMinZ]);
   const rootMax = new Float64Array([rMaxX, rMaxY, rMaxZ]);
   const center = new Float64Array([
-    0.5 * (rMinX + rMaxX),
-    0.5 * (rMinY + rMaxY),
-    0.5 * (rMinZ + rMaxZ),
+    centerMid(rMinX, rMaxX),
+    centerMid(rMinY, rMaxY),
+    centerMid(rMinZ, rMaxZ),
   ]);
   const scale = new Float64Array(3);
   const invScale = new Float64Array(3);
@@ -192,12 +246,24 @@ export function buildQuantizedBVH(aabbs, opts = {}) {
     const half = Math.max(center[a] - rootMin[a], rootMax[a] - center[a]);
     if (half > 0) {
       let s = half / 127;
-      // Ensure [-127 * s, +127 * s] + center strictly covers [rootMin, rootMax] despite FP64 rounding.
-      while (center[a] - 127 * s > rootMin[a] || center[a] + 127 * s < rootMax[a]) {
-        s *= 1 + 4 * Number.EPSILON;
+      if (s === 0 || !Number.isFinite(s)) {
+        s = Number.isFinite(half) ? Number.MIN_VALUE : Math.max(Math.abs(rootMin[a]) / 127, Math.abs(rootMax[a]) / 127);
+      }
+      // Ensure [-127 * s, +127 * s] + center strictly covers [rootMin, rootMax] despite FP64 rounding/subnormals.
+      let iters = 0;
+      while (
+        (center[a] - 127 * s > rootMin[a] || center[a] + 127 * s < rootMax[a]) &&
+        iters < 1024 &&
+        Number.isFinite(s)
+      ) {
+        const next = Math.max(s * (1 + 4 * Number.EPSILON), s + Number.MIN_VALUE);
+        if (next === s || !Number.isFinite(next) || !Number.isFinite(127 * next)) break;
+        s = next;
+        iters++;
       }
       scale[a] = s;
-      invScale[a] = 1 / s;
+      const inv = 1 / s;
+      invScale[a] = Number.isFinite(inv) ? inv : 0;
     } else {
       scale[a] = 0;
       invScale[a] = 0;
@@ -208,7 +274,9 @@ export function buildQuantizedBVH(aabbs, opts = {}) {
     const s = scale[axis];
     if (s === 0) return 0;
     const c = center[axis];
-    let q = Math.max(-127, Math.min(127, Math.floor((val - c) * invScale[axis])));
+    const inv = invScale[axis];
+    const scaled = inv !== 0 ? (val - c) * inv : (val - c) / s;
+    let q = Number.isFinite(scaled) ? Math.max(-127, Math.min(127, Math.floor(scaled))) : (val < c ? -127 : 0);
     while (q > -127 && c + q * s > val) q--;
     return q;
   }
@@ -217,7 +285,9 @@ export function buildQuantizedBVH(aabbs, opts = {}) {
     const s = scale[axis];
     if (s === 0) return 0;
     const c = center[axis];
-    let q = Math.max(-127, Math.min(127, Math.ceil((val - c) * invScale[axis])));
+    const inv = invScale[axis];
+    const scaled = inv !== 0 ? (val - c) * inv : (val - c) / s;
+    let q = Number.isFinite(scaled) ? Math.max(-127, Math.min(127, Math.ceil(scaled))) : (val > c ? 127 : 0);
     while (q < 127 && c + q * s < val) q++;
     return q;
   }
@@ -252,9 +322,9 @@ export function buildQuantizedBVH(aabbs, opts = {}) {
       if (x1 > maxX) maxX = x1;
       if (y1 > maxY) maxY = y1;
       if (z1 > maxZ) maxZ = z1;
-      const cx = 0.5 * (x0 + x1);
-      const cy = 0.5 * (y0 + y1);
-      const cz = 0.5 * (z0 + z1);
+      const cx = centerMid(x0, x1);
+      const cy = centerMid(y0, y1);
+      const cz = centerMid(z0, z1);
       if (cx < cMinX) cMinX = cx;
       if (cy < cMinY) cMinY = cy;
       if (cz < cMinZ) cMinZ = cz;
@@ -296,7 +366,9 @@ export function buildQuantizedBVH(aabbs, opts = {}) {
     slice.sort((a, b) => {
       const ao = a * 6 + axis;
       const bo2 = b * 6 + axis;
-      return (flat[ao] + flat[ao + 3]) - (flat[bo2] + flat[bo2 + 3]);
+      const ca = centerMid(flat[ao], flat[ao + 3]);
+      const cb = centerMid(flat[bo2], flat[bo2 + 3]);
+      return ca < cb ? -1 : ca > cb ? 1 : 0;
     });
     for (let i = 0; i < n; i++) itemIndices[start + i] = slice[i];
 
@@ -353,9 +425,9 @@ export function cullBVHFrustum(bvh, viewProj) {
     itemIndices,
   } = bvh;
 
-  const c0 = 0.5 * (rootMin[0] + rootMax[0]);
-  const c1 = 0.5 * (rootMin[1] + rootMax[1]);
-  const c2 = 0.5 * (rootMin[2] + rootMax[2]);
+  const c0 = centerMid(rootMin[0], rootMax[0]);
+  const c1 = centerMid(rootMin[1], rootMax[1]);
+  const c2 = centerMid(rootMin[2], rootMax[2]);
   const s0 = scale[0];
   const s1 = scale[1];
   const s2 = scale[2];
@@ -612,9 +684,9 @@ export function cullBVHFrustumAndHiZ(bvh, viewProj, hiZPyramid = null, opts = {}
     rootMin, rootMax, scale, nodeBoundsI8, nodeLeft, nodeRight, nodeStart, nodeCountLeaf, itemIndices,
   } = bvh;
 
-  const c0 = 0.5 * (rootMin[0] + rootMax[0]);
-  const c1 = 0.5 * (rootMin[1] + rootMax[1]);
-  const c2 = 0.5 * (rootMin[2] + rootMax[2]);
+  const c0 = centerMid(rootMin[0], rootMax[0]);
+  const c1 = centerMid(rootMin[1], rootMax[1]);
+  const c2 = centerMid(rootMin[2], rootMax[2]);
   const s0 = scale[0], s1 = scale[1], s2 = scale[2];
 
   const minBuf = new Float64Array(3);

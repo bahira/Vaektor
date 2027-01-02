@@ -465,7 +465,56 @@ function makeInitialHero(tpl) {
   };
 }
 
+function normalizeRngSeed(seed) {
+  if (seed === undefined || seed === null) return null;
+  const n = Number(seed);
+  if (Number.isFinite(n)) return (n >>> 0) || 0xC4EA37E1;
+  const s = String(seed);
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h || 0xC4EA37E1;
+}
+
+function randomSeedHex32() {
+  const bytes = new Uint8Array(32);
+  if (globalThis.crypto && typeof globalThis.crypto.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  // Fallback when Web Crypto is unavailable (self-attested client receipt only).
+  let s = (Date.now() ^ (performance?.now?.() * 1000 || 0) ^ 0x9E3779B9) >>> 0;
+  for (let i = 0; i < 32; i++) {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    bytes[i] = ((t ^ (t >>> 14)) >>> 0) & 0xff;
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export async function createChronoSim(opts = {}) {
+  const initialExplicitSeed = normalizeRngSeed(opts.seed);
+  let rngSeed = initialExplicitSeed !== null
+    ? initialExplicitSeed
+    : (globalThis.crypto?.getRandomValues ? (globalThis.crypto.getRandomValues(new Uint32Array(1))[0] || 0xC4EA37E1) : 0xC4EA37E1);
+  let rngState = rngSeed;
+  const resetRng = (nextSeed = null) => {
+    const norm = normalizeRngSeed(nextSeed);
+    if (norm !== null) rngSeed = norm;
+    else if (initialExplicitSeed !== null) rngSeed = initialExplicitSeed;
+    rngState = rngSeed >>> 0;
+    if (typeof state !== 'undefined' && state) state.rngSeed = rngSeed;
+  };
+  const nextRand = () => {
+    rngState = (rngState + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
   let vaektorExports = null;
   let xlBatch = null;
   let usingVaektorWasm = false;
@@ -713,6 +762,8 @@ export async function createChronoSim(opts = {}) {
     replayPosesDecoded: 0,
     victoryReceipt: null,
     receiptValid: false,
+    rngSeed,
+    battleActions: [],
     events: [],
     ruinPhase: false,
     ruinMix: 0,
@@ -1544,6 +1595,8 @@ export async function createChronoSim(opts = {}) {
     state.replayBytes = null;
     state.replayPoses = [];
     state.dialogue = null;
+    state.battleActions = [];
+    resetRng();
     state.stats = { turnsTaken: 0, crits: 0, partsBroken: 0, techsUsed: 0, maxHit: 0 };
     triggerAte('ate_epoch_oath');
     emitEvent('start');
@@ -1995,6 +2048,8 @@ export async function createChronoSim(opts = {}) {
       state.battleLog.push('BREACH ENGAGED! Press [1] Gunblade Trigger -> [SPACE] on the ring for 1.75× CRIT!');
     }
     state.replayPoses = [];
+    state.battleActions = [];
+    if (battleOpts.seed !== undefined) resetRng(battleOpts.seed);
     if (enc.id === 'omega_sentinel' || enc.isSuperboss) {
       emitVoice('omega_intro', { speaker: 'Omega Sentinel EX' });
     } else if (enc.isBoss) {
@@ -2093,7 +2148,7 @@ export async function createChronoSim(opts = {}) {
     return true;
   }
 
-  function startBossShowcase() {
+  function startBossShowcase(battleOpts = {}) {
     shiftEra('inf');
     // Power up party generously for epic boss showcase while leaving all customization live
     state.sphereLevels = Math.max(state.sphereLevels, 6);
@@ -2110,7 +2165,7 @@ export async function createChronoSim(opts = {}) {
     state.openingAssault = null;
     state.hitStopTimer = 0;
     state.fieldSlashVfx = null;
-    return startBattle('lavos_sin_boss', { preemptive: false });
+    return startBattle('lavos_sin_boss', { preemptive: false, ...(battleOpts?.seed !== undefined ? { seed: battleOpts.seed } : {}) });
   }
 
   function getAliveHeroes() {
@@ -2300,7 +2355,7 @@ export async function createChronoSim(opts = {}) {
       if (state.bestiary[bId]) state.bestiary[bId].defeated += 1;
       const bEntry = BESTIARY_CATALOG[bId];
       if (bEntry && bEntry.drops && bEntry.drops.length > 0) {
-        const dropId = bEntry.drops[Math.floor(Math.random() * bEntry.drops.length)];
+        const dropId = bEntry.drops[Math.floor(nextRand() * bEntry.drops.length)];
         state.materials[dropId] = (state.materials[dropId] || 0) + 1;
         const mName = MATERIALS_CATALOG[dropId]?.name || dropId;
         addPopup(`+1 ${mName}`, enemy.x, 3.1, enemy.z, '#38bdf8', 'sm');
@@ -2343,7 +2398,7 @@ export async function createChronoSim(opts = {}) {
     }
 
     const color = opts.isCrit ? '#fde047' : weakMul > 1 ? '#38bdf8' : '#ffffff';
-    addPopup(`${dmg}${opts.isCrit ? '!' : ''}`, enemy.x + (Math.random() - 0.5) * 0.8, 2.3 + Math.random() * 0.6, enemy.z, color, opts.isCrit ? 'xl' : 'md');
+    addPopup(`${dmg}${opts.isCrit ? '!' : ''}`, enemy.x + (nextRand() - 0.5) * 0.8, 2.3 + nextRand() * 0.6, enemy.z, color, opts.isCrit ? 'xl' : 'md');
     addStyle(opts.isCrit ? 22 : 12);
     checkBossPhaseTransition(enemy);
     return { dmg, partBrokenNow, defeated: enemy.hp <= 0 };
@@ -2380,6 +2435,15 @@ export async function createChronoSim(opts = {}) {
         };
         return { ok: true, awaitingTrigger: true, totalHits };
       }
+    }
+    if (Array.isArray(state.battleActions) && state.battleActions.length < 512) {
+      state.battleActions.push({
+        t: Number(state.stats.turnsTaken || 0),
+        actor: hero.id,
+        kind: String(action.kind || ''),
+        id: action.skillId || action.techId || action.itemId || null,
+        enemyIdx: Number.isInteger(action.enemyIdx) ? action.enemyIdx : state.battle.selectedEnemyIdx,
+      });
     }
 
     const isCrit = Boolean(action.triggerHit);
@@ -2618,7 +2682,7 @@ export async function createChronoSim(opts = {}) {
           setSpellElement(elem);
           if (sk.kind === 'magic' || sk.kind === 'limit' || sk.aoe) state.spellVortexTimer = Math.max(state.spellVortexTimer, 1.15);
         }
-        if (isPhysical && heroBlinded && !isCrit && Math.random() < 0.35) {
+        if (isPhysical && heroBlinded && !isCrit && nextRand() < 0.35) {
           addPopup('BLIND MISS', targetEnemy.x, 3.0, targetEnemy.z, '#94a3b8', 'md');
           logBattle(`${hero.name}'s ${sk.name} missed due to Blind!`);
         } else {
@@ -2761,7 +2825,7 @@ export async function createChronoSim(opts = {}) {
       state.flash = Math.max(state.flash, perfect ? 0.65 : 0.4);
       if (perfect) state.hitStopTimer = Math.max(state.hitStopTimer || 0, 0.07);
       state.flashColor = [0.62, 0.92, 1.0];
-      const parryVoice = state.activeIds.includes('garnet') && Math.random() < 0.45 ? 'garnet_parry' : 'cael_parry';
+      const parryVoice = state.activeIds.includes('garnet') && nextRand() < 0.45 ? 'garnet_parry' : 'cael_parry';
       emitVoice(parryVoice, { speaker: parryVoice === 'garnet_parry' ? 'Garnet-Locke' : 'Cael' });
       addPopup(perfect ? 'PERFECT PARRY!' : 'PARRY!', 0, 2.9, 3.0, '#38bdf8', 'xl');
       logBattle(perfect ? 'PERFECT PARRY! Incoming damage cut by 80%!' : 'PARRY! Incoming damage halved!');
@@ -2802,12 +2866,12 @@ export async function createChronoSim(opts = {}) {
       emitVoice('lavos_ultimate', { speaker: 'Lavos-Sin' });
       addPopup(`-${baseDmg}`, 0, 2.2, 3.0, '#fb7185', 'xl');
       logBattle(`Lavos-Sin unleashes ${reactorAlive ? 'Mako-Megaflare' : 'weakened Hollow Nova'}!`);
-    } else if (isBoss && pendulumAlive && Math.random() < 0.45) {
+    } else if (isBoss && pendulumAlive && nextRand() < 0.45) {
       for (const h of alive) h.ct += 28;
       addPopup('TIME COMPRESSION', 0, 2.6, 2.0, '#c084fc', 'lg');
       logBattle(`Lavos-Sin casts Time Compression! Party delayed.`);
     } else {
-      const victim = alive[Math.floor(Math.random() * alive.length)];
+      const victim = alive[Math.floor(nextRand() * alive.length)];
       const vs = computeHeroStats(victim);
       const protMul = hasStatus(victim, 'protect') ? 0.5 : 1.0;
       const taken = Math.max(8, Math.round((enemy.str * 2.2 - vs.vit * 0.7) * protMul * parryDmgMul));
@@ -2854,14 +2918,18 @@ export async function createChronoSim(opts = {}) {
     }
 
     if (b.isBoss) {
-      // Mint RFC 8032 Ed25519 Signed Victory Chronicle Receipt (VÆKTOR v3.13.0!)
+      // Mint ephemeral self-attested RFC 8032 Ed25519 client receipt.
+      // Threat model: binds this snapshot to a fresh ephemeral keypair (integrity check only, NOT server anti-cheat authority).
       const ending = getEndingResult();
       state.endingId = ending.id;
-      const seedHex = sha256Hex(`chrono-aether:${b.encounterId}:${state.stats.turnsTaken}:${state.stats.maxHit}:v3.13.0`);
+      const seedHex = randomSeedHex32();
       const payload = {
         game: 'CHRONO-AETHER',
         version: '1.0.0',
         engine: 'VAEKTOR-3.13.0',
+        attestation: 'self-attested-client-receipt',
+        rng_seed: state.rngSeed,
+        actions_count: state.battleActions.length,
         boss: b.isSuperboss ? 'OMEGA-SENTINEL' : 'LAVOS-SIN',
         ending: ending.id,
         style_rank: state.styleRank,
@@ -3178,6 +3246,8 @@ export async function createChronoSim(opts = {}) {
     state.replayBytes = null;
     state.replayPoses = [];
     state.dialogue = null;
+    state.battleActions = [];
+    resetRng();
     state.stats = { turnsTaken: 0, crits: 0, partsBroken: 0, techsUsed: 0, maxHit: 0 };
     statsVersion++;
     for (const h of state.heroes) {
@@ -4183,6 +4253,7 @@ export async function createChronoSim(opts = {}) {
         turnsTaken: state.stats.turnsTaken,
         partsBroken: state.stats.partsBroken,
         receiptValid: state.receiptValid,
+        rngSeed: state.rngSeed,
         replayBytes: state.replayBytes ? state.replayBytes.length : 0,
         gil: state.gil,
         newGamePlusCount: state.newGamePlusCount,

@@ -1028,3 +1028,70 @@ test('chrono-aether: zero CDN URLs and zero Three.js imports', async () => {
     assert.doesNotMatch(src, /https?:\/\/cdn/i, `${f}: must not reference CDN`);
   }
 });
+
+test('IM022 & IM053: zero GLSL pow(...,2.0), receipt INVALID branch, ATE XSS escape, ephemeral receipt seed & deterministic PRNG', async () => {
+  // IM022: zero pow(..., 2.0) in chrono-aether shaders.mjs and guarded bowT / fog pow bases
+  const shaderSrc = await fs.readFile(path.join(GAME_DIR, 'shaders.mjs'), 'utf8');
+  assert.equal(/pow\([^;\n]*,\s*2\.0\s*\)/.test(shaderSrc), false, 'shaders.mjs must not contain pow(..., 2.0)');
+  assert.ok(shaderSrc.includes('pow(max(bowT, 1e-6), 0.56)'), 'bowT pow base must be clamped >= 1e-6');
+
+  // IM053 (app.mjs static checks): escapeHtml(c.label) and INVALID receipt badge branch
+  const appSrc = await fs.readFile(path.join(GAME_DIR, 'app.mjs'), 'utf8');
+  assert.ok(appSrc.includes('${escapeHtml(c.label)}'), 'ATE choice label must be escaped with escapeHtml');
+  assert.ok(appSrc.includes('RECEIPT INVALID'), 'app.mjs must render INVALID badge when receiptValid is false');
+  assert.ok(appSrc.includes('SELF-ATTESTED'), 'app.mjs must label client-side receipt as self-attested');
+  assert.ok(!appSrc.includes('✓ Ed25519 + SHA-256 VERIFIED'), 'app.mjs must not display unconditional VERIFIED badge');
+
+  // IM053 (sim.mjs): zero Math.random(), ephemeral Ed25519 keys, deterministic combat under identical seed
+  const simSrc = await fs.readFile(path.join(GAME_DIR, 'sim.mjs'), 'utf8');
+  assert.equal(/\bMath\.random\s*\(/.test(simSrc), false, 'sim.mjs must not use unseeded Math.random()');
+
+  const vaektorWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor.wasm'));
+  const xlWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor-xl-simd.wasm'));
+  const runBoss = async (seed) => {
+    const sim = await createChronoSim({ vaektorWasmBytes: vaektorWasm, xlWasmBytes: xlWasm, seed });
+    sim.startBossShowcase({ seed });
+    const events = [];
+    for (let step = 0; step < 30; step++) {
+      if (sim.state.mode !== 'battle') break;
+      if (sim.state.parryWindow?.active) {
+        sim.triggerParryInput();
+        events.push({ actor: 'parry', hp: sim.state.heroes.map((h) => h.hp), ct: sim.state.heroes.map((h) => h.ct) });
+      } else if (sim.state.battle.turnActor?.side === 'hero') {
+        const res = sim.executeHeroAction({ kind: 'skill', skillId: 'gunblade_strike', skipTrigger: true, triggerHit: false });
+        events.push({ actor: 'hero', ok: res.ok, ehp: sim.state.battle.enemies[0].hp });
+      } else {
+        sim.step(0.1);
+        events.push({ actor: 'tick', hp: sim.state.heroes.map((h) => h.hp), ct: sim.state.heroes.map((h) => h.ct) });
+      }
+    }
+    const matSnap = { ...sim.state.materials };
+    const boss = sim.state.battle.enemies[0];
+    boss.hp = 1;
+    sim.state.battle.turnActor = { side: 'hero', id: 'cael' };
+    sim.executeHeroAction({ kind: 'skill', skillId: 'gunblade_strike', skipTrigger: true, triggerHit: true });
+    return {
+      events,
+      matSnap,
+      endMats: { ...sim.state.materials },
+      receipt: sim.state.victoryReceipt,
+      valid: sim.state.receiptValid,
+      rngSeed: sim.state.rngSeed,
+    };
+  };
+
+  const r1 = await runBoss(0x1337C0DE);
+  const r2 = await runBoss(0x1337C0DE);
+  assert.deepEqual(r1.events, r2.events, 'identical seed must produce identical combat hits and boss targets');
+  assert.deepEqual(r1.endMats, r2.endMats, 'identical seed must produce identical enemy drops');
+  assert.equal(r1.rngSeed, 0x1337C0DE);
+  assert.equal(r1.valid, true);
+  assert.equal(r2.valid, true);
+  assert.equal(r1.receipt.attestation, 'self-attested-client-receipt');
+  assert.equal(r1.receipt.rng_seed, 0x1337C0DE);
+  assert.notEqual(
+    r1.receipt.public_key_hex,
+    r2.receipt.public_key_hex,
+    'ephemeral CSPRNG Ed25519 receipt keys must differ across runs (not derived from public stats)',
+  );
+});

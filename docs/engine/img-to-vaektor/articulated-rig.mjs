@@ -3876,6 +3876,37 @@ function axisAngleToQuatInto(rx, ry, rz, out) {
   return out;
 }
 
+function quatSlerpInto(qa, qb, t, out) {
+  const aw = qa[0], ax = qa[1], ay = qa[2], az = qa[3];
+  let bw = qb[0], bx = qb[1], by = qb[2], bz = qb[3];
+  let dot = aw * bw + ax * bx + ay * by + az * bz;
+  if (dot < 0) {
+    dot = -dot;
+    bw = -bw; bx = -bx; by = -by; bz = -bz;
+  }
+  let ow, ox, oy, oz;
+  if (dot > 0.9995) {
+    const it = 1 - t;
+    ow = aw * it + bw * t;
+    ox = ax * it + bx * t;
+    oy = ay * it + by * t;
+    oz = az * it + bz * t;
+  } else {
+    const theta0 = Math.acos(clamp(dot, -1, 1));
+    const theta = theta0 * t;
+    const sinTheta0 = Math.sin(theta0);
+    const s0 = Math.cos(theta) - dot * (Math.sin(theta) / sinTheta0);
+    const s1 = Math.sin(theta) / sinTheta0;
+    ow = s0 * aw + s1 * bw;
+    ox = s0 * ax + s1 * bx;
+    oy = s0 * ay + s1 * by;
+    oz = s0 * az + s1 * bz;
+  }
+  const l = Math.hypot(ow, ox, oy, oz) || 1;
+  out[0] = ow / l; out[1] = ox / l; out[2] = oy / l; out[3] = oz / l;
+  return out;
+}
+
 /**
  * Analytical 2-bone Arm IK solver in rig-local space (zero allocations when evalScratch is provided).
  * Solves exact law-of-cosines elbow bend so hand bone (8 or 12) reaches targetLocal cleanly.
@@ -3883,7 +3914,7 @@ function axisAngleToQuatInto(rx, ry, rz, out) {
 export function solveTwoBoneArmIK(rig, twists, evalScratch, side, targetLocal, poleDir, blend = 1.0) {
   const sk = rig?.skeleton;
   const n = sk?.count ?? 0;
-  if (!sk || !twists || n < 13 || blend <= 1e-4) {
+  if (!sk || !twists || n < 13 || blend <= 1e-4 || (rig.skeletonType || 'humanoid') === 'quadruped') {
     return { solved: false, dist: 0, L1: 0, L2: 0 };
   }
   const isLeft = side === 'left';
@@ -3953,45 +3984,37 @@ export function solveTwoBoneArmIK(rig, twists, evalScratch, side, targetLocal, p
 
   const b = clamp(blend, 0, 1);
 
-  // Upper arm local target rotation
+  // Upper arm local target rotation (shortest-hemisphere quaternion SLERP)
   quatRotateVecInto(_ikQPC, _ikElbow[0] - sx, _ikElbow[1] - sy, _ikElbow[2] - sz, _ikULoc);
   quatFromToInto(_ikURest[0], _ikURest[1], _ikURest[2], _ikULoc[0], _ikULoc[1], _ikULoc[2], _ikQUp);
-  quatToAxisAngleInto(_ikQUp, _ikPhiUp);
 
   const uTO = upperIdx * 6 + 3;
-  const newUpX = twists[uTO] + (_ikPhiUp[0] - twists[uTO]) * b;
-  const newUpY = twists[uTO + 1] + (_ikPhiUp[1] - twists[uTO + 1]) * b;
-  const newUpZ = twists[uTO + 2] + (_ikPhiUp[2] - twists[uTO + 2]) * b;
-  twists[uTO] = newUpX; twists[uTO + 1] = newUpY; twists[uTO + 2] = newUpZ;
+  if (b < 0.999) {
+    axisAngleToQuatInto(twists[uTO], twists[uTO + 1], twists[uTO + 2], _ikCurUpQ);
+    quatSlerpInto(_ikCurUpQ, _ikQUp, b, _ikCurUpQ);
+    quatToAxisAngleInto(_ikCurUpQ, _ikPhiUp);
+  } else {
+    quatToAxisAngleInto(_ikQUp, _ikPhiUp);
+    _ikCurUpQ[0] = _ikQUp[0]; _ikCurUpQ[1] = _ikQUp[1]; _ikCurUpQ[2] = _ikQUp[2]; _ikCurUpQ[3] = _ikQUp[3];
+  }
+  twists[uTO] = _ikPhiUp[0]; twists[uTO + 1] = _ikPhiUp[1]; twists[uTO + 2] = _ikPhiUp[2];
 
   // Forearm local target rotation relative to updated upper arm world pose
-  axisAngleToQuatInto(newUpX, newUpY, newUpZ, _ikCurUpQ);
   quatMulInto(_ikQP, _ikCurUpQ, _ikQUpW);
   _ikQUpWC[0] = _ikQUpW[0]; _ikQUpWC[1] = -_ikQUpW[1]; _ikQUpWC[2] = -_ikQUpW[2]; _ikQUpWC[3] = -_ikQUpW[3];
 
   quatRotateVecInto(_ikQUpWC, _ikD[0] - _ikElbow[0], _ikD[1] - _ikElbow[1], _ikD[2] - _ikElbow[2], _ikFLoc);
   quatFromToInto(_ikFRest[0], _ikFRest[1], _ikFRest[2], _ikFLoc[0], _ikFLoc[1], _ikFLoc[2], _ikQFo);
-  quatToAxisAngleInto(_ikQFo, _ikPhiFo);
 
   const fTO = foreIdx * 6 + 3;
   if (b < 0.999) {
-    // Slerp-like blend in axis-angle space cleanly around shortest hemisphere
     axisAngleToQuatInto(twists[fTO], twists[fTO + 1], twists[fTO + 2], _ikCurFoQ);
-    const dot = _ikCurFoQ[0] * _ikQFo[0] + _ikCurFoQ[1] * _ikQFo[1] + _ikCurFoQ[2] * _ikQFo[2] + _ikCurFoQ[3] * _ikQFo[3];
-    const sgn = dot < 0 ? -1 : 1;
-    _ikV0[0] = _ikCurFoQ[0] + (_ikQFo[0] * sgn - _ikCurFoQ[0]) * b;
-    _ikV0[1] = _ikCurFoQ[1] + (_ikQFo[1] * sgn - _ikCurFoQ[1]) * b;
-    _ikV0[2] = _ikCurFoQ[2] + (_ikQFo[2] * sgn - _ikCurFoQ[2]) * b;
-    const nw = _ikV0[0];
-    const nx = _ikCurFoQ[1] + (_ikQFo[1] * sgn - _ikCurFoQ[1]) * b;
-    const ny = _ikCurFoQ[2] + (_ikQFo[2] * sgn - _ikCurFoQ[2]) * b;
-    const nz = _ikCurFoQ[3] + (_ikQFo[3] * sgn - _ikCurFoQ[3]) * b;
-    _ikCurFoQ[0] = nw; _ikCurFoQ[1] = nx; _ikCurFoQ[2] = ny; _ikCurFoQ[3] = nz;
+    quatSlerpInto(_ikCurFoQ, _ikQFo, b, _ikCurFoQ);
     quatToAxisAngleInto(_ikCurFoQ, _ikPhiFo);
-    twists[fTO] = _ikPhiFo[0]; twists[fTO + 1] = _ikPhiFo[1]; twists[fTO + 2] = _ikPhiFo[2];
   } else {
-    twists[fTO] = _ikPhiFo[0]; twists[fTO + 1] = _ikPhiFo[1]; twists[fTO + 2] = _ikPhiFo[2];
+    quatToAxisAngleInto(_ikQFo, _ikPhiFo);
   }
+  twists[fTO] = _ikPhiFo[0]; twists[fTO + 1] = _ikPhiFo[1]; twists[fTO + 2] = _ikPhiFo[2];
 
   return { solved: true, dist: rawDist, L1, L2 };
 }
@@ -4018,19 +4041,22 @@ export function groundRigStanceFoot(rig, twists, evalScratch) {
 }
 
 /**
- * Critically-damped 2nd-order spring-bone physics for secondary motion of capes, hair,
- * scarves & wing tips. Zero allocations; mutates `springState` in place safely.
+ * Unconditionally stable analytical 2nd-order damped spring-bone physics for secondary motion
+ * of capes, hair, scarves & wing tips. Zero allocations; mutates `springState` in place safely.
  */
 export function stepSpringBones(springState, velX = 0, velZ = 0, yawRate = 0, dt = 0.016, opts = null) {
   if (!springState || typeof springState !== 'object') {
     return { headPitch: 0, headRoll: 0, capePitch: 0, capeRoll: 0, wingLag: 0 };
   }
   const d = clamp(Number.isFinite(dt) ? dt : 0.016, 0.001, 0.05);
-  const stiffness = opts?.stiffness ?? 68.0;
-  const damping = opts?.damping ?? 11.5;
-  const windX = opts?.windX ?? 0;
-  const windZ = opts?.windZ ?? 0;
-  const maxAng = opts?.maxAngle ?? 0.42;
+  const stiffness = Math.max(0, Number.isFinite(opts?.stiffness) ? opts.stiffness : 68.0);
+  const damping = Math.max(0, Number.isFinite(opts?.damping) ? opts.damping : 11.5);
+  const windX = Number.isFinite(opts?.windX) ? opts.windX : 0;
+  const windZ = Number.isFinite(opts?.windZ) ? opts.windZ : 0;
+  const maxAng = Math.max(0, Number.isFinite(opts?.maxAngle) ? opts.maxAngle : 0.42);
+  const headPitchMax = Math.min(maxAng, 0.18);
+  const headRollMax = Math.min(maxAng, 0.22);
+  const wingLagMax = Math.min(maxAng, 0.35);
 
   const vx = Number.isFinite(velX) ? velX : 0;
   const vz = Number.isFinite(velZ) ? velZ : 0;
@@ -4039,26 +4065,65 @@ export function stepSpringBones(springState, velX = 0, velZ = 0, yawRate = 0, dt
 
   const tgtCapePitch = clamp(speed * 0.036 + windZ * 0.055, -maxAng, maxAng);
   const tgtCapeRoll = clamp(-yr * 0.085 + vx * 0.014 + windX * 0.055, -maxAng, maxAng);
-  const tgtHeadPitch = clamp(speed * 0.012, -0.18, 0.18);
-  const tgtHeadRoll = clamp(-yr * 0.042, -0.22, 0.22);
-  const tgtWingLag = clamp(speed * 0.025 + Math.abs(yr) * 0.04, -0.35, 0.35);
+  const tgtHeadPitch = clamp(speed * 0.012, -headPitchMax, headPitchMax);
+  const tgtHeadRoll = clamp(-yr * 0.042, -headRollMax, headRollMax);
+  const tgtWingLag = clamp(speed * 0.025 + Math.abs(yr) * 0.04, -wingLagMax, wingLagMax);
 
-  const step1D = (keyP, keyV, target, kMul, cMul) => {
+  const step1D = (keyP, keyV, target, kMul, cMul, chanMax) => {
     const p = Number.isFinite(springState[keyP]) ? springState[keyP] : 0;
-    const v = Number.isFinite(springState[keyV]) ? springState[keyV] : 0;
-    const acc = (target - p) * stiffness * kMul - v * damping * cMul;
-    const nv = v + acc * d;
-    const np = clamp(p + nv * d, -maxAng, maxAng);
+    const v0 = Number.isFinite(springState[keyV]) ? springState[keyV] : 0;
+    const k = stiffness * kMul;
+    const c = damping * cMul;
+    const x0 = p - target;
+    let nx = x0;
+    let nv = v0;
+    if (k <= 1e-12) {
+      if (c > 1e-12) {
+        const e = Math.exp(-c * d);
+        nv = v0 * e;
+        nx = x0 + (v0 * (1 - e)) / c;
+      } else {
+        nx = x0 + v0 * d;
+      }
+    } else {
+      const omega0 = Math.sqrt(k);
+      const zeta = c / (2 * omega0);
+      if (zeta < 1 - 1e-4) {
+        const wd = omega0 * Math.sqrt(1 - zeta * zeta);
+        const decay = Math.exp(-zeta * omega0 * d);
+        const cs = Math.cos(wd * d);
+        const sn = Math.sin(wd * d);
+        const a = (v0 + zeta * omega0 * x0) / wd;
+        nx = decay * (x0 * cs + a * sn);
+        nv = decay * (v0 * cs - ((zeta * omega0 * v0 + k * x0) / wd) * sn);
+      } else if (zeta <= 1 + 1e-4) {
+        const decay = Math.exp(-omega0 * d);
+        const B = v0 + omega0 * x0;
+        nx = decay * (x0 + B * d);
+        nv = decay * (v0 - omega0 * B * d);
+      } else {
+        const s = Math.sqrt(zeta * zeta - 1);
+        const r1 = -omega0 * (zeta - s);
+        const r2 = -omega0 * (zeta + s);
+        const c2 = (v0 - r1 * x0) / (r2 - r1);
+        const c1 = x0 - c2;
+        const e1 = Math.exp(r1 * d);
+        const e2 = Math.exp(r2 * d);
+        nx = c1 * e1 + c2 * e2;
+        nv = c1 * r1 * e1 + c2 * r2 * e2;
+      }
+    }
+    const np = clamp(target + nx, -chanMax, chanMax);
     springState[keyP] = np;
-    springState[keyV] = Math.abs(np) >= maxAng ? 0 : nv;
+    springState[keyV] = Math.abs(np) >= chanMax ? 0 : (Number.isFinite(nv) ? nv : 0);
     return np;
   };
 
-  springState.headPitch = step1D('headPitch', 'headPitchV', tgtHeadPitch, 1.35, 1.15);
-  springState.headRoll = step1D('headRoll', 'headRollV', tgtHeadRoll, 1.35, 1.15);
-  springState.capePitch = step1D('capePitch', 'capePitchV', tgtCapePitch, 0.85, 0.88);
-  springState.capeRoll = step1D('capeRoll', 'capeRollV', tgtCapeRoll, 0.85, 0.88);
-  springState.wingLag = step1D('wingLag', 'wingLagV', tgtWingLag, 0.72, 0.82);
+  springState.headPitch = step1D('headPitch', 'headPitchV', tgtHeadPitch, 1.35, 1.15, headPitchMax);
+  springState.headRoll = step1D('headRoll', 'headRollV', tgtHeadRoll, 1.35, 1.15, headRollMax);
+  springState.capePitch = step1D('capePitch', 'capePitchV', tgtCapePitch, 0.85, 0.88, maxAng);
+  springState.capeRoll = step1D('capeRoll', 'capeRollV', tgtCapeRoll, 0.85, 0.88, maxAng);
+  springState.wingLag = step1D('wingLag', 'wingLagV', tgtWingLag, 0.72, 0.82, wingLagMax);
   return springState;
 }
 
@@ -4679,25 +4744,63 @@ function decodeBase64Pure(b64) {
   return out;
 }
 
+const GLB_MAX_BYTES = 128 * 1024 * 1024;
+const GLB_MAX_JSON_BYTES = 16 * 1024 * 1024;
+const GLB_MAX_VERTS = 2_000_000;
+const GLB_MAX_INDICES = 6_000_000;
+const GLB_MAX_ALLOC_BYTES = 256 * 1024 * 1024;
+const GLB_TYPE_COMPS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+const GLB_COMP_CTORS = {
+  5120: Int8Array,
+  5121: Uint8Array,
+  5122: Int16Array,
+  5123: Uint16Array,
+  5125: Uint32Array,
+  5126: Float32Array,
+};
+
 function readAccessor(gltf, binBytes, accIdx) {
-  if (accIdx === undefined || accIdx === null || !gltf.accessors?.[accIdx]) return null;
-  const acc = gltf.accessors[accIdx];
+  if (accIdx === undefined || accIdx === null) return null;
+  const acc = gltf.accessors?.[accIdx];
+  if (!acc) return null;
   const bv = gltf.bufferViews?.[acc.bufferView];
   if (!bv) return null;
-  const numComps = ({ SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 })[acc.type] || 1;
-  const Ctor = ({ 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array })[acc.componentType];
-  if (!Ctor) return null;
-  const byteOff = (bv.byteOffset || 0) + (acc.byteOffset || 0);
+  const numComps = GLB_TYPE_COMPS[acc.type];
+  if (!numComps) {
+    throw new TypeError(`GLB accessor ${accIdx} has unknown type "${acc.type}"`);
+  }
+  const Ctor = GLB_COMP_CTORS[acc.componentType];
+  if (!Ctor) {
+    throw new TypeError(`GLB accessor ${accIdx} has unsupported componentType ${acc.componentType}`);
+  }
+  const count = acc.count ?? 0;
+  if (!Number.isInteger(count) || count < 0) {
+    throw new RangeError(`GLB accessor ${accIdx} has invalid count ${acc.count}`);
+  }
+  const bvOff = bv.byteOffset ?? 0;
+  const accOff = acc.byteOffset ?? 0;
+  if (!Number.isInteger(bvOff) || bvOff < 0 || !Number.isInteger(accOff) || accOff < 0) {
+    throw new RangeError(`GLB accessor ${accIdx} has invalid negative byte offset`);
+  }
+  const byteOff = bvOff + accOff;
   const bpe = Ctor.BYTES_PER_ELEMENT;
-  const stride = bv.byteStride || numComps * bpe;
-  const count = acc.count || 0;
-  if (count === 0) return acc.normalized ? new Float32Array(0) : new Ctor(0);
-  const lastEnd = byteOff + (count - 1) * stride + numComps * bpe;
-  if (byteOff < 0 || lastEnd > binBytes.byteLength) {
+  const minStride = numComps * bpe;
+  const stride = bv.byteStride !== undefined ? bv.byteStride : minStride;
+  if (!Number.isInteger(stride) || stride < minStride) {
+    throw new RangeError(`GLB accessor ${accIdx} stride ${stride} < element size ${minStride}`);
+  }
+  const totalElems = count * numComps;
+  const normalized = Boolean(acc.normalized) && acc.componentType !== 5126;
+  const outBpe = normalized ? 4 : bpe;
+  if (!Number.isSafeInteger(totalElems) || totalElems * outBpe > GLB_MAX_ALLOC_BYTES) {
+    throw new RangeError(`GLB accessor ${accIdx} allocation exceeds limit`);
+  }
+  if (count === 0) return normalized ? new Float32Array(0) : new Ctor(0);
+  const lastEnd = byteOff + (count - 1) * stride + minStride;
+  if (!Number.isSafeInteger(lastEnd) || byteOff < 0 || lastEnd > binBytes.byteLength) {
     throw new RangeError(`GLB accessor ${accIdx} out of bounds (${byteOff}..${lastEnd} > ${binBytes.byteLength})`);
   }
-  const normalized = Boolean(acc.normalized) && acc.componentType !== 5126;
-  const out = normalized ? new Float32Array(count * numComps) : new Ctor(count * numComps);
+  const out = normalized ? new Float32Array(totalElems) : new Ctor(totalElems);
   const dv = new DataView(binBytes.buffer, binBytes.byteOffset, binBytes.byteLength);
   for (let i = 0; i < count; i++) {
     const base = byteOff + i * stride;
@@ -4733,6 +4836,9 @@ export function parseMinimalGLB(input) {
     ? input
     : (input instanceof ArrayBuffer ? new Uint8Array(input) : null);
   if (!isGLBBytes(bytes)) throw new Error('Invalid GLB header (expected glTF 2.0 magic)');
+  if (bytes.byteLength > GLB_MAX_BYTES) {
+    throw new RangeError(`GLB size ${bytes.byteLength} exceeds max ${GLB_MAX_BYTES}`);
+  }
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const version = dv.getUint32(4, true);
   if (version !== 2) throw new Error(`Unsupported GLB version ${version}`);
@@ -4743,10 +4849,17 @@ export function parseMinimalGLB(input) {
   while (offset + 8 <= bytes.byteLength) {
     const len = dv.getUint32(offset, true);
     const type = dv.getUint32(offset + 4, true);
-    if (offset + 8 + len > bytes.byteLength) throw new RangeError('GLB chunk exceeds file length');
+    if ((len & 3) !== 0) {
+      throw new RangeError(`GLB chunk length ${len} is not 4-byte aligned`);
+    }
+    if (len > bytes.byteLength - offset - 8) throw new RangeError('GLB chunk exceeds file length');
     const chunk = bytes.subarray(offset + 8, offset + 8 + len);
-    if (type === 0x4E4F534A) gltf = JSON.parse(new TextDecoder().decode(chunk));
-    else if (type === 0x004E4942) binBytes = chunk;
+    if (type === 0x4E4F534A) {
+      if (len > GLB_MAX_JSON_BYTES) throw new RangeError(`GLB JSON chunk exceeds max ${GLB_MAX_JSON_BYTES}`);
+      gltf = JSON.parse(new TextDecoder().decode(chunk));
+    } else if (type === 0x004E4942) {
+      binBytes = chunk;
+    }
     offset += 8 + len;
   }
   if (!gltf) throw new Error('GLB missing JSON chunk');
@@ -4807,10 +4920,11 @@ export function parseMinimalGLB(input) {
 
   const posList = [], nrmList = [], uvList = [], jntList = [], wgtList = [], idxList = [];
   let vBase = 0;
+  let totalIdx = 0;
   let hasSkinAttrs = false;
   let primaryMatIdx = -1;
   let primarySkinIdx = -1;
-  let anyMissingUV = false;
+  const missingUvRanges = [];
 
   for (const inst of meshInstances) {
     const gm = inst.mesh;
@@ -4832,6 +4946,9 @@ export function parseMinimalGLB(input) {
       if (!pRaw || pRaw.length < 9) continue;
       if (primaryMatIdx < 0 && prim.material !== undefined) primaryMatIdx = prim.material;
       const vc = (pRaw.length / 3) | 0;
+      if (vBase + vc > GLB_MAX_VERTS) {
+        throw new RangeError(`GLB vertex count exceeds max ${GLB_MAX_VERTS}`);
+      }
       const nRaw = readAccessor(gltf, binBytes, prim.attributes?.NORMAL);
       const uRaw = readAccessor(gltf, binBytes, prim.attributes?.TEXCOORD_0);
       const jRaw = readAccessor(gltf, binBytes, prim.attributes?.JOINTS_0);
@@ -4850,12 +4967,25 @@ export function parseMinimalGLB(input) {
 
       let localIdx;
       if (ix) {
+        if (totalIdx + ix.length > GLB_MAX_INDICES) {
+          throw new RangeError(`GLB index count exceeds max ${GLB_MAX_INDICES}`);
+        }
         localIdx = new Uint32Array(ix.length);
-        for (let k = 0; k < ix.length; k++) localIdx[k] = ix[k];
+        for (let k = 0; k < ix.length; k++) {
+          const iv = ix[k];
+          if (!Number.isInteger(iv) || iv < 0 || iv >= vc) {
+            throw new RangeError(`GLB primitive index ${iv} out of range for vertex count ${vc}`);
+          }
+          localIdx[k] = iv;
+        }
       } else {
+        if (totalIdx + vc > GLB_MAX_INDICES) {
+          throw new RangeError(`GLB index count exceeds max ${GLB_MAX_INDICES}`);
+        }
         localIdx = new Uint32Array(vc);
         for (let k = 0; k < vc; k++) localIdx[k] = k;
       }
+      totalIdx += localIdx.length;
 
       // Per-primitive smooth normals if missing (fixes mixed prims leaving [0,0,0]!)
       let n;
@@ -4874,13 +5004,17 @@ export function parseMinimalGLB(input) {
         n = computeSmoothNormals(p, localIdx);
       }
 
-      if (!uRaw) anyMissingUV = true;
+      const primHasUv = Boolean(uRaw && uRaw.length >= vc * 2);
+      if (!primHasUv) missingUvRanges.push({ start: vBase, count: vc });
       posList.push(p);
       nrmList.push(n);
-      uvList.push(uRaw || new Float32Array(vc * 2));
+      uvList.push(primHasUv ? uRaw.subarray(0, vc * 2) : new Float32Array(vc * 2));
       if (jRaw && wRaw) {
         hasSkinAttrs = true;
-        jntList.push(jRaw instanceof Uint16Array ? jRaw : Uint16Array.from(jRaw));
+        if (jRaw.length < vc * 4 || wRaw.length < vc * 4) {
+          throw new RangeError(`GLB skin attributes shorter than ${vc * 4} entries`);
+        }
+        jntList.push(jRaw instanceof Uint16Array ? jRaw.subarray(0, vc * 4) : Uint16Array.from(jRaw.subarray(0, vc * 4)));
         const wf = new Float32Array(vc * 4);
         for (let i = 0; i < vc; i++) {
           const o = i * 4;
@@ -4936,13 +5070,12 @@ export function parseMinimalGLB(input) {
     positions[o + 1] = (rawPos[o + 1] - minY) * scale - 1.0;
     positions[o + 2] = (rawPos[o + 2] - cz) * scale;
   }
-  if (anyMissingUV) {
-    for (let i = 0; i < vBase; i++) {
+  // Synthesize planar UVs strictly for primitives lacking TEXCOORD_0 (preserves genuine (0,0) UVs)
+  for (const rng of missingUvRanges) {
+    for (let i = rng.start; i < rng.start + rng.count; i++) {
       const uo = i * 2;
-      if (uvs[uo] === 0 && uvs[uo + 1] === 0) {
-        uvs[uo] = clamp((rawPos[i * 3] - rb.min[0]) / wRawSpan, 0, 1);
-        uvs[uo + 1] = clamp(1.0 - (rawPos[i * 3 + 1] - minY) / hRaw, 0, 1);
-      }
+      uvs[uo] = clamp((rawPos[i * 3] - rb.min[0]) / wRawSpan, 0, 1);
+      uvs[uo + 1] = clamp(1.0 - (rawPos[i * 3 + 1] - minY) / hRaw, 0, 1);
     }
   }
 
@@ -4955,15 +5088,28 @@ export function parseMinimalGLB(input) {
     const nBones = jointNodes.length;
     if (nBones > 0) {
       const origNodeToOldBone = new Map();
-      jointNodes.forEach((ni, bi) => origNodeToOldBone.set(ni, bi));
-      // Topological sort so every parent bone index < child bone index
+      jointNodes.forEach((ni, bi) => {
+        if (!Number.isInteger(ni) || ni < 0 || ni >= nodes.length) {
+          throw new RangeError(`GLB skin joint node index ${ni} out of range`);
+        }
+        origNodeToOldBone.set(ni, bi);
+      });
+      // Topological sort so every parent bone index < child bone index; reject cycles
       const order = [];
       const state = new Uint8Array(nBones); // 0=unvisited, 1=visiting, 2=done
       const visit = (bi) => {
-        if (state[bi] === 2 || state[bi] === 1) return;
+        if (state[bi] === 2) return;
+        if (state[bi] === 1) {
+          throw new Error(`GLB skeleton contains parent cycle at bone ${bi}`);
+        }
         state[bi] = 1;
         let cur = parentOfNode[jointNodes[bi]];
+        const seenAnc = new Set([jointNodes[bi]]);
         while (cur >= 0) {
+          if (seenAnc.has(cur)) {
+            throw new Error(`GLB skeleton contains node parent cycle at node ${cur}`);
+          }
+          seenAnc.add(cur);
           if (origNodeToOldBone.has(cur)) { visit(origNodeToOldBone.get(cur)); break; }
           cur = parentOfNode[cur];
         }
@@ -4977,7 +5123,10 @@ export function parseMinimalGLB(input) {
       if (joints) {
         for (let k = 0; k < joints.length; k++) {
           const oj = joints[k];
-          if (oj < nBones) joints[k] = oldToNew[oj];
+          if (oj >= nBones) {
+            throw new RangeError(`GLB joint index ${oj} out of range for skin bone count ${nBones}`);
+          }
+          joints[k] = oldToNew[oj];
         }
       }
 

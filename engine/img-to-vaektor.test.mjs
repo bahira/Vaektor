@@ -320,6 +320,26 @@ test('img-to-vaektor: exportOBJ, generateVaektorCode, exportAsset, and textured 
   assert.throws(() => exportAsset(asset, 'nonexistent'), RangeError);
 });
 
+test('IM021: generateVaektorHTML escapes clip XSS, JSON </script>, and allowlists mimeType', () => {
+  const img = createPresetImage('cyber-emblem', 32);
+  const asset = imgToVaektor(img, { mode: 'articulated', resolution: 14, name: 'XSS<script>bad</script>' });
+  const maliciousClip = 'x" onclick="alert(1)</script><script>alert(2)';
+  asset.clips = [{ name: maliciousClip, duration: 1 }];
+  asset.textures = null;
+  asset.rawImages = {
+    albedo: { bytes: new Uint8Array([137, 80, 78, 71]), mimeType: 'png"+alert(1)+"' },
+  };
+  const html = generateVaektorHTML(asset);
+  assert.ok(!/data-clip="[^"]*"\s*onclick=/i.test(html), 'data-clip must not allow attribute breakout');
+  assert.ok(!html.includes('data-clip="x"'), 'raw quote must not appear in data-clip');
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch, 'must contain inline script block');
+  assert.ok(!scriptMatch[1].includes('</script>'), 'inline script must not contain literal </script>');
+  assert.ok(!html.includes('alert(1)+'), 'malicious mimeType must not leak into DATA_TEX');
+  assert.ok(html.includes('const DATA_TEX="data:image/png;base64,'), 'non-allowlisted mimeType must fall back to image/png');
+  assert.ok(!html.includes('<script>bad</script>'), 'asset name must be HTML-escaped');
+});
+
 test('SOLID (OCP/LSP/ISP/DIP): registries enforce contracts, preserve prototypes, stay isolated, and unregister cleanly', async () => {
   // LSP contract rejections
   assert.throws(() => meshStrategyRegistry.register({ id: 'bad' }), TypeError);

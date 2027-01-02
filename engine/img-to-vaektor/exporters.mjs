@@ -25,7 +25,7 @@ function bytesToBase64(bytes) {
 }
 
 function escapeHtml(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 // ---------------------------------------------------------------------------
@@ -653,7 +653,9 @@ export function generateVaektorHTML(asset) {
       return `data:image/png;base64,${bytesToBase64(png)}`;
     }
     if (rawField?.bytes?.length) {
-      return `data:${rawField.mimeType || 'image/png'};base64,${bytesToBase64(rawField.bytes)}`;
+      const rawMime = String(rawField.mimeType || '').trim().toLowerCase();
+      const safeMime = /^image\/(png|jpeg|webp)$/.test(rawMime) ? rawMime : 'image/png';
+      return `data:${safeMime};base64,${bytesToBase64(rawField.bytes)}`;
     }
     return '';
   };
@@ -665,6 +667,17 @@ export function generateVaektorHTML(asset) {
   const dataEmi = hasUv && (emRaw && hasNonZeroEmissive(emRaw))
     ? encodeImgDataURI(asset.textures.emissive, null)
     : (hasUv ? encodeImgDataURI(null, asset.rawImages?.emissive) : '');
+
+  const safeJsonForScript = (v) => JSON.stringify(v)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+
+  const clipSlug = (raw) => {
+    const s = String(raw ?? '').toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+    return s || 'clip';
+  };
 
   let b64Jnt = '', b64Wgt = '';
   let clipJSON = 'null';
@@ -678,6 +691,7 @@ export function generateVaektorHTML(asset) {
     const restDQ = new Float32Array(nBones * 8);
     for (let b = 0; b < nBones; b++) restDQ[b * 8] = 1;
     clipsObj.rest = { duration: 1, frames: 1, data: bytesToBase64(new Uint8Array(restDQ.buffer)) };
+    const usedClipKeys = new Set(['rest']);
     const availClips = Array.isArray(asset.clips) ? asset.clips.filter((c) => c.name !== 'a_pose') : [];
     for (const c of availClips.slice(0, 3)) {
       const fps = 12;
@@ -688,14 +702,19 @@ export function generateVaektorHTML(asset) {
         const pose = sampleArticulatedPose(rig, c.name, t);
         buf.set(pose.skinDualQuats.subarray(0, nBones * 8), f * nBones * 8);
       }
-      clipsObj[c.name] = {
+      const baseKey = clipSlug(c.name);
+      let key = baseKey;
+      let suf = 1;
+      while (usedClipKeys.has(key)) { key = `${baseKey}_${suf++}`; }
+      usedClipKeys.add(key);
+      clipsObj[key] = {
         duration: c.duration,
         frames,
         data: bytesToBase64(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)),
       };
-      clipButtons.push({ name: c.name, label: escapeHtml((c.label || c.name).toUpperCase()) });
+      clipButtons.push({ name: key, label: escapeHtml((c.label || c.name).toUpperCase()) });
     }
-    clipJSON = JSON.stringify({ bones: nBones, clips: clipsObj });
+    clipJSON = safeJsonForScript({ bones: nBones, clips: clipsObj });
   }
 
   const title = escapeHtml(asset.name || 'ImgToVÆKTOR Scene');
@@ -731,7 +750,7 @@ export function generateVaektorHTML(asset) {
     <div class="meta">${vCount.toLocaleString()} verts · ${(idx.length / 3).toLocaleString()} tris${hasSkin ? ` · ${nBones} bones DQS` : ''} · Zero-Three.js Raw WebGL2</div>
   </div>
   <div class="btns">
-    ${clipButtons.map((cb) => `<button class="clipBtn" data-clip="${cb.name}">${cb.label}</button>`).join('')}
+    ${clipButtons.map((cb) => `<button class="clipBtn" data-clip="${escapeHtml(cb.name)}">${cb.label}</button>`).join('')}
     <button id="spinBtn">SPIN: ON</button>
     <button id="wireBtn">WIRE</button>
     <button id="resetBtn">RESET</button>
@@ -1020,6 +1039,8 @@ function normalizeTop4Weights(joints, weights, vIdx, nBones) {
 export function exportUnityCSharp(asset, opts = {}) {
   const rawName = opts.className || opts.name || asset?.name || 'VaektorAsset';
   const className = sanitizeCSharpClassName(rawName);
+  const convertHandedness = Boolean(opts.convertHandedness);
+  const zSign = convertHandedness ? -1 : 1;
   const {
     pos, nrm, uvs, idx, vCount,
     metallic, roughness, doubleSided,
@@ -1034,14 +1055,22 @@ export function exportUnityCSharp(asset, opts = {}) {
   for (let i = 0; i < vCount; i++) {
     const o = i * 3;
     const u = i * 2;
-    posItems.push(`new Vector3(${fmtF(pos[o])}, ${fmtF(pos[o + 1])}, ${fmtF(pos[o + 2])})`);
-    nrmItems.push(`new Vector3(${fmtF(nrm[o])}, ${fmtF(nrm[o + 1])}, ${fmtF(nrm[o + 2])})`);
+    posItems.push(`new Vector3(${fmtF(pos[o])}, ${fmtF(pos[o + 1])}, ${fmtF(pos[o + 2] * zSign)})`);
+    nrmItems.push(`new Vector3(${fmtF(nrm[o])}, ${fmtF(nrm[o + 1])}, ${fmtF(nrm[o + 2] * zSign)})`);
     uvItems.push(`new Vector2(${fmtF(uvs[u])}, ${fmtF(uvs[u + 1])})`);
   }
   const triItems = [];
-  for (let i = 0; i < idx.length; i++) {
-    const vi = Number(idx[i]);
-    triItems.push(Number.isFinite(vi) ? String(clamp(Math.floor(vi), 0, Math.max(0, vCount - 1))) : '0');
+  const maxIdx = Math.max(0, vCount - 1);
+  const safeIdx = (v) => {
+    const vi = Number(v);
+    return Number.isFinite(vi) ? String(clamp(Math.floor(vi), 0, maxIdx)) : '0';
+  };
+  for (let i = 0; i < idx.length; i += 3) {
+    if (convertHandedness && i + 2 < idx.length) {
+      triItems.push(safeIdx(idx[i]), safeIdx(idx[i + 2]), safeIdx(idx[i + 1]));
+    } else {
+      for (let k = 0; k < 3 && i + k < idx.length; k++) triItems.push(safeIdx(idx[i + k]));
+    }
   }
 
   const maxNote = maxVertices !== null
@@ -1049,6 +1078,7 @@ export function exportUnityCSharp(asset, opts = {}) {
       ? `\n// NOTE: mesh has ${vCount} vertices, exceeding maxVertices=${maxVertices}. Geometry kept intact to preserve valid triangle indices.`
       : `\n// maxVertices=${maxVertices} (mesh vertex count: ${vCount})`)
     : '';
+  const handedNote = convertHandedness ? '\n// Coordinate conversion: RH -> LH (z negated, triangle winding reversed)' : '';
 
   let rigDataBlock = '';
   let buildBody = '';
@@ -1057,16 +1087,33 @@ export function exportUnityCSharp(asset, opts = {}) {
     const boneNames = [];
     const boneParents = [];
     const bonePositions = [];
+    const boneRotations = [];
     for (let b = 0; b < nBones; b++) {
       const o = b * 7;
       const bName = skel.names?.[b] ?? `bone_${b}`;
       const p = Number.isInteger(skel.parents?.[b]) ? skel.parents[b] : -1;
+      const rawW = Number(skel.restPoses?.[o] ?? 1);
+      const rawX = Number(skel.restPoses?.[o + 1] ?? 0);
+      const rawY = Number(skel.restPoses?.[o + 2] ?? 0);
+      const rawZ = Number(skel.restPoses?.[o + 3] ?? 0);
+      const finiteQ = Number.isFinite(rawW) && Number.isFinite(rawX) && Number.isFinite(rawY) && Number.isFinite(rawZ);
+      const qw = finiteQ ? rawW : 1;
+      const qx = finiteQ ? rawX : 0;
+      const qy = finiteQ ? rawY : 0;
+      const qz = finiteQ ? rawZ : 0;
+      const ql = Math.hypot(qw, qx, qy, qz) || 1;
       const tx = skel.restPoses?.[o + 4] ?? 0;
       const ty = skel.restPoses?.[o + 5] ?? 0;
       const tz = skel.restPoses?.[o + 6] ?? 0;
       boneNames.push(JSON.stringify(String(bName)));
       boneParents.push(String(p));
-      bonePositions.push(`new Vector3(${fmtF(tx)}, ${fmtF(ty)}, ${fmtF(tz)})`);
+      bonePositions.push(`new Vector3(${fmtF(tx)}, ${fmtF(ty)}, ${fmtF(tz * zSign)})`);
+      // Under Z reflection S = diag(1,1,-1), R' = S R S -> q' = (w, -x, -y, z); Unity Quaternion(x,y,z,w).
+      const ux = (convertHandedness ? -qx : qx) / ql;
+      const uy = (convertHandedness ? -qy : qy) / ql;
+      const uz = qz / ql;
+      const uw = qw / ql;
+      boneRotations.push(`new Quaternion(${fmtF(ux)}, ${fmtF(uy)}, ${fmtF(uz)}, ${fmtF(uw)})`);
     }
 
     rigDataBlock += `
@@ -1083,6 +1130,11 @@ ${chunkLines(boneParents, 12, '        ')}
     private static readonly Vector3[] BonePositions = new Vector3[]
     {
 ${chunkLines(bonePositions, 3, '        ')}
+    };
+
+    private static readonly Quaternion[] BoneRotations = new Quaternion[]
+    {
+${chunkLines(boneRotations, 3, '        ')}
     };`;
 
     if (hasWeights) {
@@ -1113,7 +1165,7 @@ ${chunkLines(bwItems, 1, '        ')}
         for (int i = 0; i < BoneNames.Length; i++)
         {
             int p = BoneParents[i];
-            if (p < 0 || p >= BoneNames.Length)
+            if (p < 0 || p >= BoneNames.Length || p == i)
             {
                 bones[i].SetParent(transform, false);
                 if (rootBone == transform) rootBone = bones[i];
@@ -1123,7 +1175,7 @@ ${chunkLines(bwItems, 1, '        ')}
                 bones[i].SetParent(bones[p], false);
             }
             bones[i].localPosition = BonePositions[i];
-            bones[i].localRotation = Quaternion.identity;
+            bones[i].localRotation = BoneRotations[i];
         }
         for (int i = 0; i < BoneNames.Length; i++)
         {
@@ -1149,60 +1201,64 @@ ${chunkLines(bwItems, 1, '        ')}
   }
 
   return `// Auto-generated by ImgToVAEKTOR Unity C# Exporter
-// Asset: ${String(rawName).replace(/[\r\n]/g, ' ')} (${vCount} vertices, ${Math.floor(triItems.length / 3)} triangles)${maxNote}
+// Asset: ${String(rawName).replace(/[\r\n]/g, ' ')} (${vCount} vertices, ${Math.floor(triItems.length / 3)} triangles)${maxNote}${handedNote}
 using UnityEngine;
-
-public static class VaektorSE3
-{
-    public static Matrix4x4 Exp(Vector3 w, Vector3 v)
-    {
-        float theta = w.magnitude;
-        float a, b, c;
-        if (theta < 1e-6f)
-        {
-            float t2 = theta * theta;
-            a = 1.0f - t2 / 6.0f;
-            b = 0.5f - t2 / 24.0f;
-            c = 1.0f / 6.0f - t2 / 120.0f;
-        }
-        else
-        {
-            float invT = 1.0f / theta;
-            float invT2 = invT * invT;
-            a = Mathf.Sin(theta) * invT;
-            b = (1.0f - Mathf.Cos(theta)) * invT2;
-            c = (1.0f - a) * invT2;
-        }
-
-        Matrix4x4 W = new Matrix4x4();
-        W.SetRow(0, new Vector4(0.0f, -w.z, w.y, 0.0f));
-        W.SetRow(1, new Vector4(w.z, 0.0f, -w.x, 0.0f));
-        W.SetRow(2, new Vector4(-w.y, w.x, 0.0f, 0.0f));
-        W.SetRow(3, new Vector4(0.0f, 0.0f, 0.0f, 0.0f));
-
-        Matrix4x4 W2 = W * W;
-        Matrix4x4 m = Matrix4x4.identity;
-        for (int r = 0; r < 3; r++)
-        {
-            for (int col = 0; col < 3; col++)
-            {
-                m[r, col] += a * W[r, col] + b * W2[r, col];
-            }
-        }
-
-        Vector3 t = v + b * Vector3.Cross(w, v) + c * Vector3.Cross(w, Vector3.Cross(w, v));
-        m[0, 3] = t.x;
-        m[1, 3] = t.y;
-        m[2, 3] = t.z;
-        return m;
-    }
-}
 
 public class ${className} : MonoBehaviour
 {
+    public static class VaektorSE3
+    {
+        public static Matrix4x4 Exp(Vector3 w, Vector3 v)
+        {
+            float theta = w.magnitude;
+            float a, b, c;
+            if (theta < 0.05f)
+            {
+                float t2 = theta * theta;
+                float t4 = t2 * t2;
+                a = 1.0f - t2 / 6.0f + t4 / 120.0f;
+                b = 0.5f - t2 / 24.0f + t4 / 720.0f;
+                c = 1.0f / 6.0f - t2 / 120.0f + t4 / 5040.0f;
+            }
+            else
+            {
+                float invT = 1.0f / theta;
+                float invT2 = invT * invT;
+                float sh = Mathf.Sin(0.5f * theta);
+                a = Mathf.Sin(theta) * invT;
+                b = (2.0f * sh * sh) * invT2;
+                c = (1.0f - a) * invT2;
+            }
+
+            Matrix4x4 W = new Matrix4x4();
+            W.SetRow(0, new Vector4(0.0f, -w.z, w.y, 0.0f));
+            W.SetRow(1, new Vector4(w.z, 0.0f, -w.x, 0.0f));
+            W.SetRow(2, new Vector4(-w.y, w.x, 0.0f, 0.0f));
+            W.SetRow(3, new Vector4(0.0f, 0.0f, 0.0f, 0.0f));
+
+            Matrix4x4 W2 = W * W;
+            Matrix4x4 m = Matrix4x4.identity;
+            for (int r = 0; r < 3; r++)
+            {
+                for (int col = 0; col < 3; col++)
+                {
+                    m[r, col] += a * W[r, col] + b * W2[r, col];
+                }
+            }
+
+            Vector3 t = v + b * Vector3.Cross(w, v) + c * Vector3.Cross(w, Vector3.Cross(w, v));
+            m[0, 3] = t.x;
+            m[1, 3] = t.y;
+            m[2, 3] = t.z;
+            return m;
+        }
+    }
+
     public float metallic = ${fmtF(metallic)};
     public float roughness = ${fmtF(roughness)};
     public bool doubleSided = ${doubleSided ? 'true' : 'false'};
+    private Mesh _generatedMesh;
+    private Material _generatedMaterial;
 
     private static readonly Vector3[] Positions = new Vector3[]
     {
@@ -1231,6 +1287,9 @@ ${chunkLines(triItems, 12, '        ')}
 
     public void Build()
     {
+        if (_generatedMesh != null) { Destroy(_generatedMesh); _generatedMesh = null; }
+        if (_generatedMaterial != null) { Destroy(_generatedMaterial); _generatedMaterial = null; }
+
         Mesh mesh = new Mesh();
         mesh.name = "${className}Mesh";
         if (Positions.Length > 65535)
@@ -1242,6 +1301,7 @@ ${chunkLines(triItems, 12, '        ')}
         mesh.uv = UVs;
         mesh.triangles = Triangles;
         mesh.RecalculateBounds();
+        _generatedMesh = mesh;
 
         Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
         Material mat = new Material(shader);
@@ -1251,7 +1311,22 @@ ${chunkLines(triItems, 12, '        ')}
         if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
         if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", smoothness);
         if (doubleSided && mat.HasProperty("_Cull")) mat.SetInt("_Cull", 0);
+        _generatedMaterial = mat;
 ${buildBody}
+    }
+
+    private void OnDestroy()
+    {
+        if (_generatedMesh != null)
+        {
+            Destroy(_generatedMesh);
+            _generatedMesh = null;
+        }
+        if (_generatedMaterial != null)
+        {
+            Destroy(_generatedMaterial);
+            _generatedMaterial = null;
+        }
     }
 }
 `;
@@ -1290,11 +1365,16 @@ export function exportGodotGDScript(asset, opts = {}) {
     : '';
 
   let rigBlock = '';
+  let skinBlock = '';
   let weightBlock = '';
   let attachRigBlock = '';
 
   if (hasRig) {
-    const boneLines = [];
+    const addBoneLines = [];
+    const parentLines = [];
+    const restLines = [];
+    const bindLines = [];
+    const hasInvBind = Boolean(skel.invBindPoses && skel.invBindPoses.length >= nBones * 7);
     for (let b = 0; b < nBones; b++) {
       const o = b * 7;
       const bName = JSON.stringify(String(skel.names?.[b] ?? `bone_${b}`));
@@ -1307,25 +1387,39 @@ export function exportGodotGDScript(asset, opts = {}) {
       const tx = skel.restPoses?.[o + 4] ?? 0;
       const ty = skel.restPoses?.[o + 5] ?? 0;
       const tz = skel.restPoses?.[o + 6] ?? 0;
-      boneLines.push(
-        `\tskeleton.add_bone(${bName})`,
-      );
-      if (p >= 0 && p < nBones) {
-        boneLines.push(`\tskeleton.set_bone_parent(${b}, ${p})`);
+      addBoneLines.push(`\tskeleton.add_bone(${bName})`);
+      if (p >= 0 && p < nBones && p !== b) {
+        parentLines.push(`\tskeleton.set_bone_parent(${b}, ${p})`);
       }
-      boneLines.push(
+      restLines.push(
         `\tskeleton.set_bone_rest(${b}, Transform3D(Basis(Quaternion(${fmtGD(qx / ql)}, ${fmtGD(qy / ql)}, ${fmtGD(qz / ql)}, ${fmtGD(qw / ql)})), Vector3(${fmtGD(tx)}, ${fmtGD(ty)}, ${fmtGD(tz)})))`,
       );
+      if (hasInvBind) {
+        const m = poseToMat4ColMajor(skel.invBindPoses, o);
+        bindLines.push(
+          `\tskin.add_bind(${b}, Transform3D(Basis(Vector3(${fmtGD(m[0])}, ${fmtGD(m[1])}, ${fmtGD(m[2])}), Vector3(${fmtGD(m[4])}, ${fmtGD(m[5])}, ${fmtGD(m[6])}), Vector3(${fmtGD(m[8])}, ${fmtGD(m[9])}, ${fmtGD(m[10])})), Vector3(${fmtGD(m[12])}, ${fmtGD(m[13])}, ${fmtGD(m[14])})))`,
+        );
+      }
     }
 
+    const skelBody = [...addBoneLines, ...parentLines, ...restLines].join('\n');
     rigBlock = `
 func _build_skeleton() -> Skeleton3D:
 \tvar skeleton := Skeleton3D.new()
 \tskeleton.name = "VaektorSkeleton"
-${boneLines.join('\n')}
+${skelBody}
 \tadd_child(skeleton)
 \treturn skeleton
 `;
+
+    if (hasInvBind) {
+      skinBlock = `
+func _build_skin() -> Skin:
+\tvar skin := Skin.new()
+${bindLines.join('\n')}
+\treturn skin
+`;
+    }
 
     if (hasWeights) {
       const boneIdxItems = [];
@@ -1349,8 +1443,8 @@ ${chunkLines(boneWtItems, 12, '\t\t')}
     }
 
     attachRigBlock = `
-\tvar skeleton := _build_skeleton()
-\tmesh_instance.skeleton = mesh_instance.get_path_to(skeleton)`;
+\tvar _skeleton := _build_skeleton()
+\tmesh_instance.skeleton = NodePath("../VaektorSkeleton")${hasInvBind ? '\n\tmesh_instance.skin = _build_skin()' : ''}`;
   }
 
   return `@tool
@@ -1367,16 +1461,18 @@ static func se3_exp(w: Vector3, v: Vector3) -> Transform3D:
 \tvar a: float
 \tvar b: float
 \tvar c: float
-\tif theta < 1e-6:
+\tif theta < 0.05:
 \t\tvar t2: float = theta * theta
-\t\ta = 1.0 - t2 / 6.0
-\t\tb = 0.5 - t2 / 24.0
-\t\tc = 1.0 / 6.0 - t2 / 120.0
+\t\tvar t4: float = t2 * t2
+\t\ta = 1.0 - t2 / 6.0 + t4 / 120.0
+\t\tb = 0.5 - t2 / 24.0 + t4 / 720.0
+\t\tc = 1.0 / 6.0 - t2 / 120.0 + t4 / 5040.0
 \telse:
 \t\tvar inv_t: float = 1.0 / theta
 \t\tvar inv_t2: float = inv_t * inv_t
+\t\tvar sh: float = sin(0.5 * theta)
 \t\ta = sin(theta) * inv_t
-\t\tb = (1.0 - cos(theta)) * inv_t2
+\t\tb = (2.0 * sh * sh) * inv_t2
 \t\tc = (1.0 - a) * inv_t2
 \tvar wx := Basis(
 \t\tVector3(0.0, w.z, -w.y),
@@ -1390,7 +1486,7 @@ static func se3_exp(w: Vector3, v: Vector3) -> Transform3D:
 \tbasis.z += wx.z * a + wx2.z * b
 \tvar origin := v + w.cross(v) * b + w.cross(w.cross(v)) * c
 \treturn Transform3D(basis, origin)
-${rigBlock}
+${rigBlock}${skinBlock}
 func _ready() -> void:
 \tbuild_asset()
 

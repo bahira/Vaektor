@@ -555,3 +555,46 @@ test('BVH edge cases: empty array, degenerate point AABB, identical centroids', 
   const stackedRes = cullBVHFrustum(stackedBvh, vp);
   assert.equal(stackedRes.visibleIndices.length, 10);
 });
+
+test('IM020: subnormal extent terminates fast, NaN/Inf rejected, 1e307 stays finite', () => {
+  // 1) Subnormal AABB previously triggered an infinite loop when half / 127 underflowed to 0
+  const t0 = performance.now();
+  const subBvh = buildQuantizedBVH([{ min: [0, 0, 0], max: [1e-322, 0, 0] }]);
+  const elapsedMs = performance.now() - t0;
+  assert.ok(elapsedMs < 50, `subnormal buildQuantizedBVH too slow: ${elapsedMs.toFixed(2)} ms`);
+  assert.equal(subBvh.nodeCount, 1);
+  assert.ok(Number.isFinite(subBvh.scale[0]) && subBvh.scale[0] > 0);
+  assert.ok(Number.isNaN(subBvh.invScale[0]) === false);
+
+  // 2) extractFrustumPlanes rejects NaN and Infinity with RangeError
+  const infMat = new Float64Array(16);
+  infMat[0] = Infinity;
+  assert.throws(() => extractFrustumPlanes(infMat), RangeError);
+  const nanMat = new Float64Array(16);
+  nanMat[5] = NaN;
+  assert.throws(() => extractFrustumPlanes(nanMat), RangeError);
+  const ovfMat = new Float64Array(16);
+  ovfMat[0] = 1e308; ovfMat[3] = 1e308;
+  assert.throws(() => extractFrustumPlanes(ovfMat), RangeError);
+
+  // 3) buildQuantizedBVH rejects NaN/Inf in both object array and flat typed array
+  assert.throws(() => buildQuantizedBVH([{ min: [0, NaN, 0], max: [1, 1, 1] }]), RangeError);
+  assert.throws(() => buildQuantizedBVH(new Float64Array([0, 0, 0, Infinity, 1, 1])), RangeError);
+
+  // 4) testAABBFrustum never returns FRUSTUM_INSIDE on manually poisoned NaN planes
+  const badPlanes = new Float64Array(24);
+  badPlanes[0] = NaN;
+  assert.notEqual(testAABBFrustum(badPlanes, [0, 0, 0], [1, 1, 1]), FRUSTUM_INSIDE);
+
+  // 5) Extreme finite 1e307 AABBs build and cull without Infinity/NaN center overflow
+  const huge = [
+    { min: [1e307, -1e307, 1e307], max: [1.5e307, -0.5e307, 1.5e307] },
+    { min: [-1.5e307, 0.5e307, -1.5e307], max: [-1e307, 1e307, -1e307] },
+  ];
+  const hugeBvh = buildQuantizedBVH(huge, { leafSize: 1 });
+  assert.ok(hugeBvh.scale.every((v) => Number.isFinite(v) && v >= 0));
+  assert.ok(hugeBvh.invScale.every((v) => Number.isFinite(v) && v >= 0));
+  const vp = mat4Multiply(mat4Perspective(Math.PI / 3, 1, 1, 100), mat4LookAt([0, 0, 10], [0, 0, 0], [0, 1, 0]));
+  const hugeRes = cullBVHFrustum(hugeBvh, vp);
+  assert.ok(hugeRes.testedNodes > 0);
+});

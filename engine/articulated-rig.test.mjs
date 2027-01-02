@@ -1122,3 +1122,50 @@ test('stepSpringBones settles smoothly without NaN and solveFootSlopeIK adapts u
   assert.ok(slopeEv.worldPoses[15 * 7 + 5] - slopeEv.worldPoses[18 * 7 + 5] > (baseLeftY - baseRightY) + 0.04, 'expected left foot lifted relative to right foot on slope');
 });
 
+test('IM081: solveTwoBoneArmIK guards quadruped and SLERPs upper arm; stepSpringBones stable at stiffness=2000 dt=0.05', async () => {
+  const { stepSpringBones } = await import('./img-to-vaektor/articulated-rig.mjs');
+  const img = makeAPoseHumanoid(48, 64);
+  const rig = imgToVaektor(img, { mode: 'articulated', resolution: 48 }).rig;
+  const n = rig.boneCount;
+
+  // 1) quadruped guard leaves twists untouched
+  const quadRig = { ...rig, skeletonType: 'quadruped' };
+  const qTw = new Float64Array(n * 6).fill(0.123);
+  const qOrig = qTw.slice();
+  const qRes = solveTwoBoneArmIK(quadRig, qTw, {}, 'right', [0.2, 0.2, 0.2], [0, -1, 0], 1.0);
+  assert.equal(qRes.solved, false);
+  assert.deepEqual(qTw, qOrig);
+
+  // 2) blend 0.5 near +/-0.95pi remains continuous via shortest-hemisphere quaternion SLERP
+  const sk = rig.skeleton;
+  const uIdx = 10; // right upper arm
+  const uTO = uIdx * 6 + 3;
+  const twPos = new Float64Array(n * 6);
+  const twNeg = new Float64Array(n * 6);
+  twPos[uTO + 2] = 0.95 * Math.PI;
+  twNeg[uTO + 2] = -0.95 * Math.PI;
+  // Target reachable upward/outward so IK target angle stays near pi
+  const target = [sk.bindWorldPoses[uIdx * 7 + 4], sk.bindWorldPoses[uIdx * 7 + 5] + 0.45, sk.bindWorldPoses[uIdx * 7 + 6] + 0.1];
+  solveTwoBoneArmIK(rig, twPos, {}, 'right', target, [-0.5, 0, -0.5], 0.5);
+  solveTwoBoneArmIK(rig, twNeg, {}, 'right', target, [-0.5, 0, -0.5], 0.5);
+  const angPos = Math.hypot(twPos[uTO], twPos[uTO + 1], twPos[uTO + 2]);
+  const angNeg = Math.hypot(twNeg[uTO], twNeg[uTO + 1], twNeg[uTO + 2]);
+  assert.ok(Number.isFinite(angPos) && Number.isFinite(angNeg));
+  assert.ok(Math.abs(angPos - angNeg) < 0.6, `expected continuous angle magnitude near +/-0.95pi, got ${angPos.toFixed(3)} vs ${angNeg.toFixed(3)}`);
+
+  // 3) stiff spring converges stably at stiffness=2000, dt=0.05 and obeys per-channel bounds
+  const sp = { headPitch: 0, headPitchV: 0, headRoll: 0, headRollV: 0, capePitch: 0, capePitchV: 0, capeRoll: 0, capeRollV: 0, wingLag: 0, wingLagV: 0 };
+  for (let i = 0; i < 60; i++) {
+    stepSpringBones(sp, 40, 40, 40, 0.05, { stiffness: 2000, damping: 11.5, maxAngle: 0.42 });
+    assert.ok(Math.abs(sp.headPitch) <= 0.18 + 1e-12, `headPitch exceeded 0.18: ${sp.headPitch}`);
+    assert.ok(Math.abs(sp.headRoll) <= 0.22 + 1e-12, `headRoll exceeded 0.22: ${sp.headRoll}`);
+    assert.ok(Math.abs(sp.wingLag) <= 0.35 + 1e-12, `wingLag exceeded 0.35: ${sp.wingLag}`);
+    assert.ok(Math.abs(sp.capePitch) <= 0.42 + 1e-12, `capePitch exceeded 0.42: ${sp.capePitch}`);
+  }
+  const spSettle = { headPitch: 0.2, headPitchV: 0, headRoll: -0.2, headRollV: 0, capePitch: 0.35, capePitchV: 0, capeRoll: -0.35, capeRollV: 0, wingLag: 0.3, wingLagV: 0 };
+  for (let i = 0; i < 20; i++) {
+    stepSpringBones(spSettle, 0, 0, 0, 0.05, { stiffness: 2000, damping: 11.5, maxAngle: 0.42 });
+  }
+  assert.ok(Math.abs(spSettle.capePitch) < 0.02, `stiff spring failed to converge without ±maxAng oscillation: ${spSettle.capePitch}`);
+});
+

@@ -3254,7 +3254,7 @@ async function boot() {
         ateBox.classList.remove('hidden');
         $('ateTitle').textContent = st.pendingAte.title;
         $('ateText').textContent = `${st.pendingAte.speaker}: “${st.pendingAte.text}”`;
-        $('ateChoices').innerHTML = st.pendingAte.choices.map((c, i) => `<button class="ate-btn" data-ate="${i}">${c.label}</button>`).join('');
+        $('ateChoices').innerHTML = st.pendingAte.choices.map((c, i) => `<button class="ate-btn" data-ate="${i}">${escapeHtml(c.label)}</button>`).join('');
         $('ateChoices').querySelectorAll('[data-ate]').forEach((b) => {
           b.addEventListener('click', () => {
             sim.resolveAteChoice(Number(b.dataset.ate));
@@ -3307,7 +3307,7 @@ async function boot() {
       $('victoryOverlay').classList.remove('hidden');
       renderVictoryEnding(st);
       const rc = st.victoryReceipt;
-      const rcSig = `${st.styleRank}|${st.stats.turnsTaken}|${st.stats.crits}|${st.stats.partsBroken}|${st.stats.maxHit}|${rc?.signature_hex || ''}|${st.replayBytes ? st.replayBytes.length : 0}`;
+      const rcSig = `${st.styleRank}|${st.stats.turnsTaken}|${st.stats.crits}|${st.stats.partsBroken}|${st.stats.maxHit}|${st.receiptValid ? 1 : 0}|${rc?.signature_hex || ''}|${st.replayBytes ? st.replayBytes.length : 0}`;
       if (rcSig !== lastReceiptSig) {
         lastReceiptSig = rcSig;
         $('vicRank').textContent = st.styleRank;
@@ -3315,10 +3315,13 @@ async function boot() {
         $('vicCrits').textContent = String(st.stats.crits);
         $('vicParts').textContent = `${st.stats.partsBroken} / 3`;
         $('vicMax').textContent = String(st.stats.maxHit);
+        const safeSig = escapeHtml(String(rc?.signature_hex || '').slice(0, 22));
+        const safeSha = escapeHtml(String(rc?.receipt_sha256 || '').slice(0, 18));
+        const safeSeed = escapeHtml(String(st.rngSeed ?? '—'));
         $('vicReceipt').innerHTML = rc
-          ? `<div class="rc-badge ${st.receiptValid ? 'ok' : ''}">✓ Ed25519 + SHA-256 VERIFIED</div>
-             <div class="rc-hash">sig: ${rc.signature_hex.slice(0, 22)}… · sha256: ${rc.receipt_sha256.slice(0, 18)}…</div>
-             <div class="rc-hash">VKP1 replay: ${st.replayBytes ? st.replayBytes.length : 0} B</div>`
+          ? `<div class="rc-badge ${st.receiptValid ? 'ok' : 'invalid'}">${st.receiptValid ? '✓ Ed25519 + SHA-256 SELF-ATTESTED' : '✗ RECEIPT INVALID'}</div>
+             <div class="rc-hash">sig: ${safeSig}… · sha256: ${safeSha}…</div>
+             <div class="rc-hash">VKP1 replay: ${st.replayBytes ? st.replayBytes.length : 0} B · seed: ${safeSeed}</div>`
           : '';
       }
       if (!victoryAudioPlayed) { victoryAudioPlayed = true; safeSfx('fanfare'); emitPortal('victory', { score: 600, styleRank: st.styleRank }); }

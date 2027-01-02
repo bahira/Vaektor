@@ -369,3 +369,168 @@ test('parseGLB guards against cyclic node hierarchies and out-of-range indices/s
   };
   assert.throws(() => parseGLB(packTestGLB(badSparseGltf, bin3)), /sparse.*out of range/i);
 });
+
+test('IM052: parseMinimalGLB rejects malformed chunks/stride/indices/joints/cycles and preserves real UV(0,0)', async () => {
+  const { parseMinimalGLB } = await import('./img-to-vaektor/articulated-rig.mjs');
+  const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  const posBuf = pad4(new Uint8Array(pos.buffer), 0);
+
+  // 1) Unaligned chunk length (not multiple of 4)
+  const rawJson = new TextEncoder().encode(JSON.stringify({ asset: { version: '2.0' } }));
+  const unaligned = new Uint8Array(12 + 8 + rawJson.length);
+  const udv = new DataView(unaligned.buffer);
+  udv.setUint32(0, GLB_MAGIC, true);
+  udv.setUint32(4, 2, true);
+  udv.setUint32(8, unaligned.length, true);
+  udv.setUint32(12, rawJson.length, true); // intentionally unaligned if not %4
+  udv.setUint32(16, CHUNK_JSON, true);
+  unaligned.set(rawJson, 20);
+  if ((rawJson.length & 3) === 0) {
+    // Force an unaligned chunk length of rawJson.length + 1
+    const unaligned2 = new Uint8Array(12 + 8 + rawJson.length + 1);
+    const dv2 = new DataView(unaligned2.buffer);
+    dv2.setUint32(0, GLB_MAGIC, true);
+    dv2.setUint32(4, 2, true);
+    dv2.setUint32(8, unaligned2.length, true);
+    dv2.setUint32(12, rawJson.length + 1, true);
+    dv2.setUint32(16, CHUNK_JSON, true);
+    unaligned2.set(rawJson, 20);
+    unaligned2[20 + rawJson.length] = 0x20;
+    assert.throws(() => parseMinimalGLB(unaligned2), /4-byte aligned/i);
+  } else {
+    assert.throws(() => parseMinimalGLB(unaligned), /4-byte aligned/i);
+  }
+
+  // 2) stride < numComps * bpe (stride=1)
+  const badStrideGltf = {
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: posBuf.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: posBuf.length, byteStride: 1 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+  };
+  assert.throws(() => parseMinimalGLB(packTestGLB(badStrideGltf, posBuf)), /stride/i);
+
+  // 3) index == vc
+  const badIdx = new Uint16Array([0, 1, 3]);
+  const binIdx = new Uint8Array(posBuf.length + pad4(new Uint8Array(badIdx.buffer), 0).length);
+  binIdx.set(posBuf, 0);
+  binIdx.set(new Uint8Array(badIdx.buffer), posBuf.length);
+  const badIdxGltf = {
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: binIdx.length }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: posBuf.length },
+      { buffer: 0, byteOffset: posBuf.length, byteLength: badIdx.byteLength },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' },
+      { bufferView: 1, componentType: 5123, count: 3, type: 'SCALAR' },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+  };
+  assert.throws(() => parseMinimalGLB(packTestGLB(badIdxGltf, binIdx)), /index.*out of range/i);
+
+  // 4) joint == nBones
+  const badJnt = new Uint16Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+  const wgt = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+  const jntB = pad4(new Uint8Array(badJnt.buffer), 0);
+  const wgtB = pad4(new Uint8Array(wgt.buffer), 0);
+  const binSkin = new Uint8Array(posBuf.length + jntB.length + wgtB.length);
+  binSkin.set(posBuf, 0);
+  binSkin.set(jntB, posBuf.length);
+  binSkin.set(wgtB, posBuf.length + jntB.length);
+  const badJointGltf = {
+    asset: { version: '2.0' },
+    nodes: [{ mesh: 0, skin: 0 }, { name: 'root' }],
+    scenes: [{ nodes: [0, 1] }],
+    scene: 0,
+    skins: [{ joints: [1] }],
+    buffers: [{ byteLength: binSkin.length }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: posBuf.length },
+      { buffer: 0, byteOffset: posBuf.length, byteLength: badJnt.byteLength },
+      { buffer: 0, byteOffset: posBuf.length + jntB.length, byteLength: wgt.byteLength },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' },
+      { bufferView: 1, componentType: 5123, count: 3, type: 'VEC4' },
+      { bufferView: 2, componentType: 5126, count: 3, type: 'VEC4' },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 } }] }],
+  };
+  assert.throws(() => parseMinimalGLB(packTestGLB(badJointGltf, binSkin)), /joint index.*out of range/i);
+
+  // 5) skeleton parent cycle
+  const goodJnt = new Uint16Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+  const gjB = pad4(new Uint8Array(goodJnt.buffer), 0);
+  const binCyc = new Uint8Array(posBuf.length + gjB.length + wgtB.length);
+  binCyc.set(posBuf, 0);
+  binCyc.set(gjB, posBuf.length);
+  binCyc.set(wgtB, posBuf.length + gjB.length);
+  const cycGltf = {
+    asset: { version: '2.0' },
+    nodes: [{ mesh: 0, skin: 0 }, { children: [2] }, { children: [1] }],
+    scenes: [{ nodes: [0, 1] }],
+    scene: 0,
+    skins: [{ joints: [1, 2] }],
+    buffers: [{ byteLength: binCyc.length }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: posBuf.length },
+      { buffer: 0, byteOffset: posBuf.length, byteLength: goodJnt.byteLength },
+      { buffer: 0, byteOffset: posBuf.length + gjB.length, byteLength: wgt.byteLength },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' },
+      { bufferView: 1, componentType: 5123, count: 3, type: 'VEC4' },
+      { bufferView: 2, componentType: 5126, count: 3, type: 'VEC4' },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 } }] }],
+  };
+  assert.throws(() => parseMinimalGLB(packTestGLB(cycGltf, binCyc)), /cycle/i);
+
+  // 6) mixed primitives: prim 0 has real UV (0,0) on vertex 0, prim 1 lacks TEXCOORD_0
+  const pos2 = new Float32Array([0.5, 0.5, 0, 1, 0.5, 0, 0.5, 1, 0]);
+  const uv0 = new Float32Array([0, 0, 0.5, 0, 0, 0.5]);
+  const pos1B = new Uint8Array(pos.buffer);
+  const pos2B = new Uint8Array(pos2.buffer);
+  const uv0B = new Uint8Array(uv0.buffer);
+  const binMix = new Uint8Array(pos1B.length + pos2B.length + uv0B.length);
+  binMix.set(pos1B, 0);
+  binMix.set(pos2B, pos1B.length);
+  binMix.set(uv0B, pos1B.length + pos2B.length);
+  const mixGltf = {
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: binMix.length }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: pos1B.length },
+      { buffer: 0, byteOffset: pos1B.length, byteLength: pos2B.length },
+      { buffer: 0, byteOffset: pos1B.length + pos2B.length, byteLength: uv0B.length },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' },
+      { bufferView: 1, componentType: 5126, count: 3, type: 'VEC3' },
+      { bufferView: 2, componentType: 5126, count: 3, type: 'VEC2' },
+    ],
+    meshes: [{
+      primitives: [
+        { attributes: { POSITION: 0, TEXCOORD_0: 2 } },
+        { attributes: { POSITION: 1 } },
+      ],
+    }],
+  };
+  const parsedMix = parseMinimalGLB(packTestGLB(mixGltf, binMix));
+  assert.equal(parsedMix.uvs[0], 0, 'real UV.u == 0 on primitive with TEXCOORD_0 must be preserved');
+  assert.equal(parsedMix.uvs[1], 0, 'real UV.v == 0 on primitive with TEXCOORD_0 must be preserved');
+  assert.ok(parsedMix.uvs[6] > 0 || parsedMix.uvs[7] > 0, 'primitive without TEXCOORD_0 should get synthesized UV');
+
+  // Bonus: unknown accessor type throws TypeError instead of silently defaulting to SCALAR
+  const badTypeGltf = {
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: posBuf.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: posBuf.length }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC99' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+  };
+  assert.throws(() => parseMinimalGLB(packTestGLB(badTypeGltf, posBuf)), /unknown type/i);
+});
