@@ -5,6 +5,19 @@
 // warm detuned string pads, choir formants, pipe organ drawbars, brass, reeds,
 // harps, clockwork percussion, and layered SFX. 100% Node-safe.
 
+import {
+  createFoleySynth,
+  FOLEY_PRESETS,
+  generateHallImpulse as generateFoleyHallImpulse,
+} from '../engine/foley-synth.mjs';
+import {
+  createDynamicMusicDirector,
+  synthesizeKarplusStrong,
+  synthesizeModalBar,
+  computeBinauralPan,
+  MUSIC_SCALES,
+} from '../engine/music-dsp.mjs';
+
 const OST_TRACKS = {
   title: './assets/ost/01-prelude-sevenfold.mp3',
   prelude: './assets/ost/01-prelude-sevenfold.mp3',
@@ -169,57 +182,51 @@ function mulberry32(seed) {
   };
 }
 
+const SURFACE_ALIASES = Object.freeze({
+  stone: 'marble',
+  marble: 'marble',
+  grass: 'grass',
+  earth: 'grass',
+  water: 'water',
+  puddle: 'water',
+  wood: 'wood',
+  deck: 'wood',
+  metal: 'metal',
+  mako: 'metal',
+  crystal: 'crystal',
+  astral: 'crystal',
+});
+
+function resolveSurface(surface = 'stone') {
+  const key = String(surface || 'stone').trim().toLowerCase();
+  return SURFACE_ALIASES[key] || 'marble';
+}
+
+function midiToHz(midi) {
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+function fillAudioBuffer(buf, ch, data, offset = 0, scale = 1) {
+  if (offset === 0 && scale === 1 && typeof buf.copyToChannel === 'function') {
+    buf.copyToChannel(data, ch);
+    return;
+  }
+  const dest = buf.getChannelData(ch);
+  const end = Math.min(dest.length - offset, data.length);
+  for (let i = 0; i < end; i++) {
+    dest[offset + i] = data[i] * scale;
+  }
+}
+
 function createHallImpulse(ctx, seconds = 2.65, preDelaySec = 0.018) {
-  const sr = ctx.sampleRate;
-  const length = Math.max(1, Math.floor(sr * seconds));
-  const buffer = ctx.createBuffer(2, length, sr);
-  const preDelay = Math.floor(sr * preDelaySec);
-  const rand = mulberry32(0xCA37A1E);
-
-  const earlyTaps = [
-    [0.019, 0.26, -0.55], [0.027, 0.22, 0.62], [0.036, 0.19, -0.30],
-    [0.047, 0.16, 0.45],  [0.061, 0.14, -0.70], [0.074, 0.12, 0.28],
-    [0.089, 0.10, -0.40], [0.108, 0.085, 0.72],
-  ];
-
-  for (let ch = 0; ch < 2; ch++) {
-    const data = buffer.getChannelData(ch);
-    // Early reflections cluster for crisp hall spaciousness
-    for (const [tSec, amp, pan] of earlyTaps) {
-      const idx = Math.floor(tSec * sr);
-      if (idx >= 0 && idx < length) {
-        const gain = ch === 0 ? Math.max(0.2, 1 - pan) * 0.55 : Math.max(0.2, 1 + pan) * 0.55;
-        data[idx] += amp * gain * (ch === 0 ? 1 : 0.96);
-      }
-    }
-    // Diffuse stereo late tail with gentle high-frequency damping (warm stone hall)
-    let lp = 0;
-    const damp = ch === 0 ? 0.34 : 0.32;
-    for (let i = preDelay; i < length; i++) {
-      const t = (i - preDelay) / Math.max(1, length - preDelay);
-      const env = Math.pow(1 - t, 2.75) * Math.min(1, (i - preDelay) / (sr * 0.028));
-      const white = (rand() * 2 - 1);
-      lp += damp * (white - lp);
-      data[i] += lp * env * 0.38;
-    }
-  }
-
-  // Normalize conservatively so ConvolverNode stays headroom-safe
-  let peak = 0;
-  for (let ch = 0; ch < 2; ch++) {
-    const d = buffer.getChannelData(ch);
-    for (let i = 0; i < length; i++) {
-      const a = Math.abs(d[i]);
-      if (a > peak) peak = a;
-    }
-  }
-  if (peak > 0.0001) {
-    const scale = 0.48 / peak;
-    for (let ch = 0; ch < 2; ch++) {
-      const d = buffer.getChannelData(ch);
-      for (let i = 0; i < length; i++) d[i] *= scale;
-    }
-  }
+  const sr = Number.isFinite(ctx.sampleRate) && ctx.sampleRate > 0 ? ctx.sampleRate : 48000;
+  const ir = generateFoleyHallImpulse(sr, seconds, 3.2, 0xCA37A1E);
+  const preDelay = Math.max(0, Math.floor(sr * Math.max(0, Number(preDelaySec) || 0)));
+  const length = Math.max(1, preDelay + ir.left.length);
+  const buffer = ctx.createBuffer(2, length, ir.sampleRate);
+  // Scale 0.85 normalized engine IR by 0.56 (~0.48 peak) for conservative ConvolverNode headroom
+  fillAudioBuffer(buffer, 0, ir.left, preDelay, 0.56);
+  fillAudioBuffer(buffer, 1, ir.right, preDelay, 0.56);
   return buffer;
 }
 
@@ -272,6 +279,9 @@ export function createChronoAudio() {
   let wetBus = null;
   let reverb = null;
   let wetFilter = null;
+  let musicBus = null;
+  let musicFilter = null;
+  let inMusicTick = false;
   let shimmerDelayL = null;
   let shimmerDelayR = null;
   let shimmerFeedbackL = null;
@@ -286,6 +296,24 @@ export function createChronoAudio() {
   let timer = null;
   let step = 0;
   const TARGET_MASTER = 0.42;
+
+  // ---- Dynamic Music Director, Foley Synth & Spatial State (100% Node-safe) ----
+  const foleySynth = createFoleySynth({ seed: 0xCA37A1E, maxVoices: 10, masterGain: 0.45 });
+  const musicDirector = createDynamicMusicDirector({ intensity: 0.2, stemNames: ['bed', 'perc', 'lead', 'brass'] });
+  let intensity = 0.2;
+  let lastFoley = 'none';
+  let lastSurface = 'marble';
+  let hitstopDuckActive = false;
+  let hitstopDuckUntilMs = 0;
+  let hitstopDuckTimer = null;
+  let hitstopDuckFactor = 1.0;
+  let hitstopDuckFrom = 1.0;
+  let hitstopDuckTo = 1.0;
+  let hitstopDuckStartMs = 0;
+  let hitstopDuckDurMs = 0;
+  let listenerPos = { x: 0, y: 1.6, z: 0, yaw: Math.PI };
+  const stingerCache = new Map();
+  let lastFadeStepMs = 0;
 
   // ---- Hybrid HTMLAudioElement OST & Voice-Over State (100% Node-safe) ----
   const hasHtmlAudio = typeof window !== 'undefined' && typeof Audio !== 'undefined';
@@ -364,7 +392,7 @@ export function createChronoAudio() {
 
   function applyDeckVolume(deck) {
     if (!deck || !deck.el) return;
-    const targetVol = muted ? 0 : clamp01(deck.fadeWeight * musicVolume * duckFactor);
+    const targetVol = muted ? 0 : clamp01(deck.fadeWeight * musicVolume * duckFactor * hitstopDuckFactor);
     try {
       deck.el.muted = muted;
       deck.el.volume = targetVol;
@@ -406,6 +434,9 @@ export function createChronoAudio() {
   function stepAudioFades() {
     if (disposed || !hasHtmlAudio) return;
     const tNow = nowMs();
+    const dtSec = lastFadeStepMs > 0 ? Math.min(0.2, Math.max(0, (tNow - lastFadeStepMs) / 1000)) : 0.016;
+    lastFadeStepMs = tNow;
+    musicDirector.step(dtSec);
     let busy = false;
 
     // Smooth OST ducking envelope
@@ -421,6 +452,21 @@ export function createChronoAudio() {
       }
     } else {
       duckFactor = duckTo;
+    }
+
+    // Smooth hitstop impact duck recovery envelope
+    if (hitstopDuckDurMs > 0) {
+      const u = Math.min(1, Math.max(0, (tNow - hitstopDuckStartMs) / hitstopDuckDurMs));
+      const ease = u * u * (3 - 2 * u);
+      hitstopDuckFactor = hitstopDuckFrom + (hitstopDuckTo - hitstopDuckFrom) * ease;
+      if (u >= 1) {
+        hitstopDuckFactor = hitstopDuckTo;
+        hitstopDuckDurMs = 0;
+      } else {
+        busy = true;
+      }
+    } else {
+      hitstopDuckFactor = hitstopDuckTo;
     }
 
     // Dual-deck crossfade envelopes
@@ -758,6 +804,15 @@ export function createChronoAudio() {
     wetFilter.frequency.value = 5400;
     wetFilter.Q.value = 0.5;
 
+    // Dedicated music filter & bus so intensity shifts and hitstop ducks never dull crisp SFX/foley
+    musicFilter = ctx.createBiquadFilter();
+    musicFilter.type = 'lowpass';
+    musicFilter.frequency.value = 1800 + intensity * 14200;
+    musicFilter.Q.value = 0.65;
+
+    musicBus = ctx.createGain();
+    musicBus.gain.value = 1.0;
+
     // Subtle stereo dotted-delay shimmer bus for harps, glass chimes, magic & summons
     shimmerSend = ctx.createGain();
     shimmerSend.gain.value = 0.30;
@@ -793,6 +848,8 @@ export function createChronoAudio() {
     panL.connect(reverb);
     panR.connect(reverb);
 
+    musicFilter.connect(musicBus);
+    musicBus.connect(comp);
     dryBus.connect(comp);
     reverb.connect(wetFilter);
     wetFilter.connect(wetBus);
@@ -824,7 +881,7 @@ export function createChronoAudio() {
     if (!ctx || !dryBus) return;
     const p = makePanner(pan);
     node.connect(p);
-    p.connect(dryBus);
+    p.connect(inMusicTick && musicFilter ? musicFilter : dryBus);
     if (wet > 0 && reverb) {
       const w = ctx.createGain();
       w.gain.value = wet;
@@ -1321,6 +1378,18 @@ export function createChronoAudio() {
 
   function tick() {
     if (!ctx || muted || ostActive || ctx.state !== 'running') return;
+    const stepSec = (TEMPO_MS[mode] || 245) / 1000;
+    const stemGains = musicDirector.step(stepSec);
+    if (musicBus && !hitstopDuckActive) {
+      const presence = 0.78 + 0.28 * (0.45 * (stemGains.lead ?? 0) + 0.35 * (stemGains.perc ?? 0) + 0.20 * (stemGains.brass ?? 0));
+      if (typeof musicBus.gain.setTargetAtTime === 'function') {
+        musicBus.gain.setTargetAtTime(presence, ctx.currentTime, 0.12);
+      } else {
+        musicBus.gain.value = presence;
+      }
+    }
+    inMusicTick = true;
+    try {
     const s = step++;
     const p = s % 32;
     const bar = Math.floor(p / 8);
@@ -1490,6 +1559,9 @@ export function createChronoAudio() {
       // War-drum punctuation
       if (beat === 0 || beat === 6) playKick(0, 0.18, 120, 38, 0.24);
       if (beat === 2 || beat === 6 || (bar === 3 && beat === 7)) playSnare(0, 0.105, 0.18);
+    }
+    } finally {
+      inMusicTick = false;
     }
   }
 
@@ -1889,28 +1961,143 @@ export function createChronoAudio() {
         acousticBuffers.set(key, createHallImpulse(ctx, cfg.decay, cfg.preDelay));
       }
       reverb.buffer = acousticBuffers.get(key);
-      if (typeof wetBus.gain.setTargetAtTime === 'function') {
-        wetBus.gain.setTargetAtTime(cfg.wet, ctx.currentTime, 0.25);
-        wetFilter.frequency.setTargetAtTime(cfg.cutoff, ctx.currentTime, 0.25);
-      } else {
-        wetBus.gain.value = cfg.wet;
-        wetFilter.frequency.value = cfg.cutoff;
-      }
+      applyDynamicMix(0.25);
       return true;
     } catch { return false; }
   }
 
+  function applyDynamicMix(tau = 0.16) {
+    if (!ctx || !wetBus || !wetFilter) return;
+    const cfg = ACOUSTIC_ZONES[activeAcousticZone] || ACOUSTIC_ZONES.plaza;
+    const targetWet = Math.max(0.08, Math.min(0.85, cfg.wet * (1.12 - intensity * 0.34)));
+    const targetDry = 0.78 + intensity * 0.20;
+    const targetWetCutoff = Math.max(900, Math.min(18000, cfg.cutoff * (0.72 + intensity * 0.45)));
+    const targetMusicCutoff = clampHz(1800 + intensity * 14200);
+    const now = ctx.currentTime;
+    const applyParam = (param, val) => {
+      if (!param) return;
+      if (typeof param.setTargetAtTime === 'function') param.setTargetAtTime(val, now, tau);
+      else param.value = val;
+    };
+    applyParam(wetBus.gain, targetWet);
+    if (dryBus) applyParam(dryBus.gain, targetDry);
+    applyParam(wetFilter.frequency, targetWetCutoff);
+    if (musicFilter && !hitstopDuckActive) {
+      applyParam(musicFilter.frequency, targetMusicCutoff);
+    }
+  }
+
+  function setIntensity(level) {
+    const v = clamp01(level);
+    intensity = v;
+    musicDirector.setIntensity(v);
+    if (ctx) {
+      try { applyDynamicMix(0.16); } catch { /* ignore headless param errors */ }
+    }
+    return intensity;
+  }
+
+  function triggerHitstopDuck(ms = 75) {
+    const raw = Number(ms);
+    const durMs = Number.isFinite(raw) ? Math.max(0, Math.min(600, raw)) : 75;
+    if (hitstopDuckTimer != null) {
+      clearTimeout(hitstopDuckTimer);
+      hitstopDuckTimer = null;
+    }
+    if (durMs <= 0) {
+      hitstopDuckActive = false;
+      hitstopDuckUntilMs = 0;
+      hitstopDuckFactor = 1.0;
+      hitstopDuckFrom = 1.0;
+      hitstopDuckTo = 1.0;
+      hitstopDuckDurMs = 0;
+      applyAllDeckVolumes();
+      if (ctx && musicBus && musicFilter) {
+        const now = ctx.currentTime;
+        const baseCutoff = clampHz(1800 + intensity * 14200);
+        try {
+          musicBus.gain.cancelScheduledValues?.(now);
+          musicFilter.frequency.cancelScheduledValues?.(now);
+          if (typeof musicBus.gain.setTargetAtTime === 'function') {
+            musicBus.gain.setTargetAtTime(1.0, now, 0.05);
+            musicFilter.frequency.setTargetAtTime(baseCutoff, now, 0.06);
+          } else {
+            musicBus.gain.value = 1.0;
+            musicFilter.frequency.value = baseCutoff;
+          }
+        } catch { /* ignore headless AudioParam errors */ }
+      }
+      return false;
+    }
+
+    hitstopDuckActive = true;
+    hitstopDuckUntilMs = nowMs() + durMs;
+    hitstopDuckFactor = 0.28;
+    hitstopDuckFrom = 0.28;
+    hitstopDuckTo = 0.28;
+    hitstopDuckDurMs = 0;
+    applyAllDeckVolumes();
+
+    if (ctx && musicBus && musicFilter) {
+      const now = ctx.currentTime;
+      const durSec = durMs / 1000;
+      const baseCutoff = clampHz(1800 + intensity * 14200);
+      const duckCutoff = clampHz(Math.max(420, baseCutoff * 0.22));
+      try {
+        musicBus.gain.cancelScheduledValues?.(now);
+        musicFilter.frequency.cancelScheduledValues?.(now);
+        if (typeof musicBus.gain.setTargetAtTime === 'function') {
+          musicBus.gain.setTargetAtTime(0.28, now, 0.008);
+          musicBus.gain.setTargetAtTime(1.0, now + durSec * 0.45, Math.max(0.055, durSec * 0.55));
+          musicFilter.frequency.setTargetAtTime(duckCutoff, now, 0.008);
+          musicFilter.frequency.setTargetAtTime(baseCutoff, now + durSec * 0.45, Math.max(0.06, durSec * 0.6));
+        } else {
+          musicBus.gain.value = 0.28;
+          musicFilter.frequency.value = duckCutoff;
+        }
+      } catch { /* ignore headless AudioParam errors */ }
+    }
+
+    hitstopDuckTimer = setTimeout(() => {
+      hitstopDuckTimer = null;
+      hitstopDuckActive = false;
+      hitstopDuckUntilMs = 0;
+      if (disposed) return;
+      if (hasHtmlAudio) {
+        hitstopDuckFrom = hitstopDuckFactor;
+        hitstopDuckTo = 1.0;
+        hitstopDuckStartMs = nowMs();
+        hitstopDuckDurMs = 160;
+        scheduleFadeTick();
+      } else {
+        hitstopDuckFactor = 1.0;
+        hitstopDuckFrom = 1.0;
+        hitstopDuckTo = 1.0;
+        hitstopDuckDurMs = 0;
+      }
+    }, Math.round(durMs));
+    if (hitstopDuckTimer && typeof hitstopDuckTimer.unref === 'function') {
+      hitstopDuckTimer.unref();
+    }
+    return true;
+  }
+
   function updateListener(x = 0, y = 1.6, z = 0, yaw = Math.PI) {
+    const lx = Number.isFinite(x) ? x : 0;
+    const ly = Number.isFinite(y) ? y : 1.6;
+    const lz = Number.isFinite(z) ? z : 0;
+    const lyaw = Number.isFinite(yaw) ? yaw : Math.PI;
+    listenerPos = { x: lx, y: ly, z: lz, yaw: lyaw };
     if (!ctx || !ctx.listener) return;
     const L = ctx.listener;
-    const fx = Math.sin(yaw);
-    const fz = Math.cos(yaw);
+    const fx = Math.sin(lyaw);
+    const fz = Math.cos(lyaw);
     try {
       if (L.positionX) {
         const now = ctx.currentTime;
-        L.positionX.setValueAtTime(x, now);
-        L.positionY.setValueAtTime(y, now);
-        L.positionZ.setValueAtTime(z, now);
+        L.positionX.setValueAtTime(lx, now);
+        L.positionY.setValueAtTime(ly, now);
+        L.positionZ.setValueAtTime(lz, now);
         L.forwardX.setValueAtTime(fx, now);
         L.forwardY.setValueAtTime(0, now);
         L.forwardZ.setValueAtTime(fz, now);
@@ -1918,45 +2105,98 @@ export function createChronoAudio() {
         L.upY.setValueAtTime(1, now);
         L.upZ.setValueAtTime(0, now);
       } else if (typeof L.setPosition === 'function') {
-        L.setPosition(x, y, z);
+        L.setPosition(lx, ly, lz);
         L.setOrientation?.(fx, 0, fz, 0, 1, 0);
       }
     } catch { /* ignore headless AudioListener errors */ }
   }
 
+  function computeSpatialPan(opts = {}) {
+    if (!opts || Number.isFinite(opts.pan)) return null;
+    const hasDelta = Number.isFinite(opts.dx) || Number.isFinite(opts.dz);
+    const hasCoords = Number.isFinite(opts.x) || Number.isFinite(opts.z)
+      || Number.isFinite(opts.listenerX) || Number.isFinite(opts.listenerZ);
+    if (!hasDelta && !hasCoords) return null;
+
+    const lx = Number.isFinite(opts.listenerX) ? opts.listenerX : listenerPos.x;
+    const ly = Number.isFinite(opts.listenerY) ? opts.listenerY : listenerPos.y;
+    const lz = Number.isFinite(opts.listenerZ) ? opts.listenerZ : listenerPos.z;
+    const yaw = Number.isFinite(opts.listenerYaw) ? opts.listenerYaw : listenerPos.yaw;
+    const dx = hasDelta ? (Number.isFinite(opts.dx) ? opts.dx : 0) : ((Number.isFinite(opts.x) ? opts.x : 0) - lx);
+    const dy = Number.isFinite(opts.dy) ? opts.dy : ((Number.isFinite(opts.y) ? opts.y : ly) - ly);
+    const dz = hasDelta ? (Number.isFinite(opts.dz) ? opts.dz : 0) : ((Number.isFinite(opts.z) ? opts.z : 0) - lz);
+
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    // Right-hand basis: forward (sin yaw, 0, cos yaw) × up (0, 1, 0) = (-cos yaw, 0, sin yaw)
+    const rx = -fz;
+    const rz = fx;
+    const rightProj = dx * rx + dz * rz;
+    const fwdProj = dx * fx + dz * fz;
+    const dist = Math.max(0.5, Math.hypot(dx, dy, dz));
+    const azimuthRad = (dx === 0 && dz === 0) ? 0 : Math.atan2(rightProj, fwdProj);
+    const b = computeBinauralPan(azimuthRad, dist, {
+      refDist: Number.isFinite(opts.refDist) ? opts.refDist : 2.8,
+      maxDist: Number.isFinite(opts.maxDist) ? opts.maxDist : 55,
+    });
+    const sum = b.leftGain + b.rightGain;
+    const pan = sum > 1e-5 ? Math.max(-1, Math.min(1, (b.rightGain - b.leftGain) / sum)) : 0;
+    return { ...b, pan };
+  }
+
   function playSpatialSfx(name, opts = {}) {
     if (!ctx || muted || !dryBus) return false;
-    const x = Number.isFinite(opts.x) ? opts.x : 0;
-    const y = Number.isFinite(opts.y) ? opts.y : 1.0;
-    const z = Number.isFinite(opts.z) ? opts.z : 0;
     const occluded = Boolean(opts.occluded);
+    const hasForcedPan = Number.isFinite(opts.pan);
+    const binaural = hasForcedPan ? null : computeSpatialPan(opts);
     const now = ctx.currentTime;
     try {
-      const panner = typeof ctx.createPanner === 'function' ? ctx.createPanner() : null;
       const filt = ctx.createBiquadFilter();
       filt.type = 'lowpass';
-      filt.frequency.value = occluded ? 780 : 16000;
+      const baseCut = binaural ? clampHz(binaural.lpfHz) : 16000;
+      filt.frequency.value = occluded ? Math.min(780, baseCut) : baseCut;
       const wetG = ctx.createGain();
       wetG.gain.value = occluded ? 0.12 : 0.34;
       filt.connect(dryBus);
       filt.connect(wetG);
       if (reverb) wetG.connect(reverb);
-      if (panner) {
-        panner.panningModel = 'HRTF';
-        panner.distanceModel = 'inverse';
-        panner.refDistance = 2.8;
-        panner.maxDistance = 55;
-        panner.rolloffFactor = 1.15;
-        if (panner.positionX) {
-          panner.positionX.value = x;
-          panner.positionY.value = y;
-          panner.positionZ.value = z;
+
+      let dest = filt;
+      if (binaural && typeof ctx.createChannelMerger === 'function' && typeof ctx.createDelay === 'function') {
+        const gL = ctx.createGain();
+        const gR = ctx.createGain();
+        gL.gain.value = binaural.leftGain;
+        gR.gain.value = binaural.rightGain;
+        const itdSec = Math.min(0.01, Math.abs(binaural.itdMs) / 1000);
+        const merger = ctx.createChannelMerger(2);
+        const input = ctx.createGain();
+        input.gain.value = 1;
+        if (itdSec > 0.00002) {
+          const delay = ctx.createDelay(0.02);
+          delay.delayTime.value = itdSec;
+          if (binaural.itdMs >= 0) {
+            input.connect(delay);
+            delay.connect(gL);
+            input.connect(gR);
+          } else {
+            input.connect(gL);
+            input.connect(delay);
+            delay.connect(gR);
+          }
         } else {
-          panner.setPosition?.(x, y, z);
+          input.connect(gL);
+          input.connect(gR);
         }
+        gL.connect(merger, 0, 0);
+        gR.connect(merger, 0, 1);
+        merger.connect(filt);
+        dest = input;
+      } else {
+        const panner = makePanner(hasForcedPan ? opts.pan : (binaural ? binaural.pan : 0));
         panner.connect(filt);
+        dest = panner;
       }
-      const dest = panner || filt;
+
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       if (name === 'break') {
@@ -1983,34 +2223,288 @@ export function createChronoAudio() {
   }
 
   function playFootstep(surface = 'stone', sprinting = false) {
+    const surf = resolveSurface(surface);
+    lastSurface = surf;
     if (!ctx || muted || !dryBus) return false;
     const now = ctx.currentTime;
     try {
       const jit = 0.88 + Math.random() * 0.24;
-      const vol = sprinting ? 0.095 : 0.062;
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      const bp = ctx.createBiquadFilter();
-      if (surface === 'wood') {
-        osc.type = 'triangle'; bp.type = 'bandpass'; bp.frequency.value = 320 * jit; bp.Q.value = 2.6;
-        osc.frequency.setValueAtTime(145 * jit, now); osc.frequency.exponentialRampToValueAtTime(64, now + 0.055);
-      } else if (surface === 'grass') {
-        osc.type = 'sine'; bp.type = 'lowpass'; bp.frequency.value = 950 * jit;
-        osc.frequency.setValueAtTime(92 * jit, now); osc.frequency.exponentialRampToValueAtTime(48, now + 0.07);
-      } else if (surface === 'water') {
-        osc.type = 'sine'; bp.type = 'bandpass'; bp.frequency.value = 1480 * jit; bp.Q.value = 1.4;
-        osc.frequency.setValueAtTime(280 * jit, now); osc.frequency.exponentialRampToValueAtTime(110, now + 0.09);
+      const sprintBoost = sprinting ? 1.12 : 1.0;
+      const vol = sprinting ? 0.105 : 0.066;
+      const atk = sprinting ? 0.003 : 0.006;
+
+      if (surf === 'wood') {
+        // Hollow wooden deck thud + dry heel knock
+        playTone(158 * jit * sprintBoost, 0.072, 'triangle', vol * 0.95, 0, 62, {
+          attack: atk, filterType: 'bandpass', filterFreq: 330 * jit, q: 3.0, wet: 0.14,
+        });
+        playNoiseBurst(0.026, { freq: 680 * jit, endFreq: 260, filterType: 'bandpass', q: 2.2, gain: vol * 0.72, attack: atk, wet: 0.10 });
+      } else if (surf === 'grass') {
+        // Soft grass/earth brush + muted low heel cushion
+        playTone(88 * jit, 0.075, 'sine', vol * 0.58, 0, 46, {
+          attack: 0.010, filterType: 'lowpass', filterFreq: 760 * jit, wet: 0.06,
+        });
+        playNoiseBurst(0.095, { freq: 1150 * jit * sprintBoost, endFreq: 520, filterType: 'bandpass', q: 0.9, gain: vol * 0.85, attack: 0.012, wet: 0.05 });
+      } else if (surf === 'water') {
+        // Water splash shimmer driven by koi-splash preset contour
+        const splash = FOLEY_PRESETS['koi-splash'];
+        playTone(320 * jit * sprintBoost, 0.095, 'sine', vol * 0.75, 0, 128, {
+          attack: atk, filterType: 'bandpass', filterFreq: splash.cutoffHz * jit * 1.4, q: splash.q, wet: 0.34, shimmer: 0.10,
+        });
+        playTone(620 * jit, 0.055, 'sine', vol * 0.36, 0.014, 980 * jit, { attack: 0.006, wet: 0.38, shimmer: 0.14 });
+        playNoiseBurst(0.14, { freq: 1850 * jit, endFreq: 950, filterType: 'bandpass', q: 1.3, gain: vol * 0.92, attack: 0.008, wet: 0.34, shimmer: 0.12 });
+      } else if (surf === 'metal') {
+        // Metallic deck clank with inharmonic steel partials + crisp scuff
+        playTone(410 * jit * sprintBoost, 0.085, 'square', vol * 0.42, 0, 290, {
+          attack: 0.002, filterType: 'bandpass', filterFreq: 1450 * jit, q: 4.2, wet: 0.22,
+        });
+        playTone(1190 * jit, 0.095, 'triangle', vol * 0.34, 0.002, 860, {
+          attack: 0.002, filterType: 'bandpass', filterFreq: 2100 * jit, q: 3.6, wet: 0.24,
+        });
+        playNoiseBurst(0.065, { freq: 3200 * jit, endFreq: 1400, filterType: 'bandpass', q: 2.0, gain: vol * 0.68, attack: 0.002, wet: 0.20 });
+      } else if (surf === 'crystal') {
+        // Crystalline astral step with glass-modal overtone ping
+        playTone(1180 * jit * sprintBoost, 0.16, 'sine', vol * 0.46, 0, 1140 * jit, {
+          attack: 0.003, wet: 0.42, shimmer: 0.24,
+        });
+        playTone(1180 * 2.32 * jit, 0.11, 'sine', vol * 0.26, 0.004, null, {
+          attack: 0.003, wet: 0.48, shimmer: 0.26,
+        });
+        playNoiseBurst(0.032, { freq: 4600 * jit, filterType: 'highpass', q: 1.4, gain: vol * 0.38, attack: 0.003, wet: 0.36, shimmer: 0.18 });
       } else {
-        osc.type = 'triangle'; bp.type = 'bandpass'; bp.frequency.value = 620 * jit; bp.Q.value = 1.8;
-        osc.frequency.setValueAtTime(190 * jit, now); osc.frequency.exponentialRampToValueAtTime(72, now + 0.048);
+        // Crisp marble/stone heel tap
+        playTone(235 * jit * sprintBoost, 0.056, 'triangle', vol * 0.88, 0, 88, {
+          attack: atk, filterType: 'bandpass', filterFreq: 720 * jit, q: 2.4, wet: 0.18,
+        });
+        playNoiseBurst(0.028, { freq: 2100 * jit * sprintBoost, endFreq: 980, filterType: 'bandpass', q: 3.2, gain: vol * 0.72, attack: 0.002, wet: 0.16 });
       }
-      g.gain.setValueAtTime(0.0005, now);
-      g.gain.linearRampToValueAtTime(vol, now + 0.006);
-      g.gain.exponentialRampToValueAtTime(0.0005, now + 0.085);
-      osc.connect(bp); bp.connect(g); g.connect(dryBus);
-      osc.start(now); osc.stop(now + 0.095);
       return true;
     } catch { return false; }
+  }
+
+  // ---- Cached Procedural AudioBuffer Stingers (Karplus-Strong & Modal Bar) ----
+
+  function getStingerBuffer(cacheKey, renderFn) {
+    if (!ctx) return null;
+    if (stingerCache.has(cacheKey)) return stingerCache.get(cacheKey);
+    const sr = Number.isFinite(ctx.sampleRate) && ctx.sampleRate > 0 ? ctx.sampleRate : 48000;
+    const samples = renderFn(sr);
+    if (!samples || !samples.length) return null;
+    const buf = ctx.createBuffer(1, samples.length, sr);
+    fillAudioBuffer(buf, 0, samples, 0, 1);
+    if (stingerCache.size >= 32) {
+      const oldestKey = stingerCache.keys().next().value;
+      stingerCache.delete(oldestKey);
+    }
+    stingerCache.set(cacheKey, buf);
+    return buf;
+  }
+
+  function playStingerBuffer(cacheKey, renderFn, opts = {}) {
+    if (!canPlay()) return false;
+    try {
+      const buf = getStingerBuffer(cacheKey, renderFn);
+      if (!buf) return false;
+      const now = ctx.currentTime + Math.max(0, Number(opts.delay) || 0);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const g = ctx.createGain();
+      g.gain.value = Math.max(0, Math.min(1.5, Number.isFinite(opts.gain) ? opts.gain : 0.24));
+      src.connect(g);
+      route(g, {
+        pan: Number.isFinite(opts.pan) ? opts.pan : 0,
+        wet: Number.isFinite(opts.wet) ? opts.wet : 0.58,
+        shimmer: Number.isFinite(opts.shimmer) ? opts.shimmer : 0.24,
+      });
+      src.start(now);
+      return true;
+    } catch { return false; }
+  }
+
+  function playDiscoveryHarp(opts = {}) {
+    lastFoley = opts.foleyTag || 'discovery_harp';
+    if (!canPlay()) return false;
+    const scaleName = opts.scale && MUSIC_SCALES[opts.scale] ? opts.scale : 'lydian';
+    const scale = MUSIC_SCALES[scaleName];
+    const rootMidi = Number.isFinite(opts.rootMidi) ? Math.round(opts.rootMidi) : 60;
+    const strumSec = Number.isFinite(opts.strumSec) ? Math.max(0.02, opts.strumSec) : 0.055;
+    const gain = Number.isFinite(opts.gain) ? opts.gain : 0.14;
+    const spatial = computeSpatialPan(opts);
+    const basePan = Number.isFinite(opts.pan) ? opts.pan : (spatial ? spatial.pan : 0);
+    const notes = [0, 2, 3, 4, 6].map((idx) => midiToHz(rootMidi + scale[idx % scale.length] + (idx >= scale.length ? 12 : 0)));
+    let played = false;
+    notes.forEach((freq, i) => {
+      const fKey = `ks:${Math.round(freq * 10)}:${scaleName}`;
+      const ok = playStingerBuffer(
+        fKey,
+        (sr) => synthesizeKarplusStrong(freq, 0.92, { sampleRate: sr, damping: 0.9965, seed: 700 + i * 31 }),
+        {
+          delay: i * strumSec,
+          gain: gain * (i === notes.length - 1 ? 1.15 : 0.92),
+          pan: Math.max(-1, Math.min(1, basePan + (i - 2) * 0.22)),
+          wet: 0.65,
+          shimmer: 0.36,
+        },
+      );
+      if (ok) played = true;
+    });
+    return played;
+  }
+
+  function playEraBell(opts = {}) {
+    lastFoley = opts.foleyTag || 'era_chime';
+    if (!canPlay()) return false;
+    const freq = Number.isFinite(opts.freq) && opts.freq > 20 ? opts.freq : 440;
+    const dur = Number.isFinite(opts.durationSec) ? Math.max(0.2, Math.min(3.5, opts.durationSec)) : 1.45;
+    const material = opts.material || 'brass';
+    const gain = Number.isFinite(opts.gain) ? opts.gain : 0.22;
+    const spatial = computeSpatialPan(opts);
+    const pan = Number.isFinite(opts.pan) ? opts.pan : (spatial ? spatial.pan : 0);
+    const key1 = `mb:${material}:${Math.round(freq * 10)}:${Math.round(dur * 10)}`;
+    const ok1 = playStingerBuffer(
+      key1,
+      (sr) => synthesizeModalBar(freq, dur, { sampleRate: sr, material }),
+      { gain, pan: Math.max(-1, pan - 0.14), wet: 0.72, shimmer: 0.28 },
+    );
+    const key2 = `mb:glass:${Math.round(freq * 15)}:${Math.round(dur * 8)}`;
+    const ok2 = playStingerBuffer(
+      key2,
+      (sr) => synthesizeModalBar(freq * 1.5, dur * 0.8, { sampleRate: sr, material: 'glass' }),
+      { delay: 0.045, gain: gain * 0.52, pan: Math.min(1, pan + 0.18), wet: 0.78, shimmer: 0.34 },
+    );
+    return ok1 || ok2;
+  }
+
+  function playFoley(kind, opts = {}) {
+    const k = String(kind || 'ui_tick').trim();
+    lastFoley = k;
+
+    // Optional ambient bed hook for continuous airship hum
+    if (k === 'airship_hum' && opts.continuous != null) {
+      if (foleySynth.isSupported) {
+        foleySynth.setBed('wind-bed', opts.continuous ? (opts.level ?? 0.28) : 0);
+        foleySynth.setBed('chladni-drone', opts.continuous ? (opts.level ?? 0.18) : 0);
+      }
+      if (!opts.continuous) return foleySynth.isSupported;
+    }
+
+    if (k !== 'airship_hum' ? (!unlock() || muted) : !canPlay()) return false;
+    const spatial = computeSpatialPan(opts);
+    const pan = Number.isFinite(opts.pan) ? opts.pan : (spatial ? spatial.pan : 0);
+    const gainScale = Number.isFinite(opts.gain) ? Math.max(0.05, Math.min(2.0, opts.gain)) : 1.0;
+
+    switch (k) {
+      case 'gunblade_ring': {
+        const sw = FOLEY_PRESETS['switch-click'];
+        const gp = FOLEY_PRESETS['glass-ping'];
+        playNoiseBurst(sw.decayMs / 1000, { freq: sw.cutoffHz, filterType: sw.filterType, q: sw.q, gain: 0.14 * gainScale, pan, wet: sw.reverbSend });
+        playTone(1760, 0.38, 'sawtooth', 0.08 * gainScale, 0.015, 660, { filterType: 'bandpass', filterFreq: 3200, q: 2.8, pan, wet: 0.44 });
+        playTone(gp.baseFreq, 0.62, 'sine', 0.072 * gainScale, 0.02, gp.baseFreq * 0.992, { attack: 0.004, pan: Math.max(-1, pan - 0.18), wet: gp.reverbSend, shimmer: 0.26 });
+        playTone(gp.baseFreq * 1.006, 0.58, 'sine', 0.055 * gainScale, 0.02, gp.baseFreq * 0.998, { attack: 0.004, pan: Math.min(1, pan + 0.18), wet: gp.reverbSend, shimmer: 0.26 });
+        playKick(0.018, 0.18 * gainScale, 190, 44, 0.18);
+        return true;
+      }
+
+      case 'stagger_shatter': {
+        const crack = FOLEY_PRESETS['ceramic-crack'];
+        playKick(0, 0.24 * gainScale, 180, 34, 0.30);
+        playNoiseBurst(crack.decayMs / 1000 * 2.2, { freq: crack.cutoffHz, endFreq: 900, filterType: crack.filterType, q: crack.q, gain: 0.22 * gainScale, pan, wet: 0.56 });
+        const okGlass = playStingerBuffer(
+          'mb:glass:1480:7',
+          (sr) => synthesizeModalBar(1480, 0.68, { sampleRate: sr, material: 'glass' }),
+          { delay: 0.01, gain: 0.18 * gainScale, pan: Math.max(-1, pan - 0.22), wet: 0.68, shimmer: 0.30 },
+        );
+        const okCer = playStingerBuffer(
+          'mb:ceramic:980:6',
+          (sr) => synthesizeModalBar(980, 0.56, { sampleRate: sr, material: 'ceramic' }),
+          { delay: 0.032, gain: 0.16 * gainScale, pan: Math.min(1, pan + 0.24), wet: 0.62, shimmer: 0.24 },
+        );
+        return okGlass || okCer || true;
+      }
+
+      case 'parry_clang': {
+        const sw = FOLEY_PRESETS['switch-click'];
+        playNoiseBurst(sw.decayMs / 1000 * 1.4, { freq: 5200, endFreq: 2100, filterType: 'bandpass', q: 2.2, gain: 0.19 * gainScale, pan, wet: 0.30 });
+        playStingerBuffer(
+          'mb:brass:1760:7',
+          (sr) => synthesizeModalBar(1760, 0.72, { sampleRate: sr, material: 'brass' }),
+          { gain: 0.20 * gainScale, pan, wet: 0.66, shimmer: 0.32 },
+        );
+        playTone(2637.02, 0.44, 'sine', 0.062 * gainScale, 0.008, 2610, { attack: 0.003, pan: Math.max(-1, pan - 0.28), wet: 0.64, shimmer: 0.28 });
+        playTone(3951.07, 0.34, 'sine', 0.044 * gainScale, 0.012, 3920, { attack: 0.003, pan: Math.min(1, pan + 0.28), wet: 0.68, shimmer: 0.32 });
+        return true;
+      }
+
+      case 'ui_tick': {
+        const sw = FOLEY_PRESETS['switch-click'];
+        playNoiseBurst(sw.decayMs / 1000, { freq: sw.cutoffHz, filterType: sw.filterType, q: sw.q, gain: 0.085 * gainScale, pan, wet: sw.reverbSend });
+        playTone(sw.baseFreq, 0.032, 'triangle', 0.052 * gainScale, 0, sw.baseFreq * 0.42, { attack: 0.002, pan, wet: 0.10 });
+        return true;
+      }
+
+      case 'chest_clasp': {
+        const sw = FOLEY_PRESETS['switch-click'];
+        const tine = FOLEY_PRESETS['music-box-tine'];
+        playNoiseBurst(sw.decayMs / 1000, { freq: sw.cutoffHz * 0.85, filterType: sw.filterType, q: sw.q, gain: 0.11 * gainScale, pan, wet: 0.16 });
+        playTone(tine.baseFreq * 0.75, 0.14, 'triangle', 0.072 * gainScale, 0.024, tine.baseFreq * 0.5, { attack: 0.004, pan, wet: 0.28 });
+        playDiscoveryHarp({ scale: 'pentatonicMajor', rootMidi: 62, strumSec: 0.048, gain: 0.11 * gainScale, pan, foleyTag: 'chest_clasp' });
+        return true;
+      }
+
+      case 'era_chime': {
+        const drone = FOLEY_PRESETS['chladni-drone'];
+        const lyd = MUSIC_SCALES.lydian;
+        const rootHz = Number.isFinite(opts.freq) && opts.freq > 20 ? opts.freq : midiToHz(69 + lyd[0]);
+        playEraBell({ freq: rootHz, material: 'brass', durationSec: 1.5, gain: 0.20 * gainScale, pan, foleyTag: 'era_chime' });
+        playTone(drone.baseFreq, 1.15, 'triangle', 0.062 * gainScale, 0, drone.baseFreq * 1.002, {
+          attack: 0.14, filterType: drone.filterType, filterFreq: drone.cutoffHz, q: drone.q, pan, wet: drone.reverbSend, shimmer: 0.20,
+        });
+        return true;
+      }
+
+      case 'airship_hum': {
+        const wind = FOLEY_PRESETS['wind-bed'];
+        const drone = FOLEY_PRESETS['chladni-drone'];
+        playTone(drone.baseFreq * 0.5, 0.85, 'triangle', 0.055 * gainScale, 0, drone.baseFreq * 0.52, {
+          attack: 0.18, filterType: 'lowpass', filterFreq: 380, q: 1.8, pan, wet: 0.36,
+        });
+        playNoiseBurst(0.9, { freq: wind.cutoffHz, endFreq: wind.cutoffHz * 1.4, filterType: wind.filterType, q: wind.q, gain: 0.075 * gainScale, attack: 0.22, pan, wet: 0.44 });
+        return true;
+      }
+
+      default:
+        if (Object.prototype.hasOwnProperty.call(FOLEY_PRESETS, k)) {
+          return foleySynth.trigger(k, opts);
+        }
+        return false;
+    }
+  }
+
+  function getAudioState() {
+    const activeDuck = hitstopDuckActive && nowMs() < hitstopDuckUntilMs;
+    if (hitstopDuckActive && !activeDuck) {
+      hitstopDuckActive = false;
+      hitstopDuckUntilMs = 0;
+    }
+    const dirState = musicDirector.getState();
+    return {
+      muted,
+      mode,
+      musicMode,
+      ostActive,
+      ostBlockedByAutoplay,
+      voiceEnabled,
+      musicVolume,
+      voiceVolume,
+      acousticZone: activeAcousticZone,
+      intensity,
+      directorIntensity: dirState.intensity,
+      stemGains: dirState.gains,
+      lastFoley,
+      lastSurface,
+      hitstopDuckActive: activeDuck,
+      ctxState: ctx ? ctx.state : 'uninitialized',
+    };
   }
 
   return {
@@ -2022,6 +2516,12 @@ export function createChronoAudio() {
     stopVoice,
     victoryFanfare,
     sfx,
+    playFoley,
+    playDiscoveryHarp,
+    playEraBell,
+    setIntensity,
+    triggerHitstopDuck,
+    getAudioState,
     setAcousticEnvironment,
     getAcousticEnvironment: () => activeAcousticZone,
     updateListener,
@@ -2052,6 +2552,7 @@ export function createChronoAudio() {
     isOstActive: () => ostActive,
     setMuted(m) {
       muted = Boolean(m);
+      foleySynth.setMuted(muted);
       if (master && ctx) {
         const target = muted ? 0 : TARGET_MASTER;
         if (typeof master.gain.setTargetAtTime === 'function') {
@@ -2074,6 +2575,14 @@ export function createChronoAudio() {
     dispose() {
       disposed = true;
       cancelFadeTick();
+      if (hitstopDuckTimer != null) {
+        clearTimeout(hitstopDuckTimer);
+        hitstopDuckTimer = null;
+      }
+      hitstopDuckActive = false;
+      hitstopDuckUntilMs = 0;
+      foleySynth.dispose();
+      stingerCache.clear();
       stopVoice({ restoreDuck: false });
       for (const entry of voiceCache.values()) {
         try {
@@ -2103,6 +2612,8 @@ export function createChronoAudio() {
         if (shimmerFeedbackL) shimmerFeedbackL.disconnect();
         if (shimmerFeedbackR) shimmerFeedbackR.disconnect();
         if (shimmerSend) shimmerSend.disconnect();
+        if (musicFilter) musicFilter.disconnect();
+        if (musicBus) musicBus.disconnect();
         if (dryBus) dryBus.disconnect();
         if (wetBus) wetBus.disconnect();
         if (reverb) reverb.disconnect();
@@ -2119,6 +2630,9 @@ export function createChronoAudio() {
       wetBus = null;
       reverb = null;
       wetFilter = null;
+      musicBus = null;
+      musicFilter = null;
+      inMusicTick = false;
       shimmerDelayL = null;
       shimmerDelayR = null;
       shimmerFeedbackL = null;

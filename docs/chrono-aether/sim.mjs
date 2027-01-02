@@ -14,6 +14,12 @@ import { createWorldSpec, sampleBiomeAt, clampToWalkable } from '../engine/world
 import { lookAtPose, evalSE3CameraSpline, createShotTrack, evalCutsceneDirector } from '../engine/camera-director.mjs';
 import { createSkeleton, evaluateRig } from '../engine/skeletal-rig.mjs';
 import {
+  createSpringDamperSE3,
+  stepSpringDamperSE3,
+  applyHitstopAndTimeScale,
+} from '../engine/anim-graph.mjs';
+import { minimumJerkSE3 } from '../engine/se3-control.mjs';
+import {
   createTargetParts,
   resolveTacticalStrike,
   evalStyleRank,
@@ -111,6 +117,10 @@ const SPHERE_GRID_BY_ID = new Map(SPHERE_GRID_NODES.map((n) => [n.id, n]));
 const jsPackTmp = new Float64Array(7);
 const PARRY_DURATION = 0.9;
 const LIMIT_READY_COOLDOWN = 4.0;
+const RIPPLE_CAP = 16;
+const CAM_TELEPORT_SNAP_DIST = 12.0;
+const CAM_EXPLORE_SPRING_OPTS = Object.freeze({ stiffness: 110, damping: 21.0 });
+const CAM_SKY_SPRING_OPTS = Object.freeze({ stiffness: 72, damping: 17.0 });
 
 // Branchless fast sin (max error < 0.0011) for zero-libm 2048-particle swarm updates
 function fastSin(x) {
@@ -616,6 +626,13 @@ export async function createChronoSim(opts = {}) {
   // Pre-allocated camera & spline scratch buffers (zero per-frame GC)
   const cameraPoseBuf = lookAtPoseInto(0, 7.6, 15.6, 0, 1.4, 2.0, new Float64Array(7));
   const desiredPoseBuf = new Float64Array(7);
+  const modeBlendStartBuf = new Float64Array(7);
+  const cameraSpring = createSpringDamperSE3(cameraPoseBuf);
+  const hitstopInputBuf = { hitstopRemaining: 0, timeScale: 1 };
+  const rippleEvents = new Array(RIPPLE_CAP);
+  for (let i = 0; i < RIPPLE_CAP; i++) {
+    rippleEvents[i] = { u: 0.5, v: 0.5, radius: 0.05, strength: 0, kind: 'none', t: 0 };
+  }
   const splineRelBuf = new Float64Array(7);
   const splineXiBuf = new Float64Array(6);
   const splineExpBuf = new Float64Array(7);
@@ -740,6 +757,18 @@ export async function createChronoSim(opts = {}) {
     flashColor: [1.0, 0.92, 0.65],
     traumaShake: 0,
     hitStopTimer: 0,
+    hitstopRemaining: 0,
+    timeScale: 1,
+    cameraRecoil: 0,
+    lastImpactKind: 'none',
+    hitstopTotalMs: 0,
+    surfaceKind: 'marble',
+    dialogueGesture: { active: false, speakerId: '', mood: 'none' },
+    rippleEvents,
+    rippleWriteIdx: 0,
+    rippleReadIdx: 0,
+    rippleCount: 0,
+    musicIntensity: 0.18,
     openingAssault: null,
     fieldSlashVfx: null,
     spellVortexTimer: 0,
@@ -776,6 +805,321 @@ export async function createChronoSim(opts = {}) {
   let lastLimitVoiceTime = -10;
   let shopGreeted = false;
   let pendingEnemyAttack = null;
+  let lastCameraMode = state.mode;
+  let lastCameraZone = state.zoneId;
+  let lastDialogueCamActive = false;
+  let modeBlendElapsed = 0;
+  let modeBlendDuration = 0.55;
+  let modeBlendActive = false;
+  let footstepRippleAccum = 0;
+  let _lastGestureKeyCutId = null;
+  let _lastGestureKeyCutIdx = -1;
+  let _lastGestureKeyAteId = null;
+  let _lastGestureKeyDlgSpeaker = null;
+  let _lastGestureKeyDlgIdx = -1;
+  let _lastSwarmOut = fallbackOut32.subarray(0, activeSwarmCount * 8);
+
+  function snapCameraSpringTo(pose) {
+    cameraSpring.pose.set(pose);
+    cameraSpring.velocity.fill(0);
+  }
+
+  function ensureFiniteUnitPose(pose) {
+    let w = pose[0], x = pose[1], y = pose[2], z = pose[3];
+    if (!Number.isFinite(w) || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+      pose[0] = 1; pose[1] = 0; pose[2] = 0; pose[3] = 0;
+    } else {
+      const n = Math.hypot(w, x, y, z);
+      if (!(n > 1e-12) || !Number.isFinite(n)) {
+        pose[0] = 1; pose[1] = 0; pose[2] = 0; pose[3] = 0;
+      } else {
+        const inv = 1 / n;
+        pose[0] = w * inv; pose[1] = x * inv; pose[2] = y * inv; pose[3] = z * inv;
+      }
+    }
+    if (!Number.isFinite(pose[4])) pose[4] = 0;
+    if (!Number.isFinite(pose[5])) pose[5] = 0;
+    if (!Number.isFinite(pose[6])) pose[6] = 0;
+    return pose;
+  }
+
+  function triggerHitstop(ms, kind = 'crit', slowMoScale = 1) {
+    const msClamped = clamp(Number.isFinite(ms) ? ms : 0, 0, 180);
+    const sec = msClamped * 0.001;
+    if (sec > state.hitstopRemaining) state.hitstopRemaining = sec;
+    state.hitStopTimer = state.hitstopRemaining;
+    state.hitstopTotalMs += msClamped;
+    const impactKind = typeof kind === 'string' && kind ? kind : 'crit';
+    state.lastImpactKind = impactKind;
+    let recoilTarget;
+    if (impactKind === 'stagger') recoilTarget = 0.72;
+    else if (impactKind === 'limit') recoilTarget = 0.78;
+    else if (impactKind === 'summon') recoilTarget = 0.82;
+    else if (impactKind === 'parry') recoilTarget = 0.58;
+    else if (impactKind === 'part_break') recoilTarget = 0.68;
+    else if (impactKind === 'ambush') recoilTarget = 0.62;
+    else if (impactKind === 'crit') recoilTarget = 0.42;
+    else recoilTarget = clamp(msClamped / 140, 0.12, 0.85);
+    if (recoilTarget > state.cameraRecoil) state.cameraRecoil = recoilTarget;
+    const ts = clamp(Number.isFinite(slowMoScale) ? slowMoScale : 1, 0.15, 1.0);
+    if (ts < state.timeScale) state.timeScale = ts;
+    return { ms: msClamped, kind: impactKind, timeScale: state.timeScale };
+  }
+
+  function resetImpactState(clearTotal = false) {
+    state.hitStopTimer = 0;
+    state.hitstopRemaining = 0;
+    state.timeScale = 1;
+    state.cameraRecoil = 0;
+    state.lastImpactKind = 'none';
+    if (clearTotal) state.hitstopTotalMs = 0;
+  }
+
+  function pushRipple(u, v, radius = 0.06, strength = 0.55, kind = 'step') {
+    const slot = state.rippleEvents[state.rippleWriteIdx];
+    slot.u = clamp(Number.isFinite(u) ? u : 0.5, 0.02, 0.98);
+    slot.v = clamp(Number.isFinite(v) ? v : 0.5, 0.02, 0.98);
+    slot.radius = clamp(Number.isFinite(radius) ? radius : 0.06, 0.015, 0.35);
+    slot.strength = clamp(Number.isFinite(strength) ? strength : 0.5, -1.5, 1.5);
+    slot.kind = typeof kind === 'string' && kind ? kind : 'step';
+    slot.t = state.time;
+    state.rippleWriteIdx = (state.rippleWriteIdx + 1) % RIPPLE_CAP;
+    if (state.rippleCount < RIPPLE_CAP) {
+      state.rippleCount += 1;
+    } else {
+      state.rippleReadIdx = (state.rippleReadIdx + 1) % RIPPLE_CAP;
+    }
+  }
+
+  function pushWorldRipple(x, z, radius, strength, kind) {
+    if (state.mode === 'sky_map') {
+      const inv = 1 / (SKY_LIMIT * 2);
+      pushRipple((x + SKY_LIMIT) * inv, (z + SKY_LIMIT) * inv, radius, strength, kind);
+      return;
+    }
+    const b = ZONES[state.zoneId]?.walkBounds;
+    const u = b ? (x - b.xMin) / Math.max(1, b.xMax - b.xMin) : (x + 24) / 48;
+    const v = b ? (z - b.zMin) / Math.max(1, b.zMax - b.zMin) : (z + 24) / 48;
+    pushRipple(u, v, radius, strength, kind);
+  }
+
+  function drainRippleEvents(cb) {
+    let drained = 0;
+    const hasCb = typeof cb === 'function';
+    while (state.rippleCount > 0) {
+      const slot = state.rippleEvents[state.rippleReadIdx];
+      state.rippleReadIdx = (state.rippleReadIdx + 1) % RIPPLE_CAP;
+      state.rippleCount -= 1;
+      drained += 1;
+      if (hasCb) cb(slot);
+    }
+    return drained;
+  }
+
+  function computeSurfaceKind() {
+    if (state.mode === 'sky_map') {
+      if (state.worldTravelMode === 'airship') return 'wood';
+      const h = sampleWorldHeight(state.shipX, state.shipZ);
+      if (h < 0.35) return 'water';
+      if (h > 4.6) return 'crystal';
+      return 'grass';
+    }
+    if (state.mode === 'battle' || state.mode === 'victory' || state.mode === 'defeat') {
+      if (state.eraId === '1999') return 'metal';
+      if (state.eraId === '600') return 'grass';
+      if (state.eraId === 'inf') return state.ruinPhase ? 'crystal' : 'marble';
+      return 'marble';
+    }
+    const zId = state.zoneId;
+    const x = state.playerX;
+    const z = state.playerZ;
+    if (zId === 'epoch_deck') return 'wood';
+    if (zId === 'zeal_plaza') {
+      if (Math.hypot(x, z + 1.0) < 4.6) return 'water';
+      if (Math.hypot(Math.abs(x) - 7.5, z + 13.2) < 3.2) return 'crystal';
+      if (Math.abs(Math.abs(x) - 14.2) < 2.6 && Math.abs(z) < 2.2) return 'wood';
+      return 'marble';
+    }
+    if (zId === 'mist_village') {
+      if (Math.abs(x) <= 4.2 && Math.abs(z + 1.5) < 2.6) return 'wood';
+      if (Math.abs(z + 1.5) < 4.2 && Math.abs(x) > 4.2) return 'water';
+      return 'grass';
+    }
+    if (zId === 'esper_sanctuary') {
+      if (Math.hypot(x, z + 0.6) < 4.5 || Math.hypot(x, z + 4.0) < 4.2) return 'water';
+      if (Math.hypot(Math.abs(x) - 11.5, z + 4.0) < 3.4 || Math.hypot(x - 11.4, z + 11.2) < 3.4 || Math.hypot(x + 12.6, z + 11.4) < 3.2) return 'crystal';
+      return 'marble';
+    }
+    if (zId === 'midgar_slums') {
+      if (Math.hypot(x - 10.0, z + 3.2) < 2.8) return 'water';
+      return 'metal';
+    }
+    if (zId === 'mako_core') {
+      if (Math.hypot(Math.abs(x) - 11.2, z + 11.6) < 3.2) return 'crystal';
+      return 'metal';
+    }
+    if (zId === 'farplane_steps') {
+      if (Math.hypot(x, z + 2.0) < 4.2) return 'water';
+      if (Math.hypot(Math.abs(x) - 10.5, z + 6.5) < 3.2 || Math.hypot(Math.abs(x) - 10.5, z - 4.5) < 3.2) return 'crystal';
+      return 'marble';
+    }
+    if (zId === 'end_of_time') {
+      if (Math.hypot(x, z) < 3.8) return 'crystal';
+      return 'marble';
+    }
+    if (state.eraId === '1999') return 'metal';
+    if (state.eraId === '600') return 'grass';
+    return 'marble';
+  }
+
+  function updateDialogueGesture() {
+    const ac = state.activeCutscene;
+    const ate = state.pendingAte;
+    const dlg = state.dialogue;
+    const cutId = ac ? ac.id : null;
+    const cutIdx = ac ? ac.index : -1;
+    const ateId = ate ? ate.id : null;
+    const dlgSpeaker = dlg ? dlg.speaker : null;
+    const dlgIdx = dlg ? dlg.idx : -1;
+
+    if (
+      cutId === _lastGestureKeyCutId &&
+      cutIdx === _lastGestureKeyCutIdx &&
+      ateId === _lastGestureKeyAteId &&
+      dlgSpeaker === _lastGestureKeyDlgSpeaker &&
+      dlgIdx === _lastGestureKeyDlgIdx
+    ) {
+      return;
+    }
+    _lastGestureKeyCutId = cutId;
+    _lastGestureKeyCutIdx = cutIdx;
+    _lastGestureKeyAteId = ateId;
+    _lastGestureKeyDlgSpeaker = dlgSpeaker;
+    _lastGestureKeyDlgIdx = dlgIdx;
+
+    const dg = state.dialogueGesture;
+    if (ac) {
+      const beat = ac.beats && ac.beats[ac.index];
+      const rawSpeaker = beat?.actorId || beat?.speaker || 'narrator';
+      dg.active = true;
+      dg.speakerId = String(rawSpeaker).toLowerCase().replace(/[^a-z0-9_]+/g, '_');
+      if (ac.id.startsWith('camp_')) dg.mood = 'warm';
+      else if (/greet|welcome/i.test(ac.id)) dg.mood = 'greet';
+      else if (
+        (beat?.voiceId && /ruin|breach|ult|warn|urgent|omega|lavos/i.test(beat.voiceId)) ||
+        /ruin|breach|warning|hurry|lavos|omega|core 0|collapse/i.test(beat?.en || '')
+      ) dg.mood = 'urgent';
+      else if (/thank|remember|heart|dawn|friend|warm|rest|peace/i.test(beat?.en || '')) dg.mood = 'warm';
+      else dg.mood = 'explain';
+      return;
+    }
+    if (ate) {
+      dg.active = true;
+      dg.speakerId = String(ate.speaker || 'ate').toLowerCase().replace(/[^a-z0-9_]+/g, '_');
+      const txt = ate.text || '';
+      if (/ruin|warning|break|before|spike|lavos/i.test(txt)) dg.mood = 'urgent';
+      else if (/gift|friend|sleep|dawn|memories/i.test(txt)) dg.mood = 'warm';
+      else dg.mood = 'explain';
+      return;
+    }
+    if (dlg) {
+      dg.active = true;
+      dg.speakerId = String(dlg.speaker || 'npc').toLowerCase().replace(/[^a-z0-9_]+/g, '_');
+      const line = (dlg.lines && dlg.lines[dlg.idx]) || '';
+      if (/welcome|kupo|hello/i.test(line)) dg.mood = 'greet';
+      else if (/lavos|hurry|blow|warning|danger|break/i.test(line)) dg.mood = 'urgent';
+      else if (/warm|rest|thank|remember|heal|recover|dawn|peace|hearth/i.test(line)) dg.mood = 'warm';
+      else dg.mood = 'explain';
+      return;
+    }
+    dg.active = false;
+    dg.speakerId = '';
+    dg.mood = 'none';
+  }
+
+  function computeMusicIntensityTarget() {
+    if (state.mode === 'title') return 0.18;
+    if (state.mode === 'victory') return 0.42;
+    if (state.mode === 'defeat') return 0.20;
+    if (state.mode === 'battle' && state.battle) {
+      let val = 0.62;
+      if (state.battle.isBoss) val += 0.14;
+      if (state.battle.isSuperboss) val += 0.08;
+      if (state.ruinPhase) val += 0.16;
+      if (state.summonTimer > 0) val += 0.12;
+      const enemies = state.battle.enemies;
+      for (let i = 0; i < enemies.length; i++) {
+        if (enemies[i].hp > 0 && enemies[i].staggered) { val += 0.10; break; }
+      }
+      let lowHpRatio = 1.0;
+      const activeIds = state.activeIds;
+      for (let i = 0; i < activeIds.length; i++) {
+        const h = getHeroById(activeIds[i]);
+        if (!h) continue;
+        const st = computeHeroStats(h);
+        const r = st && st.maxHp > 0 ? h.hp / st.maxHp : 1;
+        if (r < lowHpRatio) lowHpRatio = r;
+      }
+      if (lowHpRatio < 0.35) val += 0.12;
+      else if (lowHpRatio < 0.55) val += 0.06;
+      return clamp(val, 0, 1);
+    }
+    if (state.dialogue || state.activeCutscene || state.pendingAte) return 0.24;
+    if (state.mode === 'sky_map') {
+      let val = 0.36;
+      if (state.moving) val += state.sprinting ? 0.16 : 0.08;
+      if (findNearbyPirate(12.0)) val += 0.20;
+      return clamp(val, 0, 1);
+    }
+    let val = 0.28;
+    if (state.openingAssault?.active) val += 0.45;
+    else if (state.moving) val += state.sprinting ? 0.10 : 0.05;
+    const eRt = state.enemyRuntime;
+    const zone = ZONES[state.zoneId];
+    if (eRt && zone?.encounterId && !state.defeatedEncounters.has(zone.encounterId)) {
+      if (Math.hypot(state.playerX - eRt.x, state.playerZ - eRt.z) < 8.0) val += 0.18;
+    }
+    return clamp(val, 0, 1);
+  }
+
+  function computeDesiredFollowPose(out, dialogueCamActive) {
+    if (state.mode === 'title') {
+      const a = state.time * 0.16;
+      return lookAtPoseInto(
+        Math.sin(a) * 14.5, 6.2 + Math.sin(a * 0.7) * 0.6, Math.cos(a) * 14.5,
+        0, 1.8, -1.5,
+        out
+      );
+    }
+    if (state.mode === 'battle' || state.mode === 'victory' || state.mode === 'defeat') {
+      const sway = Math.sin(state.time * 0.35) * 0.9;
+      return lookAtPoseInto(5.8 + sway, 4.4, 10.6, 0, 1.65, -1.2, out);
+    }
+    if (state.mode === 'sky_map') {
+      const isFoot = state.worldTravelMode === 'foot';
+      const backDist = isFoot ? 9.5 : 18.0;
+      const heightOff = isFoot ? 6.2 : 10.5;
+      const bx = state.shipX - Math.sin(state.shipYaw) * backDist;
+      const bz = state.shipZ - Math.cos(state.shipYaw) * backDist;
+      return lookAtPoseInto(
+        bx, state.shipAlt + heightOff, bz,
+        state.shipX, state.shipAlt + 0.8, state.shipZ,
+        out
+      );
+    }
+    if (dialogueCamActive) {
+      return lookAtPoseInto(
+        state.playerX * 0.62 + 1.8, 5.4, state.playerZ + 6.4,
+        state.playerX * 0.85, 1.35, state.playerZ - 0.8,
+        out
+      );
+    }
+    return lookAtPoseInto(
+      state.playerX * 0.55, 7.6, state.playerZ + 9.2,
+      state.playerX * 0.8, 1.1, state.playerZ - 1.2,
+      out
+    );
+  }
 
   function getHeroEquippedGear(heroId) {
     return state.heroEquipment[heroId] || { weapon: null, armor: null, accessory: null };
@@ -955,6 +1299,7 @@ export async function createChronoSim(opts = {}) {
     state.playerX = lunged[0];
     state.playerZ = lunged[1];
     state.fieldSlashVfx = { timer: 0.34, maxTimer: 0.34, x: state.playerX, z: state.playerZ, yaw };
+    pushWorldRipple(state.playerX + dx * 1.4, state.playerZ + dz * 1.4, 0.075, 0.65, 'slash');
 
     const res = hitDestructible(state.destructibles, state.playerX, state.playerZ, 3.6, dx, dz);
     if (res.hit) {
@@ -971,7 +1316,7 @@ export async function createChronoSim(opts = {}) {
     if (zone && zone.encounterId && state.enemyRuntime && !state.defeatedEncounters.has(zone.encounterId)) {
       const eRt = state.enemyRuntime;
       if (Math.hypot(state.playerX - eRt.x, state.playerZ - eRt.z) <= 4.2) {
-        state.hitStopTimer = 0.08;
+        triggerHitstop(80, 'ambush');
         state.flash = 0.72;
         state.flashColor = [0.45, 0.92, 1.0];
         state.traumaShake = 0.65;
@@ -1247,10 +1592,13 @@ export async function createChronoSim(opts = {}) {
     state.mode = 'explore';
     state.moveTarget = null;
     state.dialogue = null;
+    state.cutsceneTrack = null;
     initZoneRuntime(zone);
     state.nearbyExit = findNearbyExit(zone);
     state.flash = 0.45;
     state.flashColor = [0.76, 0.90, 1.0];
+    state.surfaceKind = computeSurfaceKind();
+    pushRipple(0.5, 0.5, 0.24, 1.1, 'era_shift');
 
     const eraIdx = ERA_ORDER.indexOf(zone.eraId);
     if (eraIdx > state.quest.mainStageIdx) {
@@ -1272,6 +1620,7 @@ export async function createChronoSim(opts = {}) {
     state.moveTarget = null;
     state.dialogue = null;
     state.activeCutscene = null;
+    state.cutsceneTrack = null;
     state.nearbyExit = null;
     state.shipSpeed = 0;
     state.worldTravelMode = 'airship';
@@ -1576,7 +1925,9 @@ export async function createChronoSim(opts = {}) {
     initZoneRuntime(startZone);
     state.battle = null;
     state.openingAssault = null;
-    state.hitStopTimer = 0;
+    resetImpactState(true);
+    footstepRippleAccum = 0;
+    state.surfaceKind = computeSurfaceKind();
     state.fieldSlashVfx = null;
     state.ruinPhase = false;
     state.ruinMix = 0;
@@ -1685,6 +2036,8 @@ export async function createChronoSim(opts = {}) {
     initZoneRuntime(nextZone);
     state.flash = 0.72;
     state.flashColor = [0.68, 0.90, 1.0];
+    state.surfaceKind = computeSurfaceKind();
+    pushRipple(0.5, 0.5, 0.24, 1.1, 'era_shift');
     state.ruinPhase = false;
     const eraIdx = ERA_ORDER.indexOf(nextEraId);
     if (eraIdx > state.quest.mainStageIdx) {
@@ -2119,6 +2472,8 @@ export async function createChronoSim(opts = {}) {
       risk: 0,
     };
 
+    state.popups.length = 0;
+
     if (preemptive) {
       addPopup('PREEMPTIVE STRIKE!', 0, 2.9, 1.4, '#38bdf8', 'xl');
       state.cutsceneBanner = { title: 'PREEMPTIVE STRIKE', name: '+40% LIMIT · FIRST TURN', color: '#38bdf8', timer: 1.8 };
@@ -2163,7 +2518,7 @@ export async function createChronoSim(opts = {}) {
     }
     state.pendingAte = null;
     state.openingAssault = null;
-    state.hitStopTimer = 0;
+    resetImpactState(true);
     state.fieldSlashVfx = null;
     return startBattle('lavos_sin_boss', { preemptive: false, ...(battleOpts?.seed !== undefined ? { seed: battleOpts.seed } : {}) });
   }
@@ -2322,6 +2677,7 @@ export async function createChronoSim(opts = {}) {
     if (opts.isCrit) state.stats.crits += 1;
 
     // Stagger / Break Gauge buildup (bosses require sustained pressure to stagger)
+    let staggeredNow = false;
     if (wasAlive && enemy.hp > 0 && !enemy.staggered) {
       let sGain = 12;
       if (isWeak) sGain += 30;
@@ -2334,11 +2690,13 @@ export async function createChronoSim(opts = {}) {
         enemy.stagger = 100;
         enemy.staggered = true;
         enemy.staggerTurns = 2;
+        staggeredNow = true;
         if (!enemy.statuses) enemy.statuses = {};
         enemy.statuses.stagger = 2;
         enemy.ct += 70;
         state.traumaShake = Math.min(1.2, state.traumaShake + 0.45);
-        state.hitStopTimer = Math.max(state.hitStopTimer || 0, 0.065);
+        triggerHitstop(90, 'stagger');
+        pushWorldRipple(enemy.x, enemy.z, 0.16, 1.15, 'stagger');
         state.flash = Math.max(state.flash, 0.55);
         state.flashColor = [1.0, 0.85, 0.25];
         addStyle(28);
@@ -2382,7 +2740,8 @@ export async function createChronoSim(opts = {}) {
         state.wingBreakBurstTimer = 1.6;
         state.brokenWingSide = part.id === 'wing_magitek' ? 'left' : part.id === 'wing_chrono' ? 'right' : 'halo';
         state.traumaShake = Math.min(1.2, state.traumaShake + 0.6);
-        state.hitStopTimer = Math.max(state.hitStopTimer || 0, 0.075);
+        if (!staggeredNow) triggerHitstop(75, 'part_break');
+        pushWorldRipple(enemy.x, enemy.z, 0.14, 1.0, 'part_break');
         addStyle(32);
         logBattle(`PART BREAK! ${part.name} shattered — ${part.effect}!`);
         addPopup(`BREAK! ${part.name}`, enemy.x + (part.offset[0] || 0), 3.6, enemy.z, '#facc15', 'lg');
@@ -2394,6 +2753,15 @@ export async function createChronoSim(opts = {}) {
           emitVoice('lavos_wing_break', { speaker: 'Lavos-Sin' });
         }
         emitEvent('part_break', { partId: part.id, side: state.brokenWingSide });
+      }
+    }
+
+    if (!staggeredNow && !partBrokenNow) {
+      if (opts.isCrit) {
+        if (!opts.skipHitstop) triggerHitstop(45, 'crit');
+        pushWorldRipple(enemy.x, enemy.z, 0.09, 0.82, 'crit');
+      } else {
+        pushWorldRipple(enemy.x, enemy.z, 0.06, 0.42, 'hit');
       }
     }
 
@@ -2568,11 +2936,16 @@ export async function createChronoSim(opts = {}) {
       }
       state.stats.techsUsed += 1;
       setSpellElement(tech.element || 'aether');
+      const prevTripleHs = state.hitstopTotalMs;
       for (const en of getAliveEnemies()) {
         applyDamageToEnemy(en, hs.str * 6.5 * tech.power * 0.65 + hs.mag * 6.2 * tech.power * 0.45, {
-          element: tech.element, isCrit: true, partMul: 1.55, partIdx: en === targetEnemy ? partIdx : -1,
+          element: tech.element, isCrit: true, partMul: 1.55, partIdx: en === targetEnemy ? partIdx : -1, skipHitstop: true,
         });
       }
+      if (state.hitstopTotalMs === prevTripleHs || state.lastImpactKind !== 'stagger') {
+        triggerHitstop(85, 'limit');
+      }
+      pushRipple(0.5, 0.42, 0.22, 1.25, 'limit');
       if (tech.healPct) {
         for (const id of state.activeIds) {
           const al = getHeroById(id);
@@ -2632,9 +3005,14 @@ export async function createChronoSim(opts = {}) {
         state.cutsceneBanner = { title: esp.name.toUpperCase(), name: esp.summonTitle, color: esp.color, timer: 2.6 };
         const summonVoice = hero.id === 'lyra' && esp.id === 'bahamut' ? 'lyra_bahamut_call' : `${hero.id}_${sk.id}`;
         emitVoice(summonVoice, { speaker: hero.name });
+        const prevSummonHs = state.hitstopTotalMs;
         for (const en of getAliveEnemies()) {
-          applyDamageToEnemy(en, hs.mag * 5.8 * esp.summonPower, { element: esp.element, isCrit: true, partMul: 1.45, partIdx: en === targetEnemy ? partIdx : -1, staggerBoost: hasStaggerBoost });
+          applyDamageToEnemy(en, hs.mag * 5.8 * esp.summonPower, { element: esp.element, isCrit: true, partMul: 1.45, partIdx: en === targetEnemy ? partIdx : -1, staggerBoost: hasStaggerBoost, skipHitstop: true });
         }
+        if (state.hitstopTotalMs === prevSummonHs || state.lastImpactKind !== 'stagger') {
+          triggerHitstop(85, 'summon');
+        }
+        pushRipple(0.5, 0.42, 0.22, 1.25, 'summon');
         if (esp.reviveParty) {
           for (const id of state.activeIds) {
             const al = getHeroById(id);
@@ -2682,6 +3060,8 @@ export async function createChronoSim(opts = {}) {
           setSpellElement(elem);
           if (sk.kind === 'magic' || sk.kind === 'limit' || sk.aoe) state.spellVortexTimer = Math.max(state.spellVortexTimer, 1.15);
         }
+        const isLimitSkill = sk.kind === 'limit' || isChainLimit;
+        const prevSkHs = state.hitstopTotalMs;
         if (isPhysical && heroBlinded && !isCrit && nextRand() < 0.35) {
           addPopup('BLIND MISS', targetEnemy.x, 3.0, targetEnemy.z, '#94a3b8', 'md');
           logBattle(`${hero.name}'s ${sk.name} missed due to Blind!`);
@@ -2696,6 +3076,7 @@ export async function createChronoSim(opts = {}) {
                 staggerBoost: hasStaggerBoost,
                 partIdx: en === targetEnemy ? partIdx : -1,
                 partMul: sk.partMul || 1.0,
+                skipHitstop: isLimitSkill,
               });
               if (hasDualStrike && en.hp > 0 && isPhysical) {
                 applyDamageToEnemy(en, baseAtk * 0.35, { element: elem, isCrit: false, staggerBoost: hasStaggerBoost });
@@ -2711,6 +3092,12 @@ export async function createChronoSim(opts = {}) {
           statsVersion++;
           addPopup(`STOLE ${JUNCTION_SPELLS[spId]?.name || spId}`, targetEnemy.x, 3.2, targetEnemy.z, '#34d399', 'md');
         }
+        if (isLimitSkill) {
+          if (state.hitstopTotalMs === prevSkHs || state.lastImpactKind !== 'stagger') {
+            triggerHitstop(85, 'limit');
+          }
+          pushRipple(0.5, 0.42, 0.22, 1.25, 'limit');
+        }
         if (isChainLimit) {
           state.traumaShake = Math.min(1.2, state.traumaShake + 0.55);
           state.flash = 0.92;
@@ -2724,7 +3111,6 @@ export async function createChronoSim(opts = {}) {
           };
           logBattle(`${hero.name} finishes ${sk.name} [${hitsLanded}/${totalHits} HITS]!`);
         } else if (isCrit) {
-          state.hitStopTimer = Math.max(state.hitStopTimer || 0, 0.065);
           state.flash = 0.72;
           state.flashColor = [1.0, 0.90, 0.45];
           state.cutsceneBanner = { title: 'RENZOKUKEN', name: 'TRIGGER CRITICAL!', color: '#fde047', timer: 1.0 };
@@ -2823,7 +3209,8 @@ export async function createChronoSim(opts = {}) {
       for (const id of state.activeIds) addHeroLimit(getHeroById(id), bonusLimit);
       addStyle(perfect ? 22 : 12);
       state.flash = Math.max(state.flash, perfect ? 0.65 : 0.4);
-      if (perfect) state.hitStopTimer = Math.max(state.hitStopTimer || 0, 0.07);
+      if (perfect) triggerHitstop(75, 'parry', 0.28);
+      pushWorldRipple(0, 3.0, perfect ? 0.15 : 0.10, perfect ? 1.05 : 0.65, 'parry');
       state.flashColor = [0.62, 0.92, 1.0];
       const parryVoice = state.activeIds.includes('garnet') && nextRand() < 0.45 ? 'garnet_parry' : 'cael_parry';
       emitVoice(parryVoice, { speaker: parryVoice === 'garnet_parry' ? 'Garnet-Locke' : 'Cael' });
@@ -3229,7 +3616,9 @@ export async function createChronoSim(opts = {}) {
     state.battle = null;
     state.parryWindow = null;
     state.openingAssault = null;
-    state.hitStopTimer = 0;
+    resetImpactState(true);
+    footstepRippleAccum = 0;
+    state.surfaceKind = computeSurfaceKind();
     state.fieldSlashVfx = null;
     pendingEnemyAttack = null;
     state.ruinPhase = false;
@@ -3608,9 +3997,9 @@ export async function createChronoSim(opts = {}) {
 
   function step(dtRaw, input = {}) {
     const dt = clamp(dtRaw || 0.016, 0.001, 0.05);
-    state.time += dt;
     state.flash = Math.max(0, state.flash - dt * 1.9);
     state.traumaShake = Math.max(0, state.traumaShake - dt * 1.65);
+    state.cameraRecoil = Math.max(0, state.cameraRecoil - dt * 3.2);
     state.spellVortexTimer = Math.max(0, state.spellVortexTimer - dt);
     state.wingBreakBurstTimer = Math.max(0, state.wingBreakBurstTimer - dt);
     state.summonTimer = Math.max(0, state.summonTimer - dt);
@@ -3626,341 +4015,382 @@ export async function createChronoSim(opts = {}) {
       if (state.fieldSlashVfx.timer <= 0) state.fieldSlashVfx = null;
     }
 
-    // Impact micro-freeze (hit-stop) keeps shake/flash alive while freezing live gameplay motion (never VKP1 replay!)
-    if (!state.replaying && state.hitStopTimer > 0) {
-      state.hitStopTimer = Math.max(0, state.hitStopTimer - dt);
-      return;
-    }
-
-    // Cold-Open Action Assault choreography (sprinting trio -> column breach -> preemptive battle!)
-    if (state.mode === 'explore' && state.openingAssault?.active) {
-      const oa = state.openingAssault;
-      oa.elapsed += dt;
-      const u = Math.min(1, oa.elapsed / oa.duration);
-      const ease = 1 - Math.pow(1 - u, 2.2);
-      state.moving = true;
-      state.sprinting = true;
-      state.playerX = Math.sin(u * Math.PI) * -0.45;
-      state.playerZ = 16.2 - ease * 7.8;
-      state.playerYaw = Math.PI;
-      const head = state.trail[0];
-      if (!head || Math.hypot(state.playerX - head.x, state.playerZ - head.z) > 0.25) {
-        state.trail.unshift({ x: state.playerX, z: state.playerZ, yaw: Math.PI });
-        if (state.trail.length > 24) state.trail.pop();
+    // Impact micro-freeze (hit-stop) & slow-mo time scale (never freezes VKP1 replay or UI/camera recoil!)
+    let simDt = dt;
+    let hsFrozen = false;
+    if (!state.replaying) {
+      hitstopInputBuf.hitstopRemaining = state.hitstopRemaining;
+      hitstopInputBuf.timeScale = state.timeScale;
+      const hsRes = applyHitstopAndTimeScale(dt, hitstopInputBuf);
+      state.hitstopRemaining = hsRes.hitstopRemaining;
+      state.hitStopTimer = hsRes.hitstopRemaining;
+      simDt = hsRes.effectiveDt;
+      hsFrozen = hsRes.frozen;
+      if (hsRes.hitstopRemaining === 0 && state.timeScale < 1) {
+        state.timeScale = Math.min(1, state.timeScale + dt * 2.4);
       }
-      if (state.destructibles) stepDestruction(state.destructibles, dt, chronoArenas);
-      if (oa.elapsed >= 1.30 && !oa.crateHit) {
-        oa.crateHit = true;
-        const br = hitDestructible(state.destructibles, 6.8, 7.6, 2.2, 0.4, -0.9);
-        state.traumaShake = Math.max(state.traumaShake || 0, 0.78);
-        state.flash = Math.max(state.flash || 0, 0.58);
-        state.flashColor = [1.0, 0.90, 0.42];
-        addPopup('BREACH IMPACT!', 6.8, 2.2, 7.6, '#fde047', 'lg');
-        if (br.gil > 0) state.gil = (state.gil || 0) + br.gil;
-        emitEvent('opening_breach_impact', { x: 6.8, z: 7.6, ...br });
-      }
-      if (oa.elapsed >= oa.duration && !oa.battleTriggered) {
-        oa.active = false;
-        oa.battleTriggered = true;
-        state.sprinting = false;
-        state.moving = false;
-        startBattle('zeal_sentinels', { preemptive: true, openingAssault: true });
-        emitEvent('opening_battle_start', { skipped: false });
-        return { kind: 'opening_battle', encounterId: 'zeal_sentinels' };
-      }
-      return;
     }
+    state.time += simDt;
 
-    const popups = state.popups;
-    if (popups.length > 0) {
-      let writeIdx = 0;
-      for (let i = 0; i < popups.length; i++) {
-        const p = popups[i];
-        p.life -= dt;
-        p.y += dt * 0.9;
-        if (p.life > 0) {
-          if (writeIdx !== i) popups[writeIdx] = p;
-          writeIdx++;
-        }
-      }
-      if (writeIdx !== popups.length) popups.length = writeIdx;
-    }
-
-    const heroes = state.heroes;
-    for (let i = 0; i < heroes.length; i++) {
-      const h = heroes[i];
-      if (h.atkAnim > 0) h.atkAnim = h.atkAnim > dt ? h.atkAnim - dt : 0;
-      if (h.hurtAnim > 0) h.hurtAnim = h.hurtAnim > dt ? h.hurtAnim - dt : 0;
-    }
-
-    if (state.mode === 'explore' && !state.dialogue && !state.activeCutscene) {
-      const mx = input.moveX || 0;
-      const mz = input.moveZ || 0;
-      const mag = Math.hypot(mx, mz);
-      state.moving = mag > 0.08;
-      state.sprinting = Boolean(input.sprint && state.moving);
-      const zone = ZONES[state.zoneId];
-      if (state.moving) {
-        const speed = state.sprinting ? 9.4 : 6.2;
-        const nx = state.playerX + (mx / Math.max(1, mag)) * speed * dt;
-        const nz = state.playerZ + (mz / Math.max(1, mag)) * speed * dt;
-        const clamped = clampToZone(zone, nx, nz);
-        state.playerX = clamped[0];
-        state.playerZ = clamped[1];
-        state.playerYaw = Math.atan2(mx, mz);
+    let earlyOpeningBattle = null;
+    if (simDt > 0) {
+      // Cold-Open Action Assault choreography (sprinting trio -> column breach -> preemptive battle!)
+      if (state.mode === 'explore' && state.openingAssault?.active) {
+        const oa = state.openingAssault;
+        oa.elapsed += simDt;
+        const u = Math.min(1, oa.elapsed / oa.duration);
+        const ease = 1 - Math.pow(1 - u, 2.2);
+        state.moving = true;
+        state.sprinting = true;
+        state.playerX = Math.sin(u * Math.PI) * -0.45;
+        state.playerZ = 16.2 - ease * 7.8;
+        state.playerYaw = Math.PI;
         const head = state.trail[0];
-        if (Math.hypot(state.playerX - head.x, state.playerZ - head.z) > 0.25) {
-          state.trail.unshift({ x: state.playerX, z: state.playerZ, yaw: state.playerYaw });
+        if (!head || Math.hypot(state.playerX - head.x, state.playerZ - head.z) > 0.25) {
+          state.trail.unshift({ x: state.playerX, z: state.playerZ, yaw: Math.PI });
           if (state.trail.length > 24) state.trail.pop();
         }
-      }
-
-      // Live NPC patrol loops (pause & smoothly turn toward player within 4.0m)
-      if (zone && Array.isArray(zone.npcs)) {
-        for (let i = 0; i < zone.npcs.length; i++) {
-          const npc = zone.npcs[i];
-          let rt = state.npcRuntime[npc.id];
-          if (!rt) {
-            rt = { x: npc.x, z: npc.z, yaw: 0, moving: false, wpIdx: 0, waitTimer: 1.0 };
-            state.npcRuntime[npc.id] = rt;
+        if (state.destructibles) stepDestruction(state.destructibles, simDt, chronoArenas);
+        if (oa.elapsed >= 1.30 && !oa.crateHit) {
+          oa.crateHit = true;
+          const br = hitDestructible(state.destructibles, 6.8, 7.6, 2.2, 0.4, -0.9);
+          state.traumaShake = Math.max(state.traumaShake || 0, 0.78);
+          state.flash = Math.max(state.flash || 0, 0.58);
+          state.flashColor = [1.0, 0.90, 0.42];
+          pushWorldRipple(6.8, 7.6, 0.14, 1.0, 'breach');
+          addPopup('BREACH IMPACT!', 6.8, 2.2, 7.6, '#fde047', 'lg');
+          if (br.gil > 0) state.gil = (state.gil || 0) + br.gil;
+          emitEvent('opening_breach_impact', { x: 6.8, z: 7.6, ...br });
+        }
+        if (oa.elapsed >= oa.duration && !oa.battleTriggered) {
+          oa.active = false;
+          oa.battleTriggered = true;
+          state.sprinting = false;
+          state.moving = false;
+          startBattle('zeal_sentinels', { preemptive: true, openingAssault: true });
+          emitEvent('opening_battle_start', { skipped: false });
+          earlyOpeningBattle = { kind: 'opening_battle', encounterId: 'zeal_sentinels' };
+        }
+      } else {
+        const popups = state.popups;
+        if (popups.length > 0) {
+          let writeIdx = 0;
+          for (let i = 0; i < popups.length; i++) {
+            const p = popups[i];
+            p.life -= simDt;
+            p.y += simDt * 0.9;
+            if (p.life > 0) {
+              if (writeIdx !== i) popups[writeIdx] = p;
+              writeIdx++;
+            }
           }
-          const dPlayer = Math.hypot(state.playerX - rt.x, state.playerZ - rt.z);
-          if (dPlayer < 4.0 || !Array.isArray(npc.patrol) || npc.patrol.length < 2) {
-            rt.moving = false;
-            const targetYaw = Math.atan2(state.playerX - rt.x, state.playerZ - rt.z);
-            let dyaw = targetYaw - rt.yaw;
-            while (dyaw > Math.PI) dyaw -= TWO_PI;
-            while (dyaw < -Math.PI) dyaw += TWO_PI;
-            rt.yaw += dyaw * Math.min(1, dt * 6.0);
-          } else if (rt.waitTimer > 0) {
-            rt.waitTimer = Math.max(0, rt.waitTimer - dt);
-            rt.moving = false;
+          if (writeIdx !== popups.length) popups.length = writeIdx;
+        }
+
+        const heroes = state.heroes;
+        for (let i = 0; i < heroes.length; i++) {
+          const h = heroes[i];
+          if (h.atkAnim > 0) h.atkAnim = h.atkAnim > simDt ? h.atkAnim - simDt : 0;
+          if (h.hurtAnim > 0) h.hurtAnim = h.hurtAnim > simDt ? h.hurtAnim - simDt : 0;
+        }
+
+        if (state.mode === 'explore' && !state.dialogue && !state.activeCutscene) {
+          const mx = input.moveX || 0;
+          const mz = input.moveZ || 0;
+          const mag = Math.hypot(mx, mz);
+          state.moving = mag > 0.08;
+          state.sprinting = Boolean(input.sprint && state.moving);
+          const zone = ZONES[state.zoneId];
+          if (state.moving) {
+            const speed = state.sprinting ? 9.4 : 6.2;
+            const nx = state.playerX + (mx / Math.max(1, mag)) * speed * simDt;
+            const nz = state.playerZ + (mz / Math.max(1, mag)) * speed * simDt;
+            const clamped = clampToZone(zone, nx, nz);
+            state.playerX = clamped[0];
+            state.playerZ = clamped[1];
+            state.playerYaw = Math.atan2(mx, mz);
+            const head = state.trail[0];
+            if (Math.hypot(state.playerX - head.x, state.playerZ - head.z) > 0.25) {
+              state.trail.unshift({ x: state.playerX, z: state.playerZ, yaw: state.playerYaw });
+              if (state.trail.length > 24) state.trail.pop();
+            }
+            footstepRippleAccum += simDt;
+            const stepCadence = state.sprinting ? 0.26 : 0.38;
+            if (footstepRippleAccum >= stepCadence) {
+              footstepRippleAccum -= stepCadence;
+              const sk = computeSurfaceKind();
+              const sprintBoost = state.sprinting ? 1.35 : 1.0;
+              if (sk === 'water') pushWorldRipple(state.playerX, state.playerZ, 0.065, 0.72 * sprintBoost, 'footstep_water');
+              else if (sk === 'crystal') pushWorldRipple(state.playerX, state.playerZ, 0.055, 0.42 * sprintBoost, 'footstep_crystal');
+              else if (sk === 'marble') pushWorldRipple(state.playerX, state.playerZ, 0.048, 0.32 * sprintBoost, 'footstep_marble');
+              else pushWorldRipple(state.playerX, state.playerZ, 0.042, 0.18 * sprintBoost, 'footstep');
+            }
+          } else if (footstepRippleAccum > 0.25) {
+            footstepRippleAccum = 0.25;
+          }
+
+          // Live NPC patrol loops (pause & smoothly turn toward player within 4.0m)
+          if (zone && Array.isArray(zone.npcs)) {
+            for (let i = 0; i < zone.npcs.length; i++) {
+              const npc = zone.npcs[i];
+              let rt = state.npcRuntime[npc.id];
+              if (!rt) {
+                rt = { x: npc.x, z: npc.z, yaw: 0, moving: false, wpIdx: 0, waitTimer: 1.0 };
+                state.npcRuntime[npc.id] = rt;
+              }
+              const dPlayer = Math.hypot(state.playerX - rt.x, state.playerZ - rt.z);
+              if (dPlayer < 4.0 || !Array.isArray(npc.patrol) || npc.patrol.length < 2) {
+                rt.moving = false;
+                const targetYaw = Math.atan2(state.playerX - rt.x, state.playerZ - rt.z);
+                let dyaw = targetYaw - rt.yaw;
+                while (dyaw > Math.PI) dyaw -= TWO_PI;
+                while (dyaw < -Math.PI) dyaw += TWO_PI;
+                rt.yaw += dyaw * Math.min(1, simDt * 6.0);
+              } else if (rt.waitTimer > 0) {
+                rt.waitTimer = Math.max(0, rt.waitTimer - simDt);
+                rt.moving = false;
+              } else {
+                const wp = npc.patrol[rt.wpIdx % npc.patrol.length];
+                const dx = wp[0] - rt.x;
+                const dz = wp[1] - rt.z;
+                const d = Math.hypot(dx, dz);
+                if (d < 0.45) {
+                  rt.wpIdx = (rt.wpIdx + 1) % npc.patrol.length;
+                  rt.waitTimer = 1.6 + (i % 3) * 0.7;
+                  rt.moving = false;
+                } else {
+                  const spd = npc.speed || 1.85;
+                  const stepD = Math.min(d, spd * simDt);
+                  const next = clampToZone(zone, rt.x + (dx / d) * stepD, rt.z + (dz / d) * stepD);
+                  rt.x = next[0];
+                  rt.z = next[1];
+                  rt.yaw = Math.atan2(dx, dz);
+                  rt.moving = true;
+                }
+              }
+            }
+          }
+
+          // Live patrolling field enemy
+          if (zone && zone.encounterId && zone.enemyPos && !state.defeatedEncounters.has(zone.encounterId)) {
+            if (!state.enemyRuntime) {
+              state.enemyRuntime = { x: zone.enemyPos[0], z: zone.enemyPos[1], yaw: 0, moving: false, wpIdx: 0, waitTimer: 0.6 };
+            }
+            const eRt = state.enemyRuntime;
+            if (Array.isArray(zone.enemyPatrol) && zone.enemyPatrol.length >= 2) {
+              if (eRt.waitTimer > 0) {
+                eRt.waitTimer = Math.max(0, eRt.waitTimer - simDt);
+                eRt.moving = false;
+              } else {
+                const wp = zone.enemyPatrol[eRt.wpIdx % zone.enemyPatrol.length];
+                const dx = wp[0] - eRt.x;
+                const dz = wp[1] - eRt.z;
+                const d = Math.hypot(dx, dz);
+                if (d < 0.5) {
+                  eRt.wpIdx = (eRt.wpIdx + 1) % zone.enemyPatrol.length;
+                  eRt.waitTimer = 0.85;
+                  eRt.moving = false;
+                } else {
+                  const eSpd = 2.4;
+                  const stepD = Math.min(d, eSpd * simDt);
+                  eRt.x += (dx / d) * stepD;
+                  eRt.z += (dz / d) * stepD;
+                  eRt.yaw = Math.atan2(dx, dz);
+                  eRt.moving = true;
+                }
+              }
+            }
+            if (Math.hypot(state.playerX - eRt.x, state.playerZ - eRt.z) < 1.75) {
+              startBattle(zone.encounterId);
+            }
           } else {
-            const wp = npc.patrol[rt.wpIdx % npc.patrol.length];
-            const dx = wp[0] - rt.x;
-            const dz = wp[1] - rt.z;
-            const d = Math.hypot(dx, dz);
-            if (d < 0.45) {
-              rt.wpIdx = (rt.wpIdx + 1) % npc.patrol.length;
-              rt.waitTimer = 1.6 + (i % 3) * 0.7;
-              rt.moving = false;
+            state.enemyRuntime = null;
+            const era = ERAS[state.eraId];
+            if (!zone && era.encounterId && !state.defeatedEncounters.has(era.encounterId)) {
+              if (Math.hypot(state.playerX - era.encounterPos[0], state.playerZ - era.encounterPos[1]) < 2.2) {
+                startBattle(era.encounterId);
+              }
+            }
+          }
+          state.nearbyExit = zone ? findNearbyExit(zone) : null;
+          if (state.destructibles) stepDestruction(state.destructibles, simDt, chronoArenas);
+        } else {
+          state.sprinting = false;
+        }
+
+        if (state.mode === 'sky_map') {
+          if (state.skyGraceTimer > 0) state.skyGraceTimer = Math.max(0, state.skyGraceTimer - simDt);
+          // Advance live Merchant Airships & Sky-Pirate Corsairs along world trade routes
+          for (let i = 0; i < (state.worldTraffic || []).length; i++) {
+            const tr = state.worldTraffic[i];
+            const ang = state.time * tr.speed + tr.phase;
+            const nx = tr.cx + Math.cos(ang) * tr.rx;
+            const nz = tr.cz + Math.sin(ang) * tr.rz;
+            const dx = -Math.sin(ang) * tr.rx;
+            const dz = Math.cos(ang) * tr.rz;
+            tr.x = nx;
+            tr.z = nz;
+            tr.y = tr.alt + Math.sin(state.time * 1.4 + tr.phase) * 0.35;
+            tr.yaw = Math.atan2(dx, dz);
+          }
+
+          let mx = input.moveX || 0;
+          let mz = input.moveZ || 0;
+          if (mx === 0 && mz === 0 && state.skyTarget) {
+            const dx = state.skyTarget.x - state.shipX;
+            const dz = state.skyTarget.z - state.shipZ;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 1.8) state.skyTarget = null;
+            else { mx = dx / dist; mz = dz / dist; }
+          } else if (mx !== 0 || mz !== 0) {
+            state.skyTarget = null;
+          }
+
+          const mag = Math.hypot(mx, mz);
+          state.moving = mag > 0.08;
+          state.sprinting = Boolean(input.sprint && state.moving);
+          const isFoot = state.worldTravelMode === 'foot';
+
+          if (isFoot) {
+            const spd = state.sprinting ? SKY_FOOT_SPRINT : SKY_FOOT_SPEED;
+            if (state.moving) {
+              const dirX = mx / Math.max(1, mag);
+              const dirZ = mz / Math.max(1, mag);
+              const targetYaw = Math.atan2(dirX, dirZ);
+              let diff = targetYaw - state.shipYaw;
+              while (diff > Math.PI) diff -= TWO_PI;
+              while (diff < -Math.PI) diff += TWO_PI;
+              state.shipYaw += diff * Math.min(1, simDt * 10.0);
+              const candX = clamp(state.shipX + dirX * spd * simDt, -SKY_LIMIT, SKY_LIMIT);
+              const candZ = clamp(state.shipZ + dirZ * spd * simDt, -SKY_LIMIT, SKY_LIMIT);
+              const ch = sampleWorldHeight(candX, candZ);
+              if (ch >= 0.18 && ch <= 6.2) {
+                state.shipX = candX;
+                state.shipZ = candZ;
+                state.shipAlt = ch;
+                state.shipSpeed = spd;
+                footstepRippleAccum += simDt;
+                const stepCadence = state.sprinting ? 0.26 : 0.38;
+                if (footstepRippleAccum >= stepCadence) {
+                  footstepRippleAccum -= stepCadence;
+                  const sk = computeSurfaceKind();
+                  pushWorldRipple(state.shipX, state.shipZ, sk === 'water' ? 0.065 : 0.045, sk === 'water' ? 0.72 : 0.22, sk === 'water' ? 'footstep_water' : 'footstep');
+                }
+              } else {
+                state.shipSpeed = 0;
+              }
             } else {
-              const spd = npc.speed || 1.85;
-              const stepD = Math.min(d, spd * dt);
-              const next = clampToZone(zone, rt.x + (dx / d) * stepD, rt.z + (dz / d) * stepD);
-              rt.x = next[0];
-              rt.z = next[1];
-              rt.yaw = Math.atan2(dx, dz);
-              rt.moving = true;
+              state.shipSpeed = 0;
+              state.shipAlt = Math.max(0.18, sampleWorldHeight(state.shipX, state.shipZ));
+            }
+          } else {
+            const topSpd = state.sprinting ? SKY_TURBO_SPEED : SKY_MAX_SPEED;
+            if (state.moving) {
+              const dirX = mx / Math.max(1, mag);
+              const dirZ = mz / Math.max(1, mag);
+              const targetYaw = Math.atan2(dirX, dirZ);
+              let diff = targetYaw - state.shipYaw;
+              while (diff > Math.PI) diff -= TWO_PI;
+              while (diff < -Math.PI) diff += TWO_PI;
+              state.shipYaw += diff * Math.min(1, simDt * 6.5);
+              state.shipSpeed = Math.min(topSpd, state.shipSpeed + SKY_ACCEL * (state.sprinting ? 1.5 : 1.0) * simDt);
+              state.shipX = clamp(state.shipX + Math.sin(state.shipYaw) * state.shipSpeed * simDt, -SKY_LIMIT, SKY_LIMIT);
+              state.shipZ = clamp(state.shipZ + Math.cos(state.shipYaw) * state.shipSpeed * simDt, -SKY_LIMIT, SKY_LIMIT);
+            } else {
+              state.shipSpeed = Math.max(0, state.shipSpeed - SKY_DRAG * SKY_MAX_SPEED * 0.25 * simDt);
+              if (state.shipSpeed > 0.05) {
+                state.shipX = clamp(state.shipX + Math.sin(state.shipYaw) * state.shipSpeed * simDt, -SKY_LIMIT, SKY_LIMIT);
+                state.shipZ = clamp(state.shipZ + Math.cos(state.shipYaw) * state.shipSpeed * simDt, -SKY_LIMIT, SKY_LIMIT);
+              }
+            }
+            const terrainH = sampleWorldHeight(state.shipX, state.shipZ);
+            const targetAlt = Math.max(4.6, terrainH + 3.2);
+            state.shipAlt += (targetAlt - state.shipAlt) * Math.min(1, simDt * 4.0);
+            // Ambush when flying directly through a hostile Sky-Pirate Corsair
+            if (state.skyGraceTimer <= 0) {
+              const closePirate = findNearbyPirate(4.2);
+              if (closePirate) {
+                state.skyGraceTimer = 14.0;
+                startBattle('sky_pirate_ambush');
+              }
+            }
+          }
+
+          // Auto-reveal sparkle when passing near undiscovered Sky-Sea landmarks
+          for (const disc of SKY_DISCOVERIES) {
+            if (!state.discoveredLandmarks.has(disc.id)) {
+              const d = Math.hypot(state.shipX - disc.x, state.shipZ - disc.z);
+              if (d < (disc.discoverRadius || 9.0) * 1.8 && !state.revealedLandmarks.has(disc.id)) {
+                state.revealedLandmarks.add(disc.id);
+                emitEvent('sky_reveal', { id: disc.id, name: disc.name });
+              }
+            }
+          }
+        }
+
+        if (state.mode === 'battle' && state.battle) {
+          const enemies = state.battle.enemies;
+          for (let i = 0; i < enemies.length; i++) {
+            const e = enemies[i];
+            if (e.hurtAnim > 0) e.hurtAnim = e.hurtAnim > simDt ? e.hurtAnim - simDt : 0;
+            if (e.atkAnim > 0) e.atkAnim = e.atkAnim > simDt ? e.atkAnim - simDt : 0;
+          }
+          if (state.battle.triggerWindow) {
+            const tw = state.battle.triggerWindow;
+            tw.t += simDt;
+            if (tw.t >= tw.duration) {
+              const totalHits = tw.totalHits || 1;
+              const finishedIdx = tw.hitIndex || 0;
+              if (finishedIdx + 1 < totalHits) {
+                const targetEnemy = enemies[clamp(tw.action.enemyIdx ?? state.battle.selectedEnemyIdx, 0, enemies.length - 1)];
+                if (targetEnemy) addPopup('MISS', targetEnemy.x, 3.0, targetEnemy.z, '#94a3b8', 'md');
+                tw.hitIndex = finishedIdx + 1;
+                tw.t = 0;
+                tw.duration = Math.max(0.82, 1.02 - tw.hitIndex * 0.08);
+              } else {
+                const hitsLanded = tw.hitsLanded || 0;
+                const saved = { ...tw.action, skipTrigger: true, triggerHit: hitsLanded > 0, hitsLanded, totalHits };
+                state.battle.triggerWindow = null;
+                executeHeroAction(saved);
+              }
+            }
+          } else if (state.parryWindow && state.parryWindow.active) {
+            const pw = state.parryWindow;
+            pw.t += simDt;
+            if (pw.t >= pw.duration) {
+              pw.active = false;
+              pw.resolved = true;
+              const pendingId = pw.enemyId;
+              state.parryWindow = null;
+              pendingEnemyAttack = null;
+              const en = enemies.find((e) => e.id === pendingId && e.hp > 0);
+              if (en) executeEnemyTurn(en, 1.0);
+              else advanceToNextTurn();
+            }
+          } else if (state.battle.turnActor?.side === 'enemy') {
+            state.battle.enemyActTimer -= simDt;
+            if (state.battle.enemyActTimer <= 0) {
+              const en = enemies.find((e) => e.id === state.battle.turnActor.id && e.hp > 0);
+              if (en) {
+                pendingEnemyAttack = { enemyId: en.id };
+                state.parryWindow = { active: true, t: 0, duration: PARRY_DURATION, enemyId: en.id, resolved: false };
+              } else {
+                advanceToNextTurn();
+              }
             }
           }
         }
       }
-
-      // Live patrolling field enemy
-      if (zone && zone.encounterId && zone.enemyPos && !state.defeatedEncounters.has(zone.encounterId)) {
-        if (!state.enemyRuntime) {
-          state.enemyRuntime = { x: zone.enemyPos[0], z: zone.enemyPos[1], yaw: 0, moving: false, wpIdx: 0, waitTimer: 0.6 };
-        }
-        const eRt = state.enemyRuntime;
-        if (Array.isArray(zone.enemyPatrol) && zone.enemyPatrol.length >= 2) {
-          if (eRt.waitTimer > 0) {
-            eRt.waitTimer = Math.max(0, eRt.waitTimer - dt);
-            eRt.moving = false;
-          } else {
-            const wp = zone.enemyPatrol[eRt.wpIdx % zone.enemyPatrol.length];
-            const dx = wp[0] - eRt.x;
-            const dz = wp[1] - eRt.z;
-            const d = Math.hypot(dx, dz);
-            if (d < 0.5) {
-              eRt.wpIdx = (eRt.wpIdx + 1) % zone.enemyPatrol.length;
-              eRt.waitTimer = 0.85;
-              eRt.moving = false;
-            } else {
-              const eSpd = 2.4;
-              const stepD = Math.min(d, eSpd * dt);
-              eRt.x += (dx / d) * stepD;
-              eRt.z += (dz / d) * stepD;
-              eRt.yaw = Math.atan2(dx, dz);
-              eRt.moving = true;
-            }
-          }
-        }
-        if (Math.hypot(state.playerX - eRt.x, state.playerZ - eRt.z) < 1.75) {
-          startBattle(zone.encounterId);
-        }
-      } else {
-        state.enemyRuntime = null;
-        const era = ERAS[state.eraId];
-        if (!zone && era.encounterId && !state.defeatedEncounters.has(era.encounterId)) {
-          if (Math.hypot(state.playerX - era.encounterPos[0], state.playerZ - era.encounterPos[1]) < 2.2) {
-            startBattle(era.encounterId);
-          }
-        }
-      }
-      state.nearbyExit = zone ? findNearbyExit(zone) : null;
-      if (state.destructibles) stepDestruction(state.destructibles, dt, chronoArenas);
-    } else {
-      state.sprinting = false;
     }
 
-    if (state.mode === 'sky_map') {
-      if (state.skyGraceTimer > 0) state.skyGraceTimer = Math.max(0, state.skyGraceTimer - dt);
-      // Advance live Merchant Airships & Sky-Pirate Corsairs along world trade routes
-      for (let i = 0; i < (state.worldTraffic || []).length; i++) {
-        const tr = state.worldTraffic[i];
-        const ang = state.time * tr.speed + tr.phase;
-        const nx = tr.cx + Math.cos(ang) * tr.rx;
-        const nz = tr.cz + Math.sin(ang) * tr.rz;
-        const dx = -Math.sin(ang) * tr.rx;
-        const dz = Math.cos(ang) * tr.rz;
-        tr.x = nx;
-        tr.z = nz;
-        tr.y = tr.alt + Math.sin(state.time * 1.4 + tr.phase) * 0.35;
-        tr.yaw = Math.atan2(dx, dz);
-      }
+    // Per-zone surfaceKind, cached dialogueGesture, and smooth musicIntensity (zero allocs)
+    state.surfaceKind = computeSurfaceKind();
+    updateDialogueGesture();
+    const targetIntensity = computeMusicIntensityTarget();
+    state.musicIntensity = clamp(state.musicIntensity + (targetIntensity - state.musicIntensity) * Math.min(1, dt * 3.0), 0, 1);
 
-      let mx = input.moveX || 0;
-      let mz = input.moveZ || 0;
-      if (mx === 0 && mz === 0 && state.skyTarget) {
-        const dx = state.skyTarget.x - state.shipX;
-        const dz = state.skyTarget.z - state.shipZ;
-        const dist = Math.hypot(dx, dz);
-        if (dist < 1.8) state.skyTarget = null;
-        else { mx = dx / dist; mz = dz / dist; }
-      } else if (mx !== 0 || mz !== 0) {
-        state.skyTarget = null;
-      }
-
-      const mag = Math.hypot(mx, mz);
-      state.moving = mag > 0.08;
-      state.sprinting = Boolean(input.sprint && state.moving);
-      const isFoot = state.worldTravelMode === 'foot';
-
-      if (isFoot) {
-        const spd = state.sprinting ? SKY_FOOT_SPRINT : SKY_FOOT_SPEED;
-        if (state.moving) {
-          const dirX = mx / Math.max(1, mag);
-          const dirZ = mz / Math.max(1, mag);
-          const targetYaw = Math.atan2(dirX, dirZ);
-          let diff = targetYaw - state.shipYaw;
-          while (diff > Math.PI) diff -= TWO_PI;
-          while (diff < -Math.PI) diff += TWO_PI;
-          state.shipYaw += diff * Math.min(1, dt * 10.0);
-          const candX = clamp(state.shipX + dirX * spd * dt, -SKY_LIMIT, SKY_LIMIT);
-          const candZ = clamp(state.shipZ + dirZ * spd * dt, -SKY_LIMIT, SKY_LIMIT);
-          const ch = sampleWorldHeight(candX, candZ);
-          if (ch >= 0.18 && ch <= 6.2) {
-            state.shipX = candX;
-            state.shipZ = candZ;
-            state.shipAlt = ch;
-            state.shipSpeed = spd;
-          } else {
-            state.shipSpeed = 0;
-          }
-        } else {
-          state.shipSpeed = 0;
-          state.shipAlt = Math.max(0.18, sampleWorldHeight(state.shipX, state.shipZ));
-        }
-      } else {
-        const topSpd = state.sprinting ? SKY_TURBO_SPEED : SKY_MAX_SPEED;
-        if (state.moving) {
-          const dirX = mx / Math.max(1, mag);
-          const dirZ = mz / Math.max(1, mag);
-          const targetYaw = Math.atan2(dirX, dirZ);
-          let diff = targetYaw - state.shipYaw;
-          while (diff > Math.PI) diff -= TWO_PI;
-          while (diff < -Math.PI) diff += TWO_PI;
-          state.shipYaw += diff * Math.min(1, dt * 6.5);
-          state.shipSpeed = Math.min(topSpd, state.shipSpeed + SKY_ACCEL * (state.sprinting ? 1.5 : 1.0) * dt);
-          state.shipX = clamp(state.shipX + Math.sin(state.shipYaw) * state.shipSpeed * dt, -SKY_LIMIT, SKY_LIMIT);
-          state.shipZ = clamp(state.shipZ + Math.cos(state.shipYaw) * state.shipSpeed * dt, -SKY_LIMIT, SKY_LIMIT);
-        } else {
-          state.shipSpeed = Math.max(0, state.shipSpeed - SKY_DRAG * SKY_MAX_SPEED * 0.25 * dt);
-          if (state.shipSpeed > 0.05) {
-            state.shipX = clamp(state.shipX + Math.sin(state.shipYaw) * state.shipSpeed * dt, -SKY_LIMIT, SKY_LIMIT);
-            state.shipZ = clamp(state.shipZ + Math.cos(state.shipYaw) * state.shipSpeed * dt, -SKY_LIMIT, SKY_LIMIT);
-          }
-        }
-        const terrainH = sampleWorldHeight(state.shipX, state.shipZ);
-        const targetAlt = Math.max(4.6, terrainH + 3.2);
-        state.shipAlt += (targetAlt - state.shipAlt) * Math.min(1, dt * 4.0);
-        // Ambush when flying directly through a hostile Sky-Pirate Corsair
-        if (state.skyGraceTimer <= 0) {
-          const closePirate = findNearbyPirate(4.2);
-          if (closePirate) {
-            state.skyGraceTimer = 14.0;
-            startBattle('sky_pirate_ambush');
-          }
-        }
-      }
-
-      // Auto-reveal sparkle when passing near undiscovered Sky-Sea landmarks
-      for (const disc of SKY_DISCOVERIES) {
-        if (!state.discoveredLandmarks.has(disc.id)) {
-          const d = Math.hypot(state.shipX - disc.x, state.shipZ - disc.z);
-          if (d < (disc.discoverRadius || 9.0) * 1.8 && !state.revealedLandmarks.has(disc.id)) {
-            state.revealedLandmarks.add(disc.id);
-            emitEvent('sky_reveal', { id: disc.id, name: disc.name });
-          }
-        }
-      }
-    }
-
-    if (state.mode === 'battle' && state.battle) {
-      const enemies = state.battle.enemies;
-      for (let i = 0; i < enemies.length; i++) {
-        const e = enemies[i];
-        if (e.hurtAnim > 0) e.hurtAnim = e.hurtAnim > dt ? e.hurtAnim - dt : 0;
-        if (e.atkAnim > 0) e.atkAnim = e.atkAnim > dt ? e.atkAnim - dt : 0;
-      }
-      if (state.battle.triggerWindow) {
-        const tw = state.battle.triggerWindow;
-        tw.t += dt;
-        if (tw.t >= tw.duration) {
-          const totalHits = tw.totalHits || 1;
-          const finishedIdx = tw.hitIndex || 0;
-          if (finishedIdx + 1 < totalHits) {
-            const targetEnemy = enemies[clamp(tw.action.enemyIdx ?? state.battle.selectedEnemyIdx, 0, enemies.length - 1)];
-            if (targetEnemy) addPopup('MISS', targetEnemy.x, 3.0, targetEnemy.z, '#94a3b8', 'md');
-            tw.hitIndex = finishedIdx + 1;
-            tw.t = 0;
-            tw.duration = Math.max(0.82, 1.02 - tw.hitIndex * 0.08);
-          } else {
-            const hitsLanded = tw.hitsLanded || 0;
-            const saved = { ...tw.action, skipTrigger: true, triggerHit: hitsLanded > 0, hitsLanded, totalHits };
-            state.battle.triggerWindow = null;
-            executeHeroAction(saved);
-          }
-        }
-      } else if (state.parryWindow && state.parryWindow.active) {
-        const pw = state.parryWindow;
-        pw.t += dt;
-        if (pw.t >= pw.duration) {
-          pw.active = false;
-          pw.resolved = true;
-          const pendingId = pw.enemyId;
-          state.parryWindow = null;
-          pendingEnemyAttack = null;
-          const en = enemies.find((e) => e.id === pendingId && e.hp > 0);
-          if (en) executeEnemyTurn(en, 1.0);
-          else advanceToNextTurn();
-        }
-      } else if (state.battle.turnActor?.side === 'enemy') {
-        state.battle.enemyActTimer -= dt;
-        if (state.battle.enemyActTimer <= 0) {
-          const en = enemies.find((e) => e.id === state.battle.turnActor.id && e.hp > 0);
-          if (en) {
-            pendingEnemyAttack = { enemyId: en.id };
-            state.parryWindow = { active: true, t: 0, duration: PARRY_DURATION, enemyId: en.id, resolved: false };
-          } else {
-            advanceToNextTurn();
-          }
-        }
-      }
-    }
-
-    // Zero-allocation SE(3) Camera Director evaluation (with live VKP1 replay playback override)
+    // SE(3) Camera Director evaluation (minimum-jerk mode transitions + spring-damper follow + VKP1 replay)
+    const dialogueCamActive = state.mode === 'explore' && Boolean(state.dialogue || state.activeCutscene || state.pendingAte);
     if (state.replaying && decodedReplayBuffer && decodedReplayCount >= 2) {
       const totalDur = Math.max(REPLAY_FRAME_DURATION, (decodedReplayCount - 1) * REPLAY_FRAME_DURATION);
       state.replayTime = (state.replayTime + dt) % totalDur;
@@ -3974,53 +4404,111 @@ export async function createChronoSim(opts = {}) {
         alpha, cameraPoseBuf,
         splineRelBuf, splineXiBuf, splineExpBuf, splineTmpBuf
       );
+      ensureFiniteUnitPose(cameraPoseBuf);
+      snapCameraSpringTo(cameraPoseBuf);
+      modeBlendActive = false;
+      lastCameraMode = state.mode;
+      lastDialogueCamActive = dialogueCamActive;
+      lastCameraZone = state.zoneId;
     } else if (state.cutsceneTrack) {
       state.cutsceneTime += dt;
       const res = evalCutsceneDirector(state.cutsceneTrack, state.cutsceneTime);
       cameraPoseBuf.set(res.pose);
+      ensureFiniteUnitPose(cameraPoseBuf);
+      snapCameraSpringTo(cameraPoseBuf);
+      modeBlendActive = false;
+      lastCameraMode = state.mode;
+      lastDialogueCamActive = dialogueCamActive;
+      lastCameraZone = state.zoneId;
       if (res.finished) state.cutsceneTrack = null;
-    } else if (state.mode === 'title') {
-      const a = state.time * 0.16;
-      lookAtPoseInto(
-        Math.sin(a) * 14.5, 6.2 + Math.sin(a * 0.7) * 0.6, Math.cos(a) * 14.5,
-        0, 1.8, -1.5,
-        cameraPoseBuf
-      );
-    } else if (state.mode === 'battle' || state.mode === 'victory') {
-      const sway = Math.sin(state.time * 0.35) * 0.9;
-      lookAtPoseInto(5.8 + sway, 4.4, 10.6, 0, 1.65, -1.2, cameraPoseBuf);
     } else {
-      lookAtPoseInto(
-        state.playerX * 0.55, 7.6, state.playerZ + 9.2,
-        state.playerX * 0.8, 1.1, state.playerZ - 1.2,
-        desiredPoseBuf
+      computeDesiredFollowPose(desiredPoseBuf, dialogueCamActive);
+      ensureFiniteUnitPose(desiredPoseBuf);
+      const modeChanged = state.mode !== lastCameraMode || dialogueCamActive !== lastDialogueCamActive;
+      const zoneChanged = state.zoneId !== lastCameraZone;
+      const dist = Math.hypot(
+        desiredPoseBuf[4] - cameraSpring.pose[4],
+        desiredPoseBuf[5] - cameraSpring.pose[5],
+        desiredPoseBuf[6] - cameraSpring.pose[6]
       );
-      se3Spline2Into(
-        cameraPoseBuf, 0,
-        desiredPoseBuf, 0,
-        0.14, cameraPoseBuf,
-        splineRelBuf, splineXiBuf, splineExpBuf, splineTmpBuf
-      );
+
+      if (dist > CAM_TELEPORT_SNAP_DIST || (zoneChanged && dist > CAM_TELEPORT_SNAP_DIST * 0.5)) {
+        cameraPoseBuf.set(desiredPoseBuf);
+        snapCameraSpringTo(desiredPoseBuf);
+        modeBlendActive = false;
+      } else if (modeChanged) {
+        modeBlendStartBuf.set(cameraSpring.pose);
+        ensureFiniteUnitPose(modeBlendStartBuf);
+        if ((lastCameraMode === 'explore' && state.mode === 'battle') || (lastCameraMode === 'battle' && state.mode === 'explore')) {
+          modeBlendDuration = 0.55;
+        } else if (state.mode === 'victory' || state.mode === 'defeat' || lastCameraMode === 'victory' || lastCameraMode === 'defeat') {
+          modeBlendDuration = 0.62;
+        } else if (dialogueCamActive !== lastDialogueCamActive) {
+          modeBlendDuration = 0.48;
+        } else {
+          modeBlendDuration = 0.58;
+        }
+        modeBlendElapsed = 0;
+        modeBlendActive = true;
+      }
+      lastCameraMode = state.mode;
+      lastDialogueCamActive = dialogueCamActive;
+      lastCameraZone = state.zoneId;
+
+      if (modeBlendActive) {
+        modeBlendElapsed += dt;
+        const u = clamp(modeBlendElapsed / modeBlendDuration, 0, 1);
+        const mj = minimumJerkSE3(modeBlendStartBuf, desiredPoseBuf, u, modeBlendDuration);
+        cameraPoseBuf.set(mj.pose);
+        ensureFiniteUnitPose(cameraPoseBuf);
+        snapCameraSpringTo(cameraPoseBuf);
+        if (u >= 1) modeBlendActive = false;
+      } else if (state.mode === 'explore' || state.mode === 'sky_map') {
+        stepSpringDamperSE3(
+          cameraSpring,
+          desiredPoseBuf,
+          dt,
+          state.mode === 'sky_map' ? CAM_SKY_SPRING_OPTS : CAM_EXPLORE_SPRING_OPTS
+        );
+        ensureFiniteUnitPose(cameraSpring.pose);
+        cameraPoseBuf.set(cameraSpring.pose);
+      } else {
+        cameraPoseBuf.set(desiredPoseBuf);
+        snapCameraSpringTo(cameraPoseBuf);
+      }
+    }
+
+    // Apply crisp transient recoil impulse directly to output buffer (never drifts spring state!)
+    if (state.cameraRecoil > 0.001) {
+      const r = state.cameraRecoil;
+      const pulse = Math.sin(state.time * 52.0) * 0.25 + 0.75;
+      cameraPoseBuf[5] += r * 0.14 * pulse;
+      cameraPoseBuf[6] += r * 0.34;
+    }
+
+    if (earlyOpeningBattle) {
+      return earlyOpeningBattle;
     }
 
     // Zero-copy fused XL WASM32 SIMD128 swarm kernel (NO redundant JS trig or V^-1 roundtrip!)
     const count = activeSwarmCount;
-    const vortex = state.spellVortexTimer > 0;
-    const vortexN = vortex ? (count < 640 ? count : 640) : 0;
-    const t = state.time;
-    const swarmCx = state.mode === 'explore' ? state.playerX : 0;
-    const swarmCz = state.mode === 'explore' ? state.playerZ : 0;
-    const swarmRadMul = state.mode === 'explore' ? 1.65 : 1.0;
+    if (!hsFrozen || _lastSwarmOut.length !== count * 8) {
+      const vortex = state.spellVortexTimer > 0;
+      const vortexN = vortex ? (count < 640 ? count : 640) : 0;
+      const t = state.time;
+      const swarmCx = state.mode === 'explore' ? state.playerX : 0;
+      const swarmCz = state.mode === 'explore' ? state.playerZ : 0;
+      const swarmRadMul = state.mode === 'explore' ? 1.65 : 1.0;
 
-    let swarmOut;
-    if (chronoArenas) {
-      swarmOut = chronoArenas.stepSwarm(count, t, swarmCx, swarmCz, swarmRadMul, vortexN);
-    } else if (xlBatch) {
-      swarmOut = stepChronoSwarmJS(fallbackSwarmParams, fallbackOut32, count, t, swarmCx, swarmCz, swarmRadMul, vortexN);
-    } else {
-      swarmOut = stepChronoSwarmJS(fallbackSwarmParams, fallbackOut32, count, t, swarmCx, swarmCz, swarmRadMul, vortexN);
+      if (chronoArenas) {
+        _lastSwarmOut = chronoArenas.stepSwarm(count, t, swarmCx, swarmCz, swarmRadMul, vortexN);
+      } else if (xlBatch) {
+        _lastSwarmOut = stepChronoSwarmJS(fallbackSwarmParams, fallbackOut32, count, t, swarmCx, swarmCz, swarmRadMul, vortexN);
+      } else {
+        _lastSwarmOut = stepChronoSwarmJS(fallbackSwarmParams, fallbackOut32, count, t, swarmCx, swarmCz, swarmRadMul, vortexN);
+      }
     }
-    return swarmOut;
+    return _lastSwarmOut;
   }
 
   function evaluateHeroRig(hero, index, dt = 0) {
@@ -4200,6 +4688,9 @@ export async function createChronoSim(opts = {}) {
     executeHeroAction,
     fireTriggerInput,
     triggerParryInput,
+    triggerHitstop,
+    pushRipple,
+    drainRippleEvents,
     useItem,
     scanEnemy,
     buyItem,
@@ -4258,6 +4749,14 @@ export async function createChronoSim(opts = {}) {
         gil: state.gil,
         newGamePlusCount: state.newGamePlusCount,
         endingId: state.endingId,
+        surfaceKind: state.surfaceKind,
+        hitstopMs: Math.round(state.hitstopRemaining * 10000) / 10,
+        timeScale: state.timeScale,
+        cameraSpringActive: true,
+        cameraRecoil: state.cameraRecoil,
+        lastImpactKind: state.lastImpactKind,
+        musicIntensity: state.musicIntensity,
+        dialogueGestureMood: state.dialogueGesture.mood,
       };
     },
   };

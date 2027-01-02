@@ -91,6 +91,8 @@ import {
 } from './geometry.mjs';
 import { fitRigCapsules } from '../engine/render-passes.mjs';
 import { evaluateVisualOracle } from '../engine/visual-oracle.mjs';
+import { createChronoMotionDirector } from './motion-director.mjs';
+import { createChronoFxSim, BANNER_COUNT, NODES_PER_BANNER } from './fx-sim.mjs';
 
 function qWXYZFromYawInto(yaw, out) {
   const h = yaw * 0.5;
@@ -514,6 +516,56 @@ function geoGunbladeBlade(length = 1.24, width = 0.115, thick = 0.026) {
   };
 }
 
+// Double-sided slightly cambered silk cloth ribbon segment oriented along +Z (width along X, faces ±Y)
+const VERLET_BANNER_SEG_TRIS = 72;
+function geoBannerSegment(width = 0.64, length = 0.62, thick = 0.016, camber = 0.020, segX = 6, segZ = 3) {
+  const pos = [];
+  const norm = [];
+  const uv = [];
+  const idx = [];
+  const cols = segX + 1;
+  const rows = segZ + 1;
+  for (let side = 0; side < 2; side++) {
+    const base = pos.length / 3;
+    const ySign = side === 0 ? 1 : -1;
+    const yOff = ySign * thick * 0.5;
+    for (let iz = 0; iz < rows; iz++) {
+      const v = iz / segZ;
+      const z = (v - 0.5) * length;
+      const zWave = Math.sin(v * Math.PI) * 0.012;
+      for (let ix = 0; ix < cols; ix++) {
+        const u = ix / segX;
+        const x = (u - 0.5) * width;
+        const y = camber * Math.sin(u * Math.PI) + zWave + yOff;
+        pos.push(x, y, z);
+        const dydu = (camber * Math.PI * Math.cos(u * Math.PI)) / Math.max(0.05, width);
+        const dydv = (0.012 * Math.PI * Math.cos(v * Math.PI)) / Math.max(0.05, length);
+        const nx = -dydu * ySign;
+        const ny = ySign;
+        const nz = -dydv * ySign;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        norm.push(nx / nl, ny / nl, nz / nl);
+        uv.push(u, v);
+      }
+    }
+    for (let iz = 0; iz < segZ; iz++) {
+      for (let ix = 0; ix < segX; ix++) {
+        const a = base + iz * cols + ix;
+        const b = a + cols;
+        // Outward CCW winding: side 0 (+Y): (0,0,+dz) x (+dx,0,0) = +Y
+        if (side === 0) idx.push(a, b, b + 1, a, b + 1, a + 1);
+        else idx.push(a, b + 1, b, a, a + 1, b + 1);
+      }
+    }
+  }
+  return {
+    positions: new Float32Array(pos),
+    normals: new Float32Array(norm),
+    uvs: new Float32Array(uv),
+    indices: new Uint16Array(idx),
+  };
+}
+
 function packInst(mesh, idx, qx, qy, qz, qw, px, py, pz, s, r, g, b, emissive = 0.0) {
   const o = idx * 12;
   if (o + 11 >= mesh.data.length) return;
@@ -751,6 +803,37 @@ export function createChronoRenderer(canvas) {
     exposure: 1.05,
   });
   const lines = createLineBatch(gl, 8192);
+  const motionDirector = createChronoMotionDirector();
+  const fxSim = createChronoFxSim();
+  let motionReady = false;
+  let motionTried = false;
+  let colorGradeMode = 'agx';
+
+  // Interactive 48x48 wave-field ripple texture (RG=normal, B=crest, A=height; neutral flat [128,128,0,128])
+  const rippleSize = fxSim.getRippleSize();
+  const rippleBuf = new Uint8Array(rippleSize * rippleSize * 4);
+  for (let i = 0; i < rippleBuf.length; i += 4) {
+    rippleBuf[i] = 128; rippleBuf[i + 1] = 128; rippleBuf[i + 2] = 0; rippleBuf[i + 3] = 128;
+  }
+  let rippleTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, rippleTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, rippleSize, rippleSize, 0, gl.RGBA, gl.UNSIGNED_BYTE, rippleBuf);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  let rippleDirty = true;
+  let rippleEnergy = 0;
+  let rippleStrength = 0;
+  const onRippleEvent = (a, b, c, d) => {
+    if (a && typeof a === 'object') {
+      fxSim.splatRipple(a.u, a.v, a.radius, a.strength);
+    } else if (typeof a === 'number' && typeof b === 'number') {
+      fxSim.splatRipple(a, b, c, d);
+    }
+    rippleDirty = true;
+  };
 
   const pPano = compileProg(gl, PANO_VERT, PANO_FRAG, 'pano');
   const pFloor = compileProg(gl, SANCTUARY_FLOOR_VERT, SANCTUARY_FLOOR_FRAG, 'floor');
@@ -957,6 +1040,9 @@ export function createChronoRenderer(canvas) {
   const bellMesh = createInstancedMesh(gl, buildBellMesh(), 6, { ...ARCH_BASE, detailMode: 0, metalness: 0.86, roughness: 0.26 });
   const bannerPoleMesh = createInstancedMesh(gl, geoCylinderY(0.055, 0.075, 4.4, 8, true, 0), 32, { ...ARCH_BASE, detailMode: 0, metalness: 0.68, roughness: 0.32 });
   const bannerClothMesh = createInstancedMesh(gl, geoChamferBox(0.86, 2.15, 0.05, 0.01), 32, { ...ARCH_BASE, detailMode: 0, metalness: 0.04, roughness: 0.78 });
+  const verletBannerMesh = createInstancedMesh(gl, geoBannerSegment(0.64, 0.62, 0.016, 0.020, 6, 3), 24, { ...ARCH_BASE, detailMode: 0, metalness: 0.06, roughness: 0.68 });
+  const heroBannerPoleMesh = createInstancedMesh(gl, geoCylinderY(0.048, 0.068, 4.45, 10, true, 0), 4, { ...ARCH_BASE, detailMode: 0, metalness: 0.78, roughness: 0.28 });
+  const heroBannerBarMesh = createInstancedMesh(gl, geoCylinder(0.032, 0.032, 0.92, 8, true, 0), 4, { ...ARCH_BASE, detailMode: 0, metalness: 0.86, roughness: 0.22 });
   const gearMesh = createInstancedMesh(gl, buildClockGearMesh(2.4, 16), 24, { ...ARCH_BASE, detailMode: 0, metalness: 0.82, roughness: 0.28 });
   const pipeMesh = createInstancedMesh(gl, buildMakoPipeMesh(), 64, { ...ARCH_BASE, detailMode: 0, metalness: 0.76, roughness: 0.32 });
   const postMesh = createInstancedMesh(gl, geoCylinderY(0.09, 0.12, 1.15, 8, true, 0), 160, { ...ARCH_BASE, detailMode: 0, metalness: 0.34, roughness: 0.48 });
@@ -1021,7 +1107,7 @@ export function createChronoRenderer(canvas) {
     stoneBridgeMesh, skyWhaleMesh, bellMesh,
     bannerPoleMesh, bannerClothMesh, gearMesh, pipeMesh, postMesh, railBeamMesh, fountainBasinMesh, monolithMesh, birdMesh,
   ];
-  const allInstMeshes = [...staticArchMeshes, ...zonePropMeshes, brazierGemMesh, haloRingMesh, chestBaseMesh, chestLidMesh, crystalMesh];
+  const allInstMeshes = [...staticArchMeshes, ...zonePropMeshes, brazierGemMesh, haloRingMesh, chestBaseMesh, chestLidMesh, crystalMesh, verletBannerMesh, heroBannerPoleMesh, heroBannerBarMesh];
   const heroWeaponMeshes = [
     hiltMesh, gunbladeCylMesh, gunbladeGuardMesh, gunbladeBladeMesh, gunbladeCoreMesh,
     lyraStaffMesh, lyraCollarMesh, lyraOrbMesh,
@@ -1032,7 +1118,7 @@ export function createChronoRenderer(canvas) {
     shipHullMesh, shipKeelMesh, shipDeckMesh, shipCabinMesh, shipMastMesh, shipYardMesh, shipNestMesh,
     shipSailMesh, shipSailSmallMesh, shipWingMesh, shipTurbineMesh, shipPropMesh, shipCrystalMesh,
     shipStackMesh, shipDomeMesh, shipRingMesh, shipWindowMesh,
-    islandRockMesh, islandTopMesh, islandSpireMesh, islandTowerMesh,
+    islandRockMesh, islandTopMesh, islandSpireMesh, islandTowerMesh, verletBannerMesh,
   ];
 
   // Pre-build INT8 Quantized BVH per Era and per Living Zone
@@ -1278,6 +1364,145 @@ export function createChronoRenderer(canvas) {
     emissiveScale: 1.25, ambientSky: new Float32Array([0.62, 0.70, 0.84]),
     ambientGround: new Float32Array([0.36, 0.30, 0.24]), ambientStrength: 0.82,
   };
+
+  // Zero-alloc scratch options for 51->20 certified motion sampling & actor anim contexts
+  const motionOpts = {
+    upperWeight: 1,
+    lowerWeight: 1,
+    skipRightArm: false,
+    skipLeftArm: false,
+    blendMode: 'add',
+    rootOffsetOut: null,
+    applyBreath: false,
+    breathPhase: 0,
+    loop: true,
+  };
+  const heroAnimCtx = {
+    slotKey: '', x: 0, z: 0, yaw: 0,
+    isBattle: false, isTitle: false, isVictory: false,
+    isSprinting: false, isEnemy: false, atkAnim: 0,
+    dialogueActive: false, dialogueMood: 'explain',
+  };
+  const npcAnimCtx = {
+    slotKey: '', x: 0, z: 0, yaw: 0,
+    isBattle: false, isTitle: false, isVictory: false,
+    isSprinting: false, isEnemy: false, atkAnim: 0,
+    dialogueActive: false, dialogueMood: 'explain',
+  };
+  const tmpBanMid = new Float32Array(3);
+  const tmpBanP0 = new Float32Array(3);
+  const tmpBanP1 = new Float32Array(3);
+  const tmpBanDir = new Float32Array(3);
+
+  // Mapped onto verified COLOR_GRADE_PRESETS keys in docs/vaektor-gl2.mjs
+  const COLOR_GRADE_MODES = Object.freeze({
+    agx: Object.freeze({
+      preset: 'neutral',
+      contrast: 1.08,
+      saturation: 1.10,
+      temperature: 0.0,
+      tint: 0.0,
+      vignette: 0.28,
+    }),
+    aces: Object.freeze({
+      preset: 'kodak-2383',
+      contrast: 1.14,
+      saturation: 1.08,
+      temperature: 0.06,
+      tint: -0.01,
+      vignette: 0.30,
+    }),
+    astral: Object.freeze({
+      preset: 'nordic-slate',
+      contrast: 1.10,
+      saturation: 1.04,
+      temperature: -0.10,
+      tint: 0.03,
+      vignette: 0.34,
+    }),
+  });
+
+  function setColorGrade(mode) {
+    const k = typeof mode === 'string' ? mode.toLowerCase() : 'agx';
+    colorGradeMode = Object.prototype.hasOwnProperty.call(COLOR_GRADE_MODES, k) ? k : 'agx';
+    return colorGradeMode;
+  }
+  function getColorGrade() {
+    return colorGradeMode;
+  }
+
+  // Throttled zero-alloc physical era lighting cache (fxSim.computeEraLighting)
+  const eraLightCache = {
+    key: '',
+    lastT: -100,
+    kelvin: 5800,
+    sunR: 1.0, sunG: 0.95, sunB: 0.91,
+    skyR: 0.11, skyG: 0.20, skyB: 0.35,
+    horR: 0.40, horG: 0.54, horB: 0.76,
+    exposure: 0.87,
+    fogDensity: 0.011,
+    keyStrength: 1.45,
+    ambientStrength: 0.42,
+  };
+  function updateEraLightCache(eraKey, t) {
+    if (eraLightCache.key === eraKey && Math.abs(t - eraLightCache.lastT) < 0.25) return eraLightCache;
+    const lit = fxSim.computeEraLighting(eraKey, t);
+    eraLightCache.key = eraKey;
+    eraLightCache.lastT = t;
+    eraLightCache.kelvin = lit.kelvin;
+    eraLightCache.sunR = lit.sunRgb[0]; eraLightCache.sunG = lit.sunRgb[1]; eraLightCache.sunB = lit.sunRgb[2];
+    eraLightCache.skyR = lit.skyRgb[0]; eraLightCache.skyG = lit.skyRgb[1]; eraLightCache.skyB = lit.skyRgb[2];
+    eraLightCache.horR = lit.horizonRgb[0]; eraLightCache.horG = lit.horizonRgb[1]; eraLightCache.horB = lit.horizonRgb[2];
+    eraLightCache.exposure = lit.exposure;
+    eraLightCache.fogDensity = lit.fogDensity;
+    eraLightCache.keyStrength = lit.keyStrength;
+    eraLightCache.ambientStrength = lit.ambientStrength;
+    return eraLightCache;
+  }
+
+  let latestBannerFrame = null;
+  const COL_BAN_COBALT = [0.14, 0.34, 0.80];
+  const COL_BAN_CRIMSON = [0.72, 0.16, 0.20];
+  const COL_BAN_TEAL = [0.14, 0.52, 0.50];
+  const COL_BAN_INDIGO = [0.28, 0.20, 0.72];
+  const COL_BAN_GOLD = [0.94, 0.76, 0.28];
+
+  function packBannerChain(bannerIdx, ax, ay, az, qParent, baseScale, colMain, colTrim, isPennant, outCount) {
+    if (!latestBannerFrame || bannerIdx < 0 || bannerIdx >= BANNER_COUNT) return outCount;
+    const bn = latestBannerFrame.banners[bannerIdx];
+    const segCount = NODES_PER_BANNER - 1;
+    let count = outCount;
+    for (let s = 0; s < segCount && count < 24; s++) {
+      const lx0 = bn.px[s], ly0 = bn.py[s], lz0 = bn.pz[s];
+      const lx1 = bn.px[s + 1], ly1 = bn.py[s + 1], lz1 = bn.pz[s + 1];
+      if (qParent) {
+        qRotateVecXYZWInto(lx0 * baseScale, ly0 * baseScale, lz0 * baseScale, qParent, tmpBanP0);
+        qRotateVecXYZWInto(lx1 * baseScale, ly1 * baseScale, lz1 * baseScale, qParent, tmpBanP1);
+      } else {
+        tmpBanP0[0] = lx0 * baseScale; tmpBanP0[1] = ly0 * baseScale; tmpBanP0[2] = lz0 * baseScale;
+        tmpBanP1[0] = lx1 * baseScale; tmpBanP1[1] = ly1 * baseScale; tmpBanP1[2] = lz1 * baseScale;
+      }
+      tmpBanMid[0] = ax + (tmpBanP0[0] + tmpBanP1[0]) * 0.5;
+      tmpBanMid[1] = ay + (tmpBanP0[1] + tmpBanP1[1]) * 0.5;
+      tmpBanMid[2] = az + (tmpBanP0[2] + tmpBanP1[2]) * 0.5;
+      const dx = tmpBanP1[0] - tmpBanP0[0];
+      const dy = tmpBanP1[1] - tmpBanP0[1];
+      const dz = tmpBanP1[2] - tmpBanP0[2];
+      norm3Into(dx, dy, dz, tmpBanDir);
+      qXYZWFromZToDirInto(tmpBanDir[0], tmpBanDir[1], tmpBanDir[2], tmpQ3);
+      const roll = bn.segRoll[s] + (isPennant ? Math.PI * 0.5 : 0.0);
+      qAxisAngleXYZWInto(0, 0, 1, roll, tmpQ4);
+      qMulXYZWInto(tmpQ3, tmpQ4, tmpQ);
+      const segScale = baseScale * (isPennant ? (0.88 - s * 0.06) : (1.0 - s * 0.028));
+      const isTrim = s === segCount - 1;
+      const shade = 1.0 - s * 0.06;
+      const colR = isTrim ? colTrim[0] : colMain[0] * shade;
+      const colG = isTrim ? colTrim[1] : colMain[1] * shade;
+      const colB = isTrim ? colTrim[2] : colMain[2] * Math.min(1.0, shade * 1.04);
+      packInst(verletBannerMesh, count++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], tmpBanMid[0], tmpBanMid[1], tmpBanMid[2], segScale, colR, colG, colB, isTrim ? 0.14 : 0.04);
+    }
+    return count;
+  }
 
   // Constant static colors (warm sunlit classical travertine / marble!)
   const COL_COL_LIGHT = [0.88, 0.84, 0.76];
@@ -1762,6 +1987,9 @@ export function createChronoRenderer(canvas) {
       srLightState.ambientGround[0] = 0.30; srLightState.ambientGround[1] = 0.24; srLightState.ambientGround[2] = 0.38;
       srLightState.ambientStrength = 0.98;
     }
+    srLightState.keyCol[0] *= (0.84 + eraLightCache.sunR * 0.22);
+    srLightState.keyCol[1] *= (0.84 + eraLightCache.sunG * 0.22);
+    srLightState.keyCol[2] *= (0.84 + eraLightCache.sunB * 0.22);
     srLightState.fillPos[0] = tx + 6.0; srLightState.fillPos[1] = ty + 5.0; srLightState.fillPos[2] = tz - 4.5;
     srLightState.fillCol[0] = 0.85 + theme.accent[0] * 0.25;
     srLightState.fillCol[1] = 0.95 + theme.accent[1] * 0.25;
@@ -1795,6 +2023,18 @@ export function createChronoRenderer(canvas) {
       xlRef = await loadHoloStackXl('./vaektor-xl-holostack.wasm');
       xlActive = Boolean(xlRef);
     } catch { xlActive = false; }
+
+    // Non-blocking FX XL SIMD128 init (silent JS fallback if unavailable or slow)
+    fxSim.initXl().catch(() => {});
+    if (!motionTried) {
+      motionTried = true;
+      try {
+        motionDirector.ensureBaked();
+        motionReady = true;
+      } catch {
+        motionReady = false;
+      }
+    }
 
     const isBossBoot = opts.initialBattle === 'boss';
     const bootEra = (opts.initialEra && BG_URLS[opts.initialEra])
@@ -2109,6 +2349,59 @@ export function createChronoRenderer(canvas) {
       addBoneRot(tw, 23, 0, 0.06 - sweep, -0.08 - w0 * amp, n);
       addBoneRot(tw, 24, 0, -sweep * 0.7, -w1 * amp * 0.85, n);
       addBoneRot(tw, 25, 0, -sweep * 0.45, -w2 * amp * 1.05, n);
+    }
+
+    // Certified 51->20 Human Motion Director layer (strictly humanoid, non-attacking, non-wraith)
+    if (entry.def.skeletonType === 'humanoid' && !isAttacking && actorId !== 'wraith') {
+      if (!motionTried) {
+        motionTried = true;
+        try {
+          motionDirector.ensureBaked();
+          motionReady = true;
+        } catch {
+          motionReady = false;
+        }
+      }
+      if (motionReady) {
+        const skipArms = st.twoHandWeight > 0.25;
+        motionOpts.skipRightArm = skipArms;
+        motionOpts.skipLeftArm = skipArms;
+        motionOpts.blendMode = 'add';
+        motionOpts.rootOffsetOut = null;
+        motionOpts.loop = true;
+
+        if (st.moveWeight > 0.08) {
+          motionOpts.upperWeight = 0.45;
+          motionOpts.lowerWeight = 0.50;
+          motionOpts.applyBreath = false;
+          const sprFrac = clamp(st.sprintWeight, 0.0, 1.0);
+          const walkW = 0.38 * st.moveWeight * (1.0 - sprFrac);
+          const sprW = 0.38 * st.moveWeight * sprFrac;
+          if (walkW > 0.005) {
+            motionDirector.sampleClipTwistsInto('walk', st.walkPhase * 0.90, tw, walkW, motionOpts);
+          }
+          if (sprW > 0.005) {
+            motionDirector.sampleClipTwistsInto('sprint', st.walkPhase * 0.5333, tw, sprW, motionOpts);
+          }
+        } else if (animCtx?.isVictory && !animCtx?.isEnemy) {
+          motionOpts.upperWeight = 0.72;
+          motionOpts.lowerWeight = 0.35;
+          motionOpts.applyBreath = false;
+          motionDirector.sampleClipTwistsInto('victory_flourish', t, tw, 0.55, motionOpts);
+        } else if (animCtx?.isBattle && st.moveWeight < 0.2) {
+          motionOpts.upperWeight = 0.55;
+          motionOpts.lowerWeight = 0.45;
+          motionOpts.applyBreath = false;
+          motionDirector.sampleClipTwistsInto('guard_ready', t, tw, 0.30, motionOpts);
+        } else if ((animCtx?.dialogueActive || animCtx?.dialogueGesture?.active) && st.moveWeight < 0.2 && !animCtx?.isEnemy) {
+          const mood = animCtx.dialogueMood || animCtx.dialogueGesture?.mood || 'explain';
+          motionOpts.upperWeight = 0.85;
+          motionOpts.lowerWeight = 0.35;
+          motionOpts.applyBreath = true;
+          motionOpts.breathPhase = t;
+          motionDirector.sampleClipTwistsInto(mood === 'warm' ? 'campfire_warm' : 'dialogue_expressive', t, tw, 0.55, motionOpts);
+        }
+      }
     }
 
     // Temporal SE(3) twist damping for buttery transitions
@@ -2633,6 +2926,14 @@ export function createChronoRenderer(canvas) {
       drawStateOpts.emissiveScale = 1.25;
     }
 
+    // Subtle physical Kelvin era lighting harmony (never blows out or washes dark eras)
+    keyColBuf[0] *= (0.86 + eraLightCache.sunR * 0.20);
+    keyColBuf[1] *= (0.86 + eraLightCache.sunG * 0.20);
+    keyColBuf[2] *= (0.86 + eraLightCache.sunB * 0.20);
+    drawStateOpts.ambientSky[0] = drawStateOpts.ambientSky[0] * 0.84 + eraLightCache.skyR * 0.34;
+    drawStateOpts.ambientSky[1] = drawStateOpts.ambientSky[1] * 0.84 + eraLightCache.skyG * 0.34;
+    drawStateOpts.ambientSky[2] = drawStateOpts.ambientSky[2] * 0.84 + eraLightCache.skyB * 0.34;
+
     if (ruinTint > 0.2) { rimColBuf[0] = 1.0; rimColBuf[1] = 0.28; rimColBuf[2] = 0.14; }
     else if (summonOn && !isEnemy) { rimColBuf[0] = 0.34; rimColBuf[1] = 0.88; rimColBuf[2] = 1.0; }
     else { rimColBuf[0] = entry.def.rimCol[0]; rimColBuf[1] = entry.def.rimCol[1]; rimColBuf[2] = entry.def.rimCol[2]; }
@@ -2737,6 +3038,11 @@ export function createChronoRenderer(canvas) {
     if (pWorldOcean.u.uViewProj) gl.uniformMatrix4fv(pWorldOcean.u.uViewProj, false, cam.viewProj);
     if (pWorldOcean.u.uCamPos) gl.uniform3fv(pWorldOcean.u.uCamPos, cam.eye);
     if (pWorldOcean.u.uTime) gl.uniform1f(pWorldOcean.u.uTime, t);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, rippleTex);
+    if (pWorldOcean.u.uRippleTex) gl.uniform1i(pWorldOcean.u.uRippleTex, 2);
+    if (pWorldOcean.u.uRippleStrength) gl.uniform1f(pWorldOcean.u.uRippleStrength, rippleStrength);
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(worldOceanVao);
     gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
     frameDrawCalls++; frameTris += 2;
@@ -2824,6 +3130,19 @@ export function createChronoRenderer(canvas) {
     packShipPart(shipRingMesh, ringN++, 0, 0.24, 3.48, tmpQ4, 0.78, COL_SHIP_PROW, pulse * 0.95);
     packShipPart(shipCrystalMesh, sCrysN++, -3.05, 0.16, -1.62, null, 0.44, COL_SHIP_PROW, pulse * 0.9);
     packShipPart(shipCrystalMesh, sCrysN++,  3.05, 0.16, -1.62, null, 0.44, COL_SHIP_PROW, pulse * 0.9);
+
+    // Trailing Verlet stern pennants (banners 2 & 3) fluttering in slipstream behind Epoch-Invincible
+    let skyBannerSegN = 0;
+    qRotateVecXYZWInto(-0.74, 1.54, -2.74, tmpQShip, tmpShipOff);
+    skyBannerSegN = packBannerChain(
+      2, renderShipX + tmpShipOff[0], shipY + tmpShipOff[1], renderShipZ + tmpShipOff[2],
+      tmpQShip, 1.15, COL_BAN_CRIMSON, COL_BAN_GOLD, true, skyBannerSegN,
+    );
+    qRotateVecXYZWInto(0.74, 1.54, -2.74, tmpQShip, tmpShipOff);
+    skyBannerSegN = packBannerChain(
+      3, renderShipX + tmpShipOff[0], shipY + tmpShipOff[1], renderShipZ + tmpShipOff[2],
+      tmpQShip, 1.15, COL_BAN_COBALT, COL_BAN_GOLD, true, skyBannerSegN,
+    );
 
     // 3. BVH-Culled World Map Forests, Hamlets, Windmills & Ruins + 4 Grounded Miniature 3D Cities + 5 Unique Discoveries + Live Ships!
     let rockN = 0, topN = 0, spireN = 0, towerN = 0, haloN = 0, crysN = 0;
@@ -3022,6 +3341,7 @@ export function createChronoRenderer(canvas) {
     if (wmWhaleN > 0) skyWhaleMesh.upload(wmWhaleN);
     if (wmBellN > 0) bellMesh.upload(wmBellN);
     if (wmWinN > 0) houseWinMesh.upload(wmWinN);
+    if (skyBannerSegN > 0) verletBannerMesh.upload(skyBannerSegN);
 
     tmpPl1Pos[0] = renderShipX; tmpPl1Pos[1] = shipY + 1.5; tmpPl1Pos[2] = renderShipZ;
     tmpPl1Col[0] = 1.6; tmpPl1Col[1] = 2.1; tmpPl1Col[2] = 2.6;
@@ -3069,6 +3389,7 @@ export function createChronoRenderer(canvas) {
     if (wmWhaleN > 0) { skyWhaleMesh.draw(wmWhaleN, cam, t); frameDrawCalls++; frameTris += wmWhaleN * 420; }
     if (wmBellN > 0) { bellMesh.draw(wmBellN, cam, t); frameDrawCalls++; frameTris += wmBellN * 140; }
     if (wmWinN > 0) { houseWinMesh.draw(wmWinN, cam, t); frameDrawCalls++; frameTris += wmWinN * 44; }
+    if (skyBannerSegN > 0) { verletBannerMesh.draw(skyBannerSegN, cam, t); frameDrawCalls++; frameTris += skyBannerSegN * VERLET_BANNER_SEG_TRIS; }
 
     // 3e. When landed ON FOOT on the 3D World Map, render the 3-hero party walking on terrain!
     if (isFootMode) {
@@ -3144,13 +3465,17 @@ export function createChronoRenderer(canvas) {
     drawWeatherPass(t);
 
     // 6. Crisp Skies-of-Arcadia golden-hour PostFX resolve + optional transition flash
+    const hsSky = sim.state?.hitstopRemaining || 0;
+    const hsSkyPulse = hsSky > 0 ? clamp(hsSky / 0.14, 0, 1) : 0;
+    const skyImp = sim.state?.lastImpactKind || 'none';
     postEndOpts.ao.enabled = qCfg.ao;
     postEndOpts.fog.enabled = false;
     postEndOpts.dof.enabled = false;
-    postEndOpts.exposure = 1.04;
+    postEndOpts.exposure = clamp(1.04 + hsSkyPulse * (skyImp === 'parry' || skyImp === 'stagger' ? 0.10 : 0.05), 0.90, 1.32);
     postEndOpts.bloomTight = qCfg.bloomTight * 0.9;
     postEndOpts.bloomWide = qCfg.bloomWide * 0.85;
-    postEndOpts.ca = 0.0006;
+    postEndOpts.ca = 0.0006 + hsSkyPulse * (skyImp === 'parry' ? 0.0020 : 0.0012);
+    postEndOpts.grade = COLOR_GRADE_MODES[colorGradeMode] || COLOR_GRADE_MODES.agx;
     post.end(postEndOpts);
     drawTransitionPass(t);
   }
@@ -3159,6 +3484,7 @@ export function createChronoRenderer(canvas) {
     if (!assetsReady || disposed) return;
 
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const frameDt = lastFrameTs > 0 ? clamp((nowMs - lastFrameTs) * 0.001, 0.001, 0.05) : (1 / 60);
     if (lastFrameTs > 0) {
       const rawDtMs = Math.max(0.5, nowMs - lastFrameTs);
       frameMsSmooth = frameMsSmooth === 16.6 ? rawDtMs : (frameMsSmooth * 0.85 + rawDtMs * 0.15);
@@ -3174,10 +3500,43 @@ export function createChronoRenderer(canvas) {
     const t = sim.state.time;
     const isSkyMap = sim.state.mode === 'sky_map';
     const isBattle = sim.state.mode === 'battle' || sim.state.mode === 'victory';
+    const isVictory = sim.state.mode === 'victory';
     const isTitle = sim.state.mode === 'title';
     const isExplore = !isBattle && !isTitle && !isSkyMap;
     const zone = isExplore ? getActiveZone(sim) : null;
     const isFixedZone = isExplore && Boolean(zone && zone.fixedCamera);
+
+    // Real-time FX updates (zero heap allocs): interactive 48x48 ripples, Verlet banners & Kelvin era lighting
+    const fxEraId = (zone && zone.eraId) ? zone.eraId : (sim.state.eraId || '1000');
+    const fxEraKey = (fxEraId === 'inf' && (sim.state.ruinMix || 0) > 0.45) ? 'ruin' : fxEraId;
+    updateEraLightCache(isSkyMap ? '1000' : fxEraKey, t);
+
+    let drainedRipples = 0;
+    if (typeof sim.drainRippleEvents === 'function') {
+      drainedRipples = sim.drainRippleEvents(onRippleEvent) || 0;
+    }
+    if (drainedRipples > 0) rippleDirty = true;
+    rippleEnergy = fxSim.stepRipples(frameDt);
+    if (rippleTex && (rippleDirty || rippleEnergy > 1e-4)) {
+      fxSim.packRippleRGBA(rippleBuf);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, rippleTex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, rippleSize, rippleSize, gl.RGBA, gl.UNSIGNED_BYTE, rippleBuf);
+      gl.activeTexture(gl.TEXTURE0);
+      rippleDirty = false;
+    }
+    rippleStrength = rippleEnergy > 1e-4 ? clamp(0.65 + rippleEnergy * 0.9, 0.0, 1.35) : 0.0;
+
+    const windGust = weatherMode === 'wind' ? 1.85 : (weatherMode === 'rain' ? 1.35 : 0.85);
+    const windSpeed = isSkyMap
+      ? (sim.state.worldTravelMode === 'foot' ? 1.2 : (sim.state.moving ? (sim.state.sprinting ? 10.5 : 5.8) : 2.2))
+      : (zone?.id === 'epoch_deck' ? 5.2 : 0.4);
+    latestBannerFrame = fxSim.stepBanners(
+      frameDt,
+      (0.75 + 0.35 * Math.sin(t * 0.6)) * windGust,
+      (0.28 + 0.22 * Math.cos(t * 0.45)) * windGust,
+      windSpeed,
+    );
 
     updateCamFromSim(sim);
 
@@ -3567,6 +3926,11 @@ export function createChronoRenderer(canvas) {
       if (pFloor.u.uBgParallaxX) gl.uniform1f(pFloor.u.uBgParallaxX, panoParallaxX);
       if (pFloor.u.uBgParallaxY) gl.uniform1f(pFloor.u.uBgParallaxY, panoParallaxY);
       if (pFloor.u.uScreenSize) gl.uniform2fv(pFloor.u.uScreenSize, screenSizeBuf);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, rippleTex);
+      if (pFloor.u.uRippleTex) gl.uniform1i(pFloor.u.uRippleTex, 2);
+      if (pFloor.u.uRippleStrength) gl.uniform1f(pFloor.u.uRippleStrength, rippleStrength);
+      gl.activeTexture(gl.TEXTURE0);
       gl.bindVertexArray(floorVao);
       gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
       frameDrawCalls++; frameTris += 2;
@@ -4065,11 +4429,42 @@ export function createChronoRenderer(canvas) {
       }
     }
 
+    // Fluttering Verlet Cloth Banners (0 & 1: royal sanctuary standards, 2 & 3: Epoch-Invincible deck pennants)
+    let vBanSegN = 0;
+    let vBanPoleN = 0;
+    let vBanBarN = 0;
+    if (!isFixedZone) {
+      const banMainCol = eraId === '600'
+        ? COL_BAN_CRIMSON
+        : eraId === '1999'
+        ? COL_BAN_TEAL
+        : eraId === 'inf'
+        ? (ruin > 0.30 ? COL_BAN_CRIMSON : COL_BAN_INDIGO)
+        : COL_BAN_COBALT;
+      if (!isZoneWorld || zone?.id === 'zeal_plaza') {
+        const bx = isZoneWorld ? 4.8 : 6.3;
+        const bz = isZoneWorld ? -7.2 : -5.0;
+        qAxisAngleXYZWInto(0, 1, 0, Math.PI * 0.5, tmpQ2);
+        packInst(heroBannerPoleMesh, vBanPoleN++, 0, 0, 0, 1, -bx, 2.22, bz, 1.0, COL_BRONZE_BOWL[0], COL_BRONZE_BOWL[1], COL_BRONZE_BOWL[2]);
+        packInst(heroBannerPoleMesh, vBanPoleN++, 0, 0, 0, 1,  bx, 2.22, bz, 1.0, COL_BRONZE_BOWL[0], COL_BRONZE_BOWL[1], COL_BRONZE_BOWL[2]);
+        packInst(heroBannerBarMesh, vBanBarN++, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3], -bx, 4.16, bz, 1.0, COL_BAN_GOLD[0], COL_BAN_GOLD[1], COL_BAN_GOLD[2], 0.12);
+        packInst(heroBannerBarMesh, vBanBarN++, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3],  bx, 4.16, bz, 1.0, COL_BAN_GOLD[0], COL_BAN_GOLD[1], COL_BAN_GOLD[2], 0.12);
+        vBanSegN = packBannerChain(0, -bx, 4.15, bz, null, 1.0, banMainCol, COL_BAN_GOLD, false, vBanSegN);
+        vBanSegN = packBannerChain(1,  bx, 4.15, bz, null, 1.0, banMainCol, COL_BAN_GOLD, false, vBanSegN);
+      } else if (zone?.id === 'epoch_deck') {
+        vBanSegN = packBannerChain(2, -2.75, 5.55, -8.65, null, 1.15, COL_BAN_CRIMSON, COL_BAN_GOLD, true, vBanSegN);
+        vBanSegN = packBannerChain(3,  2.75, 5.55, -8.65, null, 1.15, COL_BAN_COBALT, COL_BAN_GOLD, true, vBanSegN);
+      }
+    }
+
     if (gemN > 0) brazierGemMesh.upload(gemN);
     if (haloN > 0) haloRingMesh.upload(haloN);
     if (chBaseN > 0) chestBaseMesh.upload(chBaseN);
     if (chLidN > 0) chestLidMesh.upload(chLidN);
     if (crysN > 0) crystalMesh.upload(crysN);
+    if (vBanPoleN > 0) heroBannerPoleMesh.upload(vBanPoleN);
+    if (vBanBarN > 0) heroBannerBarMesh.upload(vBanBarN);
+    if (vBanSegN > 0) verletBannerMesh.upload(vBanSegN);
 
     tmpPl1Pos[0] = pLightPosBuf[0]; tmpPl1Pos[1] = pLightPosBuf[1]; tmpPl1Pos[2] = pLightPosBuf[2];
     tmpPl1Col[0] = pLightColBuf[0]; tmpPl1Col[1] = pLightColBuf[1]; tmpPl1Col[2] = pLightColBuf[2];
@@ -4190,6 +4585,9 @@ export function createChronoRenderer(canvas) {
     if (chBaseN > 0) { chestBaseMesh.draw(chBaseN, cam, t); frameDrawCalls++; frameTris += chBaseN * 192; }
     if (chLidN > 0) { chestLidMesh.draw(chLidN, cam, t); frameDrawCalls++; frameTris += chLidN * 112; }
     if (crysN > 0) { crystalMesh.draw(crysN, cam, t); frameDrawCalls++; frameTris += crysN * 8; }
+    if (vBanPoleN > 0) { heroBannerPoleMesh.draw(vBanPoleN, cam, t); frameDrawCalls++; frameTris += vBanPoleN * 40; }
+    if (vBanBarN > 0) { heroBannerBarMesh.draw(vBanBarN, cam, t); frameDrawCalls++; frameTris += vBanBarN * 32; }
+    if (vBanSegN > 0) { verletBannerMesh.draw(vBanSegN, cam, t); frameDrawCalls++; frameTris += vBanSegN * VERLET_BANNER_SEG_TRIS; }
 
     // 4. Articulated GPU-DQS Party Heroes with Coherent 1H & 2H IK Weapon Grips (ALL Modes!)
     let bladeDrawn = false;
@@ -4227,18 +4625,28 @@ export function createChronoRenderer(canvas) {
       return outDir;
     };
 
+    const dlgGesture = sim.state?.dialogueGesture;
+    const dlgActive = Boolean(dlgGesture?.active);
+    const dlgMood = dlgGesture?.mood || 'explain';
+    const dlgSpeaker = dlgGesture?.speakerId || '';
+
     for (let i = 0; i < heroCount; i++) {
       const hp = heroSlotsBuf[i];
       const entry = actors[hp.id];
       if (!entry) { ensureActor(hp.id); continue; }
-      const animCtx = {
-        slotKey: `hero:${hp.id}`,
-        x: hp.x, z: hp.z, yaw: hp.yaw,
-        isBattle, isTitle,
-        isSprinting: Boolean(isExplore && sim.state.sprinting),
-        atkAnim: hp.hero?.atkAnim || 0,
-      };
-      const pose = drawActorEntry(entry, hp.id, hp.clip, t + i * 0.17, hp.x, 0.0, hp.z, hp.yaw, 1.0, eraId, theme, summonOn, 0.0, false, animCtx);
+      heroAnimCtx.slotKey = `hero:${hp.id}`;
+      heroAnimCtx.x = hp.x;
+      heroAnimCtx.z = hp.z;
+      heroAnimCtx.yaw = hp.yaw;
+      heroAnimCtx.isBattle = isBattle;
+      heroAnimCtx.isTitle = isTitle;
+      heroAnimCtx.isVictory = isVictory;
+      heroAnimCtx.isSprinting = Boolean(isExplore && sim.state.sprinting);
+      heroAnimCtx.isEnemy = false;
+      heroAnimCtx.atkAnim = hp.hero?.atkAnim || 0;
+      heroAnimCtx.dialogueActive = dlgActive;
+      heroAnimCtx.dialogueMood = dlgMood;
+      const pose = drawActorEntry(entry, hp.id, hp.clip, t + i * 0.17, hp.x, 0.0, hp.z, hp.yaw, 1.0, eraId, theme, summonOn, 0.0, false, heroAnimCtx);
       if (!pose) continue;
       const w2H = pose.twoHandWeight || 0;
 
@@ -4369,9 +4777,17 @@ export function createChronoRenderer(canvas) {
         const nz = nRt ? nRt.z : npc.z;
         const nyaw = nRt ? nRt.yaw : Math.atan2(sim.state.playerX - nx, sim.state.playerZ - nz);
         const nClip = nRt?.moving ? 'walk' : 'idle';
-        drawActorEntry(entry, actorId, nClip, t + i * 0.7, nx, 0.0, nz, nyaw, 1.0, eraId, theme, false, 0.0, false, {
-          slotKey: `npc:${npc.id || i}`, x: nx, z: nz, yaw: nyaw, isBattle: false, isTitle: false, isSprinting: false, atkAnim: 0,
-        });
+        const npcDistSq = (nx - sim.state.playerX) * (nx - sim.state.playerX) + (nz - sim.state.playerZ) * (nz - sim.state.playerZ);
+        const isDlgNpc = dlgActive && (
+          npcDistSq < 25.0 ||
+          (dlgSpeaker !== '' && (actorId === dlgSpeaker || npc.id === dlgSpeaker || dlgSpeaker.indexOf(actorId) >= 0))
+        );
+        npcAnimCtx.slotKey = `npc:${npc.id || i}`;
+        npcAnimCtx.x = nx; npcAnimCtx.z = nz; npcAnimCtx.yaw = nyaw;
+        npcAnimCtx.isBattle = false; npcAnimCtx.isTitle = false; npcAnimCtx.isVictory = false;
+        npcAnimCtx.isSprinting = false; npcAnimCtx.isEnemy = false; npcAnimCtx.atkAnim = 0;
+        npcAnimCtx.dialogueActive = isDlgNpc; npcAnimCtx.dialogueMood = dlgMood;
+        drawActorEntry(entry, actorId, nClip, t + i * 0.7, nx, 0.0, nz, nyaw, 1.0, eraId, theme, false, 0.0, false, npcAnimCtx);
       }
     }
 
@@ -4381,9 +4797,12 @@ export function createChronoRenderer(canvas) {
       const entry = actors[ep.actorId];
       if (!entry) { ensureActor(ep.actorId); continue; }
       const ruinTint = ep.actorId === 'lavos' ? ruin : 0.0;
-      drawActorEntry(entry, ep.actorId, ep.clip, t * 0.85, ep.x, ep.y, ep.z, ep.yaw, ep.scaleMul, eraId, theme, summonOn, ruinTint, true, {
-        slotKey: `battleEnemy:${i}:${ep.actorId}`, x: ep.x, z: ep.z, yaw: ep.yaw, isBattle: true, isTitle: false, isSprinting: false, atkAnim: ep.en?.atkAnim || 0,
-      });
+      npcAnimCtx.slotKey = `battleEnemy:${i}:${ep.actorId}`;
+      npcAnimCtx.x = ep.x; npcAnimCtx.z = ep.z; npcAnimCtx.yaw = ep.yaw;
+      npcAnimCtx.isBattle = true; npcAnimCtx.isTitle = false; npcAnimCtx.isVictory = false;
+      npcAnimCtx.isSprinting = false; npcAnimCtx.isEnemy = true; npcAnimCtx.atkAnim = ep.en?.atkAnim || 0;
+      npcAnimCtx.dialogueActive = false; npcAnimCtx.dialogueMood = 'none';
+      drawActorEntry(entry, ep.actorId, ep.clip, t * 0.85, ep.x, ep.y, ep.z, ep.yaw, ep.scaleMul, eraId, theme, summonOn, ruinTint, true, npcAnimCtx);
     }
 
     // 4d. Patrolling Exploration Field Enemy (sentinel / wraith / magitek / lavos)
@@ -4391,9 +4810,12 @@ export function createChronoRenderer(canvas) {
       const entry = actors[fieldEnemyBuf.actorId];
       if (!entry) ensureActor(fieldEnemyBuf.actorId);
       else {
-        drawActorEntry(entry, fieldEnemyBuf.actorId, fieldEnemyBuf.clip, t * 0.9, fieldEnemyBuf.x, fieldEnemyBuf.y, fieldEnemyBuf.z, fieldEnemyBuf.yaw, fieldEnemyBuf.scaleMul, eraId, theme, false, 0.0, true, {
-          slotKey: `fieldEnemy:${fieldEnemyBuf.actorId}`, x: fieldEnemyBuf.x, z: fieldEnemyBuf.z, yaw: fieldEnemyBuf.yaw, isBattle: false, isTitle: false, isSprinting: false, atkAnim: 0,
-        });
+        npcAnimCtx.slotKey = `fieldEnemy:${fieldEnemyBuf.actorId}`;
+        npcAnimCtx.x = fieldEnemyBuf.x; npcAnimCtx.z = fieldEnemyBuf.z; npcAnimCtx.yaw = fieldEnemyBuf.yaw;
+        npcAnimCtx.isBattle = false; npcAnimCtx.isTitle = false; npcAnimCtx.isVictory = false;
+        npcAnimCtx.isSprinting = false; npcAnimCtx.isEnemy = true; npcAnimCtx.atkAnim = 0;
+        npcAnimCtx.dialogueActive = false; npcAnimCtx.dialogueMood = 'none';
+        drawActorEntry(entry, fieldEnemyBuf.actorId, fieldEnemyBuf.clip, t * 0.9, fieldEnemyBuf.x, fieldEnemyBuf.y, fieldEnemyBuf.z, fieldEnemyBuf.yaw, fieldEnemyBuf.scaleMul, eraId, theme, false, 0.0, true, npcAnimCtx);
       }
     }
 
@@ -4658,20 +5080,29 @@ export function createChronoRenderer(canvas) {
       gl.depthMask(true); gl.disable(gl.BLEND);
     }
 
-    // 10. Adaptive Quality 35mm Filmic ACES PostFX Resolve
+    // 10. Adaptive Quality 35mm Filmic PostFX Resolve (agx / aces / astral + era Kelvin harmony + hitstop pulse)
     const lCol = summonOn ? COL_SUMMON_CYAN : coneColBuf;
+    const hsRem = sim.state?.hitstopRemaining || 0;
+    const hsPulse = hsRem > 0 ? clamp(hsRem / 0.14, 0, 1) : 0;
+    const impactKind = sim.state?.lastImpactKind || 'none';
+    const camRecoil = sim.state?.cameraRecoil || 0;
     postEndOpts.ao.enabled = qCfg.ao && !isFixedZone;
     postEndOpts.fog.enabled = qCfg.fog && !isFixedZone;
     postEndOpts.fog.lightColor[0] = lCol[0]; postEndOpts.fog.lightColor[1] = lCol[1]; postEndOpts.fog.lightColor[2] = lCol[2];
-    postEndOpts.fog.color[0] = palette.fogColor[0]; postEndOpts.fog.color[1] = palette.fogColor[1]; postEndOpts.fog.color[2] = palette.fogColor[2];
-    postEndOpts.fog.density = eraId === '1000' ? 0.008 : 0.015;
+    postEndOpts.fog.color[0] = palette.fogColor[0] * 0.82 + eraLightCache.horR * 0.18;
+    postEndOpts.fog.color[1] = palette.fogColor[1] * 0.82 + eraLightCache.horG * 0.18;
+    postEndOpts.fog.color[2] = palette.fogColor[2] * 0.82 + eraLightCache.horB * 0.18;
+    postEndOpts.fog.density = (eraId === '1000' ? 0.008 : 0.015) * 0.78 + eraLightCache.fogDensity * 0.16;
     postEndOpts.fog.shafts = summonOn ? 0.40 : 0.24;
     postEndOpts.fog.time = t;
     postEndOpts.dof.enabled = qCfg.dof && (isTitle || isBattle) && cameraMode === 'director';
     postEndOpts.dof.focusDist = summonOn ? 10.6 : 8.5;
     postEndOpts.dof.aperture = isTitle ? 0.22 : 0.45;
     postEndOpts.dof.maxBlur = 0.65;
-    postEndOpts.exposure = isFixedZone ? 1.02 : (eraId === '1000' ? 1.05 : 1.10);
+    const baseExp = isFixedZone ? 1.02 : (eraId === '1000' ? 1.05 : 1.10);
+    const eraExpShift = clamp((eraLightCache.exposure - 0.87) * 0.16, -0.06, 0.06);
+    const hsExpBoost = hsPulse * (impactKind === 'parry' || impactKind === 'stagger' ? 0.12 : 0.06);
+    postEndOpts.exposure = clamp(baseExp + eraExpShift + hsExpBoost, 0.90, 1.32);
     postEndOpts.bloomTight = isFixedZone ? qCfg.bloomTight * 0.72 : qCfg.bloomTight;
     postEndOpts.bloomWide = isFixedZone ? qCfg.bloomWide * 0.65 : qCfg.bloomWide;
     const lDir = palette.sunDir || era.sunDir || [0.46, 0.68, 0.56];
@@ -4688,7 +5119,12 @@ export function createChronoRenderer(canvas) {
       bias: 0.0008,
     };
     drawWeatherPass(t);
-    postEndOpts.ca = isFixedZone ? 0.0004 : (0.0010 + (sim.state.flash || 0) * 0.0018 + (wingBreakTimer > 0 ? 0.0014 : 0));
+    postEndOpts.ca = (isFixedZone ? 0.0004 : 0.0010)
+      + (sim.state.flash || 0) * 0.0018
+      + (wingBreakTimer > 0 ? 0.0014 : 0)
+      + hsPulse * (impactKind === 'parry' ? 0.0022 : 0.0014)
+      + clamp(camRecoil, 0, 1) * 0.0008;
+    postEndOpts.grade = COLOR_GRADE_MODES[colorGradeMode] || COLOR_GRADE_MODES.agx;
     post.end(postEndOpts);
     drawTransitionPass(t);
   }
@@ -4851,6 +5287,19 @@ export function createChronoRenderer(canvas) {
       try { simreadyMeshes[k].dispose(); } catch { /* ignore */ }
       delete simreadyMeshes[k];
     }
+    if (rippleTex) {
+      try { gl.deleteTexture(rippleTex); } catch { /* ignore */ }
+      rippleTex = null;
+    }
+    if (typeof verletBannerMesh.dispose === 'function') {
+      try { verletBannerMesh.dispose(); } catch { /* ignore */ }
+    }
+    if (typeof heroBannerPoleMesh.dispose === 'function') {
+      try { heroBannerPoleMesh.dispose(); } catch { /* ignore */ }
+    }
+    if (typeof heroBannerBarMesh.dispose === 'function') {
+      try { heroBannerBarMesh.dispose(); } catch { /* ignore */ }
+    }
     canvas.removeEventListener('pointerdown', onPointerDown);
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerup', onPointerUp);
@@ -4874,7 +5323,12 @@ export function createChronoRenderer(canvas) {
     setQuality,
     getQuality,
     setWeatherMode,
+    setColorGrade,
+    getColorGrade,
     triggerBattleTransition,
+    getMotionAudit: () => motionDirector.getAuditSummary(),
+    exportHeroBvh: (clipName = 'victory_flourish', opts = {}) => motionDirector.exportClipBVH(clipName, opts),
+    getFxState: () => ({ ...fxSim.getFxState(), colorGrade: colorGradeMode }),
     getPerfStats,
     getCullStats: () => ({ ...cullStats }),
     getActorSummary: () => Object.fromEntries(Object.entries(actors).map(([k, v]) => [k, { dualView: v.dualView, bones: v.rig.boneCount, tris: v.tris }])),

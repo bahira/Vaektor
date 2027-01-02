@@ -129,6 +129,8 @@ uniform float uBgParallaxY;
 uniform vec2 uScreenSize;
 uniform vec3 uBrazierPos[12];  // up to 12 terrace/street braziers & lamps
 uniform vec3 uBrazierCol[12];  // flickering 2700K linear RGB intensities
+uniform sampler2D uRippleTex;    // optional 48x48 interactive wave field (RG=normal, B=crest, A=height)
+uniform float uRippleStrength;   // 0.0 when unbound -> zero perturbation
 
 out vec4 fragColor;
 
@@ -164,6 +166,37 @@ float fbm(vec2 p) {
   return v;
 }
 
+float voronoiRidge(vec2 uv, float time) {
+  vec2 gv = fract(uv) - 0.5;
+  vec2 id = floor(uv);
+  float d1 = 8.0;
+  float d2 = 8.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 offs = vec2(float(x), float(y));
+      float h = hash21(id + offs);
+      vec2 pt = offs + 0.35 * sin(time * (0.68 + 0.52 * h) + vec2(h * 6.2831853, h * 11.73));
+      float d = length(pt - gv);
+      if (d < d1) { d2 = d1; d1 = d; }
+      else if (d < d2) { d2 = d; }
+    }
+  }
+  float ridge = 1.0 - smoothstep(0.0, 0.28, d2 - d1);
+  return ridge * ridge;
+}
+
+float dualCaustics(vec2 xz, float time) {
+  float v1 = voronoiRidge(xz * 0.62 + vec2(time * 0.08, -time * 0.05), time * 0.95);
+  float v2 = voronoiRidge(xz * 0.95 + vec2(-time * 0.06, time * 0.09) + vec2(3.7, -1.9), time * 1.15);
+  float sWave = 0.5 + 0.5 * sin(xz.x * 2.1 + sin(xz.y * 1.7 + time * 1.3) * 1.4 - time * 1.1);
+  return clamp((v1 * 0.52 + v2 * 0.34) * (0.68 + 0.48 * sWave * sWave), 0.0, 1.4);
+}
+
+float aaRing(float dist, float halfW, float fw) {
+  float e = max(fw, 1e-4);
+  return 1.0 - smoothstep(max(0.0, halfW - e * 0.85), halfW + e * 1.15, abs(dist));
+}
+
 float ggxDist(float ndh, float rough) {
   float a = rough * rough;
   float a2 = max(a * a, 1e-4);
@@ -180,6 +213,13 @@ void main() {
   vec2 mc = xz - vec2(0.0, uGroundStyle == 0 ? 0.0 : -0.8);
   float r = length(mc);
   float zRad = max(12.0, uZoneRadius);
+  // Evaluate continuous screen-space derivatives prior to discard/branches for crisp AA rings.
+  float rFw = max(fwidth(r), 1e-4);
+  float angPre = atan(mc.y, mc.x);
+  float starSinPre = sin((angPre + uTime * 0.022) * 3.5);
+  float starSinRevPre = sin((angPre - uTime * 0.036) * 3.5 + 0.45);
+  float starFw = clamp(fwidth(starSinPre), 1e-4, 0.18);
+  float starRevFw = clamp(fwidth(starSinRevPre), 1e-4, 0.18);
 
   // Per-zone silhouette & deck hull cutout
   float outerDiscard = 1.0;
@@ -196,7 +236,7 @@ void main() {
     if (outerDiscard <= 0.004) discard;
     terraceMask = smoothstep(zRad + 0.35, zRad - 0.65, r);
   }
-  float angRaw = atan(mc.y, mc.x);
+  float angRaw = angPre;
 
   // Common procedural noise fields
   float warp = fbm(xz * 0.42);
@@ -221,6 +261,17 @@ void main() {
   float rippleB = sin(dot(xz, vec2(3.1, -2.6)) + uTime * 2.3);
   float rippleC = cos(dot(xz, vec2(-2.2, 3.7)) - uTime * 1.6);
   rippleGrad = vec2(rippleA * 0.45 + rippleB * 0.35, rippleC * 0.45 - rippleB * 0.25) * (0.012 + 0.020 * puddle);
+
+  // Interactive wave-field ripple perturbation (strictly zero when uRippleStrength <= 0.001)
+  float dynCrest = 0.0;
+  if (uRippleStrength > 0.001) {
+    vec2 rUv = clamp(xz / (zRad * 2.0) + 0.5, 0.01, 0.99);
+    vec4 rip = texture(uRippleTex, rUv);
+    vec2 rNorm = rip.rg * 2.0 - 1.0;
+    float rHeight = (rip.a - 0.5) * 2.0;
+    rippleGrad += rNorm * uRippleStrength * 0.65;
+    dynCrest = clamp(rip.b + abs(rHeight) * 0.35, 0.0, 1.0) * uRippleStrength;
+  }
 
   if (uGroundStyle == 1) {
     // 1: Epoch-Invincible warm mahogany/teak planking with brass rivets & helm compass
@@ -273,9 +324,10 @@ void main() {
     albedo = mix(albedo, vec3(0.32, 0.34, 0.38), bridgeDeck * 0.45);
     albedo = mix(albedo, vec3(0.18, 0.20, 0.22), bridgeTrim * 0.8);
     if (waterMask > 0.01) {
-      float caustic = fbm(xz * 0.9 + vec2(uTime * 0.22, -uTime * 0.14));
-      vec3 canalCol = mix(vec3(0.03, 0.10, 0.16), vec3(0.10, 0.24, 0.32), caustic);
+      float caustic = dualCaustics(xz * 1.15, uTime * 0.9);
+      vec3 canalCol = mix(vec3(0.03, 0.10, 0.16), vec3(0.11, 0.28, 0.36), clamp(caustic * 0.72, 0.0, 1.0));
       albedo = mix(albedo, canalCol, waterMask);
+      emissiveAdd += vec3(0.14, 0.42, 0.56) * caustic * waterMask * 0.16;
       rippleGrad *= mix(1.0, 3.4, waterMask);
     }
     puddle = clamp(max(puddle * 0.95, waterMask), 0.0, 1.0);
@@ -286,21 +338,22 @@ void main() {
     vec2 tileUv = xz * 0.55;
     vec2 tf = fract(tileUv);
     stoneMortar = smoothstep(0.02, 0.06, min(tf.x, 1.0 - tf.x)) * smoothstep(0.02, 0.06, min(tf.y, 1.0 - tf.y));
-    float daisMask = smoothstep(4.8, 3.6, length(xz - vec2(0.0, -4.0)));
+    float daisD = length(xz - vec2(0.0, -4.0));
+    float daisMask = smoothstep(4.8, 3.6, daisD);
     float aisleMask = smoothstep(3.4, 2.4, abs(xz.x)) * smoothstep(-19.0, -16.0, xz.y);
     float dryMask = clamp(max(daisMask, aisleMask), 0.0, 1.0);
     waterMask = (1.0 - dryMask) * terraceMask;
     albedo = mix(uBaseColor * (0.68 + 0.32 * stoneMortar), uBaseColor * 1.25 + uAccentColor * 0.12, fineVein);
-    float caustic = sq(max(0.0, fbm(xz * 0.78 + vec2(uTime * 0.18, uTime * 0.12)) - 0.32) * 1.65);
+    float caustic = dualCaustics(xz * 0.92, uTime * 0.78);
     // Colorful stained-glass projections (rose / azure / amber)
     float sgA = exp(-dot(xz - vec2(-5.5, 4.0), xz - vec2(-5.5, 4.0)) * 0.045);
     float sgB = exp(-dot(xz - vec2(5.5, -1.5), xz - vec2(5.5, -1.5)) * 0.045);
     float sgC = exp(-dot(xz - vec2(-4.5, -10.0), xz - vec2(-4.5, -10.0)) * 0.05);
     emissiveAdd += vec3(0.95, 0.28, 0.58) * sgA * 0.24 + vec3(0.22, 0.72, 1.0) * sgB * 0.26 + vec3(1.0, 0.76, 0.26) * sgC * 0.22;
-    emissiveAdd += vec3(0.20, 0.58, 0.88) * caustic * waterMask * 0.26;
+    emissiveAdd += vec3(0.22, 0.62, 0.92) * caustic * waterMask * 0.24;
     puddle = clamp(max(puddle * 0.65, waterMask * 0.92), 0.0, 1.0);
     rough = mix(0.32, 0.04, puddle);
-    float hRing = exp(-sq((length(xz - vec2(0.0, -4.0)) - 3.6) * 28.0)) + exp(-sq((length(xz - vec2(0.0, -4.0)) - 6.2) * 26.0));
+    float hRing = aaRing(daisD - 3.6, 0.045, rFw) + aaRing(daisD - 6.2, 0.052, rFw);
     goldLeaf = clamp(hRing, 0.0, 1.0);
     albedo = mix(albedo, vec3(0.84, 0.72, 0.98), goldLeaf * 0.85);
     metallic = goldLeaf * 0.78;
@@ -378,9 +431,10 @@ void main() {
       if (aqMask > 0.01) {
         float flow = fbm(vec2(xz.x * 0.8, xz.y * 0.45 - uTime * 0.72));
         float flow2 = fbm(vec2(xz.x * 1.3 + 2.1, xz.y * 0.7 - uTime * 1.05));
+        float aqCaustic = dualCaustics(vec2(xz.x * 1.05, xz.y * 0.75 - uTime * 0.35), uTime * 0.95);
         vec3 aquaCol = mix(vec3(0.04, 0.38, 0.56), vec3(0.18, 0.82, 0.90), smoothstep(0.28, 0.78, flow * 0.6 + flow2 * 0.4));
         stoneAlbedo = mix(stoneAlbedo, aquaCol, aqMask);
-        emissiveAdd += vec3(0.12, 0.55, 0.68) * aqMask * smoothstep(0.62, 0.88, flow2) * 0.32;
+        emissiveAdd += vec3(0.14, 0.62, 0.78) * aqMask * (smoothstep(0.62, 0.88, flow2) * 0.24 + aqCaustic * 0.26);
         rippleGrad *= mix(1.0, 2.8, aqMask);
         puddle = clamp(max(puddle, aqMask * 0.95), 0.0, 1.0);
       }
@@ -390,15 +444,17 @@ void main() {
     float ang = angRaw + uTime * 0.022;
     float angRev = angRaw - uTime * 0.036;
     float sF = zRad / 12.85;
-    float hRing1 = exp(-sq((r - 3.25 * sF) * 32.0));
-    float hRing2 = exp(-sq((r - 5.20 * sF) * 28.0));
-    float hRing3 = exp(-sq((r - 7.80 * sF) * 28.0));
-    float hRing4 = exp(-sq((r - 11.42 * sF) * 24.0));
-    float starLine = exp(-sq(abs(sin(ang * 3.5)) * 36.0)) * smoothstep(3.2 * sF, 3.4 * sF, r) * smoothstep(7.85 * sF, 7.65 * sF, r);
-    float starOuter = exp(-sq(abs(sin(angRev * 3.5 + 0.45)) * 42.0)) * smoothstep(5.2 * sF, 5.4 * sF, r) * smoothstep(7.85 * sF, 7.65 * sF, r) * 0.55;
-    float ticks = step(0.93, fract((ang / 6.2831853) * 24.0)) * exp(-sq((r - 6.50 * sF) * 16.0));
-    float minorTicks = step(0.96, fract((angRev / 6.2831853) * 48.0)) * exp(-sq((r - 10.75 * sF) * 20.0)) * 0.65;
-    goldLeaf = clamp(hRing1 * 0.85 + hRing2 * 0.95 + hRing3 * 0.85 + hRing4 * 0.75 + starLine * 0.70 + starOuter + ticks * 0.65 + minorTicks, 0.0, 1.0) * terraceMask * (1.0 - waterMask);
+    float hRing1 = aaRing(r - 3.25 * sF, 0.036 * sF, rFw);
+    float hRing2 = aaRing(r - 5.20 * sF, 0.042 * sF, rFw);
+    float hRing3 = aaRing(r - 7.80 * sF, 0.044 * sF, rFw);
+    float hRing4 = aaRing(r - 11.42 * sF, 0.052 * sF, rFw);
+    float starLine = (1.0 - smoothstep(max(0.0, 0.028 - starFw * 0.8), 0.028 + starFw * 1.2, abs(starSinPre))) *
+                     smoothstep(3.2 * sF, 3.4 * sF, r) * smoothstep(7.85 * sF, 7.65 * sF, r);
+    float starOuter = (1.0 - smoothstep(max(0.0, 0.024 - starRevFw * 0.8), 0.024 + starRevFw * 1.2, abs(starSinRevPre))) *
+                      smoothstep(5.2 * sF, 5.4 * sF, r) * smoothstep(7.85 * sF, 7.65 * sF, r) * 0.58;
+    float ticks = smoothstep(0.90, 0.94, fract((ang / 6.2831853) * 24.0)) * aaRing(r - 6.50 * sF, 0.068 * sF, rFw);
+    float minorTicks = smoothstep(0.93, 0.965, fract((angRev / 6.2831853) * 48.0)) * aaRing(r - 10.75 * sF, 0.054 * sF, rFw) * 0.68;
+    goldLeaf = clamp(hRing1 * 0.88 + hRing2 * 0.96 + hRing3 * 0.88 + hRing4 * 0.80 + starLine * 0.72 + starOuter + ticks * 0.68 + minorTicks, 0.0, 1.0) * terraceMask * (1.0 - waterMask);
 
     vec3 goldAlbedo = mix(vec3(0.84, 0.64, 0.28), vec3(0.96, 0.42, 0.16), uRuinMix * 0.55);
     albedo = mix(stoneAlbedo, bronzeAlbedo, trimBand);
@@ -465,6 +521,11 @@ void main() {
   }
 
   vec3 color = diffColor * mix(uFogColor * 0.68, vec3(0.32, 0.36, 0.42), hemi) * (0.50 + 0.14 * uRuinMix) + emissiveAdd;
+  if (dynCrest > 0.001) {
+    float ripCaustic = dualCaustics(xz * 1.35 + rippleGrad * 4.5, uTime * 1.25);
+    vec3 crestCol = mix(vec3(0.55, 0.86, 1.0), vec3(0.98, 0.82, 0.42), 0.25 + 0.35 * uRuinMix);
+    color += crestCol * dynCrest * (0.28 + 0.42 * puddle) * (0.65 + 0.55 * ripCaustic);
+  }
 
   // Blend real planar reflection
   float reflStrength = clamp(0.14 + puddle * 0.82 + trimBand * 0.28 + goldLeaf * 0.55, 0.0, 0.96);
@@ -611,11 +672,43 @@ uniform float uIntensity;
 uniform float uIsTrail;
 uniform float uTime;
 out vec4 fragColor;
+
+float sq(float x) {
+  return x * x;
+}
+
+vec3 thinFilmColor(float cosTheta, float thicknessNm, float iorFilm) {
+  float c0 = clamp(abs(cosTheta), 0.0, 1.0);
+  float n2 = max(1.01, iorFilm);
+  float sinT2 = max(0.0, (1.0 / (n2 * n2)) * (1.0 - c0 * c0));
+  float cosT = sqrt(max(0.0, 1.0 - sinT2));
+  float opd = 2.0 * n2 * max(0.0, thicknessNm) * cosT;
+  float r0 = (1.0 - n2) / (1.0 + n2);
+  float oneMinusC = 1.0 - c0;
+  float omc2 = oneMinusC * oneMinusC;
+  float refl = clamp(r0 * r0 + (1.0 - r0 * r0) * omc2 * omc2 * oneMinusC, 0.08, 0.96);
+  const float w[6] = float[6](410.0, 460.0, 510.0, 560.0, 610.0, 670.0);
+  const float wr[6] = float[6](0.16, 0.02, 0.04, 0.30, 0.44, 0.34);
+  const float wg[6] = float[6](0.02, 0.14, 0.38, 0.38, 0.14, 0.02);
+  const float wb[6] = float[6](0.46, 0.44, 0.14, 0.02, 0.00, 0.00);
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < 6; i++) {
+    float phase = 6.28318530718 * opd / w[i] + 3.14159265359;
+    float spec = mix(0.25, 1.0, clamp(0.5 + 0.5 * cos(phase), 0.0, 1.0));
+    acc.r += wr[i] * spec;
+    acc.g += wg[i] * spec;
+    acc.b += wb[i] * spec;
+  }
+  return clamp(acc * (0.55 + 0.75 * refl), 0.0, 1.0);
+}
+
 void main() {
   if (uIsTrail > 0.5) {
     float along = smoothstep(0.0, 0.2, vUv.x) * (1.0 - smoothstep(0.75, 1.0, vUv.x));
     float wake = pow(max(0.0, 1.0 - vUv.y), 2.1);
-    vec3 col = mix(uColor, uCoreColor, wake * 0.30) * wake * along * uIntensity * 0.62;
+    vec3 film = thinFilmColor(clamp(1.0 - vUv.y, 0.0, 1.0), 340.0 + 190.0 * vUv.x, 1.42);
+    vec3 tint = mix(uColor, mix(uColor, film, 0.42), smoothstep(0.15, 0.85, vUv.y));
+    vec3 col = mix(tint, uCoreColor, wake * 0.30) * wake * along * uIntensity * 0.64;
     fragColor = vec4(col, 1.0);
   } else {
     float across = abs(vUv.x - 0.5) * 2.0;
@@ -624,7 +717,13 @@ void main() {
     float inner = exp(-across * across * 4.2);
     float outer = pow(max(0.0, 1.0 - across), 2.4);
     float hum = 1.0 + 0.05 * sin(uTime * 50.0 + vUv.y * 24.0);
-    vec3 col = (uCoreColor * core * 2.4 + uColor * (inner * 1.15 + outer * 0.78) * hum) * tipFade * uIntensity;
+    float bladeCos = sqrt(max(0.0, 1.0 - min(1.0, across * across)));
+    vec3 film = thinFilmColor(bladeCos, 380.0 + 180.0 * sin(vUv.y * 14.0 - uTime * 6.0), 1.46);
+    float rimShimmer = exp(-sq((across - 0.68) * 7.5)) * (0.78 + 0.22 * sin(uTime * 22.0 + vUv.y * 18.0));
+    vec3 bladeCol = uCoreColor * core * 2.4
+      + uColor * (inner * 1.15 + outer * 0.72) * hum
+      + mix(uColor, film, 0.72) * (outer * 0.44 + rimShimmer * 0.52);
+    vec3 col = bladeCol * tipFade * uIntensity;
     fragColor = vec4(col, 1.0);
   }
 }
@@ -688,6 +787,31 @@ float hash21(vec2 p) {
   return fract(p.x * p.y);
 }
 
+vec3 thinFilmColor(float cosTheta, float thicknessNm, float iorFilm) {
+  float c0 = clamp(abs(cosTheta), 0.0, 1.0);
+  float n2 = max(1.01, iorFilm);
+  float sinT2 = max(0.0, (1.0 / (n2 * n2)) * (1.0 - c0 * c0));
+  float cosT = sqrt(max(0.0, 1.0 - sinT2));
+  float opd = 2.0 * n2 * max(0.0, thicknessNm) * cosT;
+  float r0 = (1.0 - n2) / (1.0 + n2);
+  float oneMinusC = 1.0 - c0;
+  float omc2 = oneMinusC * oneMinusC;
+  float refl = clamp(r0 * r0 + (1.0 - r0 * r0) * omc2 * omc2 * oneMinusC, 0.08, 0.96);
+  const float w[6] = float[6](410.0, 460.0, 510.0, 560.0, 610.0, 670.0);
+  const float wr[6] = float[6](0.16, 0.02, 0.04, 0.30, 0.44, 0.34);
+  const float wg[6] = float[6](0.02, 0.14, 0.38, 0.38, 0.14, 0.02);
+  const float wb[6] = float[6](0.46, 0.44, 0.14, 0.02, 0.00, 0.00);
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < 6; i++) {
+    float phase = 6.28318530718 * opd / w[i] + 3.14159265359;
+    float spec = mix(0.25, 1.0, clamp(0.5 + 0.5 * cos(phase), 0.0, 1.0));
+    acc.r += wr[i] * spec;
+    acc.g += wg[i] * spec;
+    acc.b += wb[i] * spec;
+  }
+  return clamp(acc * (0.55 + 0.75 * refl), 0.0, 1.0);
+}
+
 void main() {
   vec2 d = (vUv - 0.5) * 2.0;
   float r = length(d);
@@ -714,12 +838,18 @@ void main() {
   float stDist = length(stLocal - stJit);
   float starDust = stActive * exp(-stDist * stDist * 68.0) * smoothstep(0.90, 0.22, r);
 
+  // Analytical thin-film optical interference across the portal horizon & rim
+  float cosPortal = clamp(sqrt(max(0.0, 1.0 - r * r)), 0.0, 1.0);
+  float filmThick = 340.0 + 210.0 * sin(ang * 3.0 + r * 7.5 - uTime * 1.4);
+  vec3 irid = thinFilmColor(cosPortal, filmThick, 1.42);
+  float rimShimmer = exp(-sq((r - 0.90) * 22.0)) * (0.80 + 0.35 * sin(ang * 12.0 - uTime * 4.2));
+
   // Deep cosmic midnight-indigo wormhole interior so the Chrono-Gate reads dramatically even against bright sunlit skies!
   vec3 baseVoid = mix(vec3(0.015, 0.032, 0.12), vec3(0.06, 0.10, 0.28), spiral * 0.75);
-  vec3 filament = mix(vec3(0.42, 0.18, 0.85), uColorA, swirlA) * spiral * 1.05;
-  vec3 col = baseVoid + filament + vec3(0.88, 0.95, 1.0) * (starDust * 1.35 + core * 0.28);
-  col += mix(uColorA, uColorB, 0.55) * (clockTicks * 0.95 + innerRing * 0.45);
-  col += mix(uColorA, vec3(0.95, 0.86, 0.52), 0.35) * rim * 1.15;
+  vec3 filament = mix(vec3(0.42, 0.18, 0.85), mix(uColorA, irid, 0.42), swirlA) * spiral * 1.12;
+  vec3 col = baseVoid + filament + irid * (innerRing * 0.48 + rimShimmer * 0.85) + vec3(0.88, 0.95, 1.0) * (starDust * 1.35 + core * 0.28);
+  col += mix(uColorA, uColorB, 0.55) * (clockTicks * 0.95 + innerRing * 0.38);
+  col += mix(uColorA, mix(vec3(0.95, 0.86, 0.52), irid, 0.48), 0.45) * rim * 1.15;
   col *= shimmer * uIntensity;
 
   float alpha = smoothstep(1.0, 0.78, r) * (0.90 + 0.10 * rim);
@@ -1361,6 +1491,8 @@ precision highp float;
 in vec3 vPosW;
 uniform vec3 uCamPos;
 uniform float uTime;
+uniform sampler2D uRippleTex;    // optional 48x48 interactive wave field
+uniform float uRippleStrength;   // 0.0 when unbound -> zero perturbation
 out vec4 fragColor;
 
 float hash21(vec2 p) {
@@ -1377,6 +1509,24 @@ float vnoise(vec2 p) {
     f.y
   );
 }
+float voronoiRidge(vec2 uv, float time) {
+  vec2 gv = fract(uv) - 0.5;
+  vec2 id = floor(uv);
+  float d1 = 8.0;
+  float d2 = 8.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 offs = vec2(float(x), float(y));
+      float h = hash21(id + offs);
+      vec2 pt = offs + 0.34 * sin(time * (0.65 + 0.45 * h) + vec2(h * 6.2831853, h * 11.73));
+      float d = length(pt - gv);
+      if (d < d1) { d2 = d1; d1 = d; }
+      else if (d < d2) { d2 = d; }
+    }
+  }
+  float ridge = 1.0 - smoothstep(0.0, 0.30, d2 - d1);
+  return ridge * ridge;
+}
 
 void main() {
   vec2 xz = vPosW.xz;
@@ -1386,20 +1536,45 @@ void main() {
 
   float w1 = vnoise(xz * 0.18 + vec2(uTime * 0.35, uTime * 0.18));
   float w2 = vnoise(xz * 0.42 - vec2(uTime * 0.28, -uTime * 0.32));
-  vec3 N = normalize(vec3((w1 - w2) * 0.14, 1.0, (w2 - 0.5) * 0.14));
+  float w3 = vnoise(xz * 1.15 + vec2(-uTime * 0.52, uTime * 0.44));
+  vec2 waveSlope = vec2((w1 - w2) * 0.15 + (w3 - 0.5) * 0.08, (w2 - 0.5) * 0.15 + (w1 - 0.5) * 0.07);
+
+  // Interactive wave-field ripple perturbation (strictly zero when uRippleStrength <= 0.001)
+  float dynCrest = 0.0;
+  if (uRippleStrength > 0.001) {
+    vec2 rUv = clamp(xz / 240.0 + 0.5, 0.01, 0.99);
+    vec4 rip = texture(uRippleTex, rUv);
+    vec2 rNorm = rip.rg * 2.0 - 1.0;
+    waveSlope += rNorm * uRippleStrength * 0.48;
+    dynCrest = clamp(rip.b + abs((rip.a - 0.5) * 2.0) * 0.35, 0.0, 1.0) * uRippleStrength;
+  }
+
+  vec3 N = normalize(vec3(waveSlope.x, 1.0, waveSlope.y));
   vec3 V = normalize(uCamPos - vPosW);
-  float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+  float fres = pow(max(0.0, 1.0 - max(dot(N, V), 0.0)), 4.0);
 
   vec3 sunDir = normalize(vec3(0.46, 0.52, -0.72));
   vec3 H = normalize(sunDir + V);
-  float spec = pow(max(dot(N, H), 0.0), 96.0) * 1.9;
+  float ndh = max(dot(N, H), 0.0);
+  float specTight = pow(ndh, 192.0) * 2.6;
+  float specMid = pow(ndh, 36.0) * 0.52;
+  float glintMask = 0.65 + 0.70 * smoothstep(0.58, 0.88, w3);
+  float spec = specTight * glintMask + specMid;
+
+  // Dual-layer animated Voronoi + sine caustics across ocean swells
+  float c1 = voronoiRidge(xz * 0.14 + vec2(uTime * 0.06, -uTime * 0.04), uTime * 0.85);
+  float c2 = voronoiRidge(xz * 0.24 - vec2(uTime * 0.05, -uTime * 0.07) + vec2(2.3, -4.1), uTime * 1.1);
+  float sWave = 0.5 + 0.5 * sin(xz.x * 0.38 + sin(xz.y * 0.31 + uTime * 0.9) * 1.2 - uTime * 0.8);
+  float caustic = clamp((c1 * 0.55 + c2 * 0.45) * (0.65 + 0.55 * sWave * sWave), 0.0, 1.3);
 
   vec3 deepSea = vec3(0.015, 0.13, 0.38);
   vec3 midSea = vec3(0.04, 0.34, 0.56);
   vec3 skyRefl = vec3(0.60, 0.76, 0.94);
   vec3 col = mix(deepSea, midSea, w1 * 0.55 + w2 * 0.35);
+  col += vec3(0.06, 0.28, 0.42) * caustic * 0.42;
   col = mix(col, skyRefl, fres * 0.48);
-  col += vec3(1.4, 1.16, 0.74) * spec;
+  col += vec3(0.76, 0.90, 1.0) * dynCrest * 0.55;
+  col += vec3(1.48, 1.20, 0.76) * spec;
 
   float dist = length(uCamPos - vPosW);
   float fog = 1.0 - exp(-pow(max(dist * 0.0033, 1e-6), 1.45));
@@ -1407,3 +1582,4 @@ void main() {
   fragColor = vec4(col, 0.92 * outerFade);
 }
 `;
+

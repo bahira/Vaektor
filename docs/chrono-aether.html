@@ -22,9 +22,21 @@
     body.hud-qa-hidden #diegeticLayer,
     body.hud-qa-hidden #toastBanner { opacity: 0 !important; pointer-events: none !important; }
 
+    :root { --ca-grain: none; --impact-color: rgba(253, 230, 138, 0.68); }
+    #impactVignette {
+      position: fixed; inset: 0; pointer-events: none; z-index: 12;
+      opacity: 0; will-change: opacity;
+      transition: opacity 90ms ease-out;
+      background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 46%, var(--impact-color) 100%);
+      box-shadow: inset 0 0 92px var(--impact-color);
+    }
+
     /* Classic Squaresoft Royal-Blue Window Aesthetic (uplifted glass filigree) */
     .ff-win {
-      background: linear-gradient(155deg, rgba(16, 42, 118, 0.88), rgba(6, 15, 48, 0.94));
+      background:
+        var(--ca-grain, none) repeat,
+        linear-gradient(155deg, rgba(16, 42, 118, 0.88), rgba(6, 15, 48, 0.94));
+      background-size: 180px 180px, 100% 100%;
       border: 2px solid #cbd5e1;
       outline: 1.5px solid #0f172a;
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 0 0 1px rgba(250, 204, 21, 0.28), 0 12px 34px rgba(0, 0, 0, 0.62);
@@ -81,10 +93,37 @@
     body.mode-sky_map .quest-pill { display: none !important; }
     .settings-popover {
       position: fixed; top: calc(48px + env(safe-area-inset-top, 0px)); right: 10px; z-index: 34;
-      display: flex; flex-direction: column; gap: 6px; width: 204px; padding: 10px;
+      display: flex; flex-direction: column; gap: 6px;
+      width: min(292px, calc(100vw - 16px)); max-height: calc(100dvh - 64px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+      overflow-y: auto; overflow-x: hidden; padding: 10px;
     }
     .settings-popover .hud-pill { width: 100%; justify-content: space-between; height: 34px; padding: 0 10px; }
-    .sp-title { font-size: 9.5px; font-weight: 900; letter-spacing: 0.14em; color: #fde047; margin-bottom: 2px; }
+    .sp-title { font-size: 9.5px; font-weight: 900; letter-spacing: 0.14em; color: #fde047; margin-bottom: 1px; }
+    .sp-sep { height: 1px; background: rgba(148, 163, 184, 0.25); margin: 2px 0; }
+    .grade-pills { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; width: 100%; }
+    .grade-pill {
+      min-width: 0; height: 29px; padding: 0 4px; border-radius: 5px;
+      border: 1px solid rgba(203, 213, 225, 0.45);
+      background: rgba(15, 23, 42, 0.76); color: #cbd5e1;
+      font-size: 9.5px; font-weight: 800; letter-spacing: 0.02em;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      cursor: pointer; transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+    }
+    .grade-pill:hover { border-color: #7dd3fc; color: #f8fafc; }
+    .grade-pill.active { border-color: #fde047; background: #1d4ed8; color: #fef08a; box-shadow: 0 0 8px rgba(253, 224, 71, 0.28); }
+    .bvh-export-row { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; }
+    .sp-select { flex: 1 1 auto; min-width: 0; height: 29px; font-size: 10px; padding: 0 6px; }
+    .settings-popover .bvh-export-row .hud-pill { width: auto; height: 29px; padding: 0 9px; flex: 0 0 auto; }
+    .stack-wasm-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; width: 100%; margin-bottom: 3px; }
+    .stack-badge {
+      min-width: 0; padding: 2px 3px; border-radius: 4px; text-align: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 8px; font-weight: 800; letter-spacing: 0.02em;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      border: 1px solid rgba(148, 163, 184, 0.3); color: #64748b; background: rgba(15, 23, 42, 0.55);
+    }
+    .stack-badge.on { border-color: rgba(74, 222, 128, 0.72); color: #86efac; background: rgba(20, 83, 45, 0.55); }
+    .stack-badge.off { border-color: rgba(148, 163, 184, 0.28); color: #94a3b8; opacity: 0.62; }
     .mobile-sheet-backdrop {
       position: fixed; inset: 0; z-index: 38; background: rgba(2, 6, 20, 0.56); backdrop-filter: blur(4px);
     }
@@ -173,7 +212,9 @@
     /* Telemetry Drawer */
     .telemetry-drawer {
       position: fixed; top: calc(52px + env(safe-area-inset-top, 0px)); right: 10px;
-      width: 242px; padding: 10px 12px; z-index: 25;
+      width: min(268px, calc(100vw - 16px)); max-height: calc(100dvh - 68px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+      overflow-y: auto; overflow-x: hidden;
+      padding: 10px 12px; z-index: 25;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; display: none;
     }
     .telemetry-drawer.open { display: block; }
@@ -649,7 +690,7 @@
 
     /* Cinematic Voiced Dialogue & Cutscene Overlay (Docked at bottom — keeps 3D scene unobstructed!) */
     .dialogue-overlay {
-      position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+      position: fixed; left: 50%; bottom: calc(56px + env(safe-area-inset-bottom, 0px));
       transform: translateX(-50%);
       width: min(860px, 95vw);
       z-index: 32;
@@ -718,6 +759,7 @@
       font-size: 13px; line-height: 1.45; color: #fce7f3; font-weight: 600;
       letter-spacing: 0.03em; text-shadow: 0 1px 4px rgba(0,0,0,0.85);
       font-family: "Yu Gothic", "Hiragino Kaku Gothic ProN", "Meiryo", system-ui, sans-serif;
+      line-break: strict; word-break: auto-phrase;
     }
     .dlg-en {
       font-size: 13.5px; line-height: 1.42; color: #f8fafc;
@@ -1181,15 +1223,19 @@
       .top-left { min-width: 0; gap: 4px; }
       .top-right { gap: 4px; flex-wrap: nowrap; justify-content: flex-end; }
       .hud-pill { padding: 0 7px; font-size: 9.5px; height: 30px; letter-spacing: 0.03em; }
+      .top-left .hud-pill, .top-right .hud-pill, #btnMobileMenu, #btnMobileAudio { white-space: nowrap; flex-shrink: 0; }
+      #btnMobileAudio { min-width: 30px; padding: 0 6px; font-size: 14px; line-height: 1; justify-content: center; }
       #btnMobileMenu { height: 34px; padding: 0 10px; border-color: rgba(253, 224, 71, 0.72); color: #fef08a; font-size: 10.5px; }
       #hudBack { display: none; }
-      .era-badge { padding: 3px 8px; max-width: calc(100vw - 186px); height: 32px; }
+      .era-badge { padding: 3px 8px; max-width: 100%; height: 32px; }
       .era-year { font-size: 10.5px; }
       .era-sub { display: none; }
       .hide-sm { display: none; }
       .quest-pill { top: calc(48px + env(safe-area-inset-top, 0px)); left: 8px; font-size: 9.5px; padding: 3px 8px; max-width: calc(100vw - 16px); }
       body.mode-sky_map .quest-pill { display: none !important; }
-      .telemetry-drawer { top: calc(48px + env(safe-area-inset-top, 0px)); right: 8px; width: min(240px, calc(100vw - 16px)); }
+      .settings-popover { right: 8px; width: min(292px, calc(100vw - 16px)); }
+      .telemetry-drawer { top: calc(48px + env(safe-area-inset-top, 0px)); right: 8px; width: min(268px, calc(100vw - 16px)); }
+      .mobile-sheet { overflow-x: hidden; }
       .battle-top-stack { flex-direction: column; align-items: stretch; top: calc(48px + env(safe-area-inset-top, 0px)); gap: 5px; left: 8px; right: 8px; }
       .enemy-panel { width: 100%; padding: 6px 9px; }
       .ctb-ribbon { max-width: 100%; width: 100%; }
@@ -1221,7 +1267,9 @@
     }
     @media (max-width: 520px) {
       #slvlBadge { display: none; }
-      .era-badge { max-width: calc(100vw - 178px); }
+      #gilHudPill { padding: 0 5px; font-size: 9px; }
+      #rankSlvlPill { padding: 0 5px; }
+      .era-badge { max-width: 100%; padding: 3px 6px; }
       .sky-opt { display: none !important; }
       .sky-compass { gap: 6px; font-size: 9px; padding: 4px 9px; }
       .touch-stick { width: 110px; height: 110px; left: 12px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
@@ -1230,8 +1278,10 @@
       .touch-act-btn.interact { width: 56px; height: 56px; }
       .cmd-btn { font-size: 9.2px; padding: 6px 3px; }
       .cmd-grid { gap: 4px; }
+      .grade-pill { font-size: 10px; min-height: 36px; }
     }
     @media (prefers-reduced-motion: reduce) {
+      #impactVignette { opacity: 0 !important; display: none !important; }
       *, *::before, *::after {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
@@ -1244,6 +1294,7 @@
 <body>
   <canvas id="glCanvas"></canvas>
   <div id="diegeticLayer"></div>
+  <div id="impactVignette" aria-hidden="true"></div>
   <div id="popupLayer"></div>
 
   <!-- Top Bar (strictly single-row on desktop & mobile) -->
@@ -1283,6 +1334,32 @@
     <button id="btnVoice" class="hud-pill vo-on" title="Toggle Japanese Voice-Over (JP VO)" aria-label="Toggle Japanese Voice-Over">JP VO</button>
     <button id="btnAudio" class="hud-pill" title="Toggle Music Audio">♪ MUSIC ON</button>
     <button id="btnInfo" class="hud-pill" title="VÆKTOR Telemetry">i TELEMETRY</button>
+    <div class="sp-sep"></div>
+    <div class="sp-title">COLOR GRADE</div>
+    <div id="colorGradeRow" class="grade-pills" role="group" aria-label="Color Grade">
+      <button class="grade-pill active" data-grade="agx" type="button" aria-pressed="true">AgX Filmic</button>
+      <button class="grade-pill" data-grade="aces" type="button" aria-pressed="false">Classic ACES</button>
+      <button class="grade-pill" data-grade="astral" type="button" aria-pressed="false">Astral</button>
+    </div>
+    <div class="sp-sep"></div>
+    <div class="sp-title">EXPORT HERO BVH</div>
+    <div id="bvhExportRow" class="bvh-export-row">
+      <select id="bvhClipSelect" class="ff-select sp-select" aria-label="Hero BVH Clip">
+        <option value="victory_flourish">victory_flourish</option>
+        <option value="walk">walk</option>
+        <option value="sprint">sprint</option>
+        <option value="dialogue_expressive">dialogue_expressive</option>
+        <option value="campfire_warm">campfire_warm</option>
+        <option value="guard_ready">guard_ready</option>
+      </select>
+      <button id="btnExportBvh" class="hud-pill sm" type="button" title="Download 51-joint Hero BVH">⬇ .BVH</button>
+    </div>
+    <div class="sp-sep"></div>
+    <div id="spStackBadges" class="stack-wasm-row" aria-label="Active VÆKTOR XL Modules">
+      <span id="spChronoXl" class="stack-badge off">CHRONO-XL</span>
+      <span id="spPhysicsXl" class="stack-badge off">PHYSICS-XL</span>
+      <span id="spCraftXl" class="stack-badge off">CRAFT-XL</span>
+    </div>
   </aside>
 
   <!-- Mobile Glassmorphic Command Sheet -->
@@ -1315,6 +1392,24 @@
       <button id="msBtnVoice" class="ms-btn" type="button">JP VO: ON</button>
       <button id="msBtnAudio" class="ms-btn" type="button">♪ MUSIC: ON</button>
       <button id="msBtnInfo" class="ms-btn" type="button" style="grid-column:1 / -1">i ENGINE TELEMETRY</button>
+    </div>
+    <div class="ms-sec-lbl">Color Grade</div>
+    <div id="msColorGradeRow" class="grade-pills" role="group" aria-label="Color Grade">
+      <button class="grade-pill active" data-grade="agx" type="button" aria-pressed="true">AgX Filmic</button>
+      <button class="grade-pill" data-grade="aces" type="button" aria-pressed="false">Classic ACES</button>
+      <button class="grade-pill" data-grade="astral" type="button" aria-pressed="false">Astral</button>
+    </div>
+    <div class="ms-sec-lbl">Export Hero BVH</div>
+    <div id="msBvhExportRow" class="bvh-export-row">
+      <select id="msBvhClipSelect" class="ff-select sp-select" aria-label="Hero BVH Clip" style="height:36px">
+        <option value="victory_flourish">victory_flourish</option>
+        <option value="walk">walk</option>
+        <option value="sprint">sprint</option>
+        <option value="dialogue_expressive">dialogue_expressive</option>
+        <option value="campfire_warm">campfire_warm</option>
+        <option value="guard_ready">guard_ready</option>
+      </select>
+      <button id="msBtnExportBvh" class="hud-pill sm" type="button" style="height:36px;padding:0 12px">⬇ .BVH</button>
     </div>
   </aside>
 
@@ -1350,6 +1445,21 @@
       <span class="td-k">Cast Loaded</span><span id="tdActors" class="td-v">0 / 7</span>
       <span class="td-k">Rig Avg</span><span id="tdRigMs" class="td-v">— ms</span>
       <span class="td-k">NG+ Cycle</span><span id="tdNgPlus" class="td-v">0</span>
+    </div>
+    <div class="td-sep" style="margin:6px 0"></div>
+    <div class="sp-title" style="margin-bottom:4px">VÆKTOR STACK</div>
+    <div id="vaektorStackStrip">
+      <div class="stack-wasm-row">
+        <span id="stackChronoXl" class="stack-badge off">CHRONO-XL</span>
+        <span id="stackPhysicsXl" class="stack-badge off">PHYSICS-XL</span>
+        <span id="stackCraftXl" class="stack-badge off">CRAFT-XL</span>
+      </div>
+      <div class="td-grid">
+        <span class="td-k">51→20 Oracle</span><span id="tdMotionScore" class="td-v">—</span>
+        <span class="td-k">Surface · Light</span><span id="tdSurfaceLight" class="td-v">marble · —K</span>
+        <span class="td-k">Music · Spring</span><span id="tdMusicSpring" class="td-v">18% · SE(3)</span>
+        <span class="td-k">Color Grade</span><span id="tdColorGrade" class="td-v">AgX</span>
+      </div>
     </div>
   </aside>
 
@@ -1619,6 +1729,11 @@
     </div>
   </section>
 
+  <noscript>
+    <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#04091b;color:#fef08a;font-family:system-ui,sans-serif;padding:24px;text-align:center;z-index:99">
+      CHRONO AETHER requires JavaScript and WebGL2 enabled.
+    </div>
+  </noscript>
   <script type="module" src="./chrono-aether/app.mjs"></script>
   <script>
     (() => {
@@ -1626,6 +1741,14 @@
       document.addEventListener('visibilitychange', () => syncVis(document.hidden));
       window.addEventListener('pagehide', () => syncVis(true));
       window.addEventListener('pageshow', () => syncVis(Boolean(document.hidden)));
+      const glCanvas = document.getElementById('glCanvas');
+      if (glCanvas) {
+        glCanvas.addEventListener('webglcontextlost', (e) => {
+          e.preventDefault();
+          syncVis(true);
+        });
+        glCanvas.addEventListener('webglcontextrestored', () => syncVis(Boolean(document.hidden)));
+      }
       syncVis(Boolean(document.hidden));
     })();
   </script>

@@ -1095,3 +1095,515 @@ test('IM022 & IM053: zero GLSL pow(...,2.0), receipt INVALID branch, ATE XSS esc
     'ephemeral CSPRNG Ed25519 receipt keys must differ across runs (not derived from public stats)',
   );
 });
+
+test('chrono-aether upgrade: motion-director bakes 6 certified 100/100 clips, masks twists, applies breath & round-trips BVH', async () => {
+  const { createChronoMotionDirector, CHRONO_CLIP_NAMES } = await import('../docs/chrono-aether/motion-director.mjs');
+  const { parseBVH } = await import('../docs/engine/bvh-codec.mjs');
+
+  const expectedClips = [
+    'walk',
+    'sprint',
+    'dialogue_expressive',
+    'campfire_warm',
+    'victory_flourish',
+    'guard_ready',
+  ];
+  assert.deepEqual(Array.from(CHRONO_CLIP_NAMES), expectedClips);
+
+  const md = createChronoMotionDirector();
+  assert.deepEqual(md.listClips(), expectedClips);
+  const { clips, auditSummary } = md.ensureBaked();
+  assert.equal(auditSummary.ok, true);
+  assert.equal(auditSummary.allScore100, true);
+  assert.equal(auditSummary.minScore, 100);
+  assert.equal(auditSummary.avgScore, 100);
+  for (const name of expectedClips) {
+    assert.ok(clips[name], `missing baked clip ${name}`);
+    const entry = auditSummary.clips[name];
+    assert.ok(entry, `missing audit entry for ${name}`);
+    assert.equal(entry.ok, true, `${name}: expected ok=true`);
+    assert.equal(entry.score, 100, `${name}: expected score=100`);
+    assert.equal(entry.findingsCount, 0, `${name}: expected findingsCount=0`);
+    assert.ok(entry.frameCount > 0 && entry.duration > 0, `${name}: invalid frameCount/duration`);
+  }
+
+  // Twist sampling with sentinel checks on translation [0..2], skipped arms, and bones >= 20
+  const makeSentinel = () => {
+    const arr = new Float32Array(24 * 6);
+    for (let b = 0; b < 24; b++) {
+      const o = b * 6;
+      const tVal = b >= 20 ? 7.75 : 9.5;
+      const rVal = b >= 20 ? 7.75 : 0.125;
+      arr[o] = tVal; arr[o + 1] = tVal; arr[o + 2] = tVal;
+      arr[o + 3] = rVal; arr[o + 4] = rVal; arr[o + 5] = rVal;
+    }
+    return arr;
+  };
+
+  // Cyclic clip (walk) with negative phase wrapping & skipRightArm
+  const twWalk = makeSentinel();
+  assert.equal(md.sampleClipTwistsInto('walk', -0.25, twWalk, 0.8, { skipRightArm: true }), true);
+  let walkChanged = 0;
+  for (let i = 0; i < twWalk.length; i++) assert.ok(Number.isFinite(twWalk[i]), `walk twist[${i}] non-finite`);
+  for (let b = 0; b < 20; b++) {
+    const o = b * 6;
+    assert.equal(twWalk[o], 9.5); assert.equal(twWalk[o + 1], 9.5); assert.equal(twWalk[o + 2], 9.5);
+    if (b >= 9 && b <= 12) {
+      assert.equal(twWalk[o + 3], 0.125); assert.equal(twWalk[o + 4], 0.125); assert.equal(twWalk[o + 5], 0.125);
+    } else if (Math.abs(twWalk[o + 3] - 0.125) > 1e-5 || Math.abs(twWalk[o + 4] - 0.125) > 1e-5 || Math.abs(twWalk[o + 5] - 0.125) > 1e-5) {
+      walkChanged++;
+    }
+  }
+  assert.ok(walkChanged > 0, 'expected non-arm bones to update during walk sampling');
+  for (let b = 20; b < 24; b++) {
+    const o = b * 6;
+    for (let k = 0; k < 6; k++) assert.equal(twWalk[o + k], 7.75, `bone ${b} slot ${k} must remain untouched`);
+  }
+
+  // Non-cyclic clip (victory_flourish) across clamped phases & skipLeftArm + rootOffsetOut
+  const twVic = makeSentinel();
+  const rootOff = new Float32Array(3);
+  assert.equal(md.sampleClipTwistsInto('victory_flourish', -0.5, twVic, 0.9, { skipLeftArm: true, rootOffsetOut: rootOff }), true);
+  assert.equal(md.sampleClipTwistsInto('victory_flourish', 99.0, twVic, 0.5, { skipLeftArm: true, rootOffsetOut: rootOff }), true);
+  for (let i = 0; i < twVic.length; i++) assert.ok(Number.isFinite(twVic[i]), `victory twist[${i}] non-finite`);
+  for (let i = 0; i < 3; i++) assert.ok(Number.isFinite(rootOff[i]), `rootOff[${i}] non-finite`);
+  for (let b = 0; b < 20; b++) {
+    const o = b * 6;
+    assert.equal(twVic[o], 9.5); assert.equal(twVic[o + 1], 9.5); assert.equal(twVic[o + 2], 9.5);
+    if (b >= 5 && b <= 8) {
+      assert.equal(twVic[o + 3], 0.125); assert.equal(twVic[o + 4], 0.125); assert.equal(twVic[o + 5], 0.125);
+    }
+  }
+  for (let b = 20; b < 24; b++) {
+    const o = b * 6;
+    for (let k = 0; k < 6; k++) assert.equal(twVic[o + k], 7.75, `bone ${b} slot ${k} must remain untouched`);
+  }
+
+  // Breath overlay produces finite differences on upper-body bones
+  const twNoBreath = new Float32Array(20 * 6);
+  const twBreath = new Float32Array(20 * 6);
+  md.sampleClipTwistsInto('dialogue_expressive', 1.2, twNoBreath, 1.0, { applyBreath: false });
+  md.sampleClipTwistsInto('dialogue_expressive', 1.2, twBreath, 1.0, { applyBreath: true, breathPhase: 1.0 });
+  let breathDelta = 0;
+  for (let i = 0; i < twBreath.length; i++) {
+    assert.ok(Number.isFinite(twBreath[i]), `breath twist[${i}] non-finite`);
+    breathDelta = Math.max(breathDelta, Math.abs(twBreath[i] - twNoBreath[i]));
+  }
+  assert.ok(breathDelta > 1e-4, `expected applyBreath to alter upper-body twists, maxDelta=${breathDelta}`);
+
+  // BVH export & parseBVH round-trip for 51-joint and 20-bone targets
+  const bvh51 = md.exportClipBVH('victory_flourish', { target: '51' });
+  const bvh20 = md.exportClipBVH('victory_flourish', { target: '20' });
+  for (const [label, text, expectedJoints, expectedCanonical] of [
+    ['51', bvh51, 51, true],
+    ['20', bvh20, 20, false],
+  ]) {
+    assert.ok(text.startsWith('HIERARCHY'), `BVH ${label}: must start with HIERARCHY`);
+    assert.ok(text.includes('MOTION'), `BVH ${label}: must contain MOTION`);
+    const parsed = parseBVH(text);
+    assert.equal(parsed.jointCount, expectedJoints, `BVH ${label}: jointCount mismatch`);
+    assert.equal(parsed.meta.canonical51, expectedCanonical, `BVH ${label}: canonical51 flag mismatch`);
+    assert.ok(parsed.frameCount > 0, `BVH ${label}: frameCount must be > 0`);
+    for (let i = 0; i < parsed.rootPositions.length; i++) {
+      assert.ok(Number.isFinite(parsed.rootPositions[i]), `BVH ${label}: non-finite rootPositions[${i}]`);
+    }
+    for (let i = 0; i < parsed.localQuats.length; i += 4) {
+      const ql = Math.hypot(
+        parsed.localQuats[i],
+        parsed.localQuats[i + 1],
+        parsed.localQuats[i + 2],
+        parsed.localQuats[i + 3],
+      );
+      assert.ok(Number.isFinite(ql) && Math.abs(ql - 1) < 1e-3, `BVH ${label}: non-unit quat len=${ql}`);
+    }
+  }
+});
+
+test('chrono-aether upgrade: fx-sim loads zero-import XL WASMs, pins Verlet banners, simulates ripples, era lighting & thin-film', async () => {
+  const { createChronoFxSim } = await import('../docs/chrono-aether/fx-sim.mjs');
+
+  const physicsXlBytes = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor-physics-xl.wasm'));
+  const craftXlBytes = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor-craft-xl.wasm'));
+  assert.equal(WebAssembly.Module.imports(new WebAssembly.Module(physicsXlBytes)).length, 0, 'vaektor-physics-xl.wasm must have 0 imports');
+  assert.equal(WebAssembly.Module.imports(new WebAssembly.Module(craftXlBytes)).length, 0, 'vaektor-craft-xl.wasm must have 0 imports');
+
+  const fx = createChronoFxSim();
+  const initRes = await fx.initXl({ physicsXlBytes, craftXlBytes });
+  assert.equal(initRes.physicsXlActive, true, 'physicsXlActive must be true');
+  assert.equal(initRes.craftXlActive, true, 'craftXlActive must be true');
+  assert.equal(fx.getFxState().physicsXlActive, true);
+  assert.equal(fx.getFxState().craftXlActive, true);
+
+  // Neutral flat ripple RGBA before any splat
+  const rippleBuf = new Uint8Array(fx.getRippleSize() * fx.getRippleSize() * 4);
+  fx.packRippleRGBA(rippleBuf);
+  for (let i = 0; i < rippleBuf.length; i += 4) {
+    assert.equal(rippleBuf[i], 128, `neutral R at px ${i / 4}`);
+    assert.equal(rippleBuf[i + 1], 128, `neutral G at px ${i / 4}`);
+    assert.equal(rippleBuf[i + 2], 0, `neutral B at px ${i / 4}`);
+    assert.equal(rippleBuf[i + 3], 128, `neutral A at px ${i / 4}`);
+  }
+
+  // Splat ripple & step -> energy > 0 and non-neutral RGBA pixels
+  fx.splatRipple(0.5, 0.5, 0.08, 0.7);
+  const energy = fx.stepRipples(0.016);
+  assert.ok(Number.isFinite(energy) && energy > 0, `expected rippleEnergy > 0, got ${energy}`);
+  assert.equal(fx.getFxState().rippleEnergy, energy);
+  fx.packRippleRGBA(rippleBuf);
+  let nonNeutral = 0;
+  for (let i = 0; i < rippleBuf.length; i += 4) {
+    if (rippleBuf[i] !== 128 || rippleBuf[i + 1] !== 128 || rippleBuf[i + 2] !== 0 || rippleBuf[i + 3] !== 128) {
+      nonNeutral++;
+    }
+  }
+  assert.ok(nonNeutral > 0, 'expected non-neutral ripple RGBA pixels after splat + step');
+
+  // Verlet cloth banners: pinned root (0,0,0), finite states, bounded segment lengths
+  let bFrame = null;
+  for (let step = 0; step < 15; step++) {
+    bFrame = fx.stepBanners(0.016, 1.4, 0.5, 4.0);
+  }
+  assert.equal(bFrame.bannerCount, 4);
+  assert.equal(bFrame.nodesPerBanner, 6);
+  for (const arr of [bFrame.px, bFrame.py, bFrame.pz, bFrame.positions, bFrame.segPitch, bFrame.segYaw, bFrame.segRoll, bFrame.segAngles]) {
+    for (let i = 0; i < arr.length; i++) assert.ok(Number.isFinite(arr[i]), 'banner output must be finite');
+  }
+  for (const b of bFrame.banners) {
+    assert.equal(b.px[0], 0, `${b.id}: node 0 x must be pinned at 0`);
+    assert.equal(b.py[0], 0, `${b.id}: node 0 y must be pinned at 0`);
+    assert.equal(b.pz[0], 0, `${b.id}: node 0 z must be pinned at 0`);
+    for (let s = 0; s < bFrame.nodesPerBanner - 1; s++) {
+      const len = Math.hypot(b.px[s + 1] - b.px[s], b.py[s + 1] - b.py[s], b.pz[s + 1] - b.pz[s]);
+      assert.ok(Number.isFinite(len) && len > 0 && Math.abs(len - b.restLength) < 0.15, `${b.id} seg ${s}: unbounded length ${len} vs ${b.restLength}`);
+    }
+  }
+
+  // Physical era lighting across all 5 eras
+  for (const eraId of ['1000', '600', '1999', 'inf', 'ruin']) {
+    const l = fx.computeEraLighting(eraId, 1.2);
+    assert.ok(Number.isFinite(l.kelvin) && l.kelvin > 0, `era ${eraId}: invalid kelvin ${l.kelvin}`);
+    assert.ok(Number.isFinite(l.exposure) && l.exposure > 0, `era ${eraId}: invalid exposure ${l.exposure}`);
+    const sunLen = Math.hypot(l.sunDir[0], l.sunDir[1], l.sunDir[2]);
+    assert.ok(Number.isFinite(sunLen) && Math.abs(sunLen - 1) < 1e-4, `era ${eraId}: non-unit sunDir len=${sunLen}`);
+    for (const [rgbName, rgb] of [['sunRgb', l.sunRgb], ['skyRgb', l.skyRgb], ['horizonRgb', l.horizonRgb]]) {
+      assert.equal(rgb.length, 3, `era ${eraId}: ${rgbName} must have 3 channels`);
+      for (let c = 0; c < 3; c++) {
+        assert.ok(Number.isFinite(rgb[c]) && rgb[c] >= 0, `era ${eraId}: invalid ${rgbName}[${c}]=${rgb[c]}`);
+      }
+    }
+  }
+
+  // Thin-film crystal color in [0, 1] varying with angle
+  const c1 = fx.evalThinFilmCrystalColor(0.25, 420);
+  const c2 = fx.evalThinFilmCrystalColor(0.6, 420);
+  const c3 = fx.evalThinFilmCrystalColor(0.95, 420);
+  for (const c of [c1, c2, c3]) {
+    assert.equal(c.length, 3);
+    for (let k = 0; k < 3; k++) {
+      assert.ok(Number.isFinite(c[k]) && c[k] >= 0 && c[k] <= 1, `thin-film RGB out of [0,1]: ${c[k]}`);
+    }
+  }
+  const maxAngleDelta = Math.max(
+    Math.abs(c1[0] - c3[0]), Math.abs(c1[1] - c3[1]), Math.abs(c1[2] - c3[2]),
+    Math.abs(c1[0] - c2[0]), Math.abs(c1[1] - c2[1]), Math.abs(c1[2] - c2[2]),
+  );
+  assert.ok(maxAngleDelta > 0.05, `thin-film crystal color should vary with angle, maxDelta=${maxAngleDelta}`);
+});
+
+test('chrono-aether upgrade: audio covers 6 surfaces, 7 foleys, harp/bell, intensity clamp, hitstop duck, spatial SFX & guarded resume', async () => {
+  const { createChronoAudio } = await import('../docs/chrono-aether/audio.mjs');
+  const audioSrc = await fs.readFile(path.join(GAME_DIR, 'audio.mjs'), 'utf8');
+
+  // Assert zero unguarded .resume( calls in audio.mjs
+  const resumeRe = /\.resume\s*\([^)]*\)/g;
+  let m;
+  while ((m = resumeRe.exec(audioSrc)) !== null) {
+    const after = audioSrc.slice(m.index + m[0].length, m.index + m[0].length + 20);
+    assert.match(after, /^\s*\.catch\s*\(/, `unguarded .resume() near: ${audioSrc.slice(Math.max(0, m.index - 20), m.index + m[0].length + 20)}`);
+  }
+
+  // Node-safe checks without AudioContext
+  const aud = createChronoAudio();
+  try {
+    for (const surface of ['marble', 'grass', 'water', 'wood', 'metal', 'crystal']) {
+      assert.doesNotThrow(() => aud.playFootstep(surface, false), `playFootstep('${surface}') threw`);
+      assert.equal(aud.getAudioState().lastSurface, surface, `lastSurface should update to ${surface}`);
+    }
+    for (const kind of ['gunblade_ring', 'stagger_shatter', 'parry_clang', 'ui_tick', 'chest_clasp', 'era_chime', 'airship_hum']) {
+      assert.doesNotThrow(() => aud.playFoley(kind), `playFoley('${kind}') threw`);
+      assert.equal(aud.getAudioState().lastFoley, kind, `lastFoley should update to ${kind}`);
+    }
+    assert.doesNotThrow(() => aud.playFoley('airship_hum', { continuous: true, level: 0.25 }));
+    assert.doesNotThrow(() => aud.playFoley('airship_hum', { continuous: false }));
+    assert.doesNotThrow(() => aud.playDiscoveryHarp());
+    assert.equal(aud.getAudioState().lastFoley, 'discovery_harp');
+    assert.doesNotThrow(() => aud.playEraBell({ freq: 523.25 }));
+    assert.equal(aud.getAudioState().lastFoley, 'era_chime');
+
+    assert.equal(aud.setIntensity(-0.5), 0);
+    assert.equal(aud.getAudioState().intensity, 0);
+    assert.equal(aud.setIntensity(0.65), 0.65);
+    assert.equal(aud.getAudioState().intensity, 0.65);
+    assert.equal(aud.setIntensity(2.5), 1);
+    assert.equal(aud.getAudioState().intensity, 1);
+    assert.equal(aud.setIntensity(Number.NaN), 0);
+
+    assert.equal(aud.triggerHitstopDuck(80), true);
+    assert.equal(aud.getAudioState().hitstopDuckActive, true);
+    assert.equal(aud.triggerHitstopDuck(0), false);
+    assert.equal(aud.getAudioState().hitstopDuckActive, false);
+
+    assert.equal(aud.playSpatialSfx('break', { x: 4, z: -2 }), false);
+    assert.equal(aud.playSpatialSfx('step', { pan: -0.5, occluded: true }), false);
+
+    const st = aud.getAudioState();
+    for (const v of [st.musicVolume, st.voiceVolume, st.intensity, st.directorIntensity, ...Object.values(st.stemGains)]) {
+      assert.ok(Number.isFinite(v), `non-finite audio state value: ${v}`);
+    }
+  } finally {
+    aud.dispose();
+  }
+
+  // Exercise playSpatialSfx binaural (ChannelMerger + Delay) and panner fallback paths via minimal mock AudioContext
+  const prevAC = globalThis.AudioContext;
+  const makeMockAudioContext = (withBinaural) => {
+    const calls = { mergers: 0, delays: 0, panners: 0 };
+    const mkParam = (v = 0) => ({
+      value: v,
+      setValueAtTime(val) { this.value = val; },
+      linearRampToValueAtTime(val) { this.value = val; },
+      exponentialRampToValueAtTime(val) { this.value = val; },
+      setTargetAtTime(val) { this.value = val; },
+      cancelScheduledValues() {},
+    });
+    const mkNode = () => ({ connect() {}, disconnect() {}, start() {}, stop() {} });
+    class MockAC {
+      constructor() {
+        this.sampleRate = 48000;
+        this.currentTime = 0;
+        this.state = 'running';
+        this.destination = mkNode();
+        this.listener = {
+          positionX: mkParam(0), positionY: mkParam(0), positionZ: mkParam(0),
+          forwardX: mkParam(0), forwardY: mkParam(0), forwardZ: mkParam(-1),
+          upX: mkParam(0), upY: mkParam(1), upZ: mkParam(0),
+        };
+      }
+      resume() { return Promise.resolve(); }
+      close() { return Promise.resolve(); }
+      createGain() { return { ...mkNode(), gain: mkParam(1) }; }
+      createDynamicsCompressor() { return { ...mkNode(), threshold: mkParam(-16), knee: mkParam(18), ratio: mkParam(3), attack: mkParam(0.01), release: mkParam(0.2) }; }
+      createConvolver() { return { ...mkNode(), buffer: null }; }
+      createBiquadFilter() { return { ...mkNode(), type: 'lowpass', frequency: mkParam(1000), Q: mkParam(1) }; }
+      createDelay() { calls.delays++; return { ...mkNode(), delayTime: mkParam(0) }; }
+      createStereoPanner() { calls.panners++; return { ...mkNode(), pan: mkParam(0) }; }
+      createOscillator() { return { ...mkNode(), type: 'sine', frequency: mkParam(440) }; }
+      createBuffer(ch, len, sr) {
+        const channels = Array.from({ length: ch }, () => new Float32Array(len));
+        return { sampleRate: sr, length: len, getChannelData: (c) => channels[c], copyToChannel: (d, c) => channels[c].set(d) };
+      }
+    }
+    if (withBinaural) {
+      MockAC.prototype.createChannelMerger = function createChannelMerger() { calls.mergers++; return mkNode(); };
+    }
+    return { MockAC, calls };
+  };
+
+  try {
+    const bin = makeMockAudioContext(true);
+    globalThis.AudioContext = bin.MockAC;
+    const audBin = createChronoAudio();
+    try {
+      assert.equal(audBin.unlock(), true);
+      assert.equal(audBin.playSpatialSfx('break', { x: 4, z: -2, occluded: false }), true);
+      assert.ok(bin.calls.mergers >= 1 && bin.calls.delays >= 1, 'expected binaural ChannelMerger + Delay path');
+      assert.equal(audBin.playSpatialSfx('step', { pan: -0.5, occluded: true }), true);
+      assert.ok(bin.calls.panners >= 1, 'expected forced-pan fallback StereoPanner path');
+    } finally {
+      audBin.dispose();
+    }
+
+    const fb = makeMockAudioContext(false);
+    globalThis.AudioContext = fb.MockAC;
+    const audFb = createChronoAudio();
+    try {
+      assert.equal(audFb.unlock(), true);
+      const beforePanners = fb.calls.panners;
+      assert.equal(audFb.playSpatialSfx('step', { x: 3, z: 1, occluded: true }), true);
+      assert.ok(fb.calls.panners > beforePanners, 'expected panner fallback when createChannelMerger is unavailable');
+    } finally {
+      audFb.dispose();
+    }
+  } finally {
+    if (prevAC === undefined) delete globalThis.AudioContext;
+    else globalThis.AudioContext = prevAC;
+  }
+});
+
+test('chrono-aether upgrade: sim hitstop clamp/decay, cameraPose stability & sky_map snap, surfaceKind, dialogueGesture, ripples & telemetry', async () => {
+  const vaektorWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor.wasm'));
+  const xlWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor-xl-simd.wasm'));
+  const sim = await createChronoSim({ vaektorWasmBytes: vaektorWasm, xlWasmBytes: xlWasm });
+
+  const assertUnitCam = (label) => {
+    const p = sim.state.cameraPose;
+    for (let i = 0; i < 7; i++) assert.ok(Number.isFinite(p[i]), `${label}: non-finite cameraPose[${i}]`);
+    const qLen = Math.hypot(p[0], p[1], p[2], p[3]);
+    assert.ok(Math.abs(qLen - 1) < 1e-4, `${label}: non-unit cameraPose quat len=${qLen}`);
+  };
+
+  sim.startNewChronicle();
+  sim.state.activeCutscene = null;
+  sim.state.pendingAte = null;
+  sim.state.dialogue = null;
+
+  // Hitstop set + clean decay
+  const hs = sim.triggerHitstop(90, 'parry', 0.28);
+  assert.equal(hs.ms, 90);
+  assert.equal(hs.kind, 'parry');
+  assert.ok(sim.state.hitstopRemaining > 0);
+  assert.ok(Math.abs(sim.state.timeScale - 0.28) < 1e-6);
+  assert.equal(sim.state.lastImpactKind, 'parry');
+  assert.ok(sim.state.cameraRecoil > 0);
+  for (let i = 0; i < 40; i++) sim.step(0.04, {});
+  assert.equal(sim.state.hitstopRemaining, 0, 'hitstopRemaining must decay to 0');
+  assert.equal(sim.state.timeScale, 1, 'timeScale must recover to 1');
+  assert.equal(sim.state.cameraRecoil, 0, 'cameraRecoil must decay to 0');
+
+  // Hitstop clamping bounds
+  const hi = sim.triggerHitstop(9999, 'crit', 0.01);
+  assert.equal(hi.ms, 180, 'hitstop ms must clamp to 180');
+  assert.ok(Math.abs(sim.state.timeScale - 0.15) < 1e-6, 'timeScale must clamp to 0.15');
+  const lo = sim.triggerHitstop(-25, 'crit', 5.0);
+  assert.equal(lo.ms, 0, 'negative hitstop ms must clamp to 0');
+  assert.ok(sim.state.timeScale >= 0.15 && sim.state.timeScale <= 1.0);
+  for (let i = 0; i < 40; i++) sim.step(0.04, {});
+
+  // cameraPose stability across explore -> battle -> victory -> explore
+  sim.enterZone('zeal_plaza', [0, 14]);
+  for (let i = 0; i < 5; i++) sim.step(0.04, {});
+  assertUnitCam('explore');
+
+  sim.startBossShowcase();
+  for (let i = 0; i < 5; i++) sim.step(0.04, {});
+  assertUnitCam('battle');
+
+  const boss = sim.state.battle.enemies[0];
+  boss.hp = 1;
+  sim.state.battle.turnActor = { side: 'hero', id: 'cael' };
+  sim.executeHeroAction({ kind: 'skill', skillId: 'gunblade_strike', skipTrigger: true, triggerHit: true });
+  assert.equal(sim.state.mode, 'victory');
+  for (let i = 0; i < 5; i++) sim.step(0.04, {});
+  assertUnitCam('victory');
+
+  sim.enterZone('zeal_plaza', [0, 14]);
+  sim.state.activeCutscene = null;
+  for (let i = 0; i < 5; i++) sim.step(0.04, {});
+  assertUnitCam('explore-return');
+
+  // sky_map teleport snap (> 12m); enterZone/enterSkyMap now clear any active cutsceneTrack
+  assert.equal(sim.enterSkyMap('zeal_plaza'), true);
+  sim.step(0.04, {});
+  assertUnitCam('sky_map-pre');
+  const preX = sim.state.cameraPose[4];
+  const preZ = sim.state.cameraPose[6];
+  sim.state.shipX += 40;
+  sim.state.shipZ -= 35;
+  sim.step(0.04, {});
+  assertUnitCam('sky_map-post-teleport');
+  const jumped = Math.hypot(sim.state.cameraPose[4] - preX, sim.state.cameraPose[6] - preZ);
+  assert.ok(jumped > 20, `expected >12m sky_map teleport snap, camera moved ${jumped.toFixed(2)}m`);
+
+  // surfaceKind canonical values across zones
+  const validSurfaces = new Set(['marble', 'grass', 'water', 'wood', 'metal', 'crystal']);
+  const surfaceChecks = [
+    ['epoch_deck', [0, 6], 'wood'],
+    ['zeal_plaza', [0, 1.8], 'water'],
+    ['zeal_plaza', [0, 14], 'marble'],
+    ['mist_village', [0, 10], 'grass'],
+    ['midgar_slums', [0, 10], 'metal'],
+    ['end_of_time', [0, 0], 'crystal'],
+  ];
+  for (const [zId, pos, expected] of surfaceChecks) {
+    assert.equal(sim.enterZone(zId, pos), true);
+    sim.state.activeCutscene = null;
+    sim.step(0.02, {});
+    assert.ok(validSurfaces.has(sim.state.surfaceKind), `unexpected surfaceKind=${sim.state.surfaceKind}`);
+    assert.equal(sim.state.surfaceKind, expected, `${zId}@${pos}: expected surfaceKind=${expected}, got ${sim.state.surfaceKind}`);
+  }
+
+  // dialogueGesture updates mood
+  sim.enterZone('zeal_plaza', [0, 14]);
+  sim.state.activeCutscene = null;
+  sim.state.pendingAte = null;
+  sim.state.dialogue = null;
+  sim.step(0.02, {});
+  assert.equal(sim.state.dialogueGesture.active, false);
+  assert.equal(sim.state.dialogueGesture.mood, 'none');
+
+  assert.equal(sim.startCutscene('camp_1'), true);
+  sim.step(0.02, {});
+  assert.equal(sim.state.dialogueGesture.active, true);
+  assert.equal(sim.state.dialogueGesture.mood, 'warm');
+  assert.equal(sim.getTelemetry().dialogueGestureMood, 'warm');
+
+  sim.state.activeCutscene = null;
+  sim.step(0.02, {});
+  assert.equal(sim.state.dialogueGesture.active, false);
+  assert.equal(sim.state.dialogueGesture.mood, 'none');
+
+  // drainRippleEvents drains pushed & footstep ripples cleanly
+  sim.drainRippleEvents();
+  sim.pushRipple(0.25, 0.75, 0.08, 0.9, 'test_push');
+  const pushed = [];
+  const pushedCount = sim.drainRippleEvents((ev) => pushed.push({ u: ev.u, v: ev.v, kind: ev.kind }));
+  assert.equal(pushedCount, 1);
+  assert.deepEqual(pushed[0], { u: 0.25, v: 0.75, kind: 'test_push' });
+  assert.equal(sim.drainRippleEvents(), 0, 'queue must be empty after drain');
+
+  for (let i = 0; i < 16; i++) sim.step(0.04, { moveX: 1, moveZ: 0, sprint: true });
+  const footsteps = [];
+  const fsCount = sim.drainRippleEvents((ev) => footsteps.push(ev.kind));
+  assert.ok(fsCount >= 1 && footsteps.some((k) => k.startsWith('footstep')), `expected footstep ripple(s), got ${JSON.stringify(footsteps)}`);
+  assert.equal(sim.drainRippleEvents(), 0, 'footstep ripples must drain cleanly');
+
+  // getTelemetry exposes all new fields with valid types & finite values
+  const tel = sim.getTelemetry();
+  for (const key of [
+    'surfaceKind', 'hitstopMs', 'timeScale', 'cameraSpringActive',
+    'cameraRecoil', 'lastImpactKind', 'musicIntensity', 'dialogueGestureMood',
+  ]) {
+    assert.ok(Object.prototype.hasOwnProperty.call(tel, key), `getTelemetry missing ${key}`);
+  }
+  assert.ok(validSurfaces.has(tel.surfaceKind));
+  assert.equal(typeof tel.cameraSpringActive, 'boolean');
+  assert.equal(typeof tel.lastImpactKind, 'string');
+  assert.equal(typeof tel.dialogueGestureMood, 'string');
+  for (const numKey of ['hitstopMs', 'timeScale', 'cameraRecoil', 'musicIntensity']) {
+    assert.ok(Number.isFinite(tel[numKey]), `telemetry.${numKey} must be finite, got ${tel[numKey]}`);
+  }
+});
+
+test('chrono-aether upgrade: static hygiene across upgraded modules and HTML', async () => {
+  const mjsTargets = [
+    'motion-director.mjs',
+    'fx-sim.mjs',
+    'shaders.mjs',
+    'audio.mjs',
+    'sim.mjs',
+    'app.mjs',
+  ];
+  for (const name of mjsTargets) {
+    const src = await fs.readFile(path.join(GAME_DIR, name), 'utf8');
+    assert.doesNotMatch(src, /https?:\/\/(?!www\.w3\.org\/2000\/svg)/i, `${name}: must have zero external URLs`);
+    assert.doesNotMatch(src, /from\s+['"]three/i, `${name}: must not import Three.js`);
+    assert.doesNotMatch(src, /three\.min\.js/i, `${name}: must not reference three.min.js`);
+  }
+  const shaderSrc = await fs.readFile(path.join(GAME_DIR, 'shaders.mjs'), 'utf8');
+  assert.equal(/pow\([^;\n]*,\s*2\.0\s*\)/.test(shaderSrc), false, 'shaders.mjs must contain zero pow(..., 2.0)');
+
+  const htmlSrc = await fs.readFile(GAME_HTML, 'utf8');
+  assert.doesNotMatch(htmlSrc, /https?:\/\/(?!www\.w3\.org\/2000\/svg)/i, 'chrono-aether.html: must have zero external URLs');
+  assert.doesNotMatch(htmlSrc, /<script[^>]+three/i, 'chrono-aether.html: must not load Three.js');
+  assert.doesNotMatch(htmlSrc, /three\.min\.js/i, 'chrono-aether.html: must not reference three.min.js');
+});

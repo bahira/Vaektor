@@ -11,6 +11,7 @@ import { createChronoAudio, isSoundOccluded } from './audio.mjs';
 import { buildZoneNavMesh, findPathAStar } from './navmesh.mjs';
 import { getActiveDestructibleObstacles } from './destruction.mjs';
 import { getReturnUrl, recordGameEvent, postPortalEvent } from '../engine/portal-bridge.mjs';
+import { buildGrainDataURI } from '../engine/craft-tokens.mjs';
 import * as storyData from './story-data.mjs';
 import {
   ERA_ORDER,
@@ -241,6 +242,10 @@ function parseParams() {
 async function boot() {
   const params = parseParams();
   if (params.hudOff) document.body.classList.add('hud-qa-hidden');
+  try {
+    const grainUri = buildGrainDataURI('film', 0.03, 180);
+    document.documentElement.style.setProperty('--ca-grain', `url("${grainUri}")`);
+  } catch { /* ignore grain init errors */ }
   if (params.hasPortal) {
     const back = $('hudBack');
     if (back) back.href = getReturnUrl('./index.html');
@@ -259,6 +264,18 @@ async function boot() {
     try {
       if (audio && typeof audio.sfx === 'function') audio.sfx(name);
     } catch { /* ignore audio errors */ }
+  }
+
+  function playFoleySafe(kind, opts) {
+    try {
+      if (audio && typeof audio.playFoley === 'function') audio.playFoley(kind, opts);
+    } catch { /* ignore foley errors */ }
+  }
+
+  function triggerHitstopDuckSafe(ms) {
+    try {
+      if (audio && typeof audio.triggerHitstopDuck === 'function') audio.triggerHitstopDuck(ms);
+    } catch { /* ignore duck errors */ }
   }
 
   function safePlayVoice(voiceId) {
@@ -404,11 +421,99 @@ async function boot() {
   let lastDialogueChoicesSig = '';
   let currentDialogueVoiceId = '';
   let dialogueWaveTimer = null;
+  const VALID_GRADES = ['agx', 'aces', 'astral'];
+  const GRADE_KEY = 'chronoAether.colorGrade';
+  const GRADE_SHORT_LABELS = { agx: 'AgX', aces: 'ACES', astral: 'Astral' };
+  const GRADE_LABELS = { agx: 'AgX Filmic', aces: 'Classic ACES', astral: 'Astral' };
+  const VALID_BVH_CLIPS = ['victory_flourish', 'walk', 'sprint', 'dialogue_expressive', 'campfire_warm', 'guard_ready'];
+  const reducedMotionMq = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+  function loadSavedColorGrade() {
+    try {
+      const raw = window.localStorage?.getItem(GRADE_KEY);
+      return VALID_GRADES.includes(raw) ? raw : 'agx';
+    } catch {
+      return 'agx';
+    }
+  }
+  function saveColorGrade(mode) {
+    try {
+      window.localStorage?.setItem(GRADE_KEY, mode);
+    } catch { /* ignore blocked storage */ }
+  }
+  let currentColorGrade = loadSavedColorGrade();
+  function applyColorGrade(mode, { persist = true, silent = false } = {}) {
+    const next = VALID_GRADES.includes(mode) ? mode : 'agx';
+    currentColorGrade = next;
+    if (typeof renderer.setColorGrade === 'function') {
+      try { renderer.setColorGrade(next); } catch { /* ignore */ }
+    }
+    document.querySelectorAll('#colorGradeRow [data-grade], #msColorGradeRow [data-grade]').forEach((btn) => {
+      const on = btn.dataset.grade === next;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const tdCg = $('tdColorGrade');
+    if (tdCg) tdCg.textContent = GRADE_SHORT_LABELS[next] || next;
+    if (persist) saveColorGrade(next);
+    if (!silent) {
+      audio.unlock();
+      playFoleySafe('ui_tick', { gain: 0.5 });
+      showToast(`Color Grade: ${GRADE_LABELS[next] || next}`, 1500);
+    }
+    return next;
+  }
+  applyColorGrade(currentColorGrade, { persist: false, silent: true });
+
+  function exportHeroBvhFile(clipName = 'victory_flourish') {
+    const clip = VALID_BVH_CLIPS.includes(clipName) ? clipName : 'victory_flourish';
+    if (typeof renderer.exportHeroBvh !== 'function') {
+      showToast('BVH export unavailable', 1800);
+      return '';
+    }
+    let bvh = '';
+    try {
+      bvh = String(renderer.exportHeroBvh(clip) || '');
+    } catch {
+      bvh = '';
+    }
+    if (!bvh || !bvh.includes('HIERARCHY')) {
+      safeSfx('cancel');
+      showToast(`BVH export failed (${clip})`, 1800);
+      return '';
+    }
+    try {
+      const blob = new Blob([bvh], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `chrono_aether_hero_${clip}.bvh`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      playFoleySafe('ui_tick', { gain: 0.65 });
+      showToast(`Exported chrono_aether_hero_${clip}.bvh (${bvh.length.toLocaleString()} B)`, 2400);
+    } catch {
+      safeSfx('cancel');
+      showToast('BVH download blocked', 1800);
+    }
+    return bvh;
+  }
+
   let lastVoiceEventSig = '';
   let voiceCaptionHideTimer = null;
   let voiceCaptionFadeTimer = null;
   let diegeticActiveCount = 0;
   let prevStaggeredMap = new Set();
+  let lastAudioEraId = sim.state.eraId || '1000';
+  let lastHitstopTotalMs = Number(sim.state.hitstopTotalMs || 0);
+  let lastAudioIntensity = -1;
+  let lastIntensitySyncMs = 0;
+  let impactFlash = 0;
+  let lastVignetteKind = '';
+  let lastImpactOpacity = '0';
+  let cachedMotionScoreText = '—';
   const diegeticPool = new Map();
 
   function triggerBattleFx() {
@@ -911,13 +1016,21 @@ async function boot() {
     if (sim.state.mode === 'sky_map') {
       if (typeof sim.trySkyInteract === 'function') {
         const sr = sim.trySkyInteract();
-        if (sr?.kind === 'discovery') { safeSfx('chest'); showToast(`Sky Discovery: ${sr.name || 'Landmark Found'}!`); }
+        if (sr?.kind === 'discovery') {
+          safeSfx('chest');
+          try { if (typeof audio.playDiscoveryHarp === 'function') audio.playDiscoveryHarp({ gain: 0.14 }); } catch { /* ignore */ }
+          showToast(`Sky Discovery: ${sr.name || 'Landmark Found'}!`);
+        }
         else if (sr?.kind === 'dock') { safeSfx('era'); syncMusic(); }
         else safeSfx('cursor');
       } else if (typeof sim.tryInteract === 'function') {
         const sr = sim.tryInteract();
         if (sr?.kind === 'dock' || sr?.kind === 'gate') { safeSfx('era'); syncMusic(); }
-        else if (sr?.kind === 'discovery' || sr?.kind === 'chest') safeSfx('chest');
+        else if (sr?.kind === 'discovery') {
+          safeSfx('chest');
+          try { if (typeof audio.playDiscoveryHarp === 'function') audio.playDiscoveryHarp({ gain: 0.14 }); } catch { /* ignore */ }
+        }
+        else if (sr?.kind === 'chest') { safeSfx('chest'); playFoleySafe('chest_clasp', { gain: 0.72 }); }
         else if (sr) safeSfx('cursor');
       } else {
         const nearIsl = findNearestSkyIsland(sim.state);
@@ -931,7 +1044,7 @@ async function boot() {
     const r = sim.tryInteract();
     if (!r) return;
     if (r.kind === 'gate' || r.kind === 'exit' || r.kind === 'sky') { safeSfx('era'); syncMusic(); syncWeather(); }
-    else if (r.kind === 'chest') { safeSfx('chest'); showToast('Relic acquired!'); }
+    else if (r.kind === 'chest') { safeSfx('chest'); playFoleySafe('chest_clasp', { gain: 0.72 }); showToast('Relic acquired!'); }
     else if (r.kind === 'draw') { safeSfx('magic'); showToast(`Drew ${r.item?.amount || ''} ${JUNCTION_SPELLS[r.item?.spell]?.name || r.item?.spell || 'Spell'}!`); }
     else if (r.kind === 'building_action') {
       if (r.action === 'forge') {
@@ -1210,13 +1323,43 @@ async function boot() {
   $('btnAudio')?.addEventListener('click', toggleAudio);
   $('btnMobileAudio')?.addEventListener('click', toggleAudio);
   $('btnVoice')?.addEventListener('click', toggleVoice);
-  $('btnSettings')?.addEventListener('click', (e) => { e.stopPropagation(); audio.unlock(); safeSfx('cursor'); setSettingsOpen(); });
+  $('btnSettings')?.addEventListener('click', (e) => { e.stopPropagation(); audio.unlock(); playFoleySafe('ui_tick', { gain: 0.45 }); setSettingsOpen(); });
   document.addEventListener('pointerdown', (e) => {
     if (!settingsOpen) return;
     if (e.target.closest('#settingsPopover') || e.target.closest('#btnSettings')) return;
     setSettingsOpen(false);
   });
-  $('btnMobileMenu')?.addEventListener('click', () => { audio.unlock(); safeSfx('cursor'); setMobileMenu(); });
+  $('colorGradeRow')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-grade]');
+    if (!btn) return;
+    applyColorGrade(btn.dataset.grade);
+  });
+  $('msColorGradeRow')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-grade]');
+    if (!btn) return;
+    applyColorGrade(btn.dataset.grade);
+  });
+  $('bvhClipSelect')?.addEventListener('change', (e) => {
+    const msSel = $('msBvhClipSelect');
+    if (msSel) msSel.value = e.target.value;
+    audio.unlock();
+    playFoleySafe('ui_tick', { gain: 0.4 });
+  });
+  $('msBvhClipSelect')?.addEventListener('change', (e) => {
+    const sel = $('bvhClipSelect');
+    if (sel) sel.value = e.target.value;
+    audio.unlock();
+    playFoleySafe('ui_tick', { gain: 0.4 });
+  });
+  $('btnExportBvh')?.addEventListener('click', () => {
+    audio.unlock();
+    exportHeroBvhFile($('bvhClipSelect')?.value || 'victory_flourish');
+  });
+  $('msBtnExportBvh')?.addEventListener('click', () => {
+    audio.unlock();
+    exportHeroBvhFile($('msBvhClipSelect')?.value || $('bvhClipSelect')?.value || 'victory_flourish');
+  });
+  $('btnMobileMenu')?.addEventListener('click', () => { audio.unlock(); playFoleySafe('ui_tick', { gain: 0.45 }); setMobileMenu(); });
   $('btnCloseMobileMenu')?.addEventListener('click', () => setMobileMenu(false));
   $('mobileMenuBackdrop')?.addEventListener('click', () => setMobileMenu(false));
   $('msBtnParty')?.addEventListener('click', () => { setMobileMenu(false); if (questMenuOpen) toggleQuestMenu(false); if (shopMenuOpen) toggleShopMenu(false); togglePartyMenu(true); });
@@ -1548,7 +1691,7 @@ async function boot() {
   $('shopTabs')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-stab]');
     if (!btn) return;
-    safeSfx('cursor');
+    playFoleySafe('ui_tick', { gain: 0.45 });
     shopTab = btn.dataset.stab;
     renderShopModal();
   });
@@ -1855,7 +1998,7 @@ async function boot() {
   $('questTabs')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-qtab]');
     if (!btn) return;
-    safeSfx('cursor');
+    playFoleySafe('ui_tick', { gain: 0.45 });
     questTab = btn.dataset.qtab;
     renderQuestModal();
   });
@@ -2127,7 +2270,7 @@ async function boot() {
   $('partyTabs').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-tab]');
     if (!btn) return;
-    safeSfx('cursor');
+    playFoleySafe('ui_tick', { gain: 0.45 });
     partyTab = btn.dataset.tab;
     renderPartyModal();
   });
@@ -2678,6 +2821,17 @@ async function boot() {
   const elTdActors = $('tdActors');
   const elTdRigMs = $('tdRigMs');
   const elTdNgPlus = $('tdNgPlus');
+  const elImpactVignette = $('impactVignette');
+  const elStackChronoXl = $('stackChronoXl');
+  const elStackPhysicsXl = $('stackPhysicsXl');
+  const elStackCraftXl = $('stackCraftXl');
+  const elSpChronoXl = $('spChronoXl');
+  const elSpPhysicsXl = $('spPhysicsXl');
+  const elSpCraftXl = $('spCraftXl');
+  const elTdMotionScore = $('tdMotionScore');
+  const elTdSurfaceLight = $('tdSurfaceLight');
+  const elTdMusicSpring = $('tdMusicSpring');
+  const elTdColorGrade = $('tdColorGrade');
 
   function hideAllDiegetic() {
     if (diegeticActiveCount === 0) return;
@@ -3335,12 +3489,18 @@ async function boot() {
     syncReplayUi();
     syncCameraModeUi();
 
-    // Synchronize Studio-Mastered OST, Shatter Transition & living zone weather cleanly!
+    // Synchronize Studio-Mastered OST, Shatter Transition, Era Chime & living zone weather cleanly!
     if (st.mode !== lastMode) {
       if (lastMode !== 'battle' && st.mode === 'battle') {
         triggerBattleFx();
       }
       lastMode = st.mode;
+    }
+    if (st.eraId && st.eraId !== lastAudioEraId) {
+      if (st.mode !== 'title' && lastAudioEraId) {
+        playFoleySafe('era_chime', { gain: 0.55 });
+      }
+      lastAudioEraId = st.eraId;
     }
     syncMusic();
     syncWeather();
@@ -3423,13 +3583,65 @@ async function boot() {
         if (stepD < 2.0) footstepDist += stepD;
         if (footstepDist >= (sprint ? 1.55 : 1.25)) {
           footstepDist = 0;
-          const gs = ZONES[stNow.zoneId]?.groundStyle;
-          const surf = gs === 'deck' ? 'wood' : gs === 'cathedral' ? 'water' : gs === 'zeal' && Math.abs(stNow.playerX) > 9.5 ? 'grass' : 'stone';
+          const surf = stNow.surfaceKind || 'stone';
           audio.playFootstep(surf, sprint);
         }
       }
     }
     renderer.render(sim, lastSwarm);
+
+    // Hitstop / Parry / Stagger edge transition: one-shot foley + music duck + #impactVignette flash
+    const hsTotal = Number(stNow.hitstopTotalMs || 0);
+    const hsRem = Number(stNow.hitstopRemaining || 0);
+    if (hsTotal < lastHitstopTotalMs) {
+      lastHitstopTotalMs = hsTotal;
+    } else if (hsTotal > lastHitstopTotalMs) {
+      const deltaMs = hsTotal - lastHitstopTotalMs;
+      lastHitstopTotalMs = hsTotal;
+      const impKind = String(stNow.lastImpactKind || 'crit');
+      const duckMs = Math.min(240, Math.max(45, hsRem > 0 ? hsRem * 1000 : deltaMs));
+      triggerHitstopDuckSafe(duckMs);
+      if (impKind === 'parry') playFoleySafe('parry_clang', { gain: 0.78 });
+      else if (impKind === 'stagger') playFoleySafe('stagger_shatter', { gain: 0.82 });
+      else if (impKind === 'part_break') playFoleySafe('stagger_shatter', { gain: 0.68 });
+      else if (impKind === 'limit' || impKind === 'summon') playFoleySafe('gunblade_ring', { gain: 0.85 });
+      else if (impKind === 'ambush') playFoleySafe('gunblade_ring', { gain: 0.75 });
+      else playFoleySafe('gunblade_ring', { gain: 0.70 });
+      lastVignetteKind = impKind;
+      impactFlash = 1.0;
+    }
+    if (elImpactVignette) {
+      if (reducedMotionMq?.matches) {
+        impactFlash = 0;
+        if (lastImpactOpacity !== '0') {
+          elImpactVignette.style.opacity = '0';
+          lastImpactOpacity = '0';
+        }
+      } else {
+        if (hsRem > 0) {
+          const pin = Math.min(1, 0.78 + (hsRem / 0.14) * 0.22);
+          if (pin > impactFlash) impactFlash = pin;
+          const k = String(stNow.lastImpactKind || lastVignetteKind || 'crit');
+          if (k !== lastVignetteKind) lastVignetteKind = k;
+        } else if (impactFlash > 0) {
+          impactFlash = Math.max(0, impactFlash - dt * 3.4);
+        }
+        const nextOp = impactFlash > 0.01 ? impactFlash.toFixed(2) : '0';
+        if (nextOp !== lastImpactOpacity) {
+          if (nextOp !== '0') {
+            const c =
+              lastVignetteKind === 'parry' ? 'rgba(56, 189, 248, 0.72)' :
+              lastVignetteKind === 'stagger' || lastVignetteKind === 'part_break' ? 'rgba(250, 204, 21, 0.76)' :
+              lastVignetteKind === 'limit' || lastVignetteKind === 'summon' ? 'rgba(167, 139, 250, 0.78)' :
+              lastVignetteKind === 'ambush' ? 'rgba(251, 113, 133, 0.76)' :
+              'rgba(253, 230, 138, 0.68)';
+            elImpactVignette.style.setProperty('--impact-color', c);
+          }
+          elImpactVignette.style.opacity = nextOp;
+          lastImpactOpacity = nextOp;
+        }
+      }
+    }
 
     // FFVIII Gunblade Trigger Ring + Multi-Step Renzokuken Counter animation
     const tw = sim.state.battle?.triggerWindow;
@@ -3522,7 +3734,32 @@ async function boot() {
       const actText = ps ? `${ps.actorsLoaded} / ${ps.actorsTotal}` : '0 / 7';
       const rigText = ps?.actorsRigMsAvg > 0 ? `${ps.actorsRigMsAvg.toFixed(0)} ms` : '— ms';
       const ngText = String(sim.state.newGamePlusCount || 0);
-      const tSig = `${vText}|${wText}|${sText}|${cText}|${nText}|${sim.state.eraId}|${stText}|${fpsText}|${fmText}|${drText}|${qText}|${actText}|${rigText}|${ngText}`;
+      const tel = typeof sim.getTelemetry === 'function' ? sim.getTelemetry() : null;
+      const fx = typeof renderer.getFxState === 'function' ? renderer.getFxState() : null;
+      const chronoOn = Boolean(sim.usingChronoXl);
+      const physOn = Boolean(fx?.physicsXlActive);
+      const craftOn = Boolean(fx?.craftXlActive);
+      if (cachedMotionScoreText === '—' && typeof renderer.getMotionAudit === 'function') {
+        try {
+          const audit = renderer.getMotionAudit();
+          if (audit && Number.isFinite(audit.minScore)) {
+            cachedMotionScoreText = audit.allScore100 ? '100/100' : `${Math.round(audit.minScore)}/100`;
+          }
+        } catch { /* ignore audit error */ }
+      }
+      const mi = Number.isFinite(tel?.musicIntensity) ? tel.musicIntensity : Number(sim.state.musicIntensity || 0);
+      if (typeof audio.setIntensity === 'function' && (lastAudioIntensity < 0 || (ts - lastIntensitySyncMs >= 120 && Math.abs(mi - lastAudioIntensity) > 0.02))) {
+        lastAudioIntensity = mi;
+        lastIntensitySyncMs = ts;
+        try { audio.setIntensity(mi); } catch { /* ignore */ }
+      }
+      const surfKind = tel?.surfaceKind || sim.state.surfaceKind || 'marble';
+      const kelvin = Number.isFinite(fx?.activeEraKelvin) && fx.activeEraKelvin > 0 ? `${Math.round(fx.activeEraKelvin)}K` : '—K';
+      const surfLightText = `${surfKind} · ${kelvin}`;
+      const springOn = tel ? Boolean(tel.cameraSpringActive) : true;
+      const musicSpringText = `${Math.round(Math.max(0, Math.min(1, mi)) * 100)}% · ${springOn ? 'SE(3)' : 'OFF'}`;
+      const cgShort = GRADE_SHORT_LABELS[currentColorGrade] || currentColorGrade;
+      const tSig = `${vText}|${wText}|${sText}|${cText}|${nText}|${sim.state.eraId}|${stText}|${fpsText}|${fmText}|${drText}|${qText}|${actText}|${rigText}|${ngText}|${chronoOn ? 1 : 0}${physOn ? 1 : 0}${craftOn ? 1 : 0}|${cachedMotionScoreText}|${surfLightText}|${musicSpringText}|${cgShort}`;
       if (tSig !== lastTelemetrySig) {
         lastTelemetrySig = tSig;
         elTdVaektor.textContent = vText;
@@ -3539,6 +3776,16 @@ async function boot() {
         if (elTdActors) elTdActors.textContent = actText;
         if (elTdRigMs) elTdRigMs.textContent = rigText;
         if (elTdNgPlus) elTdNgPlus.textContent = ngText;
+        if (elStackChronoXl) { elStackChronoXl.classList.toggle('on', chronoOn); elStackChronoXl.classList.toggle('off', !chronoOn); }
+        if (elStackPhysicsXl) { elStackPhysicsXl.classList.toggle('on', physOn); elStackPhysicsXl.classList.toggle('off', !physOn); }
+        if (elStackCraftXl) { elStackCraftXl.classList.toggle('on', craftOn); elStackCraftXl.classList.toggle('off', !craftOn); }
+        if (elSpChronoXl) { elSpChronoXl.classList.toggle('on', chronoOn); elSpChronoXl.classList.toggle('off', !chronoOn); }
+        if (elSpPhysicsXl) { elSpPhysicsXl.classList.toggle('on', physOn); elSpPhysicsXl.classList.toggle('off', !physOn); }
+        if (elSpCraftXl) { elSpCraftXl.classList.toggle('on', craftOn); elSpCraftXl.classList.toggle('off', !craftOn); }
+        if (elTdMotionScore) elTdMotionScore.textContent = cachedMotionScoreText;
+        if (elTdSurfaceLight) elTdSurfaceLight.textContent = surfLightText;
+        if (elTdMusicSpring) elTdMusicSpring.textContent = musicSpringText;
+        if (elTdColorGrade) elTdColorGrade.textContent = cgShort;
       }
       if (sim.state.mode === 'battle' || sim.state.mode === 'explore' || sim.state.mode === 'sky_map' || sim.state.mode === 'victory') renderUI();
     }
@@ -3568,6 +3815,11 @@ async function boot() {
     toggleVoice() { toggleVoice(); },
     openMobileMenu(open) { setMobileMenu(open); },
     setSettingsOpen(open) { setSettingsOpen(open); },
+    getMotionAudit: () => (typeof renderer.getMotionAudit === 'function' ? renderer.getMotionAudit() : null),
+    exportHeroBvh: (clip = 'victory_flourish') => (typeof renderer.exportHeroBvh === 'function' ? renderer.exportHeroBvh(clip) : ''),
+    setColorGrade: (mode) => applyColorGrade(mode),
+    getFxState: () => (typeof renderer.getFxState === 'function' ? renderer.getFxState() : null),
+    triggerHitstopDemo: (ms = 90, kind = 'parry') => { if (typeof sim.triggerHitstop === 'function') sim.triggerHitstop(ms, kind, 0.28); },
     runVisualOracle() { return typeof renderer.runVisualOracle === 'function' ? renderer.runVisualOracle(sim, lastSwarm) : null; },
     startBoss() { $('titleOverlay').classList.add('hidden'); resetBattleHudSigs(); sim.startBossShowcase(); syncMusic(); renderUI(); },
     triggerWin() {
