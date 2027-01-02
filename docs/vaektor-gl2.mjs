@@ -1025,9 +1025,11 @@ export function createPostFX(gl, opts = {}) {
         activeColorTex = dstTex;
       }
 
-      // C. Bokeh Depth of Field
+      // C. Bokeh Depth of Field (ping-pong safe to prevent FBO feedback loop after contactShadows)
       if (useDof) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, postFboB);
+        const dstFbo = activeColorTex === postTexB ? postFboA : postFboB;
+        const dstTex = activeColorTex === postTexB ? postTexA : postTexB;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
         gl.viewport(0, 0, curW, curH);
         cachedUseProgram(gl, glCache, dofProg);
         cachedBindTex2D(gl, glCache, 0, activeColorTex);
@@ -1039,7 +1041,7 @@ export function createPostFX(gl, opts = {}) {
         gl.uniform1f(uDofAper, dofOpt.aperture ?? 2.6);
         gl.uniform1f(uDofMax, dofOpt.maxBlur ?? 3.6);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
-        activeColorTex = postTexB;
+        activeColorTex = dstTex;
       }
 
       // 1. Half-res soft-knee bright pass

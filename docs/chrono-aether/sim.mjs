@@ -9,6 +9,7 @@
 //   - ed25519-receipt.mjs (RFC 8032 Ed25519 signed victory chronicle receipt!)
 
 import { loadXlSimd } from '../engine/xl-simd.mjs';
+import { loadChronoXl, stepChronoSwarmJS } from '../engine/chrono-xl.mjs';
 import { createWorldSpec, sampleBiomeAt, clampToWalkable } from '../engine/world-graph.mjs';
 import { lookAtPose, evalSE3CameraSpline, createShotTrack, evalCutsceneDirector } from '../engine/camera-director.mjs';
 import { createSkeleton, evaluateRig } from '../engine/skeletal-rig.mjs';
@@ -483,11 +484,26 @@ export async function createChronoSim(opts = {}) {
     }
   } catch { /* fallback to pure FP64 JS */ }
 
+  let chronoXl = null;
+  let chronoArenas = null;
+  let usingChronoXl = false;
+
+  try {
+    const cxlSrc = opts.chronoXlWasmBytes || opts.chronoXlWasmUrl;
+    if (cxlSrc) {
+      chronoXl = await loadChronoXl(cxlSrc);
+      chronoArenas = chronoXl.createArenas(MAX_SWARM_COUNT, 256);
+      usingChronoXl = true;
+    }
+  } catch { /* fallback to xl-simd or JS */ }
+
   try {
     const xlSrc = opts.xlWasmBytes || opts.xlWasmUrl;
-    if (xlSrc) {
+    if (xlSrc && !usingChronoXl) {
       const xl = await loadXlSimd(xlSrc);
       xlBatch = xl.createSwarmBatch(SWARM_COUNT);
+      usingXlSimd = true;
+    } else if (usingChronoXl) {
       usingXlSimd = true;
     }
   } catch { /* fallback to pure JS pack32 */ }
@@ -496,6 +512,7 @@ export async function createChronoSim(opts = {}) {
   const fallbackTwists = new Float32Array(MAX_SWARM_COUNT * 6);
   const fallbackScales = new Float32Array(MAX_SWARM_COUNT);
   const fallbackOut32 = new Float32Array(MAX_SWARM_COUNT * 8);
+  const fallbackSwarmParams = new Float32Array(MAX_SWARM_COUNT * 16);
 
   // Precomputed flat Float32Arrays for zero-alloc swarm physics
   const swarmBaseAng = new Float32Array(MAX_SWARM_COUNT);
@@ -512,6 +529,7 @@ export async function createChronoSim(opts = {}) {
   const swarmRotSpd = new Float32Array(MAX_SWARM_COUNT);
   const swarmRotOff = new Float32Array(MAX_SWARM_COUNT);
 
+  const swarmParamsBuf = chronoArenas ? chronoArenas.swarmParams : fallbackSwarmParams;
   for (let i = 0; i < MAX_SWARM_COUNT; i++) {
     const a = ((i * 2654435761) >>> 0) / 4294967296;
     const b = ((i * 2246822519) >>> 0) / 4294967296;
@@ -530,6 +548,20 @@ export async function createChronoSim(opts = {}) {
     swarmAmbScale[i] = 0.20 + b * 0.42;
     swarmRotSpd[i] = 0.8 + c * 2.0;
     swarmRotOff[i] = a * 6.28;
+    const po = i * 16;
+    swarmParamsBuf[po] = swarmBaseAng[i];
+    swarmParamsBuf[po + 1] = swarmAmbAngSpd[i];
+    swarmParamsBuf[po + 2] = swarmAmbRad[i];
+    swarmParamsBuf[po + 3] = swarmAmbYOff[i];
+    swarmParamsBuf[po + 4] = swarmAmbYSpd[i];
+    swarmParamsBuf[po + 5] = swarmAmbScale[i];
+    swarmParamsBuf[po + 6] = swarmVortexAngSpd[i];
+    swarmParamsBuf[po + 7] = swarmVortexRadBase[i];
+    swarmParamsBuf[po + 8] = swarmVortexPhase[i];
+    swarmParamsBuf[po + 9] = swarmVortexYOff[i];
+    swarmParamsBuf[po + 10] = swarmVortexScale[i];
+    swarmParamsBuf[po + 11] = swarmRotSpd[i];
+    swarmParamsBuf[po + 12] = swarmRotOff[i];
   }
 
   // Pre-allocated camera & spline scratch buffers (zero per-frame GC)
@@ -3546,7 +3578,7 @@ export async function createChronoSim(opts = {}) {
         state.trail.unshift({ x: state.playerX, z: state.playerZ, yaw: Math.PI });
         if (state.trail.length > 24) state.trail.pop();
       }
-      if (state.destructibles) stepDestruction(state.destructibles, dt);
+      if (state.destructibles) stepDestruction(state.destructibles, dt, chronoArenas);
       if (oa.elapsed >= 1.30 && !oa.crateHit) {
         oa.crateHit = true;
         const br = hitDestructible(state.destructibles, 6.8, 7.6, 2.2, 0.4, -0.9);
@@ -3697,7 +3729,7 @@ export async function createChronoSim(opts = {}) {
         }
       }
       state.nearbyExit = zone ? findNearbyExit(zone) : null;
-      if (state.destructibles) stepDestruction(state.destructibles, dt);
+      if (state.destructibles) stepDestruction(state.destructibles, dt, chronoArenas);
     } else {
       state.sprinting = false;
     }
@@ -3901,77 +3933,23 @@ export async function createChronoSim(opts = {}) {
       );
     }
 
-    // Populate activeSwarmCount zero-copy XL SIMD128 Pyrefly / Lifestream / Spell Vortex instances
-    const tw = xlBatch ? xlBatch.twists : fallbackTwists;
-    const sc = xlBatch ? xlBatch.scales : fallbackScales;
+    // Zero-copy fused XL WASM32 SIMD128 swarm kernel (NO redundant JS trig or V^-1 roundtrip!)
     const count = activeSwarmCount;
     const vortex = state.spellVortexTimer > 0;
+    const vortexN = vortex ? (count < 640 ? count : 640) : 0;
     const t = state.time;
-
-    let i = 0;
-    if (vortex) {
-      const vEnd = count < 640 ? count : 640;
-      const t2 = t * 2.0;
-      const t24 = t * 2.4;
-      for (; i < vEnd; i++) {
-        const ang = swarmBaseAng[i] + t * swarmVortexAngSpd[i];
-        const sA = fastSin(ang);
-        const cA = fastSin(ang + HALF_PI);
-        const rad = swarmVortexRadBase[i] * (0.4 + 0.6 * fastSin(t2 + swarmVortexPhase[i]));
-        const tx = cA * rad;
-        const yr = swarmVortexYOff[i] + t24;
-        const ty = 0.6 + (yr - Math.floor(yr * INV_5_8) * 5.8);
-        const tz = -2.2 + sA * rad;
-        const rot = t * swarmRotSpd[i] + swarmRotOff[i];
-        const px = rot * 0.35, py = rot, pz = 0.2;
-        const th2 = rot * rot * 1.1225 + 0.04;
-        const th = Math.sqrt(th2);
-        const half = th * 0.5;
-        const sh = fastSin(half);
-        const D = (sh < 1e-4 && sh > -1e-4)
-          ? 0.08333333333333333
-          : (1 - (th * fastSin(half + HALF_PI)) / (2 * sh)) / th2;
-        const cx1 = py * tz - pz * ty, cy1 = pz * tx - px * tz, cz1 = px * ty - py * tx;
-        const cx2 = py * cz1 - pz * cy1, cy2 = pz * cx1 - px * cz1, cz2 = px * cy1 - py * cx1;
-        const o = i * 6;
-        tw[o] = tx - 0.5 * cx1 + D * cx2;
-        tw[o + 1] = ty - 0.5 * cy1 + D * cy2;
-        tw[o + 2] = tz - 0.5 * cz1 + D * cz2;
-        tw[o + 3] = px; tw[o + 4] = py; tw[o + 5] = pz;
-        sc[i] = swarmVortexScale[i];
-      }
-    }
-
     const swarmCx = state.mode === 'explore' ? state.playerX : 0;
     const swarmCz = state.mode === 'explore' ? state.playerZ : 0;
     const swarmRadMul = state.mode === 'explore' ? 1.65 : 1.0;
-    for (; i < count; i++) {
-      const ang = swarmBaseAng[i] + t * swarmAmbAngSpd[i];
-      const rad = swarmAmbRad[i] * swarmRadMul;
-      const tx = swarmCx + fastSin(ang + HALF_PI) * rad;
-      const yr = swarmAmbYOff[i] + t * swarmAmbYSpd[i];
-      const ty = (yr - Math.floor(yr * INV_9_5) * 9.5) + 0.4;
-      const tz = swarmCz + fastSin(ang) * rad;
-      const rot = t * swarmRotSpd[i] + swarmRotOff[i];
-      const px = rot * 0.35, py = rot, pz = 0.2;
-      const th2 = rot * rot * 1.1225 + 0.04;
-      const th = Math.sqrt(th2);
-      const half = th * 0.5;
-      const sh = fastSin(half);
-      const D = (sh < 1e-4 && sh > -1e-4)
-        ? 0.08333333333333333
-        : (1 - (th * fastSin(half + HALF_PI)) / (2 * sh)) / th2;
-      const cx1 = py * tz - pz * ty, cy1 = pz * tx - px * tz, cz1 = px * ty - py * tx;
-      const cx2 = py * cz1 - pz * cy1, cy2 = pz * cx1 - px * cz1, cz2 = px * cy1 - py * cx1;
-      const o = i * 6;
-      tw[o] = tx - 0.5 * cx1 + D * cx2;
-      tw[o + 1] = ty - 0.5 * cy1 + D * cy2;
-      tw[o + 2] = tz - 0.5 * cz1 + D * cz2;
-      tw[o + 3] = px; tw[o + 4] = py; tw[o + 5] = pz;
-      sc[i] = swarmAmbScale[i];
-    }
 
-    const swarmOut = xlBatch ? xlBatch.expPack32(count) : jsPack32(tw, sc, fallbackOut32, count);
+    let swarmOut;
+    if (chronoArenas) {
+      swarmOut = chronoArenas.stepSwarm(count, t, swarmCx, swarmCz, swarmRadMul, vortexN);
+    } else if (xlBatch) {
+      swarmOut = stepChronoSwarmJS(fallbackSwarmParams, fallbackOut32, count, t, swarmCx, swarmCz, swarmRadMul, vortexN);
+    } else {
+      swarmOut = stepChronoSwarmJS(fallbackSwarmParams, fallbackOut32, count, t, swarmCx, swarmCz, swarmRadMul, vortexN);
+    }
     return swarmOut;
   }
 
@@ -4122,6 +4100,8 @@ export async function createChronoSim(opts = {}) {
     setSwarmBudget,
     usingVaektorWasm,
     usingXlSimd,
+    usingChronoXl,
+    chronoArenas,
     initialSwarm,
     step,
     startNewChronicle,
@@ -4192,6 +4172,7 @@ export async function createChronoSim(opts = {}) {
         styleScore: state.styleScore,
         usingVaektorWasm,
         usingXlSimd,
+        usingChronoXl,
         swarmCount: activeSwarmCount,
         ruinPhase: state.ruinPhase,
         lastSpellElement: state.lastSpellElement,

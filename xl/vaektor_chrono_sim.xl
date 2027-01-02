@@ -1,0 +1,276 @@
+// VÆKTOR XL multi-target CHRONO AETHER simulation kernels.
+// Single source compiles to:
+//   - Freestanding 0-import WASM32 SIMD128 (docs/vaektor-chrono-xl.wasm)
+//   - Parallel WebGPU WGSL compute @workgroup_size(64) (xl/vaektor_chrono_sim.wgsl, docs/vaektor-chrono-xl.wgsl)
+//   - Native C99 (AVX2 / NEON / OpenMP SIMD)
+//
+// Zero heap allocation, zero libm imports, exact 32 B/instance WebGL2/WebGPU layout:
+//   [qx, qy, qz, qw, tx, ty, tz, scale]
+
+@export @no_alloc @no_io
+fn chrono_step_swarm_f32(
+  params: f32[n16],
+  out32: f32[n8],
+  n: usize,
+  n16: usize,
+  n8: usize,
+  t: f32,
+  cx: f32,
+  cz: f32,
+  rad_mul: f32,
+  vortex_n: usize
+) -> void {
+  // Per-particle params stride 16 (SIMD-aligned 64 B):
+  //   0: baseAng     1: ambAngSpd   2: ambRad     3: ambYOff
+  //   4: ambYSpd     5: ambScale    6: vAngSpd    7: vRadBase
+  //   8: vPhase      9: vYOff      10: vScale    11: rotSpd
+  //  12: rotOff     13..15: reserved
+  let inv_2pi: f32 = 0.15915494309189535
+  let two_pi: f32 = 6.283185307179586
+  let half_pi: f32 = 1.5707963267948966
+  let inv_5_8: f32 = 0.1724137931034483
+  let inv_9_5: f32 = 0.10526315789473684
+
+  for i in 0..n {
+    let po: usize = i * 16
+    let base_ang: f32 = params[po]
+    let rot: f32 = t * params[po + 11] + params[po + 12]
+
+    let tx: f32 = 0.0
+    let ty: f32 = 0.0
+    let tz: f32 = 0.0
+    let sc: f32 = 0.0
+
+    if i < vortex_n {
+      let ang: f32 = base_ang + t * params[po + 6]
+      // sin(ang) via range-reduced Taylor degree-7
+      let ka: f32 = floor(ang * inv_2pi + 0.5)
+      let ra: f32 = ang - ka * two_pi
+      if ra > half_pi {
+        ra = 3.141592653589793 - ra
+      } else if ra < -half_pi {
+        ra = -3.141592653589793 - ra
+      }
+      let ra2: f32 = ra * ra
+      let s_ang: f32 = ra * (1.0 + ra2 * (-0.16666667 + ra2 * (0.0083333315 - ra2 * 0.0001984090)))
+
+      let angc: f32 = ang + half_pi
+      let kc: f32 = floor(angc * inv_2pi + 0.5)
+      let rc: f32 = angc - kc * two_pi
+      if rc > half_pi {
+        rc = 3.141592653589793 - rc
+      } else if rc < -half_pi {
+        rc = -3.141592653589793 - rc
+      }
+      let rc2: f32 = rc * rc
+      let c_ang: f32 = rc * (1.0 + rc2 * (-0.16666667 + rc2 * (0.0083333315 - rc2 * 0.0001984090)))
+
+      let vp: f32 = t * 2.0 + params[po + 8]
+      let kv: f32 = floor(vp * inv_2pi + 0.5)
+      let rv: f32 = vp - kv * two_pi
+      if rv > half_pi {
+        rv = 3.141592653589793 - rv
+      } else if rv < -half_pi {
+        rv = -3.141592653589793 - rv
+      }
+      let rv2: f32 = rv * rv
+      let s_vp: f32 = rv * (1.0 + rv2 * (-0.16666667 + rv2 * (0.0083333315 - rv2 * 0.0001984090)))
+
+      let rad: f32 = params[po + 7] * (0.4 + 0.6 * s_vp)
+      tx = c_ang * rad
+      let yr: f32 = params[po + 9] + t * 2.4
+      ty = 0.6 + (yr - floor(yr * inv_5_8) * 5.8)
+      tz = -2.2 + s_ang * rad
+      sc = params[po + 10]
+    } else {
+      let ang: f32 = base_ang + t * params[po + 1]
+      let ka: f32 = floor(ang * inv_2pi + 0.5)
+      let ra: f32 = ang - ka * two_pi
+      if ra > half_pi {
+        ra = 3.141592653589793 - ra
+      } else if ra < -half_pi {
+        ra = -3.141592653589793 - ra
+      }
+      let ra2: f32 = ra * ra
+      let s_ang: f32 = ra * (1.0 + ra2 * (-0.16666667 + ra2 * (0.0083333315 - ra2 * 0.0001984090)))
+
+      let angc: f32 = ang + half_pi
+      let kc: f32 = floor(angc * inv_2pi + 0.5)
+      let rc: f32 = angc - kc * two_pi
+      if rc > half_pi {
+        rc = 3.141592653589793 - rc
+      } else if rc < -half_pi {
+        rc = -3.141592653589793 - rc
+      }
+      let rc2: f32 = rc * rc
+      let c_ang: f32 = rc * (1.0 + rc2 * (-0.16666667 + rc2 * (0.0083333315 - rc2 * 0.0001984090)))
+
+      let rad: f32 = params[po + 2] * rad_mul
+      tx = cx + c_ang * rad
+      let yr: f32 = params[po + 3] + t * params[po + 4]
+      ty = (yr - floor(yr * inv_9_5) * 9.5) + 0.4
+      tz = cz + s_ang * rad
+      sc = params[po + 5]
+    }
+
+    // Direct axis-angle -> unit quaternion (NO redundant V^-1 * t roundtrip!)
+    let wx: f32 = rot * 0.35
+    let wy: f32 = rot
+    let wz: f32 = 0.2
+    let th2: f32 = wx * wx + wy * wy + wz * wz
+    let half_s: f32 = 0.0
+    let qw: f32 = 1.0
+    if th2 < 0.01 {
+      let th4: f32 = th2 * th2
+      half_s = 0.5 - th2 * 0.0208333333 + th4 * 0.00026041667
+      qw = 1.0 - th2 * 0.125 + th4 * 0.0026041667
+    } else {
+      let th: f32 = sqrt(th2)
+      let half: f32 = 0.5 * th
+      let qf: f32 = floor(half * 0.6366197723675814 + 0.5)
+      let r: f32 = (half - qf * 1.5707963705062866) + qf * 0.00000004371139
+      let r2: f32 = r * r
+      let sr: f32 = r * (1.0 + r2 * (-0.16666667 + r2 * (0.0083333315 + r2 * (-0.0001984090 + r2 * 0.0000027526))))
+      let cr: f32 = 1.0 + r2 * (-0.5 + r2 * (0.041666664 + r2 * (-0.0013888397 + r2 * 0.0000247609)))
+      let q: i32 = i32(qf - 4.0 * floor(qf * 0.25))
+      let sh: f32 = sr
+      let ch: f32 = cr
+      if q == 1 {
+        sh = cr
+        ch = -sr
+      } else if q == 2 {
+        sh = -sr
+        ch = -cr
+      } else if q == 3 {
+        sh = -cr
+        ch = sr
+      }
+      half_s = sh / th
+      qw = ch
+    }
+
+    let oo: usize = i * 8
+    out32[oo] = wx * half_s
+    out32[oo + 1] = wy * half_s
+    out32[oo + 2] = wz * half_s
+    out32[oo + 3] = qw
+    out32[oo + 4] = tx
+    out32[oo + 5] = ty
+    out32[oo + 6] = tz
+    out32[oo + 7] = sc
+  }
+}
+
+@export @no_alloc @no_io
+fn chrono_step_debris_f32(
+  state: f32[n16],
+  out32: f32[n8],
+  n: usize,
+  n16: usize,
+  n8: usize,
+  dt: f32,
+  gravity: f32,
+  bounce: f32,
+  damp: f32
+) -> void {
+  // Per-shard state stride 16 (SIMD-aligned 64 B):
+  //   0..2: x, y, z      3..5: vx, vy, vz
+  //   6..8: wx, wy, wz   9..12: qx, qy, qz, qw
+  //  13: scale          14: life      15: maxLife
+  let hdt: f32 = 0.5 * dt
+  for i in 0..n {
+    let so: usize = i * 16
+    let life: f32 = state[so + 14] - dt
+    let oo: usize = i * 8
+    if life <= 0.0 {
+      state[so + 14] = 0.0
+      out32[oo] = 0.0
+      out32[oo + 1] = 0.0
+      out32[oo + 2] = 0.0
+      out32[oo + 3] = 1.0
+      out32[oo + 4] = 0.0
+      out32[oo + 5] = -999.0
+      out32[oo + 6] = 0.0
+      out32[oo + 7] = 0.0
+    } else {
+      let x: f32 = state[so]
+      let y: f32 = state[so + 1]
+      let z: f32 = state[so + 2]
+      let vx: f32 = state[so + 3]
+      let vy: f32 = state[so + 4] - gravity * dt
+      let vz: f32 = state[so + 5]
+      let wx: f32 = state[so + 6]
+      let wy: f32 = state[so + 7]
+      let wz: f32 = state[so + 8]
+      let qx: f32 = state[so + 9]
+      let qy: f32 = state[so + 10]
+      let qz: f32 = state[so + 11]
+      let qw: f32 = state[so + 12]
+      let sc: f32 = state[so + 13]
+
+      x = x + vx * dt
+      y = y + vy * dt
+      z = z + vz * dt
+
+      if y < 0.16 {
+        y = 0.16
+        vy = -vy * bounce
+        if vy < 0.25 && vy > -0.25 {
+          vy = 0.0
+        }
+        vx = vx * damp
+        vz = vz * damp
+        wx = wx * 0.72
+        wy = wy * 0.72
+        wz = wz * 0.72
+      }
+
+      // dq/dt = 0.5 * (omega, 0) * q
+      let nqx: f32 = qx + hdt * (wx * qw + wy * qz - wz * qy)
+      let nqy: f32 = qy + hdt * (wy * qw + wz * qx - wx * qz)
+      let nqz: f32 = qz + hdt * (wz * qw + wx * qy - wy * qx)
+      let nqw: f32 = qw + hdt * (-wx * qx - wy * qy - wz * qz)
+      let qlen2: f32 = nqx * nqx + nqy * nqy + nqz * nqz + nqw * nqw
+      if qlen2 > 0.000001 {
+        let invq: f32 = 1.0 / sqrt(qlen2)
+        nqx = nqx * invq
+        nqy = nqy * invq
+        nqz = nqz * invq
+        nqw = nqw * invq
+      } else {
+        nqx = 0.0
+        nqy = 0.0
+        nqz = 0.0
+        nqw = 1.0
+      }
+
+      state[so] = x
+      state[so + 1] = y
+      state[so + 2] = z
+      state[so + 3] = vx
+      state[so + 4] = vy
+      state[so + 5] = vz
+      state[so + 6] = wx
+      state[so + 7] = wy
+      state[so + 8] = wz
+      state[so + 9] = nqx
+      state[so + 10] = nqy
+      state[so + 11] = nqz
+      state[so + 12] = nqw
+      state[so + 14] = life
+
+      let fade: f32 = 1.0
+      if life < 0.7 {
+        fade = life * 1.4285714
+      }
+      out32[oo] = nqx
+      out32[oo + 1] = nqy
+      out32[oo + 2] = nqz
+      out32[oo + 3] = nqw
+      out32[oo + 4] = x
+      out32[oo + 5] = y
+      out32[oo + 6] = z
+      out32[oo + 7] = sc * fade
+    }
+  }
+}

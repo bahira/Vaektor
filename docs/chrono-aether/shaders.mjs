@@ -921,11 +921,11 @@ void main() {
   // Sunlit golden-hour Skies of Arcadia sky dome
   vec3 sunDir = normalize(vec3(0.46, 0.30, -0.83));
   float sunAmt = max(dot(dir, sunDir), 0.0);
-  vec3 zenith = vec3(0.06, 0.24, 0.72);
-  vec3 midSky = vec3(0.24, 0.54, 0.88);
-  vec3 horizon = vec3(0.92, 0.86, 0.78);
-  vec3 goldenGlow = vec3(1.42, 0.86, 0.38);
-  vec3 amberMist = vec3(1.10, 0.72, 0.44);
+  vec3 zenith = vec3(0.03, 0.14, 0.56);
+  vec3 midSky = vec3(0.14, 0.40, 0.82);
+  vec3 horizon = vec3(0.76, 0.78, 0.84);
+  vec3 goldenGlow = vec3(1.52, 0.82, 0.30);
+  vec3 amberMist = vec3(1.16, 0.66, 0.34);
 
   float upT = clamp(dir.y, 0.0, 1.0);
   vec3 col = mix(horizon, midSky, smoothstep(0.0, 0.28, upT));
@@ -966,17 +966,17 @@ void main() {
     float cSunSide = fbm(cloudPHigh + sunDir.xz * 0.14);
     float crest = clamp((c1 - cSunSide) * 2.6 + 0.45, 0.0, 1.0);
 
-    float lowDeck = smoothstep(0.20, 0.75, fbm(cloudPLow));
-    vec3 abyssCol = mix(vec3(0.14, 0.24, 0.48), vec3(0.24, 0.38, 0.64), lowDeck);
-    vec3 cloudShadow = mix(vec3(0.26, 0.38, 0.62), vec3(0.46, 0.44, 0.56), pow(sunAmt, 2.0) * 0.65);
-    vec3 cloudLit = mix(vec3(0.95, 0.94, 0.96), vec3(1.26, 0.96, 0.64), pow(sunAmt, 1.8) * 0.78);
-    vec3 cloudCol = mix(cloudShadow, cloudLit, clamp(cBillow * 0.65 + crest * 0.45, 0.0, 1.0));
+    float lowDeck = smoothstep(0.18, 0.78, fbm(cloudPLow));
+    vec3 abyssCol = mix(vec3(0.06, 0.14, 0.38), vec3(0.14, 0.26, 0.56), lowDeck);
+    vec3 cloudShadow = mix(vec3(0.16, 0.28, 0.54), vec3(0.38, 0.36, 0.52), pow(sunAmt, 2.0) * 0.65);
+    vec3 cloudLit = mix(vec3(0.84, 0.88, 0.96), vec3(1.32, 0.92, 0.54), pow(sunAmt, 1.8) * 0.82);
+    vec3 cloudCol = mix(cloudShadow, cloudLit, clamp(cBillow * 0.60 + crest * 0.52, 0.0, 1.0));
     // Golden shaft glow cast directly onto the drifting cloud tops
-    cloudCol += goldenGlow * shaftMask * 0.30 * cBillow;
+    cloudCol += goldenGlow * shaftMask * 0.34 * cBillow;
 
-    vec3 seaCol = mix(abyssCol, cloudCol, smoothstep(0.12, 0.82, cBillow));
-    float distFade = exp(-max(tHigh, 0.0) * 0.0036);
-    vec3 hazeCol = mix(horizon, amberMist * 0.98, pow(sunAmt, 3.0) * 0.62);
+    vec3 seaCol = mix(abyssCol, cloudCol, smoothstep(0.14, 0.84, cBillow));
+    float distFade = exp(-max(tHigh, 0.0) * 0.0032);
+    vec3 hazeCol = mix(horizon, amberMist * 0.96, pow(sunAmt, 3.0) * 0.68);
     col = mix(hazeCol, seaCol, clamp(distFade, 0.0, 1.0));
   } else {
     // High wispy sunlit cirrus clouds catching golden-hour rims

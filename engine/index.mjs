@@ -385,3 +385,10 @@ export {
   buildCullUniformBuffer,
   createWebGPUMeshletCuller,
 } from './webgpu-meshlets.mjs';
+
+export {
+  stepChronoSwarmJS,
+  stepChronoDebrisJS,
+  loadChronoXl,
+} from './chrono-xl.mjs';
+

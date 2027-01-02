@@ -1189,3 +1189,43 @@ export function createWebGPUMeshletCuller(opts?: {
   navigator?: { gpu?: { requestAdapter?: (opts?: Record<string, unknown>) => Promise<Record<string, unknown> | null> } } | null;
   adapterOptions?: Record<string, unknown>;
 }): Promise<WebGPUMeshletCuller>;
+
+// --- CHRONO AETHER XL WASM32 SIMD128 Runtime ---
+export function stepChronoSwarmJS(
+  params: Float32Array,
+  out32: Float32Array,
+  n: number,
+  t: number,
+  cx: number,
+  cz: number,
+  radMul: number,
+  vortexN: number
+): Float32Array;
+export function stepChronoDebrisJS(
+  state: Float32Array,
+  out32: Float32Array,
+  n: number,
+  dt: number,
+  gravity: number,
+  bounce: number,
+  damp: number
+): Float32Array;
+export interface ChronoXlArenas {
+  maxSwarm: number;
+  maxDebris: number;
+  readonly swarmParams: Float32Array;
+  readonly swarmOut: Float32Array;
+  readonly debrisState: Float32Array;
+  readonly debrisOut: Float32Array;
+  stepSwarm(n: number, t: number, cx: number, cz: number, radMul: number, vortexN: number): Float32Array;
+  stepDebris(n: number, dt: number, gravity?: number, bounce?: number, damp?: number): Float32Array;
+}
+export function loadChronoXl(wasmSource?: string | URL | ArrayBuffer | ArrayBufferView): Promise<{
+  wasmBytes: number;
+  zeroImport: true;
+  hasSimd128: true;
+  memory: WebAssembly.Memory;
+  exports: Record<string, unknown>;
+  createArenas(maxSwarm?: number, maxDebris?: number): ChronoXlArenas;
+}>;
+

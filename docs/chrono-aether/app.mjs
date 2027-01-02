@@ -251,6 +251,7 @@ async function boot() {
   const sim = await createChronoSim({
     wasmUrl: './vaektor.wasm',
     xlWasmUrl: './vaektor-xl-simd.wasm',
+    chronoXlWasmUrl: './vaektor-chrono-xl.wasm',
   });
   const audio = createChronoAudio();
 
@@ -317,12 +318,14 @@ async function boot() {
       btn.classList.add(`qual-${next}`);
       btn.setAttribute('aria-label', `Graphics Quality: ${next.toUpperCase()}`);
     }
+    const msQ = $('msBtnQuality');
+    if (msQ) msQ.textContent = `QUALITY: ${next.toUpperCase()}`;
     const tdQ = $('tdQuality');
     if (tdQ) tdQ.textContent = next.toUpperCase();
     const tdSimd = $('tdSimd');
     if (tdSimd) {
       const cnt = (sim.swarmCount || SWARM_BUDGET[next]).toLocaleString();
-      tdSimd.textContent = sim.usingXlSimd ? `SIMD128 (${cnt})` : `JS (${cnt})`;
+      tdSimd.textContent = sim.usingChronoXl ? `XL SIMD128+6DOF (${cnt})` : (sim.usingXlSimd ? `SIMD128 (${cnt})` : `JS (${cnt})`);
     }
     if (!silent) {
       showToast(`Quality: ${next.toUpperCase()} (${SWARM_BUDGET[next]} Pyreflies)`, 1600);
@@ -359,7 +362,9 @@ async function boot() {
 
   // Input & UI state
   const keys = new Set();
-  const dpadDirs = new Set();
+  let stickX = 0, stickZ = 0, stickSprint = false, stickPointerId = null;
+  let settingsOpen = false;
+  let mobileMenuOpen = false;
   let moveTarget = null; // { x, z } for click-to-move
   let lastSwarm = sim.initialSwarm;
   let partyMenuOpen = false;
@@ -729,6 +734,8 @@ async function boot() {
       btn.textContent = isOrbit ? 'ORBIT 360°' : 'DIRECTOR';
       btn.classList.toggle('orbit-on', isOrbit);
     }
+    const msC = $('msBtnCamera');
+    if (msC) msC.textContent = `CAM: ${isOrbit ? 'ORBIT 360°' : 'DIRECTOR'}`;
     const hint = $('orbitHint');
     if (hint) hint.classList.toggle('hidden', !isOrbit);
   }
@@ -795,7 +802,7 @@ async function boot() {
     const dt = performance.now() - canvasDown.t;
     canvasDown = null;
     if (dist > 8 || dt > 380) return; // Drag gesture, not click
-    if (sim.state.mode !== 'explore' || partyMenuOpen || questMenuOpen || shopMenuOpen) return;
+    if (sim.state.mode !== 'explore' || partyMenuOpen || questMenuOpen || shopMenuOpen || mobileMenuOpen || settingsOpen) return;
     if (typeof renderer.getCameraMode === 'function' && renderer.getCameraMode() === 'orbit') return;
     audio.unlock();
     if (sim.state.dialogue) {
@@ -823,30 +830,78 @@ async function boot() {
     }
   });
 
-  // Compact mobile touch D-pad bindings
-  const dpadEl = $('touchDpad');
-  if (dpadEl) {
-    dpadEl.querySelectorAll('[data-dir]').forEach((btn) => {
-      const dir = btn.dataset.dir;
-      const start = (e) => {
-        e.preventDefault();
-        audio.unlock();
-        moveTarget = null;
-        dpadDirs.add(dir);
-        btn.classList.add('held');
-      };
-      const stop = () => {
-        dpadDirs.delete(dir);
-        btn.classList.remove('held');
-      };
-      btn.addEventListener('pointerdown', start);
-      btn.addEventListener('pointerup', stop);
-      btn.addEventListener('pointercancel', stop);
-      btn.addEventListener('pointerleave', stop);
-    });
+  // Multi-touch 360° analog virtual thumbstick + right-hand circular action cluster
+  const stickEl = $('touchStick');
+  const knobEl = $('touchKnob');
+  function resetStick() {
+    stickX = 0; stickZ = 0; stickSprint = false; stickPointerId = null;
+    if (knobEl) knobEl.style.transform = 'translate3d(0px, 0px, 0px)';
+    stickEl?.classList.remove('active', 'sprint');
   }
-  $('dpadAction')?.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
+  function updateStickFromEvent(e) {
+    if (!stickEl || !knobEl) return;
+    const rect = stickEl.getBoundingClientRect();
+    const maxR = Math.max(24, rect.width * 0.36);
+    const rawX = e.clientX - (rect.left + rect.width * 0.5);
+    const rawY = e.clientY - (rect.top + rect.height * 0.5);
+    const dist = Math.hypot(rawX, rawY);
+    const clamped = Math.min(dist, maxR);
+    const ang = dist > 1e-4 ? Math.atan2(rawY, rawX) : 0;
+    const ox = Math.cos(ang) * clamped;
+    const oy = Math.sin(ang) * clamped;
+    knobEl.style.transform = `translate3d(${ox.toFixed(1)}px, ${oy.toFixed(1)}px, 0px)`;
+    const norm = clamped / maxR;
+    if (norm < 0.12) {
+      stickX = 0; stickZ = 0; stickSprint = false;
+      stickEl.classList.remove('sprint');
+    } else {
+      stickX = Math.cos(ang) * norm;
+      stickZ = Math.sin(ang) * norm;
+      stickSprint = norm >= 0.78;
+      stickEl.classList.toggle('sprint', stickSprint);
+    }
+  }
+  if (stickEl) {
+    stickEl.addEventListener('pointerdown', (e) => {
+      if (stickPointerId !== null) return;
+      e.preventDefault(); e.stopPropagation();
+      audio.unlock();
+      moveTarget = null; navPath = [];
+      stickPointerId = e.pointerId;
+      stickEl.classList.add('active');
+      try { stickEl.setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
+      updateStickFromEvent(e);
+    });
+    stickEl.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== stickPointerId) return;
+      e.preventDefault();
+      updateStickFromEvent(e);
+    });
+    const onStickEnd = (e) => {
+      if (stickPointerId !== null && e.pointerId !== stickPointerId) return;
+      resetStick();
+    };
+    stickEl.addEventListener('pointerup', onStickEnd);
+    stickEl.addEventListener('pointercancel', onStickEnd);
+    stickEl.addEventListener('lostpointercapture', onStickEnd);
+  }
+  $('btnTouchPrimary')?.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    audio.unlock();
+    if (sim.state.mode === 'sky_map') {
+      if (typeof sim.toggleWorldLanding === 'function') {
+        const res = sim.toggleWorldLanding();
+        safeSfx(res?.ok ? 'era' : 'cancel');
+        if (res?.ok) showToast(res.mode === 'foot' ? 'Landed — On Foot!' : 'Boarded Epoch-Invincible!');
+        else if (res?.reason === 'INVALID_TERRAIN') showToast('Fly over flat green land to land!');
+        renderUI();
+      }
+    } else if (sim.state.mode === 'explore') {
+      runFieldSlash();
+    }
+  });
+  $('btnTouchInteract')?.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
     audio.unlock();
     handleInteract();
   });
@@ -1077,7 +1132,9 @@ async function boot() {
       toggleVoice();
     }
     if (e.code === 'Escape') {
-      if (itemDrawerOpen) toggleItemDrawer(false);
+      if (mobileMenuOpen) setMobileMenu(false);
+      else if (settingsOpen) setSettingsOpen(false);
+      else if (itemDrawerOpen) toggleItemDrawer(false);
       else if (shopMenuOpen) toggleShopMenu(false);
       else if (questMenuOpen) toggleQuestMenu(false);
       else if (partyMenuOpen) togglePartyMenu(false);
@@ -1108,27 +1165,86 @@ async function boot() {
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
 
+  function setSettingsOpen(force) {
+    settingsOpen = typeof force === 'boolean' ? force : !settingsOpen;
+    $('settingsPopover')?.classList.toggle('hidden', !settingsOpen);
+    $('btnSettings')?.classList.toggle('active', settingsOpen);
+    $('btnSettings')?.setAttribute('aria-expanded', settingsOpen ? 'true' : 'false');
+  }
+  function setMobileMenu(force) {
+    mobileMenuOpen = typeof force === 'boolean' ? force : !mobileMenuOpen;
+    if (mobileMenuOpen) { resetStick(); setSettingsOpen(false); }
+    $('mobileMenuSheet')?.classList.toggle('hidden', !mobileMenuOpen);
+    $('mobileMenuBackdrop')?.classList.toggle('hidden', !mobileMenuOpen);
+    $('btnMobileMenu')?.setAttribute('aria-expanded', mobileMenuOpen ? 'true' : 'false');
+  }
+  function syncAudioVoiceUi() {
+    const muted = audio.isMuted();
+    const ba = $('btnAudio');
+    if (ba) { ba.classList.toggle('active', !muted); ba.textContent = muted ? '♪ MUTED' : '♪ MUSIC ON'; }
+    const bma = $('btnMobileAudio');
+    if (bma) { bma.classList.toggle('active', !muted); bma.textContent = muted ? '🔇' : '♪'; }
+    const msa = $('msBtnAudio');
+    if (msa) msa.textContent = muted ? '🔇 MUSIC: OFF' : '♪ MUSIC: ON';
+    const voOn = typeof audio.isVoiceEnabled === 'function' ? audio.isVoiceEnabled() : true;
+    const bv = $('btnVoice');
+    if (bv) { bv.classList.toggle('vo-on', voOn); bv.textContent = voOn ? 'JP VO' : 'VO OFF'; }
+    const msv = $('msBtnVoice');
+    if (msv) msv.textContent = voOn ? 'JP VO: ON' : 'JP VO: OFF';
+  }
   function toggleAudio() {
     audio.unlock();
     audio.setMuted(!audio.isMuted());
-    $('btnAudio').classList.toggle('active', !audio.isMuted());
+    syncAudioVoiceUi();
   }
   function toggleVoice() {
     audio.unlock();
     if (typeof audio.setVoiceEnabled === 'function' && typeof audio.isVoiceEnabled === 'function') {
       const next = !audio.isVoiceEnabled();
       audio.setVoiceEnabled(next);
-      const btn = $('btnVoice');
-      if (btn) {
-        btn.classList.toggle('vo-on', next);
-        btn.textContent = next ? 'JP VO' : 'VO OFF';
-      }
+      syncAudioVoiceUi();
       showToast(next ? 'Japanese Voice-Over: ON' : 'Japanese Voice-Over: OFF', 1500);
     }
   }
-  $('btnAudio').classList.add('active');
-  $('btnAudio').addEventListener('click', toggleAudio);
+  syncAudioVoiceUi();
+  $('btnAudio')?.addEventListener('click', toggleAudio);
+  $('btnMobileAudio')?.addEventListener('click', toggleAudio);
   $('btnVoice')?.addEventListener('click', toggleVoice);
+  $('btnSettings')?.addEventListener('click', (e) => { e.stopPropagation(); audio.unlock(); safeSfx('cursor'); setSettingsOpen(); });
+  document.addEventListener('pointerdown', (e) => {
+    if (!settingsOpen) return;
+    if (e.target.closest('#settingsPopover') || e.target.closest('#btnSettings')) return;
+    setSettingsOpen(false);
+  });
+  $('btnMobileMenu')?.addEventListener('click', () => { audio.unlock(); safeSfx('cursor'); setMobileMenu(); });
+  $('btnCloseMobileMenu')?.addEventListener('click', () => setMobileMenu(false));
+  $('mobileMenuBackdrop')?.addEventListener('click', () => setMobileMenu(false));
+  $('msBtnParty')?.addEventListener('click', () => { setMobileMenu(false); if (questMenuOpen) toggleQuestMenu(false); if (shopMenuOpen) toggleShopMenu(false); togglePartyMenu(true); });
+  $('msBtnShop')?.addEventListener('click', () => { setMobileMenu(false); if (partyMenuOpen) togglePartyMenu(false); if (questMenuOpen) toggleQuestMenu(false); toggleShopMenu(true); });
+  $('msBtnQuests')?.addEventListener('click', () => { setMobileMenu(false); if (partyMenuOpen) togglePartyMenu(false); if (shopMenuOpen) toggleShopMenu(false); toggleQuestMenu(true); });
+  $('msBtnCamp')?.addEventListener('click', () => { setMobileMenu(false); openCampfire(); });
+  $('msBtnWorld')?.addEventListener('click', () => { setMobileMenu(false); boardOrToggleSkyMap(); });
+  $('msBtnQuality')?.addEventListener('click', () => $('btnQuality')?.click());
+  $('msBtnCamera')?.addEventListener('click', () => $('btnCamMode')?.click());
+  $('msBtnVoice')?.addEventListener('click', toggleVoice);
+  $('msBtnAudio')?.addEventListener('click', toggleAudio);
+  $('msBtnInfo')?.addEventListener('click', () => { setMobileMenu(false); $('btnInfo')?.click(); });
+  $('msEraRow')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-era]');
+    if (!btn) return;
+    setMobileMenu(false);
+    audio.unlock(); safeSfx('era');
+    moveTarget = null;
+    stopReplayIfActive();
+    if (btn.dataset.era === 'inf') {
+      prevPartsBroken = 0; prevSummonActive = false; prevPreemptiveShown = false;
+      sim.startBossShowcase();
+    } else {
+      sim.shiftEra(btn.dataset.era);
+    }
+    syncMusic();
+    renderUI();
+  });
   $('btnSky')?.addEventListener('click', boardOrToggleSkyMap);
   $('btnQuests')?.addEventListener('click', () => {
     if (partyMenuOpen) togglePartyMenu(false);
@@ -1184,6 +1300,7 @@ async function boot() {
     advanceDialogueBeat();
   });
   $('btnInfo').addEventListener('click', () => {
+    setSettingsOpen(false);
     $('telemetryDrawer').classList.toggle('open');
     $('btnInfo').classList.toggle('active', $('telemetryDrawer').classList.contains('open'));
   });
@@ -2474,7 +2591,7 @@ async function boot() {
         <button class="cmd-btn item ${itemDrawerOpen ? 'open' : ''}" ${!canUseItems ? 'disabled' : ''} data-act="items" data-ct="0.65" title="Use healing, MP, cure, or buff items"><span class="cmd-key">6</span>ITEMS <small>${totalItems}</small></button>
         <button class="cmd-btn scan" ${!canScan ? 'disabled' : ''} data-act="scan" data-ct="0.4" title="Analyze enemy weaknesses, drops & lore">SCAN</button>
         <button class="cmd-btn draw" data-act="draw" data-ct="0.85">Draw Stock</button>
-        ${dualTech ? `<button class="cmd-btn tech" data-act="dual" data-tech="${dualTech.id}" data-delay="${dualTech.delayAmt || 0}" data-ct="1.0" title="${dualTech.desc}">Dual: ${dualTech.name}</button>` : ''}
+        ${dualTech ? `<button class="cmd-btn tech" data-act="dual" data-tech="${dualTech.id}" data-delay="${dualTech.delayAmt || 0}" data-ct="1.0" title="${dualTech.desc}">Dual: ${dualTech.name.replace(/\s+Slash$/i, '')}</button>` : ''}
         ${tripleTech ? `<button class="cmd-btn triple" data-act="triple" data-tech="${tripleTech.id}" data-ct="1.15" title="${tripleTech.desc}">Triple: Sevenfold</button>` : ''}
         <button class="cmd-btn swap" data-act="swap" data-ct="0.1">⇄ ${sim.getHeroById(sim.state.reserveId).name}</button>
       </div>`;
@@ -3058,7 +3175,11 @@ async function boot() {
       $('btnCamp')?.classList.toggle('hidden', !isExplore);
       $('btnShop')?.classList.toggle('hidden', isTitle || isBattle);
 
-      document.querySelectorAll('#eraDial [data-era]').forEach((b) => b.classList.toggle('active', b.dataset.era === st.eraId));
+      $('titleOverlay')?.classList.toggle('hidden', !isTitle);
+      document.body.classList.toggle('mode-sky_map', isSky);
+      document.body.classList.toggle('mode-explore', isExplore);
+      document.body.classList.toggle('mode-battle', isBattle);
+      document.querySelectorAll('#eraDial [data-era], #msEraRow [data-era]').forEach((b) => b.classList.toggle('active', b.dataset.era === st.eraId));
 
       $('exploreHud').classList.toggle('hidden', !isExplore);
       $('battleHud').classList.toggle('hidden', !isBattle);
@@ -3070,6 +3191,18 @@ async function boot() {
           ? '↓ TOWN<span class="hide-sm"> [M]</span>'
           : '🌍 WORLD<span class="hide-sm"> [M]</span>';
         skyBtn.classList.toggle('active', isSky);
+      }
+      const msWorld = $('msBtnWorld');
+      if (msWorld) msWorld.textContent = isSky ? '↓ RETURN TOWN' : '🌍 3D WORLD';
+      const msCamp = $('msBtnCamp');
+      if (msCamp) msCamp.classList.toggle('hidden', !isExplore);
+      const msShop = $('msBtnShop');
+      if (msShop) msShop.classList.toggle('hidden', isTitle || isBattle);
+      const touchPrim = $('btnTouchPrimary');
+      if (touchPrim) {
+        touchPrim.innerHTML = isSky
+          ? (st.worldTravelMode === 'foot' ? '✈<small>BOARD</small>' : '↓<small>LAND</small>')
+          : '⚔<small>SLASH</small>';
       }
 
       const qPill = $('questPill');
@@ -3091,6 +3224,16 @@ async function boot() {
         if (prompt) { pb.textContent = prompt; pb.classList.remove('hidden'); }
         else pb.classList.add('hidden');
       }
+    }
+
+    // Mobile analog controls visibility (active in both explore & sky_map)
+    const tcEl = $('touchControls');
+    if (tcEl) {
+      const showTouch = (isExplore || isSky) && !partyMenuOpen && !questMenuOpen && !shopMenuOpen && !mobileMenuOpen && !getActiveDialogueState(st) && !st.openingAssault?.active;
+      tcEl.classList.toggle('hidden', !showTouch);
+      if (!showTouch && stickPointerId !== null) resetStick();
+      const hasPrompt = isExplore ? Boolean(lastPromptText) : (isSky ? Boolean(lastSkyPromptText) : false);
+      $('btnTouchInteract')?.classList.toggle('ready', hasPrompt);
     }
 
     // Skies of Arcadia overworld HUD
@@ -3231,11 +3374,14 @@ async function boot() {
     lastTs = ts;
 
     let moveX = 0, moveZ = 0;
-    if (!partyMenuOpen && !questMenuOpen && !shopMenuOpen && (sim.state.mode === 'explore' || sim.state.mode === 'sky_map') && !getActiveDialogueState(sim.state)) {
-      if (keys.has('KeyA') || keys.has('ArrowLeft') || dpadDirs.has('left')) moveX -= 1;
-      if (keys.has('KeyD') || keys.has('ArrowRight') || dpadDirs.has('right')) moveX += 1;
-      if (keys.has('KeyW') || keys.has('ArrowUp') || dpadDirs.has('up')) moveZ -= 1;
-      if (keys.has('KeyS') || keys.has('ArrowDown') || dpadDirs.has('down')) moveZ += 1;
+    if (!partyMenuOpen && !questMenuOpen && !shopMenuOpen && !mobileMenuOpen && (sim.state.mode === 'explore' || sim.state.mode === 'sky_map') && !getActiveDialogueState(sim.state)) {
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) moveX -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) moveX += 1;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) moveZ -= 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) moveZ += 1;
+      if (moveX === 0 && moveZ === 0 && (stickX !== 0 || stickZ !== 0)) {
+        moveX = stickX; moveZ = stickZ;
+      }
 
       if (moveX === 0 && moveZ === 0 && moveTarget) {
         const dx = moveTarget.x - sim.state.playerX;
@@ -3256,7 +3402,7 @@ async function boot() {
       }
     }
 
-    const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight') || stickSprint;
     lastSwarm = sim.step(dt, { moveX, moveZ, sprint });
 
     // Pillar 09: Sync 3D spatial listener + surface-aware footsteps!
@@ -3362,7 +3508,7 @@ async function boot() {
       const swarmCnt = (sim.swarmCount || SWARM_BUDGET[currentQuality]).toLocaleString();
       const vText = sim.usingVaektorWasm ? 'FP64 WASM' : 'FP64 JS';
       const wText = ps?.workerActive ? 'ON (Pool)' : 'SYNC';
-      const sText = sim.usingXlSimd ? `SIMD128 (${swarmCnt})` : `JS (${swarmCnt})`;
+      const sText = sim.usingChronoXl ? `XL SIMD128+6DOF (${swarmCnt})` : (sim.usingXlSimd ? `SIMD128 (${swarmCnt})` : `JS (${swarmCnt})`);
       const cText = `${cs.visibleProps} / ${cs.totalProps}`;
       const nText = `${cs.culledNodes} culled`;
       const stText = `${sim.state.styleRank} (${sim.state.styleScore})`;
@@ -3417,6 +3563,9 @@ async function boot() {
     setQuality(q) { applyQuality(q, { silent: true }); },
     toggleReplay() { toggleReplay(); },
     toggleVoice() { toggleVoice(); },
+    openMobileMenu(open) { setMobileMenu(open); },
+    setSettingsOpen(open) { setSettingsOpen(open); },
+    runVisualOracle() { return typeof renderer.runVisualOracle === 'function' ? renderer.runVisualOracle(sim, lastSwarm) : null; },
     startBoss() { $('titleOverlay').classList.add('hidden'); resetBattleHudSigs(); sim.startBossShowcase(); syncMusic(); renderUI(); },
     triggerWin() {
       if (sim.state.battle?.enemies[0]) {

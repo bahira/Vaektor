@@ -251,11 +251,11 @@ test('scene-blueprint: generates all 4 templates with invariants & MCP workflow'
   }
 });
 
-test('docs/engine/*.mjs mirror parity: 25/25 byte-identical & zero forbidden imports', async () => {
+test('docs/engine/*.mjs mirror parity: 26/26 byte-identical & zero forbidden imports', async () => {
   const docsEngDir = path.join(REPO_ROOT, 'docs', 'engine');
   const engDir = path.join(REPO_ROOT, 'engine');
   const files = (await fs.readdir(docsEngDir)).filter((f) => f.endsWith('.mjs')).sort();
-  assert.equal(files.length, 25);
+  assert.equal(files.length, 26);
   for (const f of files) {
     const [a, b] = await Promise.all([
       fs.readFile(path.join(engDir, f)),

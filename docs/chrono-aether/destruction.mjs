@@ -173,7 +173,7 @@ export function hitDestructible(world, px, pz, reach = 3.2, dirX = 0, dirZ = -1)
   };
 }
 
-export function stepDestruction(world, dt) {
+export function stepDestruction(world, dt, chronoArenas = null) {
   if (!world) return;
   const g = -18.0;
   const d = Math.min(0.05, Math.max(0.0, dt));
@@ -208,8 +208,39 @@ export function stepDestruction(world, dt) {
     }
   }
 
-  // Step tumbling debris shards
-  for (let i = world.debris.length - 1; i >= 0; i--) {
+  // Step tumbling debris shards (XL WASM32 SIMD128 zero-copy arena when loaded)
+  const dn = world.debris.length;
+  if (dn > 0 && chronoArenas && dn <= chronoArenas.maxDebris) {
+    const buf = chronoArenas.debrisState;
+    for (let i = 0; i < dn; i++) {
+      const f = world.debris[i];
+      const so = i * 16;
+      buf[so] = f.x; buf[so + 1] = f.y; buf[so + 2] = f.z;
+      buf[so + 3] = f.vx; buf[so + 4] = f.vy; buf[so + 5] = f.vz;
+      buf[so + 6] = f.wx; buf[so + 7] = f.wy; buf[so + 8] = f.wz;
+      buf[so + 9] = f.q[0]; buf[so + 10] = f.q[1]; buf[so + 11] = f.q[2]; buf[so + 12] = f.q[3];
+      buf[so + 13] = f.scale; buf[so + 14] = f.life; buf[so + 15] = f.maxLife || 5.0;
+    }
+    chronoArenas.stepDebris(dn, d, 18.0, 0.34, 0.78);
+    const out = chronoArenas.debrisState;
+    let write = 0;
+    for (let i = 0; i < dn; i++) {
+      const so = i * 16;
+      const life = out[so + 14];
+      if (life <= 0) continue;
+      const f = world.debris[i];
+      f.x = out[so]; f.y = out[so + 1]; f.z = out[so + 2];
+      f.vx = out[so + 3]; f.vy = out[so + 4]; f.vz = out[so + 5];
+      f.wx = out[so + 6]; f.wy = out[so + 7]; f.wz = out[so + 8];
+      f.q[0] = out[so + 9]; f.q[1] = out[so + 10]; f.q[2] = out[so + 11]; f.q[3] = out[so + 12];
+      f.life = life;
+      world.debris[write++] = f;
+    }
+    world.debris.length = write;
+    return;
+  }
+
+  for (let i = dn - 1; i >= 0; i--) {
     const f = world.debris[i];
     f.life -= d;
     if (f.life <= 0) {

@@ -843,11 +843,14 @@ test('chrono-aether: NVIDIA SimReady GLB assets parse cleanly with unit normals,
   const srDir = path.join(REPO_ROOT, 'docs', 'assets', 'simready');
   const expectedFiles = [
     'crate_plywood_a04.glb',
+    'decor_candle_a01.glb',
     'decor_candle_n01.glb',
     'kitchenware_jug_h01.glb',
     'furniture_table_coffee_low_a01.glb',
+    'pallet_a01.glb',
     'barrier_fence_metal_a02.glb',
     'hvac_vent_system_straight_a01.glb',
+    'structure_beam_a01.glb',
     'table_metal_stainless_a03.glb',
   ];
   for (const name of expectedFiles) {
@@ -878,6 +881,94 @@ test('chrono-aether: NVIDIA SimReady GLB assets parse cleanly with unit normals,
   const attr = await fs.readFile(path.join(srDir, 'ATTRIBUTION.md'), 'utf8');
   assert.match(attr, /CC-BY-4\.0/);
   assert.match(attr, /nvidia\/simready-assets/);
+  for (const name of expectedFiles) {
+    assert.ok(attr.includes(name), `ATTRIBUTION.md missing ${name}`);
+  }
+});
+
+test('chrono-aether: native XL WASM32 SIMD128 kernel is zero-import and matches JS swarm & 6-DOF debris fallbacks', async () => {
+  const { loadChronoXl, stepChronoSwarmJS, stepChronoDebrisJS } = await import('../docs/engine/chrono-xl.mjs');
+  const { createDestructibleWorld, hitDestructible, stepDestruction } = await import('../docs/chrono-aether/destruction.mjs');
+  const wasmBytes = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor-chrono-xl.wasm'));
+  const mod = new WebAssembly.Module(wasmBytes);
+  assert.equal(WebAssembly.Module.imports(mod).length, 0, 'vaektor-chrono-xl.wasm must have 0 imports');
+
+  const xl = await loadChronoXl(wasmBytes);
+  const arenas = xl.createArenas(64, 32);
+  const nSwarm = 32;
+  const swRefParams = new Float32Array(nSwarm * 16);
+  for (let i = 0; i < nSwarm; i++) {
+    const o = i * 16;
+    const base = [
+      2.2 + (i % 7) * 0.45,
+      i * 0.37,
+      0.4 + (i % 5) * 0.12,
+      0.35 + (i % 4) * 0.25,
+      0.8 + (i % 3) * 0.3,
+      0.22 + (i % 6) * 0.05,
+      0.12 + (i % 5) * 0.04,
+      (i % 10) * 0.1,
+      0.08 + (i % 4) * 0.03,
+      1.0 + (i % 3) * 0.25,
+      1.4 + (i % 5) * 0.2,
+      0.05,
+      0.15,
+      0.25,
+      1.0,
+      0.0,
+    ];
+    for (let k = 0; k < 16; k++) {
+      arenas.swarmParams[o + k] = base[k];
+      swRefParams[o + k] = base[k];
+    }
+  }
+  const swWasm = arenas.stepSwarm(nSwarm, 2.35, 0.5, -1.2, 1.15, 6);
+  const swJs = new Float32Array(nSwarm * 8);
+  stepChronoSwarmJS(swRefParams, swJs, nSwarm, 2.35, 0.5, -1.2, 1.15, 6);
+  let maxSwarmErr = 0;
+  for (let i = 0; i < nSwarm * 8; i++) {
+    assert.ok(Number.isFinite(swWasm[i]), `swarm out[${i}] not finite`);
+    maxSwarmErr = Math.max(maxSwarmErr, Math.abs(swWasm[i] - swJs[i]));
+  }
+  assert.ok(maxSwarmErr < 1e-4, `swarm WASM vs JS max err too high: ${maxSwarmErr}`);
+
+  const nDeb = 12;
+  const dbRefState = new Float32Array(nDeb * 16);
+  for (let i = 0; i < nDeb; i++) {
+    const o = i * 16;
+    const base = [
+      (i - 6) * 0.3, 1.2 + i * 0.1, 0.2 * i,
+      0.0, 0.0, 0.0, 1.0,
+      (i % 3 - 1) * 1.4, 3.2, 0.8,
+      0.5, -0.7, 0.35,
+      0.22, 1.4, 1.8,
+    ];
+    for (let k = 0; k < 16; k++) {
+      arenas.debrisState[o + k] = base[k];
+      dbRefState[o + k] = base[k];
+    }
+  }
+  const dbWasm = arenas.stepDebris(nDeb, 0.03, 19.0, 0.42, 0.78);
+  const dbJs = new Float32Array(nDeb * 8);
+  stepChronoDebrisJS(dbRefState, dbJs, nDeb, 0.03, 19.0, 0.42, 0.78);
+  let maxDebErr = 0;
+  for (let i = 0; i < nDeb * 8; i++) {
+    assert.ok(Number.isFinite(dbWasm[i]), `debris out[${i}] not finite`);
+    maxDebErr = Math.max(maxDebErr, Math.abs(dbWasm[i] - dbJs[i]));
+  }
+  assert.ok(maxDebErr < 1e-4, `debris WASM vs JS max err too high: ${maxDebErr}`);
+
+  const sim = await createChronoSim({ chronoXlWasmBytes: wasmBytes });
+  assert.equal(sim.usingChronoXl, true, 'createChronoSim must activate native XL kernel');
+  assert.ok(sim.chronoArenas, 'createChronoSim must expose chronoArenas');
+  assert.equal(sim.getTelemetry().usingChronoXl, true);
+  const dw = createDestructibleWorld([
+    { id: 'xl_crate', kind: 'crate', x: 0, y: 0.45, z: 0, sx: 0.9, sy: 0.9, sz: 0.9, supports: [], rewardGil: 15 },
+  ]);
+  hitDestructible(dw, 0.2, 0.45, 2.8, 0, -1);
+  const y0 = dw.debris[0].y;
+  for (let i = 0; i < 10; i++) stepDestruction(dw, 0.03, sim.chronoArenas);
+  assert.ok(dw.debris.length > 0 && Number.isFinite(dw.debris[0].y) && dw.debris[0].y !== y0, 'debris must step via chronoArenas');
 });
 
 test('chrono-aether: cold-open action assault, breach destruction, skip & active field ambush (-14% HP)', async () => {

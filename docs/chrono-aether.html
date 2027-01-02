@@ -66,15 +66,53 @@
     .scope-bar.top { top: 0; } .scope-bar.bot { bottom: 0; }
     body.scope-active .scope-bar { height: clamp(22px, 4.4vh, 42px); }
 
-    /* Top Bar */
+    /* Top Bar — strictly single-row <= 44px */
     .hud-top {
-      position: fixed; top: calc(10px + env(safe-area-inset-top, 0px));
-      left: 10px; right: 10px; z-index: 15;
-      display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
-      pointer-events: none;
+      position: fixed; top: calc(8px + env(safe-area-inset-top, 0px));
+      left: 10px; right: 10px; z-index: 18;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      height: 36px; pointer-events: none;
     }
-    .top-left-col { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
-    .top-left, .top-right { display: flex; align-items: center; gap: 5px; pointer-events: auto; flex-wrap: nowrap; }
+    .top-left, .top-right { display: flex; align-items: center; gap: 5px; pointer-events: auto; flex-wrap: nowrap; min-width: 0; }
+    .top-left { flex: 1 1 auto; overflow: hidden; }
+    .top-right { flex: 0 0 auto; position: relative; }
+    .mobile-only { display: none !important; }
+    .desktop-only { display: inline-flex; }
+    body.mode-sky_map .quest-pill { display: none !important; }
+    .settings-popover {
+      position: fixed; top: calc(48px + env(safe-area-inset-top, 0px)); right: 10px; z-index: 34;
+      display: flex; flex-direction: column; gap: 6px; width: 204px; padding: 10px;
+    }
+    .settings-popover .hud-pill { width: 100%; justify-content: space-between; height: 34px; padding: 0 10px; }
+    .sp-title { font-size: 9.5px; font-weight: 900; letter-spacing: 0.14em; color: #fde047; margin-bottom: 2px; }
+    .mobile-sheet-backdrop {
+      position: fixed; inset: 0; z-index: 38; background: rgba(2, 6, 20, 0.56); backdrop-filter: blur(4px);
+    }
+    .mobile-sheet {
+      position: fixed; top: calc(8px + env(safe-area-inset-top, 0px)); left: 8px; right: 8px; z-index: 39;
+      max-height: calc(100dvh - 20px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+      overflow-y: auto; padding: 12px;
+      display: flex; flex-direction: column; gap: 10px;
+      animation: sheetSlideDown 180ms cubic-bezier(0.2, 0.85, 0.25, 1);
+    }
+    @keyframes sheetSlideDown { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+    .ms-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .ms-title { font-size: 13px; font-weight: 800; color: #fef08a; letter-spacing: 0.1em; }
+    .ms-close { min-width: 36px; height: 36px; border-radius: 6px; border: 1px solid rgba(203,213,225,0.55); background: rgba(15,23,42,0.85); color: #f8fafc; font-size: 16px; font-weight: 900; cursor: pointer; }
+    .ms-sec-lbl { font-size: 9px; font-weight: 900; letter-spacing: 0.14em; color: #7dd3fc; text-transform: uppercase; }
+    .ms-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
+    .ms-btn {
+      min-height: 44px; padding: 0 10px; border-radius: 7px;
+      border: 1.5px solid rgba(148, 163, 184, 0.55);
+      background: linear-gradient(155deg, rgba(24, 52, 128, 0.86), rgba(8, 18, 52, 0.94));
+      color: #f8fafc; font-size: 11.5px; font-weight: 800; letter-spacing: 0.04em;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      cursor: pointer; text-decoration: none;
+    }
+    .ms-btn:active, .ms-btn.active { border-color: #fde047; color: #fef08a; background: #1d4ed8; }
+    .ms-era-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .ms-era-btn { min-height: 44px; border-radius: 7px; border: 1.5px solid rgba(148,163,184,0.45); background: rgba(15,23,42,0.82); color: #cbd5e1; font-size: 10.5px; font-weight: 800; cursor: pointer; }
+    .ms-era-btn.active { border-color: #fde047; background: #1d4ed8; color: #fef08a; }
     .hud-pill {
       display: inline-flex; align-items: center; justify-content: center; gap: 4px;
       height: 31px; padding: 0 8px; border-radius: 6px;
@@ -99,16 +137,17 @@
       border-color: rgba(74, 222, 128, 0.78); color: #bbf7d0;
     }
     .hud-pill.sm { height: 28px; padding: 0 9px; font-size: 10px; }
-    .era-badge { padding: 4px 10px; border-radius: 7px; pointer-events: auto; min-width: 0; max-width: min(340px, 34vw); overflow: hidden; }
-    .era-year { font-size: 12.5px; font-weight: 700; color: #fef08a; letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .era-sub { font-size: 10px; color: #cbd5e1; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .era-badge { padding: 3px 9px; border-radius: 7px; pointer-events: auto; min-width: 0; max-width: min(300px, 28vw); overflow: hidden; height: 32px; display: flex; flex-direction: column; justify-content: center; }
+    .era-year { font-size: 11.5px; font-weight: 700; color: #fef08a; letter-spacing: 0.02em; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .era-sub { font-size: 9px; color: #cbd5e1; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .rank-chip {
       padding: 2px 7px; border-radius: 4px; font-weight: 900; font-size: 12px;
       background: linear-gradient(135deg, #fbbf24, #d97706); color: #111827;
     }
 
-    /* Compact Quest Objective Tracker Pill (Explore only) */
+    /* Compact Quest Objective Tracker Pill (Explore / World) */
     .quest-pill {
+      position: fixed; top: calc(50px + env(safe-area-inset-top, 0px)); left: 10px; z-index: 14;
       pointer-events: auto; display: inline-flex; align-items: center; gap: 6px;
       padding: 4px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
       color: #e0f2fe; letter-spacing: 0.02em; max-width: min(360px, 78vw);
@@ -186,13 +225,7 @@
       filter: drop-shadow(0 4px 16px rgba(245, 158, 11, 0.35));
     }
     .game-sub { font-size: 14px; color: #e2e8f0; letter-spacing: 0.14em; margin-top: 6px; }
-    .pillars-row {
-      display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 16px 0 20px;
-    }
-    .pillar-tag {
-      font-size: 10px; padding: 3px 8px; border-radius: 999px; font-weight: 700;
-      border: 1px solid rgba(125, 211, 252, 0.45); background: rgba(15, 23, 42, 0.65); color: #bae6fd;
-    }
+    .game-tagline { font-size: 11px; color: #93c5fd; letter-spacing: 0.18em; text-transform: uppercase; font-weight: 700; text-shadow: 0 2px 10px rgba(0,0,0,0.85); }
     .title-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
     .btn-primary, .btn-secondary {
       padding: 10px 18px; border-radius: 7px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em;
@@ -254,33 +287,64 @@
       pointer-events: auto; cursor: pointer; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis;
     }
 
-    /* Compact Mobile Touch D-Pad (shown on coarse pointers / narrow viewports) */
-    .touch-dpad {
-      display: none; pointer-events: auto;
-      position: fixed; left: 12px; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); z-index: 15;
-      width: 108px; height: 108px;
-      grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 4px;
-      padding: 5px; border-radius: 16px;
-      background: rgba(6, 15, 48, 0.62); border: 1.5px solid rgba(203, 213, 225, 0.36);
-      backdrop-filter: blur(8px);
+    /* Mobile 360° Analog Virtual Thumbstick + Circular Action Cluster */
+    #touchControls { display: none; position: fixed; inset: 0; pointer-events: none; z-index: 16; }
+    @media (pointer: coarse), (max-width: 820px) {
+      #touchControls:not(.hidden) { display: block; }
     }
-    .dpad-btn {
-      border-radius: 7px; border: 1px solid rgba(148, 163, 184, 0.45);
-      background: rgba(30, 58, 138, 0.68); color: #e2e8f0;
-      font-size: 13px; font-weight: 900; cursor: pointer; touch-action: none;
+    .touch-stick {
+      pointer-events: auto; touch-action: none;
+      position: fixed; left: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+      width: 116px; height: 116px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(30, 58, 138, 0.24) 0%, rgba(6, 15, 48, 0.62) 100%);
+      border: 2px solid rgba(203, 213, 225, 0.42);
+      box-shadow: inset 0 0 18px rgba(56, 189, 248, 0.18), 0 8px 24px rgba(0, 0, 0, 0.48);
+      backdrop-filter: blur(8px);
       display: flex; align-items: center; justify-content: center;
     }
-    .dpad-btn:active, .dpad-btn.held {
-      background: #2563eb; border-color: #fde047; color: #fef08a;
+    .touch-stick.active { border-color: rgba(125, 211, 252, 0.85); }
+    .touch-stick.sprint {
+      border-color: #fde047;
+      box-shadow: inset 0 0 20px rgba(253, 224, 71, 0.35), 0 0 22px rgba(253, 224, 71, 0.45);
     }
-    .dpad-empty { pointer-events: none; }
-    .dpad-center {
-      border-radius: 50%; border: 1px solid rgba(250, 204, 21, 0.55);
-      background: rgba(250, 204, 21, 0.14); color: #fef08a; font-size: 9px; font-weight: 900;
-      display: flex; align-items: center; justify-content: center; cursor: pointer;
+    .touch-knob {
+      width: 48px; height: 48px; border-radius: 50%; pointer-events: none;
+      background: radial-gradient(circle at 35% 32%, rgba(224, 242, 254, 0.92), rgba(56, 189, 248, 0.65) 60%, rgba(14, 116, 144, 0.85));
+      border: 2px solid rgba(255, 255, 255, 0.78);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.52);
+      will-change: transform;
+      transform: translate3d(0px, 0px, 0px);
     }
-    @media (pointer: coarse), (max-width: 820px) {
-      .touch-dpad { display: grid; }
+    .touch-stick.sprint .touch-knob {
+      background: radial-gradient(circle at 35% 32%, #fef9c3, #fbbf24 62%, #b45309);
+      border-color: #fef9c3;
+    }
+    .touch-actions {
+      pointer-events: auto;
+      position: fixed; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+      display: flex; align-items: flex-end; gap: 12px;
+    }
+    .touch-act-btn {
+      width: 56px; height: 56px; border-radius: 50%; touch-action: none;
+      border: 2px solid rgba(203, 213, 225, 0.65);
+      background: linear-gradient(155deg, rgba(16, 42, 118, 0.84), rgba(6, 15, 48, 0.92));
+      color: #f8fafc; font-size: 20px; font-weight: 900; line-height: 1;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.52); backdrop-filter: blur(8px);
+      cursor: pointer;
+    }
+    .touch-act-btn small { font-size: 7.5px; letter-spacing: 0.08em; color: #bae6fd; font-weight: 800; }
+    .touch-act-btn.primary { border-color: rgba(56, 189, 248, 0.85); }
+    .touch-act-btn.interact { width: 60px; height: 60px; border-color: rgba(253, 224, 71, 0.65); }
+    .touch-act-btn:active { transform: scale(0.94); }
+    .touch-act-btn.ready {
+      border-color: #fde047; color: #fef08a;
+      background: linear-gradient(155deg, rgba(180, 83, 9, 0.88), rgba(30, 58, 138, 0.92));
+      animation: touchPulse 1.05s ease-in-out infinite alternate;
+    }
+    @keyframes touchPulse {
+      from { box-shadow: 0 0 10px rgba(253, 224, 71, 0.45), 0 8px 22px rgba(0, 0, 0, 0.52); }
+      to { box-shadow: 0 0 24px rgba(253, 224, 71, 0.92), 0 8px 22px rgba(0, 0, 0, 0.52); }
     }
 
     /* FFIX Active Time Event Toast */
@@ -306,7 +370,7 @@
 
     /* Battle HUD Top Stack — guarantees zero overlap between Enemy Panel & CTB Ribbon */
     .battle-top-stack {
-      position: fixed; top: calc(54px + env(safe-area-inset-top, 0px));
+      position: fixed; top: calc(52px + env(safe-area-inset-top, 0px));
       left: 10px; right: 10px; z-index: 16;
       display: flex; flex-direction: row; align-items: flex-start; justify-content: space-between;
       gap: 8px; pointer-events: none;
@@ -1109,17 +1173,23 @@
 
     /* Responsive Breakpoint for narrow panes (~653x724) and mobile */
     @media (max-width: 820px) {
-      .hud-top { gap: 4px; left: 8px; right: 8px; }
+      .desktop-only { display: none !important; }
+      .mobile-only { display: inline-flex !important; }
+      .cmd-key { display: none; }
+      .hud-top { gap: 5px; left: 8px; right: 8px; height: 34px; }
       .top-left { min-width: 0; gap: 4px; }
-      .top-right { gap: 3px; flex-shrink: 1; flex-wrap: wrap; justify-content: flex-end; max-width: 62vw; }
-      .hud-pill { padding: 0 6px; font-size: 9px; height: 27px; letter-spacing: 0.03em; }
-      .era-badge { padding: 3px 7px; max-width: 148px; }
+      .top-right { gap: 4px; flex-wrap: nowrap; justify-content: flex-end; }
+      .hud-pill { padding: 0 7px; font-size: 9.5px; height: 30px; letter-spacing: 0.03em; }
+      #btnMobileMenu { height: 34px; padding: 0 10px; border-color: rgba(253, 224, 71, 0.72); color: #fef08a; font-size: 10.5px; }
+      #hudBack { display: none; }
+      .era-badge { padding: 3px 8px; max-width: calc(100vw - 186px); height: 32px; }
       .era-year { font-size: 10.5px; }
       .era-sub { display: none; }
       .hide-sm { display: none; }
-      .quest-pill { font-size: 9.5px; padding: 3px 8px; max-width: calc(100vw - 18px); }
-      .telemetry-drawer { top: calc(46px + env(safe-area-inset-top, 0px)); right: 8px; width: min(240px, calc(100vw - 16px)); }
-      .battle-top-stack { flex-direction: column; align-items: stretch; top: calc(46px + env(safe-area-inset-top, 0px)); gap: 5px; left: 8px; right: 8px; }
+      .quest-pill { top: calc(48px + env(safe-area-inset-top, 0px)); left: 8px; font-size: 9.5px; padding: 3px 8px; max-width: calc(100vw - 16px); }
+      body.mode-sky_map .quest-pill { display: none !important; }
+      .telemetry-drawer { top: calc(48px + env(safe-area-inset-top, 0px)); right: 8px; width: min(240px, calc(100vw - 16px)); }
+      .battle-top-stack { flex-direction: column; align-items: stretch; top: calc(48px + env(safe-area-inset-top, 0px)); gap: 5px; left: 8px; right: 8px; }
       .enemy-panel { width: 100%; padding: 6px 9px; }
       .ctb-ribbon { max-width: 100%; width: 100%; }
       .battle-dock { grid-template-columns: 1fr; left: 8px; right: 8px; gap: 6px; }
@@ -1129,12 +1199,11 @@
       .hero-strip { grid-template-columns: repeat(2, 1fr); }
       .ff-grid-2, .junc-grid, .esper-grid { grid-template-columns: 1fr; }
       .battle-log { display: none; }
-      .explore-bottom { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
-      .era-dial { padding: 4px; gap: 4px; }
-      .era-btn { padding: 4px 7px; font-size: 10px; }
-      .prompt-pill { bottom: 62px; }
+      .explore-bottom { display: none !important; }
+      .sky-dock-bar { display: none !important; }
+      .prompt-pill, .sky-prompt { bottom: calc(146px + env(safe-area-inset-bottom, 0px)); font-size: 11px; padding: 6px 13px; }
+      .skip-intro-pill { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
       .ate-toast { top: 82px; left: 8px; width: min(300px, calc(100vw - 16px)); }
-      #btnInteract { display: none; }
       .dialogue-overlay { grid-template-columns: 72px 1fr; gap: 10px; padding: 10px 12px; width: 96vw; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
       .dlg-portrait-wrap { width: 72px; height: 82px; }
       .dlg-name { font-size: 13px; }
@@ -1146,17 +1215,20 @@
       .ch-timeline, .sq-grid, .disc-grid, .bond-grid, .shop-grid, .equip-grid, .bestiary-grid, .codex-layout { grid-template-columns: 1fr; }
       .battle-item-drawer { bottom: calc(176px + env(safe-area-inset-bottom, 0px)); max-height: 190px; }
       .zone-jump-grid { grid-template-columns: repeat(2, 1fr); }
-      .sky-compass { gap: 7px; font-size: 9.5px; padding: 5px 10px; }
-      .sky-dock-bar { left: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); max-width: calc(100vw - 16px); }
-      .sky-island-btn { padding: 4px 7px; font-size: 9.5px; }
-      .minimap-wrap { right: 8px; bottom: 56px; padding: 4px; }
-      #zoneMinimap { width: 112px; height: 112px; }
-      .minimap-label { font-size: 8px; }
-    }
-    @media (max-width: 560px) {
-      #hudBack { display: none; }
-      .era-badge { max-width: 145px; }
+      .sky-compass { top: calc(50px + env(safe-area-inset-top, 0px)); gap: 7px; font-size: 9.5px; padding: 5px 10px; max-width: calc(100vw - 16px); }
       .minimap-wrap { display: none; }
+    }
+    @media (max-width: 520px) {
+      #slvlBadge { display: none; }
+      .era-badge { max-width: calc(100vw - 178px); }
+      .sky-opt { display: none !important; }
+      .sky-compass { gap: 6px; font-size: 9px; padding: 4px 9px; }
+      .touch-stick { width: 110px; height: 110px; left: 12px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+      .touch-actions { right: 12px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); gap: 9px; }
+      .touch-act-btn { width: 52px; height: 52px; }
+      .touch-act-btn.interact { width: 56px; height: 56px; }
+      .cmd-btn { font-size: 9.2px; padding: 6px 3px; }
+      .cmd-grid { gap: 4px; }
     }
   </style>
 </head>
@@ -1165,36 +1237,77 @@
   <div id="diegeticLayer"></div>
   <div id="popupLayer"></div>
 
-  <!-- Top Bar -->
-  <header class="hud-top hud-layer">
-    <div class="top-left-col">
-      <div class="top-left">
-        <a id="hudBack" class="hud-pill" href="index.html">← VÆKTOR</a>
-        <div class="era-badge ff-win">
-          <div id="eraTitle" class="era-year serif">1000 AD · Zeal-Lindblum Sanctuary</div>
-          <div id="eraSub" class="era-sub">Sunlit Era · Docked Epoch-Invincible</div>
-        </div>
-      </div>
-      <div id="questPill" class="quest-pill hidden">
-        <span class="q-dot"></span>
-        <span id="questText">Explore 1000 AD Sanctuary</span>
+  <!-- Top Bar (strictly single-row on desktop & mobile) -->
+  <header id="hudTopBar" class="hud-top hud-layer">
+    <div class="top-left">
+      <a id="hudBack" class="hud-pill" href="index.html">← VÆKTOR</a>
+      <div class="era-badge ff-win">
+        <div id="eraTitle" class="era-year serif">1000 AD · Zeal-Lindblum Sanctuary</div>
+        <div id="eraSub" class="era-sub">Sunlit Era · Docked Epoch-Invincible</div>
       </div>
     </div>
     <div class="top-right">
-      <div class="hud-pill"><span id="rankBadge" class="rank-chip">D</span><span id="slvlBadge">S.Lv 4</span></div>
+      <div id="rankSlvlPill" class="hud-pill"><span id="rankBadge" class="rank-chip">D</span><span id="slvlBadge">S.Lv 4</span></div>
       <div id="gilHudPill" class="hud-pill hidden" title="Current Gil"><span id="gilBadge" class="gil-chip">800 G</span></div>
-      <button id="btnCamp" class="hud-pill camp-btn hidden" title="Rest at Campfire [C]" aria-label="Rest at Campfire">🔥 CAMP<span class="hide-sm"> [C]</span></button>
-      <button id="btnShop" class="hud-pill shop-btn hidden" title="MOG Shop, Melchior's Forge &amp; Equipment [F]" aria-label="Shop and Forge">⚒ SHOP<span class="hide-sm"> [F]</span></button>
-      <button id="btnSky" class="hud-pill sky-btn hidden" title="Open 3D World Map / Epoch-Invincible Airship [M]" aria-label="3D World Map">🌍 WORLD<span class="hide-sm"> [M]</span></button>
-      <button id="btnQuests" class="hud-pill quest-btn hidden" title="Chronicle & Quest Journal [J]" aria-label="Quest Journal">QUESTS<span class="hide-sm"> [J]</span></button>
-      <button id="btnQuality" class="hud-pill qual-ultra" title="Cycle Quality Preset (ULTRA / HIGH / PERF)" aria-label="Cycle Quality Preset">ULTRA</button>
-      <button id="btnCamMode" class="hud-pill" title="Toggle Director / 360° Orbit Camera">DIRECTOR</button>
-      <button id="btnParty" class="hud-pill" aria-label="Party Menu">PARTY<span class="hide-sm"> [P]</span></button>
-      <button id="btnVoice" class="hud-pill vo-on" title="Toggle Japanese Voice-Over (JP VO)" aria-label="Toggle Japanese Voice-Over">JP VO</button>
-      <button id="btnAudio" class="hud-pill" title="Toggle Music Audio">♪</button>
-      <button id="btnInfo" class="hud-pill" title="VÆKTOR Telemetry">i</button>
+      <button id="btnCamp" class="hud-pill camp-btn desktop-only hidden" title="Rest at Campfire [C]" aria-label="Rest at Campfire">🔥 CAMP<span class="hide-sm"> [C]</span></button>
+      <button id="btnShop" class="hud-pill shop-btn desktop-only hidden" title="MOG Shop, Melchior's Forge &amp; Equipment [F]" aria-label="Shop and Forge">⚒ SHOP<span class="hide-sm"> [F]</span></button>
+      <button id="btnSky" class="hud-pill sky-btn desktop-only hidden" title="Open 3D World Map / Epoch-Invincible Airship [M]" aria-label="3D World Map">🌍 WORLD<span class="hide-sm"> [M]</span></button>
+      <button id="btnQuests" class="hud-pill quest-btn desktop-only hidden" title="Chronicle & Quest Journal [J]" aria-label="Quest Journal">QUESTS<span class="hide-sm"> [J]</span></button>
+      <button id="btnParty" class="hud-pill desktop-only" aria-label="Party Menu">PARTY<span class="hide-sm"> [P]</span></button>
+      <button id="btnSettings" class="hud-pill desktop-only" title="Display, Camera, Audio &amp; Telemetry" aria-label="Settings" aria-expanded="false">⚙</button>
+      <button id="btnMobileAudio" class="hud-pill mobile-only" title="Toggle Music Audio" aria-label="Toggle Music Audio">♪</button>
+      <button id="btnMobileMenu" class="hud-pill mobile-only" type="button" aria-label="Open Game Menu" aria-expanded="false">☰ MENU</button>
     </div>
   </header>
+
+  <!-- Quest Objective Pill (docked cleanly under top bar) -->
+  <div id="questPill" class="quest-pill hud-layer hidden">
+    <span class="q-dot"></span>
+    <span id="questText">Explore 1000 AD Sanctuary</span>
+  </div>
+
+  <!-- Desktop Settings Popover (keeps original control IDs intact) -->
+  <aside id="settingsPopover" class="settings-popover ff-win hidden" role="menu" aria-label="Engine Settings">
+    <div class="sp-title">ENGINE &amp; AUDIO</div>
+    <button id="btnQuality" class="hud-pill qual-ultra" title="Cycle Quality Preset (ULTRA / HIGH / PERF)" aria-label="Cycle Quality Preset">ULTRA</button>
+    <button id="btnCamMode" class="hud-pill" title="Toggle Director / 360° Orbit Camera">DIRECTOR</button>
+    <button id="btnVoice" class="hud-pill vo-on" title="Toggle Japanese Voice-Over (JP VO)" aria-label="Toggle Japanese Voice-Over">JP VO</button>
+    <button id="btnAudio" class="hud-pill" title="Toggle Music Audio">♪ MUSIC ON</button>
+    <button id="btnInfo" class="hud-pill" title="VÆKTOR Telemetry">i TELEMETRY</button>
+  </aside>
+
+  <!-- Mobile Glassmorphic Command Sheet -->
+  <div id="mobileMenuBackdrop" class="mobile-sheet-backdrop hidden"></div>
+  <aside id="mobileMenuSheet" class="mobile-sheet ff-win hidden" role="dialog" aria-label="Game Menu">
+    <div class="ms-head">
+      <span class="ms-title serif">CHRONO AETHER · MENU</span>
+      <button id="btnCloseMobileMenu" class="ms-close" type="button" aria-label="Close Menu">×</button>
+    </div>
+    <div class="ms-sec-lbl">Adventure</div>
+    <div class="ms-grid">
+      <button id="msBtnParty" class="ms-btn" type="button">PARTY</button>
+      <button id="msBtnShop" class="ms-btn" type="button">⚒ SHOP &amp; FORGE</button>
+      <button id="msBtnQuests" class="ms-btn" type="button">QUESTS</button>
+      <button id="msBtnCamp" class="ms-btn" type="button">🔥 CAMP</button>
+      <button id="msBtnWorld" class="ms-btn" type="button">🌍 3D WORLD</button>
+      <a class="ms-btn" href="index.html">← VÆKTOR</a>
+    </div>
+    <div class="ms-sec-lbl">Time Eras</div>
+    <div id="msEraRow" class="ms-era-row">
+      <button class="ms-era-btn active" data-era="1000" type="button">1000</button>
+      <button class="ms-era-btn" data-era="600" type="button">600</button>
+      <button class="ms-era-btn" data-era="1999" type="button">1999</button>
+      <button class="ms-era-btn" data-era="inf" type="button">∞ Boss</button>
+    </div>
+    <div class="ms-sec-lbl">Engine &amp; Audio</div>
+    <div class="ms-grid">
+      <button id="msBtnQuality" class="ms-btn" type="button">ULTRA</button>
+      <button id="msBtnCamera" class="ms-btn" type="button">DIRECTOR</button>
+      <button id="msBtnVoice" class="ms-btn" type="button">JP VO: ON</button>
+      <button id="msBtnAudio" class="ms-btn" type="button">♪ MUSIC: ON</button>
+      <button id="msBtnInfo" class="ms-btn" type="button" style="grid-column:1 / -1">i ENGINE TELEMETRY</button>
+    </div>
+  </aside>
 
   <!-- Orbit Hint Pill -->
   <div id="orbitHint" class="orbit-hint hidden">ORBIT 360° · Drag to rotate · Scroll to zoom</div>
@@ -1238,19 +1351,12 @@
   <!-- Title Overlay — Frameless AAA Showcase -->
   <section id="titleOverlay" class="overlay-card">
     <div class="title-hero-top">
-      <div class="eyebrow">VÆKTOR v3.13.0 · RIGMESH-3D · XL SIMD128 · ZERO THREE.JS</div>
+      <div class="eyebrow">VÆKTOR ENGINE · RAW WEBGL2 HDR · XL WASM32 SIMD128</div>
       <h1 class="game-title serif">CHRONO AETHER</h1>
       <div class="game-sub serif">Echoes of the Sevenfold Crystal</div>
     </div>
     <div class="title-hero-bot">
-      <div class="pillars-row" style="margin:0">
-        <span class="pillar-tag">FFVI Espers & Ruin</span>
-        <span class="pillar-tag">FFVII Linked Materia</span>
-        <span class="pillar-tag">FFVIII Gunblade & Junction</span>
-        <span class="pillar-tag">FFIX Active Time Events</span>
-        <span class="pillar-tag">FFX CTB & Sphere Grid</span>
-        <span class="pillar-tag">Chrono Dual/Triple Techs</span>
-      </div>
+      <div class="game-tagline">3D Chrono-JRPG · Real-Time Combat · 10 SimReady PBR Assets</div>
       <div id="bootStatus" class="boot-status">Initializing VÆKTOR RigMesh-3D Cast…</div>
       <div id="titleActions" class="title-actions hidden">
         <button id="btnNewGame" class="btn-primary pulse-cta">⚔ BEGIN BREACH [ENTER]</button>
@@ -1263,17 +1369,6 @@
   <!-- Explore HUD -->
   <div id="exploreHud" class="hud-layer hidden">
     <div id="promptPill" class="prompt-pill ff-win hidden"></div>
-    <div id="touchDpad" class="touch-dpad" aria-label="Touch Movement Pad">
-      <div class="dpad-empty"></div>
-      <button class="dpad-btn" data-dir="up" aria-label="Move Up">▲</button>
-      <div class="dpad-empty"></div>
-      <button class="dpad-btn" data-dir="left" aria-label="Move Left">◀</button>
-      <button id="dpadAction" class="dpad-center" aria-label="Interact">E</button>
-      <button class="dpad-btn" data-dir="right" aria-label="Move Right">▶</button>
-      <div class="dpad-empty"></div>
-      <button class="dpad-btn" data-dir="down" aria-label="Move Down">▼</button>
-      <div class="dpad-empty"></div>
-    </div>
     <div class="explore-bottom">
       <div id="eraDial" class="era-dial ff-win">
         <button class="era-btn active" data-era="1000">1000 AD</button>
@@ -1301,10 +1396,10 @@
   <div id="skyHud" class="hud-layer hidden">
     <div id="skyCompass" class="sky-compass ff-win">
       <span class="sky-comp-item">MODE <b id="skyModeBadge">AIRSHIP</b></span>
-      <span class="sky-comp-sep"></span>
-      <span class="sky-comp-item">HDG <b id="skyHeading">N 000°</b></span>
-      <span class="sky-comp-sep"></span>
-      <span class="sky-comp-item">SPD <b id="skySpeed">0 kt</b></span>
+      <span class="sky-comp-sep sky-opt"></span>
+      <span class="sky-comp-item sky-opt">HDG <b id="skyHeading">N 000°</b></span>
+      <span class="sky-comp-sep sky-opt"></span>
+      <span class="sky-comp-item sky-opt">SPD <b id="skySpeed">0 kt</b></span>
       <span class="sky-comp-sep"></span>
       <span class="sky-comp-item">NEAR <b id="skyNearest">—</b></span>
       <span class="sky-comp-sep"></span>
@@ -1317,6 +1412,17 @@
       <button class="sky-island-btn" data-island="mist_archipelago">Mist<small>600 AD</small></button>
       <button class="sky-island-btn" data-island="spire_of_ash">Spire<small>1999 AD</small></button>
       <button class="sky-island-btn" data-island="farplane_rift">Farplane<small>∞ AD</small></button>
+    </div>
+  </div>
+
+  <!-- Mobile 360° Analog Virtual Thumbstick + Action Cluster (Explore & Sky-Map) -->
+  <div id="touchControls" class="hud-layer hidden" aria-label="Touch Controls">
+    <div id="touchStick" class="touch-stick" role="application" aria-label="Virtual Analog Stick">
+      <div id="touchKnob" class="touch-knob"></div>
+    </div>
+    <div id="touchActions" class="touch-actions">
+      <button id="btnTouchPrimary" class="touch-act-btn primary" type="button" aria-label="Slash or Land">⚔<small>SLASH</small></button>
+      <button id="btnTouchInteract" class="touch-act-btn interact" type="button" aria-label="Interact">✦<small>ACT</small></button>
     </div>
   </div>
 
@@ -1458,10 +1564,10 @@
         </div>
       </div>
       <div id="partyTabs" class="pm-tabs">
-        <button data-tab="materia" class="active">FFVII Materia</button>
-        <button data-tab="junction">FFVIII Junction</button>
-        <button data-tab="sphere">FFX Sphere Grid</button>
-        <button data-tab="espers">FFVI Espers &amp; Swap</button>
+        <button data-tab="materia" class="active">Materia</button>
+        <button data-tab="junction">Junction</button>
+        <button data-tab="sphere">Sphere Grid</button>
+        <button data-tab="espers">Espers &amp; Swap</button>
       </div>
       <div id="partyHeroStrip" class="hero-strip"></div>
       <div id="partyBody"></div>

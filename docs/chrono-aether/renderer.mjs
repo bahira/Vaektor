@@ -86,7 +86,11 @@ import {
   buildBellMesh,
   buildSdfCanopyMesh,
   buildSdfBoulderMesh,
+  buildOrnateChestBaseMesh,
+  buildOrnateChestLidMesh,
 } from './geometry.mjs';
+import { fitRigCapsules } from '../engine/render-passes.mjs';
+import { evaluateVisualOracle } from '../engine/visual-oracle.mjs';
 
 function qWXYZFromYawInto(yaw, out) {
   const h = yaw * 0.5;
@@ -944,16 +948,13 @@ export function createChronoRenderer(canvas) {
   const houseWinMesh = createInstancedMesh(gl, geoChamferBox(0.56, 0.68, 0.10, 0.02), 180, { ...ARCH_BASE, detailMode: 5, metalness: 0.06, roughness: 0.12 });
   const gableRoofMesh = createInstancedMesh(gl, buildGableRoofMesh(4.6, 1.9, 4.4), 48, { ...ARCH_BASE, detailMode: 8, metalness: 0.06, roughness: 0.66 });
   const pedimentMesh = createInstancedMesh(gl, buildPedimentMesh(6.8, 1.5, 1.4), 12, { ...ARCH_BASE, detailMode: 7, metalness: 0.06, roughness: 0.56 });
-  const ribbedDomeMesh = createInstancedMesh(gl, buildRibbedDomeMesh(3.2, 2.6, 18), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.72, roughness: 0.24 });
+  const ribbedDomeMesh = createInstancedMesh(gl, buildRibbedDomeMesh(3.2, 2.6, 28), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.68, roughness: 0.32 });
   const staircaseMesh = createInstancedMesh(gl, buildStaircaseMesh(4.8, 1.2, 2.6, 6), 12, { ...ARCH_BASE, detailMode: 7, metalness: 0.04, roughness: 0.68 });
   const awningMesh = createInstancedMesh(gl, buildAwningMesh(2.6, 0.65, 1.4), 24, { ...ARCH_BASE, detailMode: 0, metalness: 0.04, roughness: 0.78 });
   const windmillBladeMesh = createInstancedMesh(gl, buildWindmillBladeMesh(3.2), 16, { ...ARCH_BASE, detailMode: 8, metalness: 0.06, roughness: 0.76 });
   const stoneBridgeMesh = createInstancedMesh(gl, buildStoneBridgeMesh(7.6, 4.8, 0.9), 8, { ...ARCH_BASE, detailMode: 7, metalness: 0.04, roughness: 0.66 });
   const skyWhaleMesh = createInstancedMesh(gl, buildSkyWhaleMesh(), 4, { ...ARCH_BASE, detailMode: 0, metalness: 0.08, roughness: 0.62 });
   const bellMesh = createInstancedMesh(gl, buildBellMesh(), 6, { ...ARCH_BASE, detailMode: 0, metalness: 0.86, roughness: 0.26 });
-  const citizenBodyMesh = createInstancedMesh(gl, geoCylinderY(0.24, 0.34, 0.98, 10, true, 0), 32, { ...ARCH_BASE, detailMode: 0, metalness: 0.04, roughness: 0.78 });
-  const citizenHeadMesh = createInstancedMesh(gl, geoSphere(0.19, 8, 10), 32, { ...ARCH_BASE, detailMode: 0, metalness: 0.02, roughness: 0.62 });
-  const citizenLegMesh = createInstancedMesh(gl, geoCylinderY(0.08, 0.07, 0.52, 8, true, 0), 64, { ...ARCH_BASE, detailMode: 0, metalness: 0.04, roughness: 0.76 });
   const bannerPoleMesh = createInstancedMesh(gl, geoCylinderY(0.055, 0.075, 4.4, 8, true, 0), 32, { ...ARCH_BASE, detailMode: 0, metalness: 0.68, roughness: 0.32 });
   const bannerClothMesh = createInstancedMesh(gl, geoChamferBox(0.86, 2.15, 0.05, 0.01), 32, { ...ARCH_BASE, detailMode: 0, metalness: 0.04, roughness: 0.78 });
   const gearMesh = createInstancedMesh(gl, buildClockGearMesh(2.4, 16), 24, { ...ARCH_BASE, detailMode: 0, metalness: 0.82, roughness: 0.28 });
@@ -980,8 +981,8 @@ export function createChronoRenderer(canvas) {
   const daggerHiltMesh = createInstancedMesh(gl, geoCylinder(0.016, 0.020, 0.16, 10, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.72, roughness: 0.36 });
   const daggerGuardMesh = createInstancedMesh(gl, geoChamferBox(0.044, 0.095, 0.036, 0.008), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.88, roughness: 0.24 });
   const daggerBladeMesh = createInstancedMesh(gl, geoDaggerBlade(0.58, 0.082, 0.085, 0.018), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.95, roughness: 0.14 });
-  const chestBaseMesh = createInstancedMesh(gl, geoChamferBox(0.92, 0.48, 0.62, 0.05), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.44, roughness: 0.38 });
-  const chestLidMesh = createInstancedMesh(gl, geoChamferBox(0.96, 0.22, 0.66, 0.06), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.70, roughness: 0.26 });
+  const chestBaseMesh = createInstancedMesh(gl, buildOrnateChestBaseMesh(0.94, 0.44, 0.62), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.48, roughness: 0.36 });
+  const chestLidMesh = createInstancedMesh(gl, buildOrnateChestLidMesh(0.96, 0.31, 0.64, 10), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.72, roughness: 0.28 });
   const crystalMesh = createInstancedMesh(gl, geoOctaCore(0.32), 64, { ...ARCH_BASE, detailMode: 0, metalness: 0.24, roughness: 0.12 });
 
   // Procedural Skies-of-Arcadia Ornate Multi-Deck Epoch-Invincible & 4 Architectural Floating Islands
@@ -1017,7 +1018,7 @@ export function createChronoRenderer(canvas) {
   const zonePropMeshes = [
     archLintelMesh, treeTrunkMesh, treeCanopyMesh, sdfBoulderMesh, crateDebrisMesh, stoneDebrisMesh, houseBodyMesh, houseRoofMesh, houseWinMesh,
     gableRoofMesh, pedimentMesh, ribbedDomeMesh, staircaseMesh, awningMesh, windmillBladeMesh,
-    stoneBridgeMesh, skyWhaleMesh, bellMesh, citizenBodyMesh, citizenHeadMesh, citizenLegMesh,
+    stoneBridgeMesh, skyWhaleMesh, bellMesh,
     bannerPoleMesh, bannerClothMesh, gearMesh, pipeMesh, postMesh, railBeamMesh, fountainBasinMesh, monolithMesh, birdMesh,
   ];
   const allInstMeshes = [...staticArchMeshes, ...zonePropMeshes, brazierGemMesh, haloRingMesh, chestBaseMesh, chestLidMesh, crystalMesh];
@@ -1085,23 +1086,66 @@ export function createChronoRenderer(canvas) {
   };
 
   let cameraMode = 'director';
+  let userZoom = 1.0;
   const orbit = { yaw: 0.22, pitch: 0.26, dist: 9.0, dragging: false, lastX: 0, lastY: 0, pointerId: null };
+  const activePointers = new Map();
+  let prevPinchDist = 0;
 
+  function computePinchDist() {
+    if (activePointers.size < 2) return 0;
+    const it = activePointers.values();
+    const a = it.next().value;
+    const b = it.next().value;
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
   function onPointerDown(e) {
+    if (e.pointerType === 'touch') {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size === 2) {
+        prevPinchDist = computePinchDist();
+        orbit.dragging = false;
+        orbit.pointerId = null;
+        return;
+      }
+    }
     if (cameraMode !== 'orbit') return;
     orbit.dragging = true; orbit.lastX = e.clientX; orbit.lastY = e.clientY; orbit.pointerId = e.pointerId;
     canvas.style.cursor = 'grabbing';
     try { canvas.setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
   }
   function onPointerMove(e) {
+    if (activePointers.has(e.pointerId)) {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size >= 2) {
+        const cur = computePinchDist();
+        if (prevPinchDist > 12 && cur > 12) {
+          const ratio = prevPinchDist / cur;
+          if (cameraMode === 'orbit') orbit.dist = clamp(orbit.dist * ratio, 3.2, 24.0);
+          else userZoom = clamp(userZoom * ratio, 0.72, 1.45);
+        }
+        prevPinchDist = cur;
+        return;
+      }
+    }
     if (cameraMode !== 'orbit' || !orbit.dragging) return;
+    if (orbit.pointerId !== null && e.pointerId !== orbit.pointerId) return;
     const dx = e.clientX - orbit.lastX;
     const dy = e.clientY - orbit.lastY;
     orbit.lastX = e.clientX; orbit.lastY = e.clientY;
     orbit.yaw -= dx * 0.0085;
     orbit.pitch = clamp(orbit.pitch + dy * 0.0065, 0.06, 1.38);
   }
-  function onPointerUp() {
+  function onPointerUp(e) {
+    if (e && activePointers.has(e.pointerId)) {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) prevPinchDist = 0;
+      if (cameraMode === 'orbit' && activePointers.size === 1) {
+        const [remId, remPos] = activePointers.entries().next().value;
+        orbit.dragging = true; orbit.pointerId = remId;
+        orbit.lastX = remPos.x; orbit.lastY = remPos.y;
+        return;
+      }
+    }
     if (!orbit.dragging) return;
     orbit.dragging = false; orbit.pointerId = null;
     if (cameraMode === 'orbit') canvas.style.cursor = 'grab';
@@ -1155,6 +1199,8 @@ export function createChronoRenderer(canvas) {
   const coneColBuf = new Float32Array([1.0, 0.88, 0.58]);
   const bladeCoreColBuf = new Float32Array([0.96, 0.99, 1.0]);
   const keyPosBuf = new Float32Array(3);
+  const capLightDirBuf = new Float32Array(3);
+  const csSunDirBuf = new Float32Array(3);
   const keyColBuf = new Float32Array(3);
   const fillPosBuf = new Float32Array(3);
   const fillColBuf = new Float32Array(3);
@@ -1336,8 +1382,9 @@ export function createChronoRenderer(canvas) {
       return;
     }
     try {
+      const poolN = isCoarse ? 1 : RIG_POOL_SIZE;
       const workerUrl = new URL('./rig-worker.mjs', import.meta.url);
-      for (let i = 0; i < RIG_POOL_SIZE; i++) {
+      for (let i = 0; i < poolN; i++) {
         const worker = new Worker(workerUrl, { type: 'module' });
         const slot = { worker, busy: 0, dead: false, pending: new Map() };
         worker.onmessage = (ev) => {
@@ -1635,10 +1682,13 @@ export function createChronoRenderer(canvas) {
   const SIMREADY_PROP_DEFS = [
     { id: 'crate_plywood', url: './assets/simready/crate_plywood_a04.glb' },
     { id: 'decor_candle', url: './assets/simready/decor_candle_n01.glb' },
+    { id: 'altar_candles', url: './assets/simready/decor_candle_a01.glb' },
     { id: 'wood_urn', url: './assets/simready/kitchenware_jug_h01.glb' },
     { id: 'wood_table', url: './assets/simready/furniture_table_coffee_low_a01.glb' },
+    { id: 'pallet_wood', url: './assets/simready/pallet_a01.glb' },
     { id: 'metal_barrier', url: './assets/simready/barrier_fence_metal_a02.glb' },
     { id: 'hvac_duct', url: './assets/simready/hvac_vent_system_straight_a01.glb' },
+    { id: 'steel_beam', url: './assets/simready/structure_beam_a01.glb' },
     { id: 'steel_table', url: './assets/simready/table_metal_stainless_a03.glb' },
   ];
   const SIMREADY_DEF_MAP = Object.fromEntries(SIMREADY_PROP_DEFS.map((d) => [d.id, d]));
@@ -2232,8 +2282,8 @@ export function createChronoRenderer(canvas) {
       const isFoot = sim.state.worldTravelMode === 'foot';
       const alt = Number.isFinite(sim.state.shipAlt) ? sim.state.shipAlt : (isFoot ? sampleWorldHeight(shipX, shipZ) : 5.2);
       const fx = Math.sin(shipYaw), fz = Math.cos(shipYaw);
-      const chaseD = isFoot ? 11.5 : (sim.state.sprinting ? 23.0 : 19.5);
-      const chaseH = isFoot ? 6.2 : 12.2;
+      const chaseD = (isFoot ? 11.5 : (sim.state.sprinting ? 23.0 : 19.5)) * userZoom;
+      const chaseH = (isFoot ? 6.2 : 12.2) * (0.65 + 0.35 * userZoom);
       tmpEye[0] = shipX - fx * chaseD;
       tmpEye[1] = Math.max(alt + chaseH, sampleWorldHeight(tmpEye[0], tmpEye[2]) + 3.0);
       tmpEye[2] = shipZ - fz * chaseD;
@@ -2251,12 +2301,13 @@ export function createChronoRenderer(canvas) {
       tmpTarget[0] = cp[4] + fx * 9.0; tmpTarget[1] = Math.max(0.5, cp[5] + fy * 9.0); tmpTarget[2] = cp[6] + fz * 9.0;
     } else if (isTitle) {
       camBattleActive = false;
+      const isPortrait = lastCssH > 0 && (lastCssW / lastCssH) < 0.85;
       const sweep = Math.sin(t * 0.26);
-      tmpEye[0] = sweep * 4.2;
-      tmpEye[1] = 2.05 + Math.sin(t * 0.35) * 0.32;
-      tmpEye[2] = 6.8 + Math.cos(t * 0.26) * 1.4;
-      tmpTarget[0] = 0; tmpTarget[1] = 1.42; tmpTarget[2] = -0.6;
-      fovDeg = 42 + Math.sin(t * 0.3) * 2;
+      tmpEye[0] = sweep * (isPortrait ? 1.8 : 4.2);
+      tmpEye[1] = (isPortrait ? 2.35 : 2.05) + Math.sin(t * 0.35) * 0.28;
+      tmpEye[2] = (isPortrait ? 10.6 : 6.8) + Math.cos(t * 0.26) * (isPortrait ? 0.6 : 1.4);
+      tmpTarget[0] = 0; tmpTarget[1] = isPortrait ? 1.55 : 1.42; tmpTarget[2] = -0.6;
+      fovDeg = (isPortrait ? 52 : 42) + Math.sin(t * 0.3) * 2;
     } else if (isBattle) {
       if (summonOn) {
         const sp = 1.0 - clamp(sim.state.summonTimer / 3.2, 0, 1);
@@ -2325,8 +2376,8 @@ export function createChronoRenderer(canvas) {
       const isDeck = zid === 'epoch_deck';
       const spr = Boolean(sim.state.sprinting);
       tmpEye[0] = camFollowX * (isDeck ? 0.80 : 0.96);
-      tmpEye[1] = (isDeck ? 4.2 : 4.8) - (spr ? 0.35 : 0.0);
-      tmpEye[2] = camFollowZ + 9.4;
+      tmpEye[1] = ((isDeck ? 4.2 : 4.8) - (spr ? 0.35 : 0.0)) * (0.65 + 0.35 * userZoom);
+      tmpEye[2] = camFollowZ + 9.4 * userZoom;
       tmpTarget[0] = camFollowX;
       tmpTarget[1] = 1.45;
       tmpTarget[2] = camFollowZ - 2.6;
@@ -2590,6 +2641,37 @@ export function createChronoRenderer(canvas) {
     drawStateOpts.sss = 0.0;
     drawStateOpts.sssCol = entry.def.sssCol;
     drawStateOpts.sheen = entry.def.sheen;
+    if (qualityKey !== 'perf' && entry.rig) {
+      if (!entry._localCapsules) {
+        entry._localCapsules = fitRigCapsules(entry.rig, { maxCapsules: 8, radiusScale: 0.85 });
+        entry._worldCaps = { count: entry._localCapsules.length, capA: new Float32Array(64), capB: new Float32Array(64) };
+      }
+      const lc = entry._localCapsules;
+      const wc = entry._worldCaps;
+      const scC = entry.scale * scaleMul;
+      const cyC = Math.cos(yaw), syC = Math.sin(yaw);
+      const rootY = wy + entry.groundY * scaleMul;
+      for (let ci = 0; ci < lc.length; ci++) {
+        const cap = lc[ci];
+        const o = ci * 4;
+        wc.capA[o] = (cap.a[0] * cyC + cap.a[2] * syC) * scC + wx;
+        wc.capA[o + 1] = cap.a[1] * scC + rootY;
+        wc.capA[o + 2] = (-cap.a[0] * syC + cap.a[2] * cyC) * scC + wz;
+        wc.capA[o + 3] = Math.max(0.02, cap.radius * scC);
+        wc.capB[o] = (cap.b[0] * cyC + cap.b[2] * syC) * scC + wx;
+        wc.capB[o + 1] = cap.b[1] * scC + rootY;
+        wc.capB[o + 2] = (-cap.b[0] * syC + cap.b[2] * cyC) * scC + wz;
+        wc.capB[o + 3] = Math.max(0.08, cap.softness ?? 0.24);
+      }
+      capLightDirBuf[0] = keyPosBuf[0] - wx;
+      capLightDirBuf[1] = keyPosBuf[1] - rootY;
+      capLightDirBuf[2] = keyPosBuf[2] - wz;
+      drawStateOpts.capsules = wc;
+      drawStateOpts.capLightDir = capLightDirBuf;
+      drawStateOpts.capShadeStrength = 0.28;
+    } else {
+      drawStateOpts.capsules = null;
+    }
     entry.skinned.draw(cam, pose.skinDualQuats, entry.texBundle, drawStateOpts);
     frameDrawCalls++; frameTris += entry.tris;
     return pose;
@@ -3078,11 +3160,11 @@ export function createChronoRenderer(canvas) {
 
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     if (lastFrameTs > 0) {
-      const dtMs = Math.min(250, Math.max(0.5, nowMs - lastFrameTs));
-      frameMsSmooth = frameMsSmooth * 0.88 + dtMs * 0.12;
-      fpsSmooth = fpsSmooth * 0.88 + (1000 / dtMs) * 0.12;
+      const rawDtMs = Math.max(0.5, nowMs - lastFrameTs);
+      frameMsSmooth = frameMsSmooth === 16.6 ? rawDtMs : (frameMsSmooth * 0.85 + rawDtMs * 0.15);
+      fpsSmooth = 1000 / Math.max(0.5, frameMsSmooth);
       if (battleTransitionTimer > 0) {
-        battleTransitionTimer = Math.max(0, battleTransitionTimer - Math.min(0.1, dtMs * 0.001));
+        battleTransitionTimer = Math.max(0, battleTransitionTimer - Math.min(0.1, rawDtMs * 0.001));
       }
     }
     lastFrameTs = nowMs;
@@ -3503,7 +3585,6 @@ export function createChronoRenderer(canvas) {
     let zArchN = 0, zTrunkN = 0, zCanopyN = 0, zBldrN = 0, zHouseN = 0, zRoofN = 0, zWinN = 0;
     let zCrateDebN = 0, zStoneDebN = 0;
     let zGableN = 0, zPedN = 0, zDomeN = 0, zStairN = 0, zAwnN = 0, zMillN = 0, zBridgeN = 0;
-    let zCitBodyN = 0, zCitHeadN = 0, zCitLegN = 0;
     let zBanPoleN = 0, zBanClothN = 0, zGearN = 0, zPipeN = 0, zPostN = 0, zRailN = 0;
     let zFntN = 0, zMonoN = 0, zBirdN = 0;
     let zShipHullN = 0, zShipKeelN = 0, zShipDeckN = 0, zShipCabN = 0;
@@ -3667,26 +3748,8 @@ export function createChronoRenderer(canvas) {
           hexToLinearRgbInto(p.color || '#ddd4c4', tmpIslandCol);
           qAxisAngleXYZWInto(0, 1, 0, p.yaw || 0, tmpQ);
           packInst(stoneBridgeMesh, zBridgeN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, p.y - 0.24, p.z, sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2]);
-        } else if (p.kind === 'citizen' && zCitBodyN < 32 && zCitHeadN < 32 && zCitLegN + 2 <= 64) {
-          // Animated ambient townsfolk strolling naturally along town streets!
-          const tx = p.tx ?? p.x, tz = p.tz ?? p.z;
-          const dist = Math.max(0.1, Math.hypot(tx - p.x, tz - p.z));
-          const cyc = (t * (p.speed || 1.1) / dist + ph * 0.2) % 2.0;
-          const frac = cyc <= 1.0 ? cyc : 2.0 - cyc;
-          const cx = p.x + (tx - p.x) * frac;
-          const cz = p.z + (tz - p.z) * frac;
-          const cyaw = Math.atan2(tx - p.x, tz - p.z) + (cyc <= 1.0 ? 0 : Math.PI);
-          const stride = Math.sin(t * 6.2 + ph) * 0.42;
-          hexToLinearRgbInto(p.color || '#0284c7', tmpIslandCol);
-          qAxisAngleXYZWInto(0, 1, 0, cyaw, tmpQ);
-          qXYZWFromEulerInto(stride, cyaw, 0, tmpQ3);
-          qXYZWFromEulerInto(-stride, cyaw, 0, tmpQ4);
-          packInst(citizenBodyMesh, zCitBodyN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], cx, 1.02 * sc, cz, sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2]);
-          packInst(citizenHeadMesh, zCitHeadN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], cx, 1.72 * sc, cz, sc, 0.88, 0.72, 0.58);
-          rotYVecInto(-0.14 * sc, 0.28 * sc, 0, cyaw, tmpArcA);
-          rotYVecInto(0.14 * sc, 0.28 * sc, 0, cyaw, tmpArcB);
-          packInst(citizenLegMesh, zCitLegN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], cx + tmpArcA[0], tmpArcA[1], cz + tmpArcA[2], sc, 0.16, 0.14, 0.18);
-          packInst(citizenLegMesh, zCitLegN++, tmpQ4[0], tmpQ4[1], tmpQ4[2], tmpQ4[3], cx + tmpArcB[0], tmpArcB[1], cz + tmpArcB[2], sc, 0.16, 0.14, 0.18);
+        } else if (p.kind === 'citizen') {
+          // Primitive cylinder+sphere citizens removed (use articulated RigMesh-3D actors only)
         } else if (p.kind === 'house' && zHouseN < 96 && zRoofN < 64) {
           hexToLinearRgbInto(p.color || '#64748b', tmpIslandCol);
           qAxisAngleXYZWInto(0, 1, 0, p.yaw || 0, tmpQ);
@@ -3859,9 +3922,6 @@ export function createChronoRenderer(canvas) {
       if (zAwnN > 0) awningMesh.upload(zAwnN);
       if (zMillN > 0) windmillBladeMesh.upload(zMillN);
       if (zBridgeN > 0) stoneBridgeMesh.upload(zBridgeN);
-      if (zCitBodyN > 0) citizenBodyMesh.upload(zCitBodyN);
-      if (zCitHeadN > 0) citizenHeadMesh.upload(zCitHeadN);
-      if (zCitLegN > 0) citizenLegMesh.upload(zCitLegN);
       if (zBanPoleN > 0) bannerPoleMesh.upload(zBanPoleN);
       if (zBanClothN > 0) bannerClothMesh.upload(zBanClothN);
       if (zGearN > 0) gearMesh.upload(zGearN);
@@ -3945,8 +4005,9 @@ export function createChronoRenderer(canvas) {
           const bc = opened ? COL_CHEST_OPEN : COL_CHEST_SHUT;
           const lc = opened ? COL_LID_OPEN : COL_LID_SHUT;
           qXYZWFromEulerInto(opened ? -0.95 : 0.0, yaw, 0, tmpQ3);
-          packInst(chestBaseMesh, chBaseN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], it.x, 0.135, it.z, 0.56, bc[0], bc[1], bc[2], 0.0);
-          packInst(chestLidMesh, chLidN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], it.x, opened ? 0.36 : 0.30, it.z - (opened ? 0.09 : 0), 0.56, lc[0], lc[1], lc[2], opened ? 0.0 : 0.04);
+          const openBack = opened ? 0.14 : 0.0;
+          packInst(chestBaseMesh, chBaseN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], it.x, 0.154, it.z, 0.56, bc[0], bc[1], bc[2], 0.0);
+          packInst(chestLidMesh, chLidN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], it.x - Math.sin(yaw) * openBack, opened ? 0.34 : 0.277, it.z - Math.cos(yaw) * openBack, 0.56, lc[0], lc[1], lc[2], opened ? 0.0 : 0.04);
           if (!opened && !isFixedZone) {
             packInst(haloRingMesh, haloN++, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3], it.x, 0.04, it.z, 0.42 + Math.sin(t * 2.4) * 0.02, 0.98, 0.80, 0.28, 0.72);
           }
@@ -4041,14 +4102,11 @@ export function createChronoRenderer(canvas) {
       if (zWinN > 0) { houseWinMesh.draw(zWinN, cam, t); frameDrawCalls++; frameTris += zWinN * 44; }
       if (zGableN > 0) { gableRoofMesh.draw(zGableN, cam, t); frameDrawCalls++; frameTris += zGableN * 36; }
       if (zPedN > 0) { pedimentMesh.draw(zPedN, cam, t); frameDrawCalls++; frameTris += zPedN * 44; }
-      if (zDomeN > 0) { ribbedDomeMesh.draw(zDomeN, cam, t); frameDrawCalls++; frameTris += zDomeN * 340; }
+      if (zDomeN > 0) { ribbedDomeMesh.draw(zDomeN, cam, t); frameDrawCalls++; frameTris += zDomeN * 896; }
       if (zStairN > 0) { staircaseMesh.draw(zStairN, cam, t); frameDrawCalls++; frameTris += zStairN * 108; }
       if (zAwnN > 0) { awningMesh.draw(zAwnN, cam, t); frameDrawCalls++; frameTris += zAwnN * 48; }
       if (zMillN > 0) { windmillBladeMesh.draw(zMillN, cam, t); frameDrawCalls++; frameTris += zMillN * 96; }
       if (zBridgeN > 0) { stoneBridgeMesh.draw(zBridgeN, cam, t); frameDrawCalls++; frameTris += zBridgeN * 360; }
-      if (zCitBodyN > 0) { citizenBodyMesh.draw(zCitBodyN, cam, t); frameDrawCalls++; frameTris += zCitBodyN * 40; }
-      if (zCitHeadN > 0) { citizenHeadMesh.draw(zCitHeadN, cam, t); frameDrawCalls++; frameTris += zCitHeadN * 120; }
-      if (zCitLegN > 0) { citizenLegMesh.draw(zCitLegN, cam, t); frameDrawCalls++; frameTris += zCitLegN * 32; }
       if (zBanPoleN > 0) { bannerPoleMesh.draw(zBanPoleN, cam, t); frameDrawCalls++; frameTris += zBanPoleN * 32; }
       if (zBanClothN > 0) { bannerClothMesh.draw(zBanClothN, cam, t); frameDrawCalls++; frameTris += zBanClothN * 44; }
       if (zGearN > 0) { gearMesh.draw(zGearN, cam, t); frameDrawCalls++; frameTris += zGearN * 420; }
@@ -4114,7 +4172,7 @@ export function createChronoRenderer(canvas) {
             srScale3[0] = s * (p.sx || 1);
             srScale3[1] = s * (p.sy || 1);
             srScale3[2] = s * (p.sz || 1);
-            const isCandle = p.id === 'decor_candle';
+            const isCandle = p.id === 'decor_candle' || p.id === 'altar_candles';
             drawSimReadyProp(entry, srPose7, srScale3, eraId, theme, p.tint || null, isCandle ? 0.08 : 0, isCandle ? 0.05 : 0, isCandle ? 0.02 : 0);
           }
         }
@@ -4129,8 +4187,8 @@ export function createChronoRenderer(canvas) {
     }
     if (haloN > 0) { haloRingMesh.draw(haloN, cam, t); frameDrawCalls++; frameTris += haloN * 960; }
     if (gemN > 0) { brazierGemMesh.draw(gemN, cam, t); frameDrawCalls++; frameTris += gemN * 280; }
-    if (chBaseN > 0) { chestBaseMesh.draw(chBaseN, cam, t); frameDrawCalls++; frameTris += chBaseN * 44; }
-    if (chLidN > 0) { chestLidMesh.draw(chLidN, cam, t); frameDrawCalls++; frameTris += chLidN * 44; }
+    if (chBaseN > 0) { chestBaseMesh.draw(chBaseN, cam, t); frameDrawCalls++; frameTris += chBaseN * 192; }
+    if (chLidN > 0) { chestLidMesh.draw(chLidN, cam, t); frameDrawCalls++; frameTris += chLidN * 112; }
     if (crysN > 0) { crystalMesh.draw(crysN, cam, t); frameDrawCalls++; frameTris += crysN * 8; }
 
     // 4. Articulated GPU-DQS Party Heroes with Coherent 1H & 2H IK Weapon Grips (ALL Modes!)
@@ -4616,6 +4674,19 @@ export function createChronoRenderer(canvas) {
     postEndOpts.exposure = isFixedZone ? 1.02 : (eraId === '1000' ? 1.05 : 1.10);
     postEndOpts.bloomTight = isFixedZone ? qCfg.bloomTight * 0.72 : qCfg.bloomTight;
     postEndOpts.bloomWide = isFixedZone ? qCfg.bloomWide * 0.65 : qCfg.bloomWide;
+    const lDir = palette.sunDir || era.sunDir || [0.46, 0.68, 0.56];
+    const csLen = Math.hypot(lDir[0], lDir[1], lDir[2]) || 1;
+    csSunDirBuf[0] = lDir[0] / csLen;
+    csSunDirBuf[1] = Math.max(0.15, lDir[1] / csLen);
+    csSunDirBuf[2] = lDir[2] / csLen;
+    postEndOpts.contactShadows = {
+      enabled: qualityKey !== 'perf',
+      sunDir: csSunDirBuf,
+      maxDist: 0.62,
+      thickness: 0.016,
+      strength: qualityKey === 'ultra' ? 0.44 : 0.34,
+      bias: 0.0008,
+    };
     drawWeatherPass(t);
     postEndOpts.ca = isFixedZone ? 0.0004 : (0.0010 + (sim.state.flash || 0) * 0.0018 + (wingBreakTimer > 0 ? 0.0014 : 0));
     post.end(postEndOpts);
@@ -4740,8 +4811,32 @@ export function createChronoRenderer(canvas) {
     return out;
   }
 
+  let oracleRawBuf = null;
+  let oracleFlipBuf = null;
+  function runVisualOracle(sim, swarmOut) {
+    render(sim, swarmOut);
+    gl.finish();
+    const w = gl.drawingBufferWidth || width;
+    const h = gl.drawingBufferHeight || height;
+    const byteLen = w * h * 4;
+    if (!oracleRawBuf || oracleRawBuf.length !== byteLen) {
+      oracleRawBuf = new Uint8Array(byteLen);
+      oracleFlipBuf = new Uint8Array(byteLen);
+    }
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, oracleRawBuf);
+    const glErr = gl.getError();
+    const stride = w * 4;
+    for (let y = 0; y < h; y++) {
+      const srcOff = (h - 1 - y) * stride;
+      oracleFlipBuf.set(oracleRawBuf.subarray(srcOff, srcOff + stride), y * stride);
+    }
+    const res = evaluateVisualOracle({ rgba: oracleFlipBuf, width: w, height: h });
+    return { width: w, height: h, glError: glErr, ...res };
+  }
+
   function dispose() {
     disposed = true;
+    activePointers.clear();
     if (streamTimer) { clearTimeout(streamTimer); streamTimer = null; }
     for (let i = 0; i < rigWorkers.length; i++) {
       const slot = rigWorkers[i];
@@ -4771,6 +4866,7 @@ export function createChronoRenderer(canvas) {
     ensureZoneBg,
     resize,
     render,
+    runVisualOracle,
     projectToScreen,
     projectWorldPoints,
     setCameraMode,

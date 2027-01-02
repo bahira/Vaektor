@@ -669,9 +669,9 @@ export function buildPedimentMesh(w = 6.8, h = 1.5, d = 1.4) {
   return mb.build();
 }
 
-export function buildRibbedDomeMesh(r = 3.2, h = 2.6, segs = 18) {
+export function buildRibbedDomeMesh(r = 3.2, h = 2.6, segs = 28) {
   const mb = new MeshBuilder();
-  const rings = 8;
+  const rings = 12;
   const base = mb.pos.length / 3;
   for (let iy = 0; iy <= rings; iy++) {
     const v = iy / rings;
@@ -680,7 +680,7 @@ export function buildRibbedDomeMesh(r = 3.2, h = 2.6, segs = 18) {
     for (let ix = 0; ix <= segs; ix++) {
       const u = ix / segs;
       const th = u * Math.PI * 2;
-      const rib = 1.0 + 0.035 * Math.cos(th * 12.0);
+      const rib = 1.0 + 0.028 * Math.cos(th * 12.0);
       const px = Math.cos(th) * cp * r * rib;
       const py = sp * h;
       const pz = Math.sin(th) * cp * r * rib;
@@ -697,10 +697,10 @@ export function buildRibbedDomeMesh(r = 3.2, h = 2.6, segs = 18) {
       mb.addQuad(a, c, d, b);
     }
   }
-  // Base drum ring & golden lantern cupola spire
+  // Base drum ring & sculpted lantern cupola spire
   mb.addCylinder(0, -0.15, 0, r * 1.04, r * 1.06, 0.35, segs, true);
-  mb.addCylinder(0, h + 0.35, 0, r * 0.18, r * 0.24, 0.72, 12, true);
-  mb.addCylinder(0, h + 1.05, 0, 0.02, r * 0.14, 0.82, 10, true);
+  mb.addCylinder(0, h + 0.32, 0, r * 0.18, r * 0.24, 0.68, 16, true);
+  mb.addCylinder(0, h + 0.98, 0, 0.02, r * 0.14, 0.80, 12, true);
   return mb.build();
 }
 
@@ -955,3 +955,72 @@ export function buildSdfCrystalClusterMesh(opts = {}) {
   }
   return mb.build();
 }
+
+export function buildOrnateChestBaseMesh(w = 0.94, h = 0.44, d = 0.62) {
+  const mb = new MeshBuilder();
+  const hw = w * 0.5, hd = d * 0.5;
+  // Core timber chest body
+  mb.addBox(0, 0, 0, w, h, d);
+  // 4 forged corner feet lifting base slightly off ground
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      mb.addBox(sx * (hw - 0.045), -h * 0.5 - 0.025, sz * (hd - 0.045), 0.12, 0.06, 0.12);
+      // Vertical iron corner straps
+      mb.addBox(sx * (hw - 0.018), 0, sz * (hd - 0.018), 0.07, h + 0.02, 0.07);
+    }
+  }
+  // Upper & lower forged iron trim bands
+  mb.addBox(0, h * 0.44, 0, w + 0.045, 0.055, d + 0.045);
+  mb.addBox(0, -h * 0.42, 0, w + 0.035, 0.045, d + 0.035);
+  // Twin reinforcing ribs across front/back faces
+  for (const rx of [-0.22, 0.22]) {
+    mb.addBox(rx, 0, hd + 0.012, 0.055, h, 0.03);
+    mb.addBox(rx, 0, -hd - 0.012, 0.055, h, 0.03);
+  }
+  // Ornate front lockplate escutcheon
+  mb.addBox(0, h * 0.30, hd + 0.032, 0.16, 0.18, 0.045);
+  return mb.build();
+}
+
+export function buildOrnateChestLidMesh(w = 0.96, r = 0.31, d = 0.64, segs = 10) {
+  const mb = new MeshBuilder();
+  const hw = w * 0.5;
+  // Arched half-barrel lid along X axis
+  for (let s = 0; s < segs; s++) {
+    const a0 = (s / segs) * Math.PI;
+    const a1 = ((s + 1) / segs) * Math.PI;
+    const y0 = Math.sin(a0) * r * 0.72, z0 = Math.cos(a0) * r;
+    const y1 = Math.sin(a1) * r * 0.72, z1 = Math.cos(a1) * r;
+    const ny = Math.sin((a0 + a1) * 0.5);
+    const nz = Math.cos((a0 + a1) * 0.5);
+    const base = mb.pos.length / 3;
+    mb.pushVert(-hw, y0, z0, 0, ny, nz, 0, s / segs);
+    mb.pushVert(hw, y0, z0, 0, ny, nz, 1, s / segs);
+    mb.pushVert(hw, y1, z1, 0, ny, nz, 1, (s + 1) / segs);
+    mb.pushVert(-hw, y1, z1, 0, ny, nz, 0, (s + 1) / segs);
+    mb.addQuad(base, base + 1, base + 2, base + 3);
+  }
+  // End caps (closed barrel sides)
+  for (const sx of [-1, 1]) {
+    const cx = sx * hw;
+    const centerIdx = mb.pos.length / 3;
+    mb.pushVert(cx, 0, 0, sx, 0, 0, 0.5, 0.5);
+    for (let s = 0; s <= segs; s++) {
+      const a = (s / segs) * Math.PI;
+      mb.pushVert(cx, Math.sin(a) * r * 0.72, Math.cos(a) * r, sx, 0, 0, 0.5 + 0.5 * Math.cos(a), Math.sin(a));
+    }
+    for (let s = 0; s < segs; s++) {
+      if (sx > 0) mb.addTri(centerIdx, centerIdx + 1 + s, centerIdx + 2 + s);
+      else mb.addTri(centerIdx, centerIdx + 2 + s, centerIdx + 1 + s);
+    }
+  }
+  // Base lip molding + 4 iron arch ribs
+  mb.addBox(0, 0.01, 0, w + 0.04, 0.05, d + 0.04);
+  for (const rx of [-hw + 0.03, -0.20, 0.20, hw - 0.03]) {
+    mb.addBox(rx, r * 0.36, 0, 0.055, r * 0.74, d + 0.055);
+  }
+  // Center front clasp tongue
+  mb.addBox(0, 0.04, d * 0.5 + 0.03, 0.12, 0.14, 0.05);
+  return mb.build();
+}
+
