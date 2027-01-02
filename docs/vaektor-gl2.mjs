@@ -360,6 +360,111 @@ export function createGL2(canvas, opts = {}) {
   return { gl, resize, isContextLost: () => contextLost };
 }
 
+export function createGL2WithFallback(canvas, opts = {}) {
+  const isCoarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+  const maxDpr = opts.maxDpr ?? (isCoarse ? 1.5 : 2.0);
+  const makeResize = (target, glCtx, isLostFn) => () => {
+    if (!target || isLostFn()) {
+      return (target?.width || 1) / Math.max(1, target?.height || 1);
+    }
+    const winW = typeof window !== 'undefined' ? window.innerWidth : (target.width || 1);
+    const winH = typeof window !== 'undefined' ? window.innerHeight : (target.height || 1);
+    const dpr = Math.min((typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1, maxDpr);
+    const w = Math.max(1, Math.floor((target.clientWidth || winW || 1) * dpr));
+    const h = Math.max(1, Math.floor((target.clientHeight || winH || 1) * dpr));
+    if (target.width !== w || target.height !== h) {
+      target.width = w;
+      target.height = h;
+    }
+    if (glCtx && typeof glCtx.viewport === 'function') glCtx.viewport(0, 0, w, h);
+    return w / h;
+  };
+
+  let gl = null;
+  let reason = null;
+  if (canvas && typeof canvas.getContext === 'function') {
+    try {
+      gl = canvas.getContext('webgl2', {
+        antialias: opts.antialias ?? true,
+        alpha: opts.alpha ?? false,
+        powerPreference: opts.powerPreference ?? 'high-performance',
+        depth: opts.depth ?? true,
+        preserveDrawingBuffer: opts.preserveDrawingBuffer ?? false,
+      });
+      if (!gl) reason = 'WebGL2 unavailable';
+    } catch (err) {
+      gl = null;
+      reason = err?.message || 'WebGL2 initialization failed';
+    }
+  } else {
+    reason = 'Canvas unavailable';
+  }
+
+  if (gl) {
+    let contextLost = false;
+    let disposed = false;
+    const onLost = (e) => {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      contextLost = true;
+      opts.onContextLost?.(e);
+    };
+    const onRestored = (e) => {
+      contextLost = false;
+      _glCacheMap.delete(gl);
+      opts.onContextRestored?.(e);
+    };
+    canvas.addEventListener?.('webglcontextlost', onLost, false);
+    canvas.addEventListener?.('webglcontextrestored', onRestored, false);
+    const isContextLost = () => contextLost;
+    const resize = makeResize(canvas, gl, isContextLost);
+    return {
+      mode: 'webgl2',
+      canvas,
+      gl,
+      resize,
+      isContextLost,
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        canvas.removeEventListener?.('webglcontextlost', onLost, false);
+        canvas.removeEventListener?.('webglcontextrestored', onRestored, false);
+      },
+    };
+  }
+
+  let nextCanvas = canvas || null;
+  if (canvas && typeof canvas.cloneNode === 'function') {
+    const cloned = canvas.cloneNode(false);
+    if (cloned) {
+      if (canvas.parentNode && typeof canvas.parentNode.replaceChild === 'function') {
+        canvas.parentNode.replaceChild(cloned, canvas);
+      }
+      nextCanvas = cloned;
+    }
+  }
+  let ctx = null;
+  if (nextCanvas && typeof nextCanvas.getContext === 'function') {
+    try {
+      ctx = nextCanvas.getContext('2d');
+    } catch {
+      ctx = null;
+    }
+  }
+  let disposed = false;
+  const resize = makeResize(nextCanvas, null, () => disposed);
+  return {
+    mode: 'canvas2d',
+    canvas: nextCanvas,
+    ctx,
+    reason,
+    resize,
+    isContextLost: () => false,
+    dispose() {
+      disposed = true;
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Shared Full-Screen Triangle Vertex Shader (zero VBO)
 // ---------------------------------------------------------------------------
@@ -378,6 +483,9 @@ export const COLOR_GRADE_PRESETS = Object.freeze({
   'kodak-2383': { exposure: 1.08, contrast: 1.14, saturation: 1.08, temperature: 0.09, tint: -0.02, lift: [0.006, 0.010, 0.018], gamma: [1.02, 1.0, 0.96], gain: [1.08, 1.02, 0.90], vignette: 0.32, ca: 0.0018 },
   'noir-gold': { exposure: 1.10, contrast: 1.22, saturation: 0.42, temperature: 0.14, tint: 0.0, lift: [0.0, -0.004, 0.002], gamma: [1.03, 1.0, 0.94], gain: [1.14, 1.03, 0.84], vignette: 0.44, ca: 0.0015 },
   'bleach-bypass': { exposure: 1.04, contrast: 1.28, saturation: 0.56, temperature: -0.04, tint: 0.02, lift: [0.008, 0.010, 0.012], gamma: [0.96, 0.97, 0.99], gain: [1.06, 1.06, 1.04], vignette: 0.36, ca: 0.0026 },
+  'velvia-vivid': { exposure: 1.06, contrast: 1.18, saturation: 1.38, temperature: -0.02, tint: 0.03, lift: [-0.008, -0.004, 0.014], gamma: [0.99, 1.01, 1.03], gain: [1.09, 1.04, 1.06], vignette: 0.30, ca: 0.0016 },
+  'nordic-slate': { exposure: 1.02, contrast: 1.08, saturation: 0.72, temperature: -0.10, tint: -0.02, lift: [-0.006, 0.004, 0.020], gamma: [0.98, 1.0, 1.04], gain: [0.94, 0.99, 1.08], vignette: 0.34, ca: 0.0014 },
+  'kintsugi-warm': { exposure: 1.09, contrast: 1.16, saturation: 0.92, temperature: 0.12, tint: 0.02, lift: [0.008, 0.004, -0.006], gamma: [1.04, 1.0, 0.92], gain: [1.14, 1.04, 0.86], vignette: 0.38, ca: 0.0019 },
 });
 
 // ---------------------------------------------------------------------------
@@ -846,8 +954,9 @@ export function createPostFX(gl, opts = {}) {
     return fbo;
   }
 
+  let disposed = false;
   function destroy() {
-    const del = (fn, o) => { if (o) gl[fn](o); };
+    const del = (fn, o) => { if (o && typeof gl[fn] === 'function') gl[fn](o); };
     del('deleteFramebuffer', msFbo); del('deleteRenderbuffer', msColorRb); del('deleteRenderbuffer', msDepthRb);
     del('deleteFramebuffer', sceneFbo); del('deleteTexture', sceneTex);
     del('deleteRenderbuffer', sceneDepthRb); del('deleteTexture', sceneDepthTex);
@@ -863,6 +972,24 @@ export function createPostFX(gl, opts = {}) {
     msFbo = msColorRb = msDepthRb = sceneFbo = sceneTex = sceneDepthRb = sceneDepthTex = null;
     postFboA = postTexA = postFboB = postTexB = aoFboA = aoTexA = aoFboB = aoTexB = null;
     hFbo = hTex = qFboA = qTexA = qFboB = qTexB = eFboA = eTexA = eFboB = eTexB = null;
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    destroy();
+    const del = (fn, o) => { if (o && typeof gl[fn] === 'function') gl[fn](o); };
+    del('deleteVertexArray', quadVao);
+    del('deleteProgram', brightProg);
+    del('deleteProgram', blurProg);
+    del('deleteProgram', aoProg);
+    del('deleteProgram', aoBlurProg);
+    del('deleteProgram', volFogProg);
+    del('deleteProgram', csProg);
+    del('deleteProgram', dofProg);
+    del('deleteProgram', compProg);
+    curW = 0;
+    curH = 0;
   }
 
   function ensureSize(w, h) {
@@ -946,6 +1073,7 @@ export function createPostFX(gl, opts = {}) {
     get samples() { return samples; },
     get hasDepthEffects() { return Boolean(depthEffects && sceneDepthTex); },
     begin(w, h) {
+      if (disposed) return;
       ensureSize(w, h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, msFbo || sceneFbo);
       gl.viewport(0, 0, curW, curH);
@@ -953,6 +1081,7 @@ export function createPostFX(gl, opts = {}) {
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     },
     end(override = null) {
+      if (disposed || !sceneFbo) return;
       if (msFbo) {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, msFbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sceneFbo);
@@ -1141,7 +1270,7 @@ export function createPostFX(gl, opts = {}) {
       gl.enable(gl.DEPTH_TEST);
       resetGLStateCache(glCache);
     },
-    dispose: destroy,
+    dispose,
   };
 }
 
@@ -2725,6 +2854,168 @@ export function geoSphere(r = 1, latSegs = 20, lonSegs = 32) {
   };
 }
 
+// Subdivided icosahedron sphere (uniform triangle density, zero polar pinching)
+export function geoIcosahedron(r = 1, subdivisions = 1) {
+  const radius = Number.isFinite(r) && r > 0 ? r : 1;
+  const sub = Math.max(0, Math.min(4, Math.floor(Number(subdivisions) || 0)));
+  const t = (1 + Math.sqrt(5)) * 0.5;
+  const verts = [
+    -1,  t,  0,   1,  t,  0,  -1, -t,  0,   1, -t,  0,
+     0, -1,  t,   0,  1,  t,   0, -1, -t,   0,  1, -t,
+     t,  0, -1,   t,  0,  1,  -t,  0, -1,  -t,  0,  1,
+  ];
+  for (let i = 0; i < verts.length; i += 3) {
+    const l = Math.hypot(verts[i], verts[i + 1], verts[i + 2]) || 1;
+    verts[i] /= l; verts[i + 1] /= l; verts[i + 2] /= l;
+  }
+  let faces = [
+    0, 11, 5,  0, 5, 1,   0, 1, 7,   0, 7, 10,  0, 10, 11,
+    1, 5, 9,   5, 11, 4,  11, 10, 2, 10, 7, 6,  7, 1, 8,
+    3, 9, 4,   3, 4, 2,   3, 2, 6,   3, 6, 8,   3, 8, 9,
+    4, 9, 5,   2, 4, 11,  6, 2, 10,  8, 6, 7,   9, 8, 1,
+  ];
+
+  const midCache = new Map();
+  const midpoint = (a, b) => {
+    const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+    const hit = midCache.get(key);
+    if (hit !== undefined) return hit;
+    const x = 0.5 * (verts[a * 3] + verts[b * 3]);
+    const y = 0.5 * (verts[a * 3 + 1] + verts[b * 3 + 1]);
+    const z = 0.5 * (verts[a * 3 + 2] + verts[b * 3 + 2]);
+    const l = Math.hypot(x, y, z) || 1;
+    const idx = verts.length / 3;
+    verts.push(x / l, y / l, z / l);
+    midCache.set(key, idx);
+    return idx;
+  };
+
+  for (let s = 0; s < sub; s++) {
+    const next = [];
+    for (let i = 0; i < faces.length; i += 3) {
+      const a = faces[i], b = faces[i + 1], c = faces[i + 2];
+      const ab = midpoint(a, b);
+      const bc = midpoint(b, c);
+      const ca = midpoint(c, a);
+      next.push(a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca);
+    }
+    faces = next;
+  }
+
+  // Ensure outward CCW winding on every face
+  for (let i = 0; i < faces.length; i += 3) {
+    const a = faces[i], b = faces[i + 1], c = faces[i + 2];
+    const ax = verts[a * 3], ay = verts[a * 3 + 1], az = verts[a * 3 + 2];
+    const e1x = verts[b * 3] - ax, e1y = verts[b * 3 + 1] - ay, e1z = verts[b * 3 + 2] - az;
+    const e2x = verts[c * 3] - ax, e2y = verts[c * 3 + 1] - ay, e2z = verts[c * 3 + 2] - az;
+    const nx = e1y * e2z - e1z * e2y;
+    const ny = e1z * e2x - e1x * e2z;
+    const nz = e1x * e2y - e1y * e2x;
+    const cx = ax + verts[b * 3] + verts[c * 3];
+    const cy = ay + verts[b * 3 + 1] + verts[c * 3 + 1];
+    const cz = az + verts[b * 3 + 2] + verts[c * 3 + 2];
+    if (nx * cx + ny * cy + nz * cz < 0) {
+      faces[i + 1] = c;
+      faces[i + 2] = b;
+    }
+  }
+
+  const normals = new Float32Array(verts);
+  const positions = new Float32Array(verts.length);
+  for (let i = 0; i < verts.length; i++) positions[i] = verts[i] * radius;
+  const indices = verts.length / 3 > 65535 ? new Uint32Array(faces) : new Uint16Array(faces);
+  return { positions, normals, indices };
+}
+
+// Parametric Barr superellipsoid (rounded boxes, cushions, octahedra, smooth gems)
+export function geoSuperellipsoid(rx = 1, ry = 1, rz = 1, n1 = 0.7, n2 = 0.7, segs = 24) {
+  const sx = Number.isFinite(rx) && rx > 0 ? rx : 1;
+  const sy = Number.isFinite(ry) && ry > 0 ? ry : 1;
+  const sz = Number.isFinite(rz) && rz > 0 ? rz : 1;
+  const e1 = Math.max(0.05, Math.min(4.0, Number.isFinite(n1) ? n1 : 0.7));
+  const e2 = Math.max(0.05, Math.min(4.0, Number.isFinite(n2) ? n2 : 0.7));
+  const nSeg = Math.max(4, Math.min(128, Math.floor(Number(segs) || 24)));
+  const sgnPow = (v, e) => {
+    if (Math.abs(v) < 1e-12) return 0;
+    return v < 0 ? -Math.pow(-v, e) : Math.pow(v, e);
+  };
+
+  const stride = nSeg + 1;
+  const vCount = (nSeg + 1) * stride;
+  const positions = new Float32Array(vCount * 3);
+  const normals = new Float32Array(vCount * 3);
+  const idx = [];
+
+  for (let i = 0; i <= nSeg; i++) {
+    const phi = -Math.PI * 0.5 + (i / nSeg) * Math.PI;
+    const cPhi = sgnPow(Math.cos(phi), e1);
+    const y = sy * sgnPow(Math.sin(phi), e1);
+    for (let j = 0; j <= nSeg; j++) {
+      const theta = -Math.PI + (j / nSeg) * Math.PI * 2;
+      const x = sx * cPhi * sgnPow(Math.cos(theta), e2);
+      const z = sz * cPhi * sgnPow(Math.sin(theta), e2);
+      const o = (i * stride + j) * 3;
+      positions[o] = x;
+      positions[o + 1] = y;
+      positions[o + 2] = z;
+    }
+  }
+
+  for (let i = 0; i < nSeg; i++) {
+    for (let j = 0; j < nSeg; j++) {
+      const a = i * stride + j;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      // Theta increases from +X toward +Z (CW from +Y), so (a, c, b) and (b, c, d) are outward CCW
+      if (i > 0) idx.push(a, c, b);
+      if (i < nSeg - 1) idx.push(b, c, d);
+    }
+  }
+
+  // Area-weighted smooth vertex normals (singularity-free for all n1, n2)
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+    const e1x = positions[b] - positions[a], e1y = positions[b + 1] - positions[a + 1], e1z = positions[b + 2] - positions[a + 2];
+    const e2x = positions[c] - positions[a], e2y = positions[c + 1] - positions[a + 1], e2z = positions[c + 2] - positions[a + 2];
+    const nx = e1y * e2z - e1z * e2y;
+    const ny = e1z * e2x - e1x * e2z;
+    const nz = e1x * e2y - e1y * e2x;
+    normals[a] += nx; normals[a + 1] += ny; normals[a + 2] += nz;
+    normals[b] += nx; normals[b + 1] += ny; normals[b + 2] += nz;
+    normals[c] += nx; normals[c + 1] += ny; normals[c + 2] += nz;
+  }
+  // Stitch seam normals at j = 0 and j = nSeg
+  for (let i = 0; i <= nSeg; i++) {
+    const a = (i * stride) * 3;
+    const b = (i * stride + nSeg) * 3;
+    const nx = normals[a] + normals[b];
+    const ny = normals[a + 1] + normals[b + 1];
+    const nz = normals[a + 2] + normals[b + 2];
+    normals[a] = normals[b] = nx;
+    normals[a + 1] = normals[b + 1] = ny;
+    normals[a + 2] = normals[b + 2] = nz;
+  }
+  for (let i = 0; i <= nSeg; i++) {
+    for (let j = 0; j <= nSeg; j++) {
+      const o = (i * stride + j) * 3;
+      if (i === 0) { normals[o] = 0; normals[o + 1] = -1; normals[o + 2] = 0; continue; }
+      if (i === nSeg) { normals[o] = 0; normals[o + 1] = 1; normals[o + 2] = 0; continue; }
+      const len = Math.hypot(normals[o], normals[o + 1], normals[o + 2]);
+      if (len > 1e-8 && Number.isFinite(len)) {
+        normals[o] /= len; normals[o + 1] /= len; normals[o + 2] /= len;
+      } else {
+        const px = positions[o], py = positions[o + 1], pz = positions[o + 2];
+        const pl = Math.hypot(px, py, pz) || 1;
+        normals[o] = px / pl; normals[o + 1] = py / pl; normals[o + 2] = pz / pl;
+      }
+    }
+  }
+
+  const indices = vCount > 65535 ? new Uint32Array(idx) : new Uint16Array(idx);
+  return { positions, normals, indices };
+}
+
 // ---------------------------------------------------------------------------
 // Native PBR Texture Upload, Textured Mesh / Cloth, GPU DQS Rig, Particles & Hitbox Debugger
 // ---------------------------------------------------------------------------
@@ -3501,3 +3792,178 @@ export function drawHitboxes(lineBatch, items, collisions = []) {
     lineBatch.seg(p[0], p[1], p[2], p[0] + n[0] * 0.48, p[1] + n[1] * 0.48, p[2] + n[2] * 0.48, 1.0, 0.84, 0.16, 1.0);
   }
 }
+
+export function getGL2Capabilities(gl) {
+  if (!gl) {
+    return {
+      maxTextureSize: 0,
+      maxSamples: 0,
+      floatColorBuffer: false,
+      timerQuery: false,
+      webgl2: false,
+      renderer: 'none',
+    };
+  }
+  const safeParam = (p, fallback) => {
+    try {
+      const v = typeof gl.getParameter === 'function' ? gl.getParameter(p) : fallback;
+      return v === null || v === undefined ? fallback : v;
+    } catch {
+      return fallback;
+    }
+  };
+  const safeExt = (name) => {
+    try {
+      return typeof gl.getExtension === 'function' ? gl.getExtension(name) : null;
+    } catch {
+      return null;
+    }
+  };
+  const webgl2 = typeof gl.createVertexArray === 'function' && typeof gl.drawElementsInstanced === 'function';
+  const maxTextureSize = Number(safeParam(gl.MAX_TEXTURE_SIZE, 0)) || 0;
+  const maxSamples = webgl2 ? (Number(safeParam(gl.MAX_SAMPLES, 0)) || 0) : 0;
+  const floatColorBuffer = Boolean(safeExt('EXT_color_buffer_float'));
+  const timerQuery = Boolean(safeExt('EXT_disjoint_timer_query_webgl2'));
+  const dbg = safeExt('WEBGL_debug_renderer_info');
+  const rawRenderer = dbg && dbg.UNMASKED_RENDERER_WEBGL !== undefined
+    ? safeParam(dbg.UNMASKED_RENDERER_WEBGL, null)
+    : null;
+  const renderer = String(rawRenderer || safeParam(gl.RENDERER, 'unknown') || 'unknown');
+  return {
+    maxTextureSize,
+    maxSamples,
+    floatColorBuffer,
+    timerQuery,
+    webgl2,
+    renderer,
+  };
+}
+
+export function createTimerQueryPool(gl, size = 4) {
+  const ext = (() => {
+    if (!gl || typeof gl.getExtension !== 'function') return null;
+    try {
+      return gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    } catch {
+      return null;
+    }
+  })();
+  const hasMethods =
+    Boolean(ext) &&
+    typeof gl.createQuery === 'function' &&
+    typeof gl.beginQuery === 'function' &&
+    typeof gl.endQuery === 'function' &&
+    typeof gl.getQueryParameter === 'function' &&
+    typeof gl.deleteQuery === 'function';
+  if (!hasMethods) {
+    return {
+      supported: false,
+      begin() { return false; },
+      end() { return false; },
+      pollMs() { return null; },
+      dispose() {},
+    };
+  }
+
+  const cap = Math.max(1, Math.min(32, Math.floor(Number(size) || 4)));
+  const pool = [];
+  for (let i = 0; i < cap; i++) {
+    const q = gl.createQuery();
+    if (q) pool.push({ q, active: false, pending: false });
+  }
+  if (pool.length === 0) {
+    return {
+      supported: false,
+      begin() { return false; },
+      end() { return false; },
+      pollMs() { return null; },
+      dispose() {},
+    };
+  }
+
+  let writeIdx = 0;
+  let readIdx = 0;
+  let activeSlot = -1;
+  let disposed = false;
+
+  function pollMs() {
+    if (disposed) return null;
+    try {
+      if (gl.getParameter && ext.GPU_DISJOINT_EXT !== undefined && gl.getParameter(ext.GPU_DISJOINT_EXT)) {
+        for (let i = 0; i < pool.length; i++) pool[i].pending = false;
+        return null;
+      }
+      for (let i = 0; i < pool.length; i++) {
+        const idx = (readIdx + i) % pool.length;
+        const slot = pool[idx];
+        if (!slot.pending) continue;
+        if (gl.getQueryParameter(slot.q, gl.QUERY_RESULT_AVAILABLE)) {
+          const ns = gl.getQueryParameter(slot.q, gl.QUERY_RESULT);
+          slot.pending = false;
+          readIdx = (idx + 1) % pool.length;
+          return Number.isFinite(ns) && ns >= 0 ? ns / 1e6 : null;
+        }
+        break;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  function begin() {
+    if (disposed || activeSlot >= 0) return false;
+    const slot = pool[writeIdx];
+    if (slot.pending) return false;
+    try {
+      gl.beginQuery(ext.TIME_ELAPSED_EXT, slot.q);
+      slot.active = true;
+      activeSlot = writeIdx;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function end() {
+    if (disposed || activeSlot < 0) return false;
+    const slot = pool[activeSlot];
+    try {
+      gl.endQuery(ext.TIME_ELAPSED_EXT);
+      slot.active = false;
+      slot.pending = true;
+      writeIdx = (activeSlot + 1) % pool.length;
+      activeSlot = -1;
+      return true;
+    } catch {
+      slot.active = false;
+      activeSlot = -1;
+      return false;
+    }
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    if (activeSlot >= 0) {
+      try { gl.endQuery(ext.TIME_ELAPSED_EXT); } catch {}
+      activeSlot = -1;
+    }
+    for (let i = 0; i < pool.length; i++) {
+      try { gl.deleteQuery(pool[i].q); } catch {}
+      pool[i].q = null;
+      pool[i].active = false;
+      pool[i].pending = false;
+    }
+    pool.length = 0;
+  }
+
+  return {
+    supported: true,
+    begin,
+    end,
+    pollMs,
+    dispose,
+  };
+}
+

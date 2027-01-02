@@ -64,6 +64,28 @@ code {
   padding: 0.08em 0.32em;
   border-radius: 2px;
 }
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 0.75rem;
+  z-index: 120;
+  padding: 0.5rem 0.9rem;
+  background: var(--accent);
+  color: #070709;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid #f5f5f2;
+  transition: top 0.12s ease;
+}
+.skip-link:focus,
+.skip-link:focus-visible {
+  top: 0.5rem;
+  outline: 2px solid #f5f5f2;
+  outline-offset: 2px;
+}
 
 /* === SLIM ARCHITECTURAL TOPBAR === */
 .topbar {
@@ -539,6 +561,10 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   position: absolute;
   top: 0.7rem;
   left: 0.7rem;
+  max-width: calc(100% - 1.4rem);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 0.2rem 0.5rem;
   background: rgba(7, 7, 9, 0.82);
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -705,23 +731,24 @@ footer a:hover { color: var(--accent); }
   </style>
 </head>
 <body>
+  <a class="skip-link" href="#showcase">Skip to showcase</a>
   <!-- SLIM TOPBAR -->
   <header class="topbar">
     <div class="top-left">
-      <a class="brand" href="#engine"><span class="brand-sq"></span><span>VÆKTOR</span></a>
+      <a class="brand" href="#engine" aria-label="VÆKTOR Home"><span class="brand-sq"></span><span>VÆKTOR</span></a>
       <span class="ver-tag">v3.13.0</span>
       <span id="wasmBadge" class="wasm-badge">BOOTING WASM…</span>
     </div>
     <nav class="top-nav" aria-label="Primary sections">
-      <a href="#engine">01 ENGINE</a>
-      <a href="#benchmark">02 BENCHMARK</a>
-      <a href="#jacobian">03 JACOBIAN</a>
-      <a href="#showcase">04 SHOWCASE</a>
-      <a href="#specs">05 SPECS</a>
+      <a href="#engine" aria-current="page" aria-label="Section 01 Engine (current page)">01 ENGINE</a>
+      <a href="#benchmark" aria-label="Section 02 Performance Benchmark">02 BENCHMARK</a>
+      <a href="#jacobian" aria-label="Section 03 6x6 Jacobian Control Surface">03 JACOBIAN</a>
+      <a href="#showcase" aria-label="Section 04 Flagship 14-Lab Showcase">04 SHOWCASE</a>
+      <a href="#specs" aria-label="Section 05 Specs and Certification">05 SPECS</a>
     </nav>
     <div class="top-right">
-      <button id="ecoBtn" class="top-btn" type="button" aria-expanded="false">ECOSYSTEM (21)</button>
-      <button id="themeToggle" class="top-btn" type="button">PAPER</button>
+      <button id="ecoBtn" class="top-btn" type="button" aria-expanded="false" aria-label="Toggle 21-site XENO ecosystem drawer">ECOSYSTEM (21)</button>
+      <button id="themeToggle" class="top-btn" type="button" aria-label="Toggle dark and paper theme">PAPER</button>
     </div>
   </header>
 
@@ -740,7 +767,7 @@ footer a:hover { color: var(--accent); }
       <a class="eco-item" href="https://bahira.github.io/xeno-browser/"><span>xeno-browser</span><span>WEB</span></a>
       <a class="eco-item" href="https://bahira.github.io/kernel-forge/"><span>kernel-forge</span><span>S1</span></a>
       <a class="eco-item" href="https://bahira.github.io/xeno-kernel/"><span>xeno-kernel</span><span>UEFI</span></a>
-      <a class="eco-item current" href="https://bahira.github.io/Vaektor/"><span>Vaektor</span><span>SE(3)</span></a>
+      <a class="eco-item current" href="https://bahira.github.io/Vaektor/" aria-current="page" aria-label="Vaektor SE(3) (current site)"><span>Vaektor</span><span>SE(3)</span></a>
       <a class="eco-item" href="https://bahira.github.io/omega-inference/"><span>omega-inference</span><span>OMEGA</span></a>
       <a class="eco-item" href="https://bahira.github.io/xeno-jepa/"><span>xeno-jepa</span><span>SO(3)</span></a>
       <a class="eco-item" href="https://bahira.github.io/xeno-video/"><span>xeno-video</span><span>XSV1</span></a>
@@ -961,12 +988,13 @@ footer a:hover { color: var(--accent); }
       </div>
       <h2 class="sec-title">Fourteen Real-Time Engines.<br>One 11 KB WASM Core.</h2>
       <p class="sec-lead">
-        Fourteen zero-dependency experiences led by <strong>ATELIER VÆKTOR</strong> (Raw WebGL2 + Canvas2D fallback generative craft studies: chromatic Voronoi caustics koi pond, 6-wavelength Snell thin-film iridescence + Gray-Scott morphogenesis, oxidized brass Chladni resonance plate with procedural Web Audio foley &amp; <code>vaektor-craft-xl.wasm</code> SIMD128), <strong>Megascans Vault</strong> (4 bespoke MIT-safe PBR biomes + 1-click local <strong>Fab / Quixel Megascans</strong> <code>.zip</code>/<code>.glb</code> drop-in, 8 calibrated look presets, Screen-Space Contact Shadows, Capsule Body Shade, Hi-Z + INT8 BVH culling, spatial Meshlets + optional <strong>WebGPU WGSL</strong> compute backend, Visual Oracle &amp; RaySynapse <code>.ts</code> export), <strong>CHRONO AETHER</strong> (4-era / 8-zone 3D JRPG w/ native <code>vaektor-chrono-xl.wasm</code> SIMD128 kernel, 11× dual-view RigMesh-3D cast, 10 optimized NVIDIA SimReady PBR GLBs, zero-slop UI &amp; mobile 360° analog stick), <strong>The House Always Wins</strong> (78s Director's Cut + playable <strong><code>PLAY DUEL</code></strong> combat, live <strong>Cast</strong> PNG/GLB import &amp; 1-click Export to GLB/HTML/Unity C#/Godot 4 GDScript), <strong>Obsidian Citadel</strong> (multi-skeleton RigMesh-3D arena w/ live WebAudio synth &amp; Studio bridge), <strong>ImgToVÆKTOR Studio</strong> (drop any image or <code>.glb</code> → instant 3D PBR mesh, live play-mode clips, standalone HTML, GLB, OBJ, Unity, Godot &amp; RaySynapse), <strong>AETHER DRIFT</strong> (first playable 3D action game with <code>VKP1</code> replay &amp; SHA-256 receipts), and <strong>HELIOS-IX</strong> (photoreal orbital foundry), alongside <code>vaektor-gl2.mjs</code> and the exact algebra lab. Explore all <strong>10 original attractions</strong>, shared GP / <code>D→SSS</code> quests, <code>30/30</code> verbatim <code>docs/engine/*.mjs</code> mirrors (incl. Grok-5 craft modules <code>foley-synth</code>, <code>craft-tokens</code>, <code>sim-kernels</code>, <code>shader-craft</code>, plus Chrono XL SIMD128 kernel, WebGPU Meshlets runtime, Visual Oracle, Capsule Shade, Meshlets, Hi-Z, Fab Megascans loader, RFC 8032 Ed25519 receipts &amp; INT8 BVH frustum culling), <strong>11 GDDs</strong>, <code>XL v2.6.1</code> receipt verifier parity, and CI <code>XL v2.0.0</code> receipt <code>17c555e5…</code> inside the <a href="arcade.html" style="color:var(--accent-hi);text-decoration:underline">Gold Saucer Arcade ↗</a> &amp; <a href="gdd/README.md" style="color:var(--accent-hi);text-decoration:underline">GDD Index ↗</a>.
+        Fourteen zero-dependency experiences led by <strong>ATELIER VÆKTOR</strong> (Raw WebGL2 + Canvas2D fallback generative craft studies: chromatic Voronoi caustics koi pond, 6-wavelength Snell thin-film iridescence + Gray-Scott morphogenesis, oxidized brass Chladni resonance plate with procedural Web Audio foley &amp; <code>vaektor-craft-xl.wasm</code> SIMD128), <strong>Megascans Vault</strong> (4 bespoke MIT-safe PBR biomes + 1-click local <strong>Fab / Quixel Megascans</strong> <code>.zip</code>/<code>.glb</code> drop-in, 8 calibrated look presets, Screen-Space Contact Shadows, Capsule Body Shade, Hi-Z + INT8 BVH culling, spatial Meshlets + optional <strong>WebGPU WGSL</strong> compute backend, Visual Oracle &amp; RaySynapse <code>.ts</code> export), <strong>CHRONO AETHER</strong> (4-era / 8-zone 3D JRPG w/ native <code>vaektor-chrono-xl.wasm</code> SIMD128 kernel, 11× dual-view RigMesh-3D cast, 10 optimized NVIDIA SimReady PBR GLBs, zero-slop UI &amp; mobile 360° analog stick), <strong>The House Always Wins</strong> (78s Director's Cut + playable <strong><code>PLAY DUEL</code></strong> combat, live <strong>Cast</strong> PNG/GLB import &amp; 1-click Export to GLB/HTML/Unity C#/Godot 4 GDScript), <strong>Obsidian Citadel</strong> (multi-skeleton RigMesh-3D arena w/ live WebAudio synth &amp; Studio bridge), <strong>ImgToVÆKTOR Studio</strong> (drop any image or <code>.glb</code> → instant 3D PBR mesh, live play-mode clips, standalone HTML, GLB, OBJ, Unity, Godot &amp; RaySynapse), <strong>AETHER DRIFT</strong> (first playable 3D action game with <code>VKP1</code> replay &amp; SHA-256 receipts), and <strong>HELIOS-IX</strong> (photoreal orbital foundry), alongside <code>vaektor-gl2.mjs</code> and the exact algebra lab. Explore all <strong>10 original attractions</strong>, shared GP / <code>D→SSS</code> quests, <code>37/37</code> verbatim <code>docs/engine/*.mjs</code> mirrors (incl. Grok-5 craft modules <code>foley-synth</code>, <code>craft-tokens</code>, <code>sim-kernels</code>, <code>shader-craft</code>, plus Chrono XL SIMD128 kernel, WebGPU Meshlets runtime, Visual Oracle, Capsule Shade, Meshlets, Hi-Z, Fab Megascans loader, RFC 8032 Ed25519 receipts &amp; INT8 BVH frustum culling), <strong>11 GDDs</strong>, <code>XL v2.6.1</code> receipt verifier parity, and CI <code>XL v2.0.0</code> receipt <code>17c555e5…</code> inside the <a href="arcade.html" style="color:var(--accent-hi);text-decoration:underline">Gold Saucer Arcade ↗</a> &amp; <a href="gdd/README.md" style="color:var(--accent-hi);text-decoration:underline">GDD Index ↗</a>.
       </p>
 
       <div class="showcase-controls" role="region" aria-label="Filter flagship showcase labs">
         <div class="showcase-search-wrap">
-          <input id="showcaseSearch" class="showcase-search" type="search" placeholder="Search demos, kernels, tech…" aria-label="Search showcase labs" autocomplete="off">
+          <input id="showcaseSearch" class="showcase-search" type="search" placeholder="Search demos, kernels, tech… (/ to focus)" aria-label="Search showcase labs" autocomplete="off">
+          <button id="showcaseClear" class="filter-btn" type="button" hidden aria-label="Clear search and category filter">Clear</button>
           <span id="showcaseCount" class="showcase-count" role="status" aria-live="polite">14 / 14</span>
         </div>
         <div class="showcase-filters" role="group" aria-label="Filter showcase by category">
@@ -1318,8 +1346,8 @@ footer a:hover { color: var(--accent); }
         <div class="ledger-row">
           <span class="ledger-idx">07</span>
           <span class="ledger-name">Native Engine Subsystems &amp; MCP <code>2025-06-18</code></span>
-          <span class="ledger-desc">Unified <code>engine/index.mjs</code> (Top 10 + <code>30/30</code> browser-verbatim <code>docs/engine/*.mjs</code> incl. Grok-5 craft <code>foley-synth</code>, <code>craft-tokens</code>, <code>sim-kernels</code>, <code>shader-craft</code> + <code>vaektor-craft-xl.wasm</code>, <code>img-to-vaektor</code>, <code>xl-simd</code>, <code>portal-bridge</code>, <code>audio-mixer</code>, <code>vkp1-codec</code>, <code>exact-numerics</code>, <code>valuation-filter</code>, <code>se3-mitm</code>, <code>camera-director</code>, <code>world-graph</code>, <code>rpg-systems</code>, <code>scene-blueprint</code> + standalone <code>vaektor-glb.mjs</code>) &amp; zero-dep stdio MCP server.</span>
-          <span class="ledger-stat">50 TOOLS · 14 RES · 509 FUZZ</span>
+          <span class="ledger-desc">Unified <code>engine/index.mjs</code> (Top 10 + <code>37/37</code> browser-verbatim <code>docs/engine/*.mjs</code> incl. Grok-5 craft <code>foley-synth</code>, <code>craft-tokens</code>, <code>sim-kernels</code>, <code>shader-craft</code> + <code>vaektor-craft-xl.wasm</code>, <code>img-to-vaektor</code>, <code>xl-simd</code>, <code>portal-bridge</code>, <code>audio-mixer</code>, <code>vkp1-codec</code>, <code>exact-numerics</code>, <code>valuation-filter</code>, <code>se3-mitm</code>, <code>camera-director</code>, <code>world-graph</code>, <code>rpg-systems</code>, <code>scene-blueprint</code> + standalone <code>vaektor-glb.mjs</code>) &amp; zero-dep stdio MCP server.</span>
+          <span class="ledger-stat">60 TOOLS · 17 RES · 10 PROMPTS · 509 FUZZ</span>
         </div>
         <div class="ledger-row">
           <span class="ledger-idx">08</span>
@@ -1348,7 +1376,7 @@ const J = jacobian(xi);         // 6x6 row-major Float64Array(36)
 const Ji = jacobianInverse(xi); // throws RangeError at 2*pi*k</code></pre>
           </div>
           <div class="code-pane" data-cpane="mcp">
-            <pre><code># Zero-dep MCP 2025-06-18 (50 tools, 14 resources, 7 prompts)
+            <pre><code># Zero-dep MCP 2025-06-18 (60 tools, 17 resources, 10 prompts)
 npm run mcp &amp;&amp; npm run mcp:doctor
 npm run cert:fuzz  # 509 cases, 0 failures (~42 ms)
 
@@ -1412,6 +1440,7 @@ bash xl/build_xl.sh
     <div><strong>VÆKTOR v3.13.0</strong> · 2026-12-31 · MIT · ZERO-CDN SWISS AEROSPACE OBSERVATORY</div>
     <div>
       <a href="https://github.com/bahira/Vaektor">GitHub</a>
+      <a href="./TOP200_INEDITS.md">TOP 200 INÉDITS ↗</a>
       <a href="https://github.com/bahira/Vaektor/blob/main/docs/TOP10_MUST_HAVES.md">Top 10 Must-Haves</a>
       <a href="https://github.com/bahira/Vaektor/blob/main/docs/MCP_INTEGRATION_REPORT.md">MCP Report</a>
       <a href="https://github.com/bahira/Vaektor/blob/main/docs/DGX_SPARK_AGENT_BOOK.md">DGX Spark Book</a>
@@ -1424,14 +1453,22 @@ bash xl/build_xl.sh
   <script type="module" src="./showcase-engine.mjs"></script>
   <script>
     (() => {
+      const syncVis = (paused) => { document.documentElement.dataset.vkPaused = paused ? '1' : '0'; };
+      document.addEventListener('visibilitychange', () => syncVis(document.hidden));
+      window.addEventListener('pagehide', () => syncVis(true));
+      window.addEventListener('pageshow', () => syncVis(Boolean(document.hidden)));
+      syncVis(Boolean(document.hidden));
+
       const grid = document.getElementById('showcaseGrid');
       const input = document.getElementById('showcaseSearch');
+      const clearBtn = document.getElementById('showcaseClear');
       const countEl = document.getElementById('showcaseCount');
       const emptyEl = document.getElementById('showcaseEmpty');
       const resetBtn = document.getElementById('showcaseReset');
       const filterBtns = Array.from(document.querySelectorAll('.filter-btn[data-filter]'));
       if (!grid || !input || !countEl || !filterBtns.length) return;
 
+      const validFilters = new Set(filterBtns.map((b) => b.dataset.filter || 'all'));
       const cards = Array.from(grid.querySelectorAll('.showcase-frame')).map((el) => {
         const img = el.querySelector('img');
         const haystack = [
@@ -1451,8 +1488,33 @@ bash xl/build_xl.sh
       let activeFilter = 'all';
       let timer = 0;
 
-      function applyFilters() {
-        const query = input.value.trim().toLowerCase();
+      function setFilterButtons(next) {
+        for (const b of filterBtns) {
+          const active = (b.dataset.filter || 'all') === next;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-pressed', String(active));
+        }
+      }
+
+      function syncUrl(rawQuery) {
+        try {
+          const url = new URL(window.location.href);
+          const before = url.pathname + url.search + url.hash;
+          if (activeFilter !== 'all') url.searchParams.set('cat', activeFilter);
+          else url.searchParams.delete('cat');
+          const trimmed = rawQuery.trim();
+          if (trimmed) url.searchParams.set('q', trimmed);
+          else url.searchParams.delete('q');
+          const after = url.pathname + url.search + url.hash;
+          if (after !== before && window.history && typeof window.history.replaceState === 'function') {
+            window.history.replaceState(null, '', after);
+          }
+        } catch {}
+      }
+
+      function applyFilters(updateUrl = true) {
+        const rawQuery = input.value;
+        const query = rawQuery.trim().toLowerCase();
         const isFiltered = activeFilter !== 'all' || query.length > 0;
         let shown = 0;
         let lastVisible = null;
@@ -1472,48 +1534,76 @@ bash xl/build_xl.sh
         if (shown === 1 && lastVisible) lastVisible.classList.add('is-solo');
         grid.classList.toggle('is-filtered', isFiltered);
         countEl.textContent = `${shown} / ${total}`;
+        if (clearBtn) clearBtn.hidden = !isFiltered;
         if (emptyEl) emptyEl.hidden = shown > 0;
+        if (updateUrl) syncUrl(rawQuery);
       }
+
+      function resetAll(focusInput = false) {
+        activeFilter = 'all';
+        input.value = '';
+        setFilterButtons('all');
+        clearTimeout(timer);
+        applyFilters(true);
+        if (focusInput) input.focus();
+      }
+
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const cat = (params.get('cat') || '').toLowerCase();
+        if (cat && validFilters.has(cat)) activeFilter = cat;
+        const q = params.get('q');
+        if (q) input.value = q;
+      } catch {}
+      setFilterButtons(activeFilter);
 
       for (const btn of filterBtns) {
         btn.addEventListener('click', () => {
           activeFilter = btn.dataset.filter || 'all';
-          for (const b of filterBtns) {
-            const active = b === btn;
-            b.classList.toggle('active', active);
-            b.setAttribute('aria-pressed', String(active));
-          }
+          setFilterButtons(activeFilter);
           clearTimeout(timer);
-          applyFilters();
+          applyFilters(true);
         });
       }
 
       input.addEventListener('input', () => {
         clearTimeout(timer);
-        timer = setTimeout(applyFilters, 120);
+        timer = setTimeout(() => applyFilters(true), 120);
       });
 
       input.addEventListener('search', () => {
         clearTimeout(timer);
-        applyFilters();
+        applyFilters(true);
       });
 
-      if (resetBtn) {
-        resetBtn.addEventListener('click', () => {
-          activeFilter = 'all';
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
           input.value = '';
-          for (const b of filterBtns) {
-            const active = b.dataset.filter === 'all';
-            b.classList.toggle('active', active);
-            b.setAttribute('aria-pressed', String(active));
-          }
           clearTimeout(timer);
-          applyFilters();
-          input.focus();
-        });
+          applyFilters(true);
+          input.blur();
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+        const t = e.target;
+        const tag = t && t.tagName ? t.tagName.toUpperCase() : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+        e.preventDefault();
+        input.focus();
+        input.select();
+      });
+
+      if (clearBtn) {
+        clearBtn.addEventListener('click', () => resetAll(true));
       }
 
-      applyFilters();
+      if (resetBtn) {
+        resetBtn.addEventListener('click', () => resetAll(true));
+      }
+
+      applyFilters(false);
     })();
   </script>
 </body>

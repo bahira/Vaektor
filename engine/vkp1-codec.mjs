@@ -323,3 +323,114 @@ export function decodeVkp1Replay(input) {
     ratio: rawBytes > 0 ? Number((rawBytes / bytes.length).toFixed(4)) : 0,
   };
 }
+
+/**
+ * Non-throwing VKP1 stream header validator.
+ * Accepts Uint8Array, ArrayBuffer, typed array view, or base64 string.
+ */
+export function inspectVkp1Header(bytesOrBase64) {
+  let bytes;
+  try {
+    if (typeof bytesOrBase64 === 'string') {
+      bytes = vkp1Base64ToBytes(bytesOrBase64);
+    } else if (bytesOrBase64 instanceof Uint8Array) {
+      bytes = bytesOrBase64;
+    } else if (bytesOrBase64 instanceof ArrayBuffer) {
+      bytes = new Uint8Array(bytesOrBase64);
+    } else if (ArrayBuffer.isView(bytesOrBase64)) {
+      bytes = new Uint8Array(bytesOrBase64.buffer, bytesOrBase64.byteOffset, bytesOrBase64.byteLength);
+    } else {
+      return {
+        valid: false,
+        magic: '',
+        version: null,
+        frameCount: 0,
+        byteLength: 0,
+        error: 'Expected Uint8Array, ArrayBuffer, typed array view, or base64 string',
+      };
+    }
+  } catch (err) {
+    return {
+      valid: false,
+      magic: '',
+      version: null,
+      frameCount: 0,
+      byteLength: 0,
+      error: err && err.message ? err.message : 'Invalid VKP1 input',
+    };
+  }
+
+  const byteLength = bytes.byteLength;
+  const magicLen = Math.min(4, byteLength);
+  let magic = '';
+  for (let i = 0; i < magicLen; i++) {
+    magic += String.fromCharCode(bytes[i]);
+  }
+
+  if (byteLength < 17) {
+    return {
+      valid: false,
+      magic,
+      version: null,
+      frameCount: 0,
+      byteLength,
+      error: `VKP1 header too short: expected >= 17 bytes, got ${byteLength}`,
+    };
+  }
+
+  if (
+    bytes[0] !== VKP1_MAGIC_BYTES[0] ||
+    bytes[1] !== VKP1_MAGIC_BYTES[1] ||
+    bytes[2] !== VKP1_MAGIC_BYTES[2] ||
+    bytes[3] !== VKP1_MAGIC_BYTES[3]
+  ) {
+    return {
+      valid: false,
+      magic,
+      version: null,
+      frameCount: 0,
+      byteLength,
+      error: `Bad magic "${magic}", expected "${VKP1_MAGIC}"`,
+    };
+  }
+
+  const mode = bytes[4];
+  const header = new DataView(bytes.buffer, bytes.byteOffset + 5, 12);
+  const stepRotation = header.getFloat32(0, true);
+  const stepTranslation = header.getFloat32(4, true);
+  const frameCount = header.getUint32(8, true);
+
+  if (mode > 1) {
+    return {
+      valid: false,
+      magic,
+      version: 1,
+      frameCount,
+      byteLength,
+      error: `Unknown VKP1 mode ${mode}`,
+    };
+  }
+
+  if (!Number.isFinite(stepRotation) || !(stepRotation > 0) || !Number.isFinite(stepTranslation) || !(stepTranslation > 0)) {
+    return {
+      valid: false,
+      magic,
+      version: 1,
+      frameCount,
+      byteLength,
+      error: 'Non-positive or non-finite quantization step in VKP1 header',
+    };
+  }
+
+  return {
+    valid: true,
+    magic,
+    version: 1,
+    frameCount,
+    byteLength,
+    mode,
+    delta: mode === 1,
+    stepRotation,
+    stepTranslation,
+  };
+}

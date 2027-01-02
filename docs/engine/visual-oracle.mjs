@@ -527,3 +527,37 @@ export function auditCraftHtml(htmlSource = '', opts = {}) {
     summary,
   };
 }
+
+/**
+ * Audits a batch of HTML documents ({ name, html }) against craft invariants.
+ * Returns aggregate pass/fail counts, average score, per-file results, and ok flag.
+ */
+export function auditHtmlDirectoryBatch(entries = [], opts = {}) {
+  const list = Array.isArray(entries) ? entries : [];
+  const results = [];
+  let passCount = 0;
+  let scoreSum = 0;
+
+  for (let i = 0; i < list.length; i++) {
+    const entry = list[i] || {};
+    const name = String(entry.name ?? `entry_${i}`);
+    const html = entry.html ?? '';
+    const audit = auditCraftHtml(html, opts);
+    if (audit.ok) passCount++;
+    scoreSum += audit.score;
+    results.push({ name, ...audit });
+  }
+
+  const total = results.length;
+  const failCount = total - passCount;
+  const avgScore = total > 0 ? round4(scoreSum / total) : 0;
+
+  return {
+    total,
+    passCount,
+    failCount,
+    avgScore,
+    results,
+    ok: failCount === 0,
+  };
+}

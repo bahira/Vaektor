@@ -468,8 +468,8 @@ test('rigid-fracture: fractureVoronoiUV determinism, shared edges, BFS order & i
   }
 });
 
-test('scene-blueprint: all 7 templates incl. craft archetypes & hardened invariants', () => {
-  assert.equal(BLUEPRINT_TEMPLATES.length, 7);
+test('scene-blueprint: all 9 templates incl. craft archetypes & hardened invariants', () => {
+  assert.equal(BLUEPRINT_TEMPLATES.length, 9);
   for (const tpl of ['interactive-essay', 'kinetic-artifact', 'simulation-lab']) {
     assert.ok(BLUEPRINT_TEMPLATES.includes(tpl));
   }

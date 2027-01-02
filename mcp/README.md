@@ -29,7 +29,7 @@ node mcp/setup.mjs --install cursor --write  # merge cleanly
 
 Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./mcp/vaektor-mcp.mjs`).
 
-## Tools (`50`)
+## Tools (`60`)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -46,7 +46,7 @@ Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./
 | `vaektor_s3_filter` | Geodesic `S³` quaternion outlier-healing filter (measurements or synthetic) |
 | `vaektor_convert_pose` | Lossless converter: `vaektor` ↔ `xyzw` ↔ `matrix4` ↔ `euler` (`XYZ`/`ZYX`) ↔ `axis_angle` |
 | `vaektor_pipeline` | Chain up to `32` tool calls in 1 round-trip via `$prev` / `$step[i].field` |
-| `vaektor_verify_selfcheck` | Live 6-point WASM/JS/IK self-check |
+| `vaektor_verify_selfcheck` | Live 7-point WASM/JS/IK/SE(3)-control self-check |
 | `vaektor_se3_spline` | C² cubic cumulative B-spline on `SE(3)` + velocity twist |
 | `vaektor_frechet_mean` | Exact Riemannian Fréchet/Karcher mean + `6×6` tangent covariance |
 | `vaektor_register_points` | Rigid landmark registration (Horn init + `6×6` GN + Huber IRLS) |
@@ -66,7 +66,7 @@ Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./
 | `vaektor_glb_inspect` | Headless GLB 2.0 parser & auto-rig inspector (`base64` or repo-jailed `path`, `≤ 10 MiB`) |
 | `vaektor_mesh_generate` | Indexed polygon primitives (`sphere`, `torus`, `grid`, `capsule`, `box`) + optional OBJ export |
 | `vaektor_particle_sim` | Deterministic SoA particle burst simulation (gravity, drag, turbulence, floor bounce, forces) |
-| `vaektor_scene_scaffold` | Zero-CDN architecture blueprints, ESM snippets, MCP workflows & QA checklists (`7` templates incl. `interactive-essay`, `kinetic-artifact`, `simulation-lab`) |
+| `vaektor_scene_scaffold` | Zero-CDN architecture blueprints, ESM snippets, MCP workflows & QA checklists (`9` templates incl. `webgpu-compute-sim`, `robotics-digital-twin`) |
 | `vaektor_se3_mitm_search` | Exact `SE(3)` Meet-in-the-Middle pose-library search modulo `q ~ -q` with tight `Rop` bound, greedy clustering & auto-tuner |
 | `vaektor_exact_numerics` | Exact Kulisch FP64 sum/dot (0 ULP), Welford stats, Mahler `(2-U)` circulant log-det + SHA-256 receipt |
 | `vaektor_freivalds_verify` | Zero-trust Freivalds verification over `F_{2^61-1}` (`matvec`, `matmul`, `conv1d`, `linear_system`) |
@@ -83,14 +83,29 @@ Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./
 | `vaektor_craft_tokens` | Editorial design palette tokens (`8` palettes), zero-CDN `buildCraftCSS`, & SVG grain data URI |
 | `vaektor_sim_kernel_step` | Deterministic small step batch for `boids`, `wave`, `gray-scott`, `chladni`, `lbm`, `dijkstra`, or `log-zoom` |
 | `vaektor_bake_craft_texture` | Seamless tileable PBR/craft texture baker (`12` kinds, capped `size <= 128`) returning mean stats & byte sample |
+| `vaektor_se3_ekf_step` | Manifold `SE(3)` Extended Kalman Filter `predict` + Mahalanobis-gated `update` (`se3-ekf.mjs`) |
+| `vaektor_se3_fuzz_cert` | Deterministic `SE(3)` differential fuzzer certification (`runSe3FuzzSuite`, default `trials=64`) |
+| `vaektor_se3_control` | `adjoint`, `lie_bracket`, `pd`, `min_jerk`, `fabrik`, `bch`, `right_jacobian`, `polar`, `gimbal` (`se3-control.mjs`) |
+| `vaektor_geometry_pro` | `ray_tri`, `bvh_raycast`, `gjk`, `convex_hull`, `qem_simplify`, `volume`, `obb`, `pack_shelf`, `uv_stretch` (`geometry-pro.mjs`) |
+| `vaektor_anim_graph` | `crossfade`, `additive`, `blend1d`, `root_motion`, `foot_lock`, `look_at`, `spring_step`, `bake_vkp1`, `compress` (`anim-graph.mjs`) |
+| `vaektor_physics_step` | `rigid_step`, `ballistic_arc`, `astar_nav`, `orca_step`, `flow_field`, `impact_damage`, `energy_audit` (`physics-world.mjs`) |
+| `vaektor_color_lighting` | `oklab`, `wcag_audit`, `agx`, `kelvin`, `sun_pos`, `sh9_const`, `sky`, `oklch_ramp`, `ev100`, `pbr_library` (`color-lighting.mjs`) |
+| `vaektor_music_dsp` | `scale_quantize`, `euclidean`, `markov_melody`, `chords`, `binaural_pan`, `acoustic_occlusion`, `fanfare_stats`, `loudness` (`music-dsp.mjs`) |
+| `vaektor_export_asset` | Export synthetic/preset mesh via `glb`, `obj`, `esm`, `html`, `usda`, `babylon`, `webgpu`, `unity`, `godot`, `raysynapse` (`11` registered incl. `three-js`) |
+| `vaektor_xl_physics` | `docs/vaektor-physics-xl.wasm` (`2 946 B`, `0` imports, SIMD128) `verlet` / `particle_field` parity vs JS + speedup stats |
 
-## Resources (`14`)
+## Resources (`17`)
 
-`vaektor://receipt` · `vaektor://claims` · `vaektor://abi` · `vaektor://skill` · `vaektor://conventions` · `vaektor://engine-types` · `vaektor://readme` · `vaektor://gl2-engine` · `vaektor://glb-engine` · `vaektor://game-systems` · `vaektor://examples` · `vaektor://top10` · `vaektor://algebraic-jewels` · `vaektor://craft-playbook`
+`vaektor://receipt` · `vaektor://claims` · `vaektor://abi` · `vaektor://skill` · `vaektor://conventions` · `vaektor://engine-types` · `vaektor://readme` · `vaektor://gl2-engine` · `vaektor://glb-engine` · `vaektor://game-systems` · `vaektor://examples` (`14` flagship demos) · `vaektor://top10` · `vaektor://algebraic-jewels` · `vaektor://craft-playbook` · `vaektor://top200-catalog` · `vaektor://pbr-materials` (`24` materials + `22` IORs) · `vaektor://exporters-matrix` (`11` exporters)
 
-## Prompts (`7`)
+## Prompts (`10`)
 
-`se3_gauss_newton_docking` · `ik_fk_rig_pipeline` · `s3_imu_outlier_healing` · `s2_pose_memory_search` · `vaektor_audit_verify` · `build_vaektor_game_scene` · `expand_vaektor_world`
+`se3_gauss_newton_docking` · `ik_fk_rig_pipeline` · `s3_imu_outlier_healing` · `s2_pose_memory_search` · `vaektor_audit_verify` · `build_vaektor_game_scene` (`9` templates) · `expand_vaektor_world` · `audit_and_harden_html_page` · `design_robotics_controller` · `compose_interactive_audio_scene`
+
+## Companion WASM (`setup.mjs --doctor`)
+
+- `docs/vaektor-craft-xl.wasm`: `4 086 B`, `0` imports, WASM32 SIMD128 (`wave` + `chladni`)
+- `docs/vaektor-physics-xl.wasm`: `2 946 B`, `0` imports, WASM32 SIMD128 (`verlet` + `particle_field`)
 
 ## Test
 

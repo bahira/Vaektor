@@ -354,3 +354,73 @@ export function validateWorldGraph(spec) {
     },
   };
 }
+
+/**
+ * Computes structural portal-graph connectivity metrics from the overworld (`null`).
+ */
+export function computeWorldConnectivityMetrics(spec) {
+  const biomes = Array.isArray(spec?.biomes) ? spec.biomes : [];
+  const rooms = Array.isArray(spec?.rooms) ? spec.rooms : [];
+  const overworldPortals = Array.isArray(spec?.overworldPortals) ? spec.overworldPortals : [];
+  const roomIds = new Set(rooms.map((r) => r.id));
+
+  const adj = new Map();
+  let portalCount = 0;
+  const addEdge = (from, to) => {
+    portalCount++;
+    if (to !== null && !roomIds.has(to)) return;
+    if (!adj.has(from)) adj.set(from, []);
+    adj.get(from).push(to);
+  };
+
+  for (const p of overworldPortals) {
+    addEdge(null, p.to);
+  }
+  for (const rm of rooms) {
+    const portals = Array.isArray(rm.portals) ? rm.portals : [];
+    for (const p of portals) {
+      addEdge(rm.id, p.to === undefined ? null : p.to);
+    }
+  }
+
+  const depths = new Map([[null, 0]]);
+  const queue = [null];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    const curDepth = depths.get(cur);
+    const nextList = adj.get(cur) || [];
+    for (const next of nextList) {
+      if (!depths.has(next)) {
+        depths.set(next, curDepth + 1);
+        queue.push(next);
+      }
+    }
+  }
+
+  const reachableRooms = [];
+  const unreachableRooms = [];
+  let maxDepth = 0;
+  for (const rm of rooms) {
+    if (depths.has(rm.id)) {
+      reachableRooms.push(rm.id);
+      const d = depths.get(rm.id);
+      if (d > maxDepth) maxDepth = d;
+    } else {
+      unreachableRooms.push(rm.id);
+    }
+  }
+
+  const nodeCount = Math.max(1, 1 + rooms.length);
+  const avgDegree = Number((portalCount / nodeCount).toFixed(4));
+
+  return {
+    biomeCount: biomes.length,
+    roomCount: rooms.length,
+    portalCount,
+    reachableRooms,
+    unreachableRooms,
+    avgDegree,
+    maxDepth,
+    isFullyConnected: unreachableRooms.length === 0,
+  };
+}

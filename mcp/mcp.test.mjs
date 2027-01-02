@@ -105,7 +105,7 @@ function createMcpClient({ framed = false, extraHeaders = [] } = {}) {
   return { request, batchRequest, notify, close };
 }
 
-test('vaektor-mcp 2025-06-18 NDJSON: 50 tools, 14 resources, 7 prompts, batch, structured errors', async () => {
+test('vaektor-mcp 2025-06-18 NDJSON: 60 tools, 17 resources, 10 prompts, batch, structured errors', async () => {
   const client = createMcpClient({ framed: false });
   try {
     const init = await client.request('initialize', {
@@ -141,9 +141,9 @@ test('vaektor-mcp 2025-06-18 NDJSON: 50 tools, 14 resources, 7 prompts, batch, s
     assert.deepEqual(batchResp[0].result, {});
     assert.deepEqual(batchResp[1].result, { resourceTemplates: [] });
 
-    // 50 tools with annotations + outputSchema
+    // 60 tools with annotations + outputSchema
     const toolsList = await client.request('tools/list');
-    assert.equal(toolsList.result.tools.length, 50);
+    assert.equal(toolsList.result.tools.length, 60);
     for (const t of toolsList.result.tools) {
       assert.equal(typeof t.title, 'string');
       assert.equal(t.annotations?.readOnlyHint, true);
@@ -153,18 +153,18 @@ test('vaektor-mcp 2025-06-18 NDJSON: 50 tools, 14 resources, 7 prompts, batch, s
       assert.ok(t.outputSchema, `Missing outputSchema on ${t.name}`);
     }
 
-    // 14 resources
+    // 17 resources
     const resList = await client.request('resources/list');
-    assert.equal(resList.result.resources.length, 14);
+    assert.equal(resList.result.resources.length, 17);
     for (const r of resList.result.resources) {
       const read = await client.request('resources/read', { uri: r.uri });
       assert.equal(read.result.contents.length, 1);
       assert.ok(read.result.contents[0].text.length > 0, `Empty resource ${r.uri}`);
     }
 
-    // 7 prompts
+    // 10 prompts
     const promptList = await client.request('prompts/list');
-    assert.equal(promptList.result.prompts.length, 7);
+    assert.equal(promptList.result.prompts.length, 10);
     for (const p of promptList.result.prompts) {
       const got = await client.request('prompts/get', { name: p.name, arguments: {} });
       assert.equal(got.result.messages.length, 1);
@@ -759,7 +759,9 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   assert.ok(v.stdout.includes('3.13.0') && v.stdout.includes('2025-06-18'));
 
   const h = await execFileAsync(process.execPath, [SERVER_PATH, '--help']);
-  assert.ok(h.stdout.includes('Tools (50)'));
+  assert.ok(h.stdout.includes('Tools (60)'));
+  assert.ok(h.stdout.includes('Resources (17)'));
+  assert.ok(h.stdout.includes('Prompts (10)'));
 
   const sc = await execFileAsync(process.execPath, [SERVER_PATH, '--selfcheck']);
   assert.equal(JSON.parse(sc.stdout).pass, true);
@@ -770,9 +772,13 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   const doc = await execFileAsync(process.execPath, [SETUP_PATH, '--doctor', '--json']);
   const report = JSON.parse(doc.stdout);
   assert.equal(report.pass, true);
-  assert.equal(report.counts.tools, 50);
-  assert.equal(report.counts.resources, 14);
-  assert.equal(report.counts.prompts, 7);
+  assert.equal(report.counts.tools, 60);
+  assert.equal(report.counts.resources, 17);
+  assert.equal(report.counts.prompts, 10);
+  assert.equal(report.companions.craftXlWasm.bytes, 4086);
+  assert.equal(report.companions.craftXlWasm.imports, 0);
+  assert.equal(report.companions.physicsXlWasm.bytes, 2946);
+  assert.equal(report.companions.physicsXlWasm.imports, 0);
   assert.equal(report.framing.multiHeaderContentLength, true);
   assert.ok(report.compactJsonSavings.savedPct > 25);
 });
@@ -1078,6 +1084,178 @@ test('vaektor-mcp Grok-5 craft tools (5) and vaektor://craft-playbook resource',
     assert.ok(pbText.includes('auditCraftHtml'));
     assert.ok(pbText.includes('zellige-glaze'));
     assert.ok(pbText.includes('celestial-brass'));
+  } finally {
+    const { stderr } = await client.close();
+    assert.equal(stderr, '');
+  }
+});
+
+test('vaektor-mcp Top 200 Inédits: 10 new tools, 3 new resources, 3 new prompts, 14 demos & 9 blueprints', async () => {
+  const client = createMcpClient({ framed: false });
+  try {
+    await client.request('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'top200-mcp-test', version: '1.0.0' },
+    });
+
+    const call = async (name, args = {}) => {
+      const resp = await client.request('tools/call', { name, arguments: args });
+      assert.ok(resp.result, `Expected result for ${name}: ${JSON.stringify(resp)}`);
+      assert.equal(resp.result.isError, undefined, `${name} error: ${JSON.stringify(resp.result.structuredContent)}`);
+      assert.equal(resp.result.content[0].text.includes('\n'), false, `Expected compact JSON for ${name}`);
+      return resp.result.structuredContent;
+    };
+
+    // 1. vaektor_se3_ekf_step
+    const ekf = await call('vaektor_se3_ekf_step', {
+      twist: [0.1, 0, 0, 0, 0, 0.1],
+      dt: 0.1,
+      measurement: [1, 0, 0, 0, 0.01, 0, 0],
+    });
+    assert.equal(ekf.updated.accepted, true);
+    assert.equal(ekf.state.pose.length, 7);
+    assert.equal(ekf.state.covariance.length, 36);
+
+    // 2. vaektor_se3_fuzz_cert
+    const fz = await call('vaektor_se3_fuzz_cert', { trials: 32, seed: 42 });
+    assert.equal(fz.pass, true);
+    assert.equal(fz.trials, 32);
+    assert.equal(fz.failureCount, 0);
+
+    // 3. vaektor_se3_control (all 9 ops)
+    for (const op of ['adjoint', 'lie_bracket', 'pd', 'min_jerk', 'fabrik', 'bch', 'right_jacobian', 'polar', 'gimbal']) {
+      const r = await call('vaektor_se3_control', { op });
+      assert.equal(r.op, op);
+    }
+    const gRisk = await call('vaektor_se3_control', { op: 'gimbal' });
+    assert.equal(gRisk.atRisk, true);
+    const rj = await call('vaektor_se3_control', { op: 'right_jacobian', inverse: true });
+    assert.equal(rj.matrix.length, 36);
+
+    // 4. vaektor_geometry_pro (all 9 ops)
+    for (const op of ['ray_tri', 'bvh_raycast', 'gjk', 'convex_hull', 'qem_simplify', 'volume', 'obb', 'pack_shelf', 'uv_stretch']) {
+      const r = await call('vaektor_geometry_pro', { op });
+      assert.equal(r.op, op);
+    }
+    const rayHit = await call('vaektor_geometry_pro', { op: 'ray_tri' });
+    assert.equal(rayHit.hit, true);
+    const vol = await call('vaektor_geometry_pro', { op: 'volume', shape: 'box', radius: 1 });
+    assert.ok(Math.abs(vol.volume - 1) < 1e-6);
+
+    // 5. vaektor_anim_graph (all 9 ops)
+    for (const op of ['crossfade', 'additive', 'blend1d', 'root_motion', 'foot_lock', 'look_at', 'spring_step', 'bake_vkp1', 'compress']) {
+      const r = await call('vaektor_anim_graph', { op });
+      assert.equal(r.op, op);
+    }
+    const baked = await call('vaektor_anim_graph', { op: 'bake_vkp1' });
+    assert.equal(baked.magic, 'VKP1');
+    assert.ok(baked.byteLength > 0);
+
+    // 6. vaektor_physics_step (all 7 ops)
+    for (const op of ['rigid_step', 'ballistic_arc', 'astar_nav', 'orca_step', 'flow_field', 'impact_damage', 'energy_audit']) {
+      const r = await call('vaektor_physics_step', { op });
+      assert.equal(r.op, op);
+    }
+    const nav = await call('vaektor_physics_step', { op: 'astar_nav' });
+    assert.equal(nav.found, true);
+    const ea = await call('vaektor_physics_step', { op: 'energy_audit' });
+    assert.equal(ea.energy.finite, true);
+
+    // 7. vaektor_color_lighting (all 10 ops)
+    for (const op of ['oklab', 'wcag_audit', 'agx', 'kelvin', 'sun_pos', 'sh9_const', 'sky', 'oklch_ramp', 'ev100', 'pbr_library']) {
+      const r = await call('vaektor_color_lighting', { op });
+      assert.equal(r.op, op);
+    }
+    const pbrLib = await call('vaektor_color_lighting', { op: 'pbr_library' });
+    assert.equal(pbrLib.materialCount, 24);
+    assert.equal(pbrLib.iorCount, 22);
+
+    // 8. vaektor_music_dsp (all 8 ops)
+    for (const op of ['scale_quantize', 'euclidean', 'markov_melody', 'chords', 'binaural_pan', 'acoustic_occlusion', 'fanfare_stats', 'loudness']) {
+      const r = await call('vaektor_music_dsp', { op });
+      assert.equal(r.op, op);
+    }
+    const occ = await call('vaektor_music_dsp', { op: 'acoustic_occlusion' });
+    assert.equal(occ.occluded, true);
+
+    // 9. vaektor_export_asset (all 10 formats)
+    for (const format of ['glb', 'obj', 'esm', 'html', 'usda', 'babylon', 'webgpu', 'unity', 'godot', 'raysynapse']) {
+      const ex = await call('vaektor_export_asset', { format, preset: 'neon-crest', mode: 'extrude', resolution: 12 });
+      assert.equal(ex.format, format);
+      assert.ok(ex.byteLength > 0, `Empty export for ${format}`);
+      assert.ok(ex.preview.length > 0, `Empty preview for ${format}`);
+      if (format === 'glb') {
+        assert.equal(ex.isBinary, true);
+        assert.ok(ex.preview.startsWith('hex:676c5446'));
+      }
+      if (format === 'usda') assert.ok(ex.preview.startsWith('#usda 1.0'));
+    }
+
+    // 10. vaektor_xl_physics (verlet + particle_field)
+    for (const op of ['verlet', 'particle_field']) {
+      const xl = await call('vaektor_xl_physics', { op, count: 256, steps: 4, seed: 42 });
+      assert.equal(xl.backend, 'xl-simd128');
+      assert.equal(xl.wasmBytes, 2946);
+      assert.equal(xl.zeroImport, true);
+      assert.equal(xl.hasSimd128, true);
+      assert.ok(xl.maxErr < 1e-5, `${op} maxErr=${xl.maxErr}`);
+      assert.equal(xl.preview.length, 4);
+    }
+
+    // Synced vaektor://examples (14 flagship docs/*.html labs)
+    const exRes = await client.request('resources/read', { uri: 'vaektor://examples' });
+    const exData = JSON.parse(exRes.result.contents[0].text);
+    assert.equal(exData.liveDemos.length, 14);
+    const ids = new Set(exData.liveDemos.map((d) => d.id));
+    for (const reqId of ['atelier-craft', 'megascans-vault', 'chrono-aether', 'house-always-wins', 'obsidian-caldera', 'rigmesh-arena']) {
+      assert.ok(ids.has(reqId), `Missing flagship lab ${reqId} in vaektor://examples`);
+    }
+
+    // Synced vaektor://game-systems (37 mirrors)
+    const gsRes = await client.request('resources/read', { uri: 'vaektor://game-systems' });
+    const gsData = JSON.parse(gsRes.result.contents[0].text);
+    assert.equal(gsData.browserEngineModules.length, 37);
+
+    // 3 new resources
+    const t200 = await client.request('resources/read', { uri: 'vaektor://top200-catalog' });
+    assert.equal(t200.result.contents[0].mimeType, 'text/markdown');
+    assert.ok(t200.result.contents[0].text.includes('MH-001..100') && t200.result.contents[0].text.includes('NH-001..100'));
+
+    const pbr = await client.request('resources/read', { uri: 'vaektor://pbr-materials' });
+    assert.equal(pbr.result.contents[0].mimeType, 'application/json');
+    const pbrData = JSON.parse(pbr.result.contents[0].text);
+    assert.equal(pbrData.materialCount, 24);
+    assert.equal(pbrData.iorCount, 22);
+
+    const expM = await client.request('resources/read', { uri: 'vaektor://exporters-matrix' });
+    assert.equal(expM.result.contents[0].mimeType, 'application/json');
+    const expData = JSON.parse(expM.result.contents[0].text);
+    assert.equal(expData.count, 11);
+
+    // Synced build_vaektor_game_scene prompt (9 blueprint templates)
+    const pList = await client.request('prompts/list');
+    const bgs = pList.result.prompts.find((p) => p.name === 'build_vaektor_game_scene');
+    assert.ok(bgs);
+    const tplDesc = bgs.arguments.find((arg) => arg.name === 'template').description;
+    for (const tpl of [
+      'raw-webgl2-pbr', 'hd2d-action-rpg', 'arena-fighter', 'expand-existing',
+      'interactive-essay', 'kinetic-artifact', 'simulation-lab',
+      'webgpu-compute-sim', 'robotics-digital-twin',
+    ]) {
+      assert.ok(tplDesc.includes(tpl), `Missing blueprint template ${tpl} in build_vaektor_game_scene`);
+    }
+
+    // 3 new prompts
+    for (const pName of ['audit_and_harden_html_page', 'design_robotics_controller', 'compose_interactive_audio_scene']) {
+      const got = await client.request('prompts/get', { name: pName, arguments: {} });
+      assert.equal(got.result.messages.length, 1);
+      assert.ok(got.result.messages[0].content.text.length > 40);
+    }
+
+    // vaektor_scene_scaffold accepts new blueprint template
+    const scRob = await call('vaektor_scene_scaffold', { template: 'robotics-digital-twin', name: 'Arm Twin' });
+    assert.equal(scRob.template, 'robotics-digital-twin');
   } finally {
     const { stderr } = await client.close();
     assert.equal(stderr, '');

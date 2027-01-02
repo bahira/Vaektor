@@ -229,6 +229,10 @@ async function cmdDoctor(asJson) {
     counts: { tools: 0, resources: 0, prompts: 0 },
     metadata: { allToolsAnnotated: false, allToolsOutputSchema: false, hasInstructions: false },
     wasm: { bytes: 0, imports: -1, sha256: null },
+    companions: {
+      craftXlWasm: { bytes: 0, imports: -1 },
+      physicsXlWasm: { bytes: 0, imports: -1 },
+    },
     toolLatenciesMs: {},
     batch1000: null,
     compactJsonSavings: null,
@@ -236,7 +240,26 @@ async function cmdDoctor(asJson) {
     pass: false,
   };
 
-  // 1. NDJSON probe (full 50 tools, 14 resources, 7 prompts, latency & token benchmarks)
+  // Probe zero-import companion XL WASM32 SIMD128 binaries
+  const repoRootUrl = new URL('../', import.meta.url);
+  for (const [key, rel] of [
+    ['craftXlWasm', 'docs/vaektor-craft-xl.wasm'],
+    ['physicsXlWasm', 'docs/vaektor-physics-xl.wasm'],
+  ]) {
+    try {
+      const bytes = await fs.readFile(new URL(rel, repoRootUrl));
+      const mod = new WebAssembly.Module(bytes);
+      const imports = WebAssembly.Module.imports(mod).length;
+      report.companions[key] = { bytes: bytes.byteLength, imports };
+      if (imports !== 0) {
+        report.errors.push(`Companion ${rel} has ${imports} imports (expected 0)`);
+      }
+    } catch (err) {
+      report.errors.push(`Companion ${rel} probe failed: ${err?.message ?? err}`);
+    }
+  }
+
+  // 1. NDJSON probe (full 60 tools, 17 resources, 10 prompts, latency & token benchmarks)
   const c = createProbeClient({ framed: false });
   try {
     const init = await c.request('initialize', {
@@ -356,9 +379,13 @@ async function cmdDoctor(asJson) {
     report.framing.multiHeaderContentLength &&
     report.wasm.bytes === 11054 &&
     report.wasm.imports === 0 &&
-    report.counts.tools === 50 &&
-    report.counts.resources === 14 &&
-    report.counts.prompts === 7 &&
+    report.companions.craftXlWasm.bytes > 0 &&
+    report.companions.craftXlWasm.imports === 0 &&
+    report.companions.physicsXlWasm.bytes > 0 &&
+    report.companions.physicsXlWasm.imports === 0 &&
+    report.counts.tools === 60 &&
+    report.counts.resources === 17 &&
+    report.counts.prompts === 10 &&
     report.metadata.allToolsAnnotated &&
     report.metadata.allToolsOutputSchema &&
     report.metadata.hasInstructions;
@@ -372,6 +399,7 @@ async function cmdDoctor(asJson) {
       `  Framing:     NDJSON=${report.framing.ndjson} · MultiHeader+ContentLength=${report.framing.multiHeaderContentLength}`,
       `  Cold Start:  ${report.coldStartMs} ms`,
       `  WASM:        ${report.wasm.bytes} B · ${report.wasm.imports} imports`,
+      `  Companions:  craft-xl=${report.companions.craftXlWasm.bytes} B (${report.companions.craftXlWasm.imports} imp) · physics-xl=${report.companions.physicsXlWasm.bytes} B (${report.companions.physicsXlWasm.imports} imp)`,
       `  Surface:     ${report.counts.tools} tools (annotated=${report.metadata.allToolsAnnotated}, outputSchema=${report.metadata.allToolsOutputSchema}) · ${report.counts.resources} resources · ${report.counts.prompts} prompts`,
       `  1K Batch:    ${report.batch1000?.roundTripMs} ms (${report.batch1000?.posesPerSec} poses/s)`,
       `  CompactJSON: ${report.compactJsonSavings?.compactBytes} B vs ${report.compactJsonSavings?.prettyBytes} B (-${report.compactJsonSavings?.savedPct}%)`,

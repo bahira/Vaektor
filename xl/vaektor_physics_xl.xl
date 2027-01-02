@@ -1,0 +1,204 @@
+// VÆKTOR XL multi-target Physics simulation kernels.
+// Single source compiles to:
+//   - Freestanding 0-import WASM32 SIMD128 (docs/vaektor-physics-xl.wasm)
+//   - Parallel WebGPU WGSL compute @workgroup_size(64) (xl/vaektor_physics_xl.wgsl, docs/vaektor-physics-xl.wgsl)
+//
+// Zero heap allocation, zero libm imports.
+// Accelerates:
+//   1. Batch Verlet particle integration + floor clamp (verlet_step_f32 -> xl_verlet_step_f32)
+//   2. Swirling vortex particle field + gravity + floor bounce (particle_field_f32 -> xl_particle_field_f32)
+
+@export @no_alloc @no_io
+fn verlet_step_f32(
+  px: f32[count],
+  py: f32[count],
+  pz: f32[count],
+  ox: f32[count],
+  oy: f32[count],
+  oz: f32[count],
+  ax: f32[count],
+  ay: f32[count],
+  az: f32[count],
+  count: usize,
+  dt: f32,
+  drag: f32,
+  floor_y: f32
+) -> void {
+  // Top-level loop enables parallel @compute @workgroup_size(64) WGSL emit.
+  for i in 0..count {
+    let cdt: f32 = dt
+    if cdt != cdt {
+      cdt = 0.0
+    } else if cdt < 0.0 {
+      cdt = 0.0
+    } else if cdt > 0.05 {
+      cdt = 0.05
+    }
+
+    let cdrag: f32 = drag
+    if cdrag != cdrag {
+      cdrag = 1.0
+    } else if cdrag < 0.0 {
+      cdrag = 0.0
+    } else if cdrag > 1.0 {
+      cdrag = 1.0
+    }
+
+    let cfy: f32 = floor_y
+    if cfy != cfy {
+      cfy = -1000000.0
+    }
+
+    let dt2: f32 = cdt * cdt
+
+    let x: f32 = px[i]
+    let y: f32 = py[i]
+    let z: f32 = pz[i]
+    let old_x: f32 = ox[i]
+    let old_y: f32 = oy[i]
+    let old_z: f32 = oz[i]
+    let acc_x: f32 = ax[i]
+    let acc_y: f32 = ay[i]
+    let acc_z: f32 = az[i]
+
+    if x != x { x = 0.0 }
+    if y != y { y = 0.0 }
+    if z != z { z = 0.0 }
+    if old_x != old_x { old_x = x }
+    if old_y != old_y { old_y = y }
+    if old_z != old_z { old_z = z }
+    if acc_x != acc_x { acc_x = 0.0 }
+    if acc_y != acc_y { acc_y = 0.0 }
+    if acc_z != acc_z { acc_z = 0.0 }
+
+    let nx: f32 = x + (x - old_x) * cdrag + acc_x * dt2
+    let ny: f32 = y + (y - old_y) * cdrag + acc_y * dt2
+    let nz: f32 = z + (z - old_z) * cdrag + acc_z * dt2
+
+    let new_ox: f32 = x
+    let new_oy: f32 = y
+    let new_oz: f32 = z
+
+    if ny < cfy {
+      ny = cfy
+      new_oy = cfy
+    }
+
+    if nx != nx {
+      nx = 0.0
+      new_ox = 0.0
+    }
+    if ny != ny {
+      ny = cfy
+      new_oy = cfy
+    }
+    if nz != nz {
+      nz = 0.0
+      new_oz = 0.0
+    }
+
+    ox[i] = new_ox
+    oy[i] = new_oy
+    oz[i] = new_oz
+    px[i] = nx
+    py[i] = ny
+    pz[i] = nz
+  }
+}
+
+@export @no_alloc @no_io
+fn particle_field_f32(
+  px: f32[count],
+  py: f32[count],
+  pz: f32[count],
+  vx: f32[count],
+  vy: f32[count],
+  vz: f32[count],
+  count: usize,
+  dt: f32,
+  vortex_strength: f32,
+  gravity: f32,
+  floor_y: f32
+) -> void {
+  for i in 0..count {
+    let cdt: f32 = dt
+    if cdt != cdt {
+      cdt = 0.0
+    } else if cdt < 0.0 {
+      cdt = 0.0
+    } else if cdt > 0.05 {
+      cdt = 0.05
+    }
+
+    let cvortex: f32 = vortex_strength
+    if cvortex != cvortex {
+      cvortex = 0.0
+    }
+    let cgrav: f32 = gravity
+    if cgrav != cgrav {
+      cgrav = 0.0
+    }
+    let cfy: f32 = floor_y
+    if cfy != cfy {
+      cfy = -1000000.0
+    }
+
+    let x: f32 = px[i]
+    let y: f32 = py[i]
+    let z: f32 = pz[i]
+    let ux: f32 = vx[i]
+    let uy: f32 = vy[i]
+    let uz: f32 = vz[i]
+
+    if x != x { x = 0.0 }
+    if y != y { y = 0.0 }
+    if z != z { z = 0.0 }
+    if ux != ux { ux = 0.0 }
+    if uy != uy { uy = 0.0 }
+    if uz != uz { uz = 0.0 }
+
+    let r2: f32 = x * x + z * z + 0.04
+    let inv_r: f32 = 1.0 / sqrt(r2)
+    let swirl: f32 = (cvortex * inv_r) / (1.0 + 0.25 * r2)
+
+    ux = ux - z * swirl * cdt
+    uy = uy + cgrav * cdt
+    uz = uz + x * swirl * cdt
+
+    let nx: f32 = x + ux * cdt
+    let ny: f32 = y + uy * cdt
+    let nz: f32 = z + uz * cdt
+
+    if ny < cfy {
+      ny = cfy
+      if uy < 0.0 {
+        uy = -uy * 0.45
+        ux = ux * 0.88
+        uz = uz * 0.88
+      }
+    }
+
+    if nx != nx {
+      nx = 0.0
+      ux = 0.0
+    }
+    if ny != ny {
+      ny = cfy
+      uy = 0.0
+    }
+    if nz != nz {
+      nz = 0.0
+      uz = 0.0
+    }
+    if ux != ux { ux = 0.0 }
+    if uy != uy { uy = 0.0 }
+    if uz != uz { uz = 0.0 }
+
+    px[i] = nx
+    py[i] = ny
+    pz[i] = nz
+    vx[i] = ux
+    vy[i] = uy
+    vz[i] = uz
+  }
+}

@@ -8,6 +8,17 @@
   <title>VÆKTOR Arcade — Gold Saucer Hub</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23070914'/%3E%3Cpolygon points='16,4 27,16 16,28 5,16' fill='none' stroke='%23f5d27e' stroke-width='2.4'/%3E%3Cpolygon points='16,9 22,16 16,23 10,16' fill='%23d9a441'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./arcade.css">
+  <style>
+    html, body { min-height: 100dvh; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
 </head>
 <body>
   <canvas id="skyCanvas" aria-hidden="true"></canvas>
@@ -221,5 +232,14 @@
   <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module" src="./arcade.mjs"></script>
+  <script>
+    (() => {
+      const syncVis = (paused) => { document.documentElement.dataset.vkPaused = paused ? '1' : '0'; };
+      document.addEventListener('visibilitychange', () => syncVis(document.hidden));
+      window.addEventListener('pagehide', () => syncVis(true));
+      window.addEventListener('pageshow', () => syncVis(Boolean(document.hidden)));
+      syncVis(Boolean(document.hidden));
+    })();
+  </script>
 </body>
 </html>

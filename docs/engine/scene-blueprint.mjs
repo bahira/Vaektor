@@ -10,6 +10,8 @@ export const BLUEPRINT_TEMPLATES = Object.freeze([
   'interactive-essay',
   'kinetic-artifact',
   'simulation-lab',
+  'webgpu-compute-sim',
+  'robotics-digital-twin',
 ]);
 
 function slugify(str) {
@@ -265,6 +267,77 @@ export function generateSceneBlueprint(opts = {}) {
       qaChecklist: baseQA.concat([
         'Verify zero NaN/Infinity across 1000 simulation substeps and CFL bounds.',
         'Verify visibilitychange pauses compute loop cleanly and localStorage state uses try/catch.',
+      ]),
+    };
+  }
+
+  if (template === 'webgpu-compute-sim') {
+    return {
+      template,
+      name,
+      slug,
+      invariants,
+      files: [
+        {
+          path: `docs/${slug}.html`,
+          role: 'Zero-CDN WebGPU compute & meshlet culling simulator shell with automatic CPU fallback and tabular metrics.',
+          imports: [`./${slug}.mjs`],
+          exports: [],
+          snippet: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${name}</title></head><body><canvas id="c"></canvas><aside id="metrics"></aside><script type="module" src="./${slug}.mjs"></script></body></html>`,
+        },
+        {
+          path: `docs/${slug}.mjs`,
+          role: 'WebGPU WGSL compute pipeline + meshlet cluster culling + deterministic CPU fallback with lifecycle pause.',
+          imports: ['./engine/webgpu-meshlets.mjs', './engine/meshlet-clusters.mjs', './engine/sim-kernels.mjs', './engine/craft-tokens.mjs', './engine/visual-oracle.mjs'],
+          exports: ['window.__scene'],
+          snippet: `import { createWebGPUMeshletCuller, buildNormalConeUniforms, cullMeshletConeCPU, isWebGPUMeshletsSupported } from './engine/webgpu-meshlets.mjs';\nimport { buildMeshletClusters, computeMeshletBoundingCones } from './engine/meshlet-clusters.mjs';\nimport { createLifecycleController, mulberry32 } from './engine/craft-tokens.mjs';`,
+        },
+      ],
+      mcpWorkflow: [
+        'vaektor_scene_scaffold(template="webgpu-compute-sim")',
+        'vaektor_mesh_generate(primitive="sphere"|"torus")',
+        'vaektor_visual_oracle(op="audit_html")',
+      ],
+      qaChecklist: baseQA.concat([
+        'Verify automatic CPU fallback executes cleanly when navigator.gpu is unavailable.',
+        'Verify compute dispatch outputs match CPU reference with zero NaN/Infinity.',
+      ]),
+    };
+  }
+
+  if (template === 'robotics-digital-twin') {
+    return {
+      template,
+      name,
+      slug,
+      invariants,
+      files: [
+        {
+          path: `docs/${slug}.html`,
+          role: 'Zero-CDN SE(3) robotics digital twin shell with joint telemetry HUD, VKP1 replay scrubber, and receipt status.',
+          imports: [`./${slug}.mjs`],
+          exports: [],
+          snippet: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${name}</title></head><body><canvas id="c"></canvas><aside id="telemetry"></aside><script type="module" src="./${slug}.mjs"></script></body></html>`,
+        },
+        {
+          path: `docs/${slug}.mjs`,
+          role: 'Articulated kinematics, SE(3) camera director, VKP1 pose stream replay, and Ed25519 telemetry attestation.',
+          imports: ['./vaektor-se3.js', './engine/skeletal-rig.mjs', './engine/camera-director.mjs', './engine/vkp1-codec.mjs', './engine/ed25519-receipt.mjs', './engine/hitboxes.mjs'],
+          exports: ['window.__scene'],
+          snippet: `import { computeDollyZoomFov, computeRuleOfThirdsOffset, lookAtPose } from './engine/camera-director.mjs';\nimport { encodeVkp1Replay, decodeVkp1Replay, inspectVkp1Header } from './engine/vkp1-codec.mjs';\nimport { signAndVerifyArtifactBundle } from './engine/ed25519-receipt.mjs';`,
+        },
+      ],
+      mcpWorkflow: [
+        'vaektor_scene_scaffold(template="robotics-digital-twin")',
+        'vaektor_rig_evaluate(bones=[...], twists=[...])',
+        'vaektor_camera_director(op="orbit"|"cutscene")',
+        'vaektor_hitbox_check(items=[...], ray={...})',
+        'vaektor_visual_oracle(op="audit_html")',
+      ],
+      qaChecklist: baseQA.concat([
+        'Verify VKP1 trajectory header validates via inspectVkp1Header() and roundtrips pose streams.',
+        'Verify Ed25519 artifact bundle receipt verifies with verified === true.',
+        'Verify kinematic joints remain finite and collision-free across replay scrub.',
       ]),
     };
   }

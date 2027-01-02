@@ -386,4 +386,57 @@ export function computeFollowCamera(leaderPos, opts = {}) {
   return { pos, look, pose: Array.from(lookAtPose(pos, look)) };
 }
 
+/**
+ * Computes vertical FOV (radians) for a Hitchcock/vertigo dolly zoom that keeps
+ * apparent subject screen height constant as distance moves from initialDist to currentDist.
+ */
+export function computeDollyZoomFov(initialFovRad, initialDist, currentDist) {
+  const f0 = Number(initialFovRad);
+  const d0 = Number(initialDist);
+  const d1 = Number(currentDist);
+  if (!Number.isFinite(f0) || !Number.isFinite(d0) || !Number.isFinite(d1)) {
+    return Number.isFinite(f0) ? Math.max(0.01, Math.min(Math.PI - 0.01, f0)) : 0.8;
+  }
+  const safeFov = Math.max(1e-4, Math.min(Math.PI - 1e-4, f0));
+  const safeD0 = Math.max(1e-6, d0);
+  const safeD1 = Math.max(1e-6, d1);
+  const halfHeight = safeD0 * Math.tan(safeFov * 0.5);
+  const fovRad = 2 * Math.atan(halfHeight / safeD1);
+  return Math.max(0.01, Math.min(Math.PI - 0.01, fovRad));
+}
+
+/**
+ * Offsets a camera look-at target onto a rule-of-thirds power point along right/up vectors.
+ */
+export function computeRuleOfThirdsOffset(targetPos, rightVec, upVec, dist, offset = 0.16) {
+  const tx = Number(targetPos?.[0]) || 0;
+  const ty = Number(targetPos?.[1]) || 0;
+  const tz = Number(targetPos?.[2]) || 0;
+  const d = Number.isFinite(Number(dist)) ? Number(dist) : 0;
+  const off = Number.isFinite(Number(offset)) ? Number(offset) : 0.16;
+  const scale = d * off;
+
+  const rx0 = Number(rightVec?.[0]) || 0;
+  const ry0 = Number(rightVec?.[1]) || 0;
+  const rz0 = Number(rightVec?.[2]) || 0;
+  const rLen = Math.hypot(rx0, ry0, rz0);
+  const rx = rLen > 1e-12 ? rx0 / rLen : 0;
+  const ry = rLen > 1e-12 ? ry0 / rLen : 0;
+  const rz = rLen > 1e-12 ? rz0 / rLen : 0;
+
+  const ux0 = Number(upVec?.[0]) || 0;
+  const uy0 = Number(upVec?.[1]) || 0;
+  const uz0 = Number(upVec?.[2]) || 0;
+  const uLen = Math.hypot(ux0, uy0, uz0);
+  const ux = uLen > 1e-12 ? ux0 / uLen : 0;
+  const uy = uLen > 1e-12 ? uy0 / uLen : 0;
+  const uz = uLen > 1e-12 ? uz0 / uLen : 0;
+
+  return [
+    tx + (rx + ux) * scale,
+    ty + (ry + uy) * scale,
+    tz + (rz + uz) * scale,
+  ];
+}
+
 export { dot3, cross3, canonicalQuat, composePose, inversePose, relativePose };

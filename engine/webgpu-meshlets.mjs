@@ -312,3 +312,55 @@ export async function createWebGPUMeshletCuller(opts = {}) {
     },
   };
 }
+
+/**
+ * Packs meshlet normal cones into a flat Float32Array(cones.length * 4): [ax, ay, az, cutoff].
+ * Accepts `{ axis, cutoff }` (from computeMeshletBoundingCones) or `{ coneAxis, coneCutoff }`.
+ */
+export function buildNormalConeUniforms(cones = []) {
+  const list = Array.isArray(cones) ? cones : [];
+  const out = new Float32Array(list.length * 4);
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i] || {};
+    const axis = c.axis || c.coneAxis || [0, 1, 0];
+    const cutoff = c.cutoff !== undefined ? c.cutoff : (c.coneCutoff !== undefined ? c.coneCutoff : 1.0);
+    const o = i * 4;
+    out[o] = Number(axis[0]) || 0;
+    out[o + 1] = Number(axis[1]) || 0;
+    out[o + 2] = Number(axis[2]) || 0;
+    out[o + 3] = Number.isFinite(Number(cutoff)) ? Number(cutoff) : 1.0;
+  }
+  return out;
+}
+
+/**
+ * CPU normal-cone backface visibility test matching `cull_meshlets` WGSL logic.
+ * Returns `true` if visible, `false` if backface culled.
+ */
+export function cullMeshletConeCPU(cone, viewPos = [0, 0, 0], center = null) {
+  if (!cone) return true;
+  const cutoff = cone.cutoff !== undefined ? Number(cone.cutoff) : (cone.coneCutoff !== undefined ? Number(cone.coneCutoff) : 1.0);
+  if (!Number.isFinite(cutoff) || cutoff >= 0.999) return true;
+
+  const axis = cone.axis || cone.coneAxis || [0, 1, 0];
+  const origin = center || cone.apex || cone.center || [0, 0, 0];
+  const vx = (origin[0] || 0) - (viewPos[0] || 0);
+  const vy = (origin[1] || 0) - (viewPos[1] || 0);
+  const vz = (origin[2] || 0) - (viewPos[2] || 0);
+  const dist = Math.hypot(vx, vy, vz);
+  if (dist <= 1e-8) return true;
+
+  const aLen = Math.hypot(axis[0] || 0, axis[1] || 0, axis[2] || 0);
+  if (aLen <= 1e-8) return true;
+  const ax = (axis[0] || 0) / aLen;
+  const ay = (axis[1] || 0) / aLen;
+  const az = (axis[2] || 0) / aLen;
+  const dotAxis = vx * ax + vy * ay + vz * az;
+  const radius = Number(cone.radius) || 0;
+
+  if (radius > 0) {
+    if (dist > radius && dotAxis >= cutoff * dist + radius) return false;
+    return true;
+  }
+  return !(dotAxis > cutoff * dist);
+}

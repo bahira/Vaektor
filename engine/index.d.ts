@@ -1551,3 +1551,684 @@ export const CRAFT_SHADER_SNIPPETS: Readonly<Record<string, CraftShaderSnippet>>
 export function evalThinFilmRGB(cosTheta: number, thicknessNm?: number, iorFilm?: number): [number, number, number];
 export function evalBayer4(x: number, y: number): number;
 
+// --- SE(3) Control, Lie Algebra & IK (se3-control) ---
+export function adjointSE3(pose: ArrayLike<number>): Float64Array;
+export function adjointInvSE3(pose: ArrayLike<number>): Float64Array;
+export function coadjointSE3(pose: ArrayLike<number>): Float64Array;
+export function smallAdjointSE3(twist: ArrayLike<number>): Float64Array;
+export function lieBracketSE3(xi1: ArrayLike<number>, xi2: ArrayLike<number>): Float64Array;
+export function se3PDController(
+  currentPose: ArrayLike<number>,
+  targetPose: ArrayLike<number>,
+  currentTwist: ArrayLike<number>,
+  targetTwist?: ArrayLike<number>,
+  opts?: {
+    kp?: number | ArrayLike<number>;
+    kd?: number | ArrayLike<number>;
+    maxForce?: number;
+    maxTorque?: number;
+    maxWrench?: number;
+    dt?: number;
+    frame?: 'body' | 'spatial';
+  },
+): { errorTwist: Float64Array; wrench: Float64Array; nextTwist: Float64Array };
+export function minimumJerkSE3(poseA: ArrayLike<number>, poseB: ArrayLike<number>, u: number, duration?: number): {
+  pose: Float64Array;
+  twist: Float64Array;
+  accel: Float64Array;
+};
+export function trapezoidalProfileSE3(
+  poseA: ArrayLike<number>,
+  poseB: ArrayLike<number>,
+  t: number,
+  opts?: { vMax?: number; aMax?: number },
+): { pose: Float64Array; twist: Float64Array; phase: 'accel' | 'cruise' | 'decel' | 'done'; duration: number; s: number };
+export function slerpSquad(poses: ReadonlyArray<ArrayLike<number>>, u: number): Float64Array;
+export function solveFABRIK(
+  points: ReadonlyArray<ArrayLike<number>>,
+  lengths: ArrayLike<number>,
+  target: ArrayLike<number>,
+  opts?: { iterations?: number; tolerance?: number; pole?: ArrayLike<number> | null },
+): { points: Float64Array[]; error: number; iterations: number; converged: boolean };
+export function solveCCDIK(
+  chain: ReadonlyArray<ChainJoint>,
+  target: ArrayLike<number>,
+  opts?: { iterations?: number; tolerance?: number; limits?: ReadonlyArray<Record<string, unknown>> | null },
+): { angles: Float64Array; positions: Float64Array[]; error: number; converged: boolean };
+export function bchComposeTwists(xi1: ArrayLike<number>, xi2: ArrayLike<number>, order?: number): Float64Array;
+export function se3RightJacobian(twist: ArrayLike<number>): Float64Array;
+export function se3RightJacobianInv(twist: ArrayLike<number>): Float64Array;
+export function handEyeCalibrateAXZB(
+  posesA: ReadonlyArray<ArrayLike<number>>,
+  posesB: ReadonlyArray<ArrayLike<number>>,
+): { poseX: Float64Array; rotError: number; transError: number; residual: number };
+export function computeManipulability(jacobian6xN: ArrayLike<number>, cols?: number): {
+  yoshikawa: number;
+  conditionNumber: number;
+  minSigma: number;
+  maxSigma: number;
+  isSingular: boolean;
+};
+export function solveNullSpaceIK(
+  jacobian6xN: ArrayLike<number>,
+  cols: number,
+  taskErr6: ArrayLike<number>,
+  qDotSecondary?: ArrayLike<number> | null,
+  opts?: { damping?: number },
+): Float64Array;
+export function projectToSO3Polar(mat3x3: ArrayLike<number>): Float64Array;
+export function evalSE3Bezier(controlPoses: ReadonlyArray<ArrayLike<number>>, u: number): Float64Array;
+export function computeGeodesicVelocityStats(poses: ReadonlyArray<ArrayLike<number>>, dt?: number): {
+  maxLinSpeed: number;
+  meanLinSpeed: number;
+  maxAngSpeed: number;
+  meanAngSpeed: number;
+  maxAngAccel: number;
+  arcLength: number;
+  samples: number;
+};
+export function evalDualInertiaTensor(mass: number, inertia3x3: ArrayLike<number>, com?: ArrayLike<number>): Float64Array;
+export function detectGimbalRisk(pose: ArrayLike<number>, opts?: { thresholdDeg?: number; order?: 'XYZ' | 'ZYX' }): {
+  pitchDeg: number;
+  marginToPoleDeg: number;
+  atRisk: boolean;
+  quaternionFallbackRecommended: boolean;
+};
+
+// --- Pro Computational Geometry (geometry-pro) ---
+export function rayTriangleIntersectMT(
+  orig: ArrayLike<number>,
+  dir: ArrayLike<number>,
+  v0: ArrayLike<number>,
+  v1: ArrayLike<number>,
+  v2: ArrayLike<number>,
+  options?: { cullBackface?: boolean; maxT?: number; eps?: number },
+): { hit: boolean; t: number; u?: number; v?: number; point?: [number, number, number] };
+export function buildMeshBVH(mesh: { positions: ArrayLike<number>; indices: ArrayLike<number> }, options?: { leafSize?: number }): {
+  nodes: unknown[];
+  triIndices: Int32Array;
+  triCount: number;
+  bounds: Record<string, unknown>;
+  depth: number;
+};
+export function raycastMeshBVH(
+  bvh: Record<string, unknown>,
+  mesh: { positions: ArrayLike<number>; indices: ArrayLike<number> },
+  orig: ArrayLike<number>,
+  dir: ArrayLike<number>,
+  options?: { cullBackface?: boolean; maxT?: number },
+): { hit: boolean; t: number; triIndex?: number; u?: number; v?: number; point?: [number, number, number]; normal?: [number, number, number]; visited: number };
+export function closestPointOnTriangle(
+  p: ArrayLike<number>,
+  a: ArrayLike<number>,
+  b: ArrayLike<number>,
+  c: ArrayLike<number>,
+): { point: [number, number, number]; distSq: number; bary: [number, number, number] };
+export function gjkIntersect(
+  vertsA: ArrayLike<number> | ReadonlyArray<ArrayLike<number>>,
+  vertsB: ArrayLike<number> | ReadonlyArray<ArrayLike<number>>,
+  options?: { maxIters?: number },
+): { intersecting: boolean; simplex: number[][]; iterations: number; closestDistance: number };
+export function epaPenetration(
+  vertsA: ArrayLike<number> | ReadonlyArray<ArrayLike<number>>,
+  vertsB: ArrayLike<number> | ReadonlyArray<ArrayLike<number>>,
+  simplex: ReadonlyArray<ArrayLike<number>>,
+  options?: { maxIters?: number; tol?: number },
+): { normal: [number, number, number]; depth: number; iterations: number; converged: boolean };
+export function computeConvexHull3D(points: ArrayLike<number> | ReadonlyArray<ArrayLike<number>>): {
+  positions: Float32Array;
+  indices: Uint32Array;
+  vertexCount: number;
+  triCount: number;
+  volume: number;
+};
+export function simplifyMeshQEM(mesh: MeshData, targetRatio?: number): {
+  positions: Float32Array;
+  indices: Uint16Array | Uint32Array;
+  normals: Float32Array;
+  origTris: number;
+  outTris: number;
+  maxError: number;
+};
+export function weldMeshVertices(mesh: MeshData, epsilon?: number): MeshData & { weldedCount: number };
+export function computeMeshVolumeAndCentroid(mesh: { positions: ArrayLike<number>; indices: ArrayLike<number> }): {
+  signedVolume: number;
+  volume: number;
+  surfaceArea: number;
+  centroid: [number, number, number];
+  isClosedHint: boolean;
+};
+export function computeVertexAO(mesh: { positions: ArrayLike<number>; normals?: ArrayLike<number>; indices: ArrayLike<number> }, options?: { samples?: number; radius?: number; bias?: number; seed?: number }): Float32Array;
+export function packRectanglesShelf(
+  rects: ReadonlyArray<{ id?: string | number; w: number; h: number }>,
+  options?: { maxWidth?: number; maxHeight?: number; padding?: number; sort?: boolean },
+): { width: number; height: number; placements: Array<{ id?: string | number; index: number; x: number; y: number; w: number; h: number }>; efficiency: number; overflow: boolean };
+export function distanceToMeshBVH(
+  bvh: Record<string, unknown>,
+  mesh: { positions: ArrayLike<number>; indices: ArrayLike<number> },
+  point: ArrayLike<number>,
+): { distance: number; point: [number, number, number]; triIndex: number; bary: [number, number, number] };
+export function laplacianSmoothMesh(mesh: MeshData, options?: { iterations?: number; lambda?: number; mu?: number; taubin?: boolean }): MeshData;
+export function extractSilhouetteEdges(mesh: { positions: ArrayLike<number>; indices: ArrayLike<number> }, viewPos: ArrayLike<number>): {
+  edges: Array<Record<string, unknown>>;
+  edgeCount: number;
+};
+export function generateLODChain(mesh: MeshData, ratios?: ReadonlyArray<number>): Array<{ level: number; ratio: number; mesh: Record<string, unknown>; triCount: number }>;
+export function computeOBBFromPoints(points: ArrayLike<number> | ReadonlyArray<ArrayLike<number>>): {
+  center: [number, number, number];
+  axes: [[number, number, number], [number, number, number], [number, number, number]];
+  halfExtents: [number, number, number];
+  volume: number;
+};
+export function voxelizeMeshSurface(
+  mesh: { positions: ArrayLike<number>; indices: ArrayLike<number> },
+  options?: { resolution?: number; voxelSize?: number; padding?: number },
+): { dims: [number, number, number]; voxels: Uint8Array; bounds: Record<string, unknown>; occupiedCount: number };
+export function extractSurfaceNetsFromField(field: ArrayLike<number>, nx: number, ny: number, nz: number, iso?: number): MeshData;
+export function generateTubeAlongSpline(
+  points: ReadonlyArray<ArrayLike<number>>,
+  options?: { radius?: number; radialSegs?: number; tubularSegs?: number; closed?: boolean },
+): MeshData;
+export function computeUVStretchMetrics(mesh: { positions: ArrayLike<number>; uvs: ArrayLike<number>; indices: ArrayLike<number> }): {
+  meanStretch: number;
+  maxStretch: number;
+  areaDistortion: number;
+  zeroAreaTris: number;
+};
+export function exportSTLBinary(mesh: { positions: ArrayLike<number>; indices: ArrayLike<number> }, options?: { header?: string }): Uint8Array;
+export function parseSTLBinary(bytes: Uint8Array | ArrayBuffer | ArrayBufferView): {
+  positions: Float32Array;
+  normals: Float32Array;
+  indices: Uint16Array | Uint32Array;
+  triCount: number;
+  header: string;
+};
+
+// --- Animation Graph & Motion Matching (anim-graph) ---
+export function createAnimStateMachine(opts?: { states: Record<string, unknown> | ReadonlyArray<Record<string, unknown>>; transitions?: ReadonlyArray<Record<string, unknown>>; initialState?: string }): Record<string, unknown>;
+export function stepAnimStateMachine(sm: Record<string, unknown>, dt: number, params?: Record<string, unknown>): Record<string, unknown>;
+export function crossFadePosesSE3(poseA: ArrayLike<number>, poseB: ArrayLike<number>, alpha: number): Float64Array;
+export function additivePoseBlend(basePose: ArrayLike<number>, additivePose: ArrayLike<number>, refPose: ArrayLike<number>, weight?: number): Float64Array;
+export function blendSpace1D(samples: ReadonlyArray<{ value: number; pose: ArrayLike<number> }>, param: number): {
+  pose: Float64Array;
+  weights: number[];
+  indices: number[];
+};
+export function blendSpace2D(samples: ReadonlyArray<{ x: number; y: number; pose: ArrayLike<number> }>, x: number, y: number): {
+  pose: Float64Array;
+  weights: number[];
+  indices: number[];
+};
+export function extractRootMotionDelta(prevRootPose: ArrayLike<number>, currRootPose: ArrayLike<number>): {
+  deltaTwist: Float64Array;
+  deltaYaw: number;
+  horizontalDelta: [number, number];
+  localDeltaPose: Float64Array;
+};
+export function solveFootLockIK(footPos: ArrayLike<number>, groundY: number, opts?: { ankleHeight?: number; lockWeight?: number }): {
+  targetPos: [number, number, number];
+  locked: boolean;
+  offsetY: number;
+};
+export function solveLookAtConstraint(
+  headPose: ArrayLike<number>,
+  targetPos: ArrayLike<number>,
+  opts?: { maxYawRad?: number; maxPitchRad?: number; weight?: number },
+): Float64Array;
+export function createSpringDamperSE3(initialPose?: ArrayLike<number>): { pose: Float64Array; velocity: Float64Array };
+export function stepSpringDamperSE3(
+  state: { pose: Float64Array; velocity: Float64Array },
+  targetPose: ArrayLike<number>,
+  dt: number,
+  opts?: { stiffness?: number; damping?: number },
+): { pose: Float64Array; velocity: Float64Array };
+export function retargetHumanoidPose(
+  sourcePose: ArrayLike<number>,
+  sourceMap: Record<string, number>,
+  targetMap: Record<string, number>,
+  opts?: { scale?: number },
+): Float64Array;
+export function computeBoneMasks(
+  boneCount: number,
+  parents: ArrayLike<number>,
+  rootBoneIndices: ArrayLike<number>,
+  opts?: { weights?: ArrayLike<number> | null },
+): Float32Array;
+export function evaluateAnimEvents(
+  events: ReadonlyArray<{ time: number; name?: string; [k: string]: unknown }>,
+  prevTime: number,
+  currTime: number,
+  opts?: { loopDuration?: number },
+): Array<Record<string, unknown>>;
+export function applyHitstopAndTimeScale(dt: number, opts?: { hitstopRemaining?: number; timeScale?: number }): {
+  effectiveDt: number;
+  hitstopRemaining: number;
+  frozen: boolean;
+};
+export function bakeAnimClipToVKP1(clip: Record<string, unknown>, opts?: { boneIndex?: number; fps?: number }): {
+  bytes: Uint8Array;
+  boneIndex: number;
+  frameCount: number;
+  magic: 'VKP1';
+};
+export function detectFootSkate(
+  footPositions: ReadonlyArray<ArrayLike<number>>,
+  contactFlags: ArrayLike<number | boolean>,
+  dt?: number,
+  opts?: { maxSlipSpeed?: number },
+): { maxSlip: number; meanSlip: number; skateFrames: number; totalContactFrames: number; pass: boolean };
+export function generateProceduralBreathOverlay(
+  time: number,
+  boneCount: number,
+  opts?: { spineIdx?: number; chestIdx?: number; headIdx?: number; amplitude?: number },
+): Float64Array;
+export function solveAimOffset2D(
+  basePose: ArrayLike<number>,
+  yawNorm: number,
+  pitchNorm: number,
+  opts?: { maxYawRad?: number; maxPitchRad?: number },
+): Float64Array;
+export function compressAnimClipKeyframes(
+  frames: ReadonlyArray<{ t: number; poses: ArrayLike<number> } | ArrayLike<number>>,
+  opts?: { posTol?: number; rotTolRad?: number },
+): { keptIndices: number[]; frames: unknown[]; ratio: number; maxPosErr: number; maxRotErr: number };
+export function createMotionMatcherIndex(clips: ReadonlyArray<Record<string, unknown>>): Record<string, unknown>;
+export function queryMotionMatch(
+  index: Record<string, unknown>,
+  queryFeature: ArrayLike<number>,
+  opts?: { weights?: ArrayLike<number> | null },
+): { clipIndex: number; frameIndex: number; cost: number; secondBestCost: number };
+export function blendLayeredSkeleton(
+  basePose: ArrayLike<number>,
+  layers: ReadonlyArray<{ pose: ArrayLike<number>; mask?: ArrayLike<number>; weight?: number; mode?: 'override' | 'additive'; refPose?: ArrayLike<number> }>,
+): Float64Array;
+
+// --- Unified Physics World & Navigation (physics-world) ---
+export function createSpatialHashGrid3D(cellSize?: number): Record<string, unknown>;
+export function createRigidBodyWorld(opts?: { gravity?: ArrayLike<number>; floorY?: number }): Record<string, unknown>;
+export function addRigidBody(world: Record<string, unknown>, opts?: Record<string, unknown>): Record<string, unknown>;
+export function resolveSphereSphereContact(a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> | null;
+export function resolveBoxPlaneContacts(body: Record<string, unknown>, planeNormal?: ArrayLike<number>, planeD?: number): {
+  hit: boolean;
+  contacts: Array<{ point: [number, number, number]; depth: number; normal: [number, number, number] }>;
+  maxDepth: number;
+};
+export function addDistanceJoint(world: Record<string, unknown>, idA: string | number, idB: string | number, restLength?: number | null, opts?: { compliance?: number }): Record<string, unknown>;
+export function addHingeJoint(world: Record<string, unknown>, idA: string | number, idB: string | number, anchor: ArrayLike<number>, opts?: Record<string, unknown>): Record<string, unknown>;
+export function stepRigidBodyWorld(world: Record<string, unknown>, dt?: number, opts?: { substeps?: number; jointIterations?: number }): Record<string, unknown>;
+export function sweptSphereCast(
+  origin: ArrayLike<number>,
+  delta: ArrayLike<number>,
+  radius: number,
+  spheres?: ReadonlyArray<Record<string, unknown>>,
+  opts?: { floorY?: number | null },
+): { hit: boolean; t: number; point: [number, number, number] | null; normal: [number, number, number] | null; hitId: string | number | null };
+export function serializePhysicsSnapshot(world: Record<string, unknown>): Record<string, unknown>;
+export function restorePhysicsSnapshot(snapshot: Record<string, unknown> | string): Record<string, unknown>;
+export function auditPhysicsEnergy(world: Record<string, unknown>): { kinetic: number; potential: number; total: number; maxSpeed: number; finite: boolean };
+export function buildNavMeshFromGrid(walkable: ArrayLike<number | boolean>, width: number, height: number, opts?: { cellSize?: number }): {
+  width: number;
+  height: number;
+  cellSize: number;
+  walkable: Uint8Array;
+  cellCount: number;
+  walkableCount: number;
+};
+export function findNavPathAStar(nav: Record<string, unknown>, start: ArrayLike<number>, goal: ArrayLike<number>): { path: Array<[number, number]>; cost: number; visited: number; found: boolean };
+export function smoothNavPathFunnel(nav: Record<string, unknown>, path: ReadonlyArray<ArrayLike<number>>): Array<[number, number]>;
+export function buildFlowField2D(costs: ArrayLike<number>, width: number, height: number, goalX: number, goalY: number): {
+  width: number;
+  height: number;
+  dist: Float32Array;
+  dirX: Float32Array;
+  dirY: Float32Array;
+};
+export function stepORCAAgents(
+  agents: ReadonlyArray<Record<string, unknown>>,
+  dt?: number,
+  opts?: { neighborDist?: number; maxSpeed?: number; timeHorizon?: number },
+): Array<Record<string, unknown>>;
+export function createCharacterController(opts?: Record<string, unknown>): Record<string, unknown>;
+export function moveCharacter(cc: Record<string, unknown>, wishDelta: ArrayLike<number>, colliders?: ReadonlyArray<Record<string, unknown>>, dt?: number): Record<string, unknown>;
+export function createBuoyancyVolume(opts?: Record<string, unknown>): Record<string, unknown>;
+export function applyBuoyancy(body: Record<string, unknown>, volume: Record<string, unknown>, dt?: number): Record<string, unknown>;
+export function createRopeChainXPBD(
+  points: ReadonlyArray<ArrayLike<number>>,
+  opts?: { segmentLength?: number | null; fixedFirst?: boolean; fixedLast?: boolean; compliance?: number },
+): Record<string, unknown>;
+export function stepRopeChain(
+  rope: Record<string, unknown>,
+  dt?: number,
+  opts?: { gravity?: ArrayLike<number>; iterations?: number; damping?: number },
+): Record<string, unknown>;
+export function computeBallisticArc(
+  origin: ArrayLike<number>,
+  target: ArrayLike<number>,
+  speed: number,
+  opts?: { gravity?: number; highArc?: boolean },
+): { solvable: boolean; velocity: [number, number, number] | null; flightTime: number; apexY: number };
+export function createSpringSuspensionVehicle(opts?: Record<string, unknown>): Record<string, unknown>;
+export function stepVehicleRaycast(
+  veh: Record<string, unknown>,
+  dt?: number,
+  opts?: { groundY?: number; throttle?: number; steer?: number },
+): { pos: number[]; vel: number[]; groundedWheels: number; yaw: number; pitch: number; roll: number };
+export function applyExplosionImpulse(bodies: ReadonlyArray<Record<string, unknown>>, center: ArrayLike<number>, force: number, radius: number, opts?: { falloff?: number }): { affected: number };
+export function createTriggerVolume(opts?: Record<string, unknown>): Record<string, unknown>;
+export function evaluateTriggers(
+  triggers?: ReadonlyArray<Record<string, unknown>>,
+  entities?: ReadonlyArray<Record<string, unknown>>,
+  prevInsideMap?: Map<string, Set<string | number>>,
+): {
+  entered: Array<{ triggerId: string | number; entityId: string | number }>;
+  stayed: Array<{ triggerId: string | number; entityId: string | number }>;
+  exited: Array<{ triggerId: string | number; entityId: string | number }>;
+  insideMap: Map<string, Set<string | number>>;
+};
+export function computeImpactDamage(
+  relSpeed: number,
+  massA?: number,
+  massB?: number,
+  opts?: { threshold?: number; scale?: number; criticalThreshold?: number },
+): { damage: number; impulse: number; critical: boolean };
+export function stepSoftBodyTetraXPBD(
+  state: Record<string, unknown>,
+  dt?: number,
+  opts?: { iterations?: number; stiffness?: number; floorY?: number; gravity?: number },
+): Record<string, unknown>;
+
+// --- Physics XL WASM32 SIMD128 Wrapper (xl-physics) ---
+export function stepVerletBatchJS(
+  px: Float32Array, py: Float32Array, pz: Float32Array,
+  ox: Float32Array, oy: Float32Array, oz: Float32Array,
+  ax: Float32Array, ay: Float32Array, az: Float32Array,
+  count: number, dt?: number, drag?: number, floorY?: number,
+): { px: Float32Array; py: Float32Array; pz: Float32Array; ox: Float32Array; oy: Float32Array; oz: Float32Array };
+export function stepParticleFieldJS(
+  px: Float32Array, py: Float32Array, pz: Float32Array,
+  vx: Float32Array, vy: Float32Array, vz: Float32Array,
+  count: number, dt?: number, vortexStrength?: number, gravity?: number, floorY?: number,
+): { px: Float32Array; py: Float32Array; pz: Float32Array; vx: Float32Array; vy: Float32Array; vz: Float32Array };
+export interface PhysicsXlBackend {
+  backend: 'js' | 'xl-simd128';
+  exports: Record<string, unknown> | null;
+  stats: {
+    wasmBytes: number;
+    zeroImport: boolean;
+    hasSimd128: boolean;
+    exports: string[];
+    lastVerletMs: number;
+    lastParticleMs: number;
+    calls: number;
+  };
+  stepVerlet(
+    px: Float32Array, py: Float32Array, pz: Float32Array,
+    ox: Float32Array, oy: Float32Array, oz: Float32Array,
+    ax: Float32Array, ay: Float32Array, az: Float32Array,
+    count: number, dt?: number, drag?: number, floorY?: number,
+  ): { px: Float32Array; py: Float32Array; pz: Float32Array; ox: Float32Array; oy: Float32Array; oz: Float32Array };
+  stepParticleField(
+    px: Float32Array, py: Float32Array, pz: Float32Array,
+    vx: Float32Array, vy: Float32Array, vz: Float32Array,
+    count: number, dt?: number, vortexStrength?: number, gravity?: number, floorY?: number,
+  ): { px: Float32Array; py: Float32Array; pz: Float32Array; vx: Float32Array; vy: Float32Array; vz: Float32Array };
+}
+export function loadPhysicsXl(wasmSource?: string | URL | ArrayBuffer | ArrayBufferView | null): Promise<PhysicsXlBackend>;
+
+// --- Color Science, Physically Based Lighting & Sampling (color-lighting) ---
+export function srgbToLinear(c: number): number;
+export function linearToSrgb(c: number): number;
+export function rgbToOklab(r: number, g: number, b: number, opts?: { srgb?: boolean }): [number, number, number];
+export function oklabToRgb(L: number, a: number, b: number, opts?: { srgb?: boolean; clamp?: boolean }): [number, number, number];
+export function oklchToRgb(L: number, C: number, hDeg: number, opts?: { srgb?: boolean; clamp?: boolean }): [number, number, number];
+export function contrastRatioWCAG(hexOrRgbA: string | ArrayLike<number>, hexOrRgbB: string | ArrayLike<number>): number;
+export function auditPaletteContrast(palette: ReadonlyArray<string> | Record<string, string>): {
+  pairs: Array<{ a: string; b: string; ratio: number; aa: boolean; aaa: boolean }>;
+  minRatio: number;
+  wcagAA: boolean;
+  wcagAAA: boolean;
+  failing: Array<{ a: string; b: string; ratio: number }>;
+};
+export function acesFilmicTonemap(r: number, g: number, b: number): [number, number, number];
+export function agxTonemap(r: number, g: number, b: number, opts?: { punch?: number }): [number, number, number];
+export const AGX_TONEMAP_GLSL: string;
+export function kelvinToRGB(kelvin: number): [number, number, number];
+export function computeSunPosition(opts?: { dayOfYear?: number; hour?: number; latDeg?: number; lonDeg?: number }): {
+  azimuthRad: number;
+  elevationRad: number;
+  dir: [number, number, number];
+  isDay: boolean;
+};
+export function projectEnvToSH9(sampleDirFn: (dir: [number, number, number]) => ArrayLike<number>, opts?: { samples?: number }): Float32Array;
+export function evalSH9Irradiance(sh9: ArrayLike<number>, nx: number, ny: number, nz: number): [number, number, number];
+export function bakeBRDFIntegrationLUT(size?: number): { size: number; data: Float32Array };
+export function computeRayleighMieSky(dir: ArrayLike<number>, sunDir: ArrayLike<number>, opts?: { turbidity?: number }): [number, number, number];
+export function simulateColorBlindness(r: number, g: number, b: number, mode?: 'protanopia' | 'deuteranopia' | 'tritanopia' | 'normal'): [number, number, number];
+export function extractDominantPaletteKMeans(
+  rgba: Uint8Array | Uint8ClampedArray,
+  width: number,
+  height: number,
+  opts?: { k?: number; iterations?: number; seed?: number },
+): Array<{ rgb: [number, number, number]; hex: string; weight: number }>;
+export function generateOklchRamp(baseHex: string, steps?: number): Array<{ step: number; L: number; C: number; h: number; hex: string; rgb: [number, number, number] }>;
+export function computeExposureEV100(aperture?: number, shutterSec?: number, iso?: number): number;
+export function ev100ToExposure(ev100: number): number;
+export function evalSchlickFresnel(cosTheta: number, f0: number): number;
+export function iorToF0(ior: number): number;
+export const PHYS_IOR_TABLE: Readonly<Record<string, number>>;
+export function computeSSIM(imgA: ArrayLike<number>, imgB: ArrayLike<number>, width: number, height: number): { ssim: number; meanA: number; meanB: number };
+export function computePSNR(imgA: ArrayLike<number>, imgB: ArrayLike<number>): number;
+export function generateBlueNoise2D(size?: number, seed?: number): Float32Array;
+export function computeHistogramLuma(
+  rgba: Uint8Array | Uint8ClampedArray,
+  width: number,
+  height: number,
+  bins?: number,
+): { bins: Uint32Array; p01: number; p50: number; p99: number; clippedLow: number; clippedHigh: number };
+export function bakePrefilteredSpecularMip(
+  envFn: (dir: [number, number, number]) => ArrayLike<number>,
+  size?: number,
+  roughness?: number,
+): { width: number; height: number; data: Float32Array };
+export function generateHaltonSequence(count?: number, baseX?: number, baseY?: number): Float32Array;
+export function generateSobol2D(count?: number): Float32Array;
+export function packNormalOctahedral(nx: number, ny: number, nz: number): [number, number];
+export function unpackNormalOctahedral(u: number, v: number): [number, number, number];
+export interface PBRMaterialPreset {
+  readonly albedoHex: string;
+  readonly roughness: number;
+  readonly metallic: number;
+  readonly ior: number;
+  readonly f0: number;
+  readonly sheen: number;
+  readonly clearcoat: number;
+  readonly sss: number;
+}
+export const PBR_MATERIAL_LIBRARY: Readonly<Record<string, PBRMaterialPreset>>;
+
+// --- Procedural Music & DSP Synthesis (music-dsp) ---
+export const MUSIC_SCALES: Readonly<Record<string, ReadonlyArray<number>>>;
+export function midiToFreq(midi: number): number;
+export function noteToMidi(note: string): number;
+export function quantizeToScale(midi: number, rootMidi?: number, scaleId?: string): number;
+export function generateEuclideanRhythm(pulses: number, steps: number, rotation?: number): Uint8Array;
+export function generateMarkovMelody(opts?: { scale?: string; rootMidi?: number; length?: number; seed?: number }): Array<{
+  step: number;
+  midi: number;
+  freq: number;
+  durationBeats: number;
+  velocity: number;
+}>;
+export function generateChordProgression(opts?: { rootMidi?: number; scale?: string; bars?: number; seed?: number }): Array<{
+  bar: number;
+  degree: number;
+  numeral: string;
+  midis: number[];
+  freqs: number[];
+}>;
+export function synthesizeKarplusStrong(freq: number, durationSec?: number, opts?: { sampleRate?: number; damping?: number; seed?: number }): Float32Array;
+export function synthesizeFMVoice(
+  freq: number,
+  durationSec?: number,
+  opts?: { sampleRate?: number; ratio?: number; modIndex?: number; attackSec?: number; decaySec?: number },
+): Float32Array;
+export function computeBinauralPan(
+  azimuthRad: number,
+  distance?: number,
+  opts?: { refDist?: number; maxDist?: number },
+): { leftGain: number; rightGain: number; itdMs: number; attenuation: number; lpfHz: number };
+export function encodeWavPCM16(left: Float32Array | ArrayLike<number>, right?: Float32Array | ArrayLike<number> | null, sampleRate?: number): Uint8Array;
+export function applyBiquadFilterPCM(
+  samples: ArrayLike<number>,
+  opts?: { type?: 'lowpass' | 'highpass' | 'bandpass' | 'notch' | 'allpass' | 'peaking' | 'lowshelf' | 'highshelf'; freq?: number; q?: number; gainDb?: number; sampleRate?: number },
+): Float32Array;
+export function applySoftLimiterPCM(samples: ArrayLike<number>, opts?: { drive?: number; ceiling?: number }): Float32Array;
+export function measureAudioLoudness(samples: ArrayLike<number>, sampleRate?: number): {
+  peakDb: number;
+  rmsDb: number;
+  lufsApprox: number;
+  crestFactorDb: number;
+  clippingSamples: number;
+};
+export function renderAdaptiveCuePCM(
+  cueId?: 'calm' | 'tension' | 'battle' | 'victory' | 'mystery',
+  opts?: { durationSec?: number; sampleRate?: number; seed?: number },
+): { left: Float32Array; right: Float32Array; sampleRate: number; durationSec: number; cueId: string };
+export function synthesizeModalBar(
+  freq: number,
+  durationSec?: number,
+  opts?: { sampleRate?: number; material?: 'wood' | 'brass' | 'glass' | 'ceramic' },
+): Float32Array;
+export function computeAcousticRayOcclusion(
+  src: ArrayLike<number>,
+  listener: ArrayLike<number>,
+  aabbs?: ReadonlyArray<{ min: ArrayLike<number>; max: ArrayLike<number> }>,
+): { occluded: boolean; hitCount: number; attenuationDb: number; cutoffHz: number };
+export function generateLFO(
+  length: number,
+  opts?: { freqHz?: number; sampleRate?: number; shape?: 'sine' | 'triangle' | 'square' | 'saw'; phase?: number },
+): Float32Array;
+export function computeSpectrumDFT(
+  samples: ArrayLike<number>,
+  opts?: { fftSize?: number; sampleRate?: number },
+): { freqs: Float32Array; magnitudes: Float32Array; peakFreqHz: number; centroidHz: number };
+export function applyStereoChorusPCM(
+  samples: ArrayLike<number>,
+  opts?: { sampleRate?: number; rateHz?: number; depthMs?: number; mix?: number },
+): { left: Float32Array; right: Float32Array };
+export function synthesizeChiptuneFanfarePCM(
+  preset?: 'victory' | 'levelup' | 'crit',
+  opts?: { sampleRate?: number },
+): { left: Float32Array; right: Float32Array; sampleRate: number; durationSec: number; preset: string };
+export function createDynamicMusicDirector(opts?: { intensity?: number; stemNames?: ReadonlyArray<string> }): {
+  setIntensity(v: number): void;
+  getStemGains(): Record<string, number>;
+  step(dt: number): Record<string, number>;
+  getState(): Record<string, unknown>;
+};
+export function synthesizeFormantVowel(
+  vowel?: 'a' | 'e' | 'i' | 'o' | 'u',
+  freq?: number,
+  durationSec?: number,
+  opts?: { sampleRate?: number },
+): Float32Array;
+export function applyBitcrushPCM(samples: ArrayLike<number>, opts?: { bits?: number; downsample?: number }): Float32Array;
+export function decodeWavHeader(bytes: Uint8Array | ArrayBuffer | ArrayBufferView): {
+  valid: boolean;
+  audioFormat?: number;
+  channels?: number;
+  sampleRate?: number;
+  bitsPerSample?: number;
+  dataOffset?: number;
+  dataBytes?: number;
+  durationSec?: number;
+  error?: string;
+};
+
+// --- Milestone 2: Additive Exporter & Subsystem Upgrades ---
+export function exportUSDA(asset: Record<string, unknown>, opts?: Record<string, unknown>): string;
+export function exportBabylonJS(asset: Record<string, unknown>, opts?: Record<string, unknown>): string;
+export function exportWebGPUWGSL(asset: Record<string, unknown>, opts?: Record<string, unknown>): string;
+export function auditHtmlDirectoryBatch(
+  entries?: ReadonlyArray<{ name?: string; html?: string }>,
+  opts?: Record<string, unknown>,
+): { total: number; passCount: number; failCount: number; avgScore: number; results: Array<CraftHtmlAuditResult & { name: string }>; ok: boolean };
+export function inspectVkp1Header(bytesOrBase64: Uint8Array | ArrayBuffer | ArrayBufferView | string): {
+  valid: boolean;
+  magic: string;
+  version: number | null;
+  frameCount: number;
+  byteLength: number;
+  sampleRateHz?: number;
+  error?: string;
+};
+export function signAndVerifyArtifactBundle(
+  manifest: Record<string, unknown>,
+  seedBytes: Uint8Array | string,
+): { manifest: Record<string, unknown>; signatureHex: string; publicKeyHex: string; digestHex: string; verified: boolean };
+export function generateMaterialPreviewSwatch(
+  pbrSet?: Record<string, unknown>,
+  opts?: { size?: number },
+): { width: number; height: number; rgba: Uint8Array };
+export interface MeshletBoundingCone {
+  axis: [number, number, number];
+  cutoff: number;
+  apex: [number, number, number];
+}
+export function computeMeshletBoundingCones(
+  mesh: { positions: ArrayLike<number>; indices?: ArrayLike<number> },
+  clusters: MeshletClusterSet | ReadonlyArray<Record<string, unknown>>,
+): MeshletBoundingCone[];
+export function buildNormalConeUniforms(cones?: ReadonlyArray<Record<string, unknown>>): Float32Array;
+export function cullMeshletConeCPU(cone: Record<string, unknown> | null | undefined, viewPos?: ArrayLike<number>, center?: ArrayLike<number> | null): boolean;
+export interface ShowcaseDirectoryEntry {
+  readonly id: string;
+  readonly title: string;
+  readonly href: string;
+  readonly category: string;
+  readonly description: string;
+  readonly tags: ReadonlyArray<string>;
+}
+export const SHOWCASE_DIRECTORY: ReadonlyArray<ShowcaseDirectoryEntry>;
+export function computeDollyZoomFov(initialFovRad: number, initialDist: number, currentDist: number): number;
+export function computeRuleOfThirdsOffset(
+  targetPos: ArrayLike<number>,
+  rightVec: ArrayLike<number>,
+  upVec: ArrayLike<number>,
+  dist: number,
+  offset?: number,
+): [number, number, number];
+export function applyCurlNoiseFieldToParticles(
+  sys: ParticleSystem,
+  dt: number,
+  opts?: { strength?: number; freq?: number; time?: number },
+): number;
+export function applyVortexForce(
+  sys: ParticleSystem,
+  center?: ArrayLike<number>,
+  axis?: ArrayLike<number>,
+  strength?: number,
+  dt?: number,
+): number;
+export function computeWorldConnectivityMetrics(spec: WorldSpec): {
+  biomeCount: number;
+  roomCount: number;
+  portalCount: number;
+  reachableRooms: string[];
+  unreachableRooms: string[];
+  avgDegree: number;
+  maxDepth: number;
+  isFullyConnected: boolean;
+};
+export function evaluateElementalSynergy(elemA: string, elemB: string): {
+  reaction: string;
+  multiplier: number;
+  status: string;
+  bonusText: string;
+};
+export function simulateCombatTurnOrder(
+  combatants?: ReadonlyArray<{ id?: string | number; name?: string; speed?: number; actionGauge?: number }>,
+  ticks?: number,
+): Array<{ tick: number; actorId: string | number; name: string; actionGauge: number }>;
+
+

@@ -24,6 +24,8 @@ node examples/pose-codec.mjs           # prints the compression table
 node examples/quaternion-filter.mjs    # prints the filter summary
 node examples/certified-se3-argmax.mjs # prints S2 clustered/uniform JSON stats
 node --test "examples/*.test.mjs"      # or: npm test at the repository root (21/21 PASS)
+npm run bench:kernels                  # WASM/XL SIMD128/BVH/QEM/SH9/BRDF wall-clock benchmarks (--json)
+npm run audit:html                     # auditCraftHtml 16/16 docs/*.html + CDN/filter/link/<5 MiB hygiene
 ```
 
 ## Numbers (measured, not committed)
@@ -35,6 +37,10 @@ node --test "examples/*.test.mjs"      # or: npm test at the repository root (21
 - Two-link IK, 1000 random reachable targets: max forward-kinematics error
   **3.9e-17**; the SPEAR elbow kernel matches `acos` to 1e-12 over z ∈ (−1, 1).
 - SE(3) MITM, `256×256` (65,536 composed poses, pure JS): **17.4×** faster (`0.68 ms` vs `11.81 ms` BF), **1/256** block-pairs opened, exact match including flipped target quaternion (`q → −q`).
+- Companion XL WASM32 SIMD128 (`npm run bench:kernels`, median 5 rounds, Node v22.23.5 linux-x64):
+  - `xl/vaektor_craft_sim.xl` (`docs/vaektor-craft-xl.wasm`, **`4,086 B`**, `0` imports): `xl_wave_step_f32` (`64×64`) `0.0124 ms` vs JS `0.0260 ms` (**`2.09×`**, `maxErr=1.19e-7`); `xl_chladni_step_f32` (`4,096` grains) `0.0377 ms` vs JS `0.2912 ms` (**`7.72×`**, `maxErr=5.96e-8`).
+  - `xl/vaektor_physics_xl.xl` (`docs/vaektor-physics-xl.wasm`, **`2,946 B`**, `0` imports): `xl_verlet_step_f32` (`4,096` bodies) `0.0089 ms` vs JS `0.0681 ms` (**`7.68×`**, `maxErr=0.00e+0`); `xl_particle_field_f32` (`4,096` particles) `0.0124 ms` vs JS `0.1757 ms` (**`14.20×`**, `maxErr=0.00e+0`).
+  - `release/vaektor.wasm` `exp_batch` (`N=16,384`): `1.1882 ms` vs JS `3.1583 ms` (**`2.66×`**, `maxErr=8.88e-16`).
 
 ## Honest limits
 

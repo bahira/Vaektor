@@ -294,3 +294,115 @@ export function packMeshletBuffersForGPU(meshletSet) {
   }
   return { count: n, boundsAndCones, drawArgs };
 }
+
+/**
+ * Computes conservative normal-cone backface culling metadata per meshlet cluster.
+ * Accepts either a cluster array or a full meshletSet returned by buildMeshletClusters().
+ * Returns Array<{ axis: [x,y,z], cutoff: number, apex: [x,y,z] }>.
+ */
+export function computeMeshletBoundingCones(mesh, clusters) {
+  const isSet = clusters && !Array.isArray(clusters) && Array.isArray(clusters.clusters);
+  const list = Array.isArray(clusters) ? clusters : (isSet ? clusters.clusters : []);
+  const pos = mesh?.positions || [];
+  const idx = (isSet && clusters.clusterIndices?.length) ? clusters.clusterIndices : (mesh?.indices || []);
+  const vCount = Math.floor(pos.length / 3);
+  const out = [];
+
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i] || {};
+    const firstIdx = c.firstIndex !== undefined ? (c.firstIndex | 0) : ((c.firstTri | 0) * 3);
+    const triCount = c.triCount !== undefined
+      ? Math.max(0, c.triCount | 0)
+      : (c.indexCount !== undefined ? Math.max(0, Math.floor(c.indexCount / 3)) : 0);
+
+    let ax = 0, ay = 0, az = 0;
+    let cxSum = 0, cySum = 0, czSum = 0;
+    let validTris = 0;
+    const triNormals = [];
+    const triPts = [];
+
+    for (let t = 0; t < triCount; t++) {
+      const base = firstIdx + t * 3;
+      if (base + 2 >= idx.length) break;
+      const i0 = idx[base];
+      const i1 = idx[base + 1];
+      const i2 = idx[base + 2];
+      if (i0 >= vCount || i1 >= vCount || i2 >= vCount) continue;
+
+      const x0 = pos[i0 * 3], y0 = pos[i0 * 3 + 1], z0 = pos[i0 * 3 + 2];
+      const x1 = pos[i1 * 3], y1 = pos[i1 * 3 + 1], z1 = pos[i1 * 3 + 2];
+      const x2 = pos[i2 * 3], y2 = pos[i2 * 3 + 1], z2 = pos[i2 * 3 + 2];
+
+      const e1x = x1 - x0, e1y = y1 - y0, e1z = z1 - z0;
+      const e2x = x2 - x0, e2y = y2 - y0, e2z = z2 - z0;
+      const nx = e1y * e2z - e1z * e2y;
+      const ny = e1z * e2x - e1x * e2z;
+      const nz = e1x * e2y - e1y * e2x;
+      const nLen = Math.hypot(nx, ny, nz);
+      if (nLen <= 1e-8) continue;
+
+      const unx = nx / nLen, uny = ny / nLen, unz = nz / nLen;
+      ax += unx; ay += uny; az += unz;
+      triNormals.push(unx, uny, unz);
+      triPts.push(x0, y0, z0);
+      cxSum += (x0 + x1 + x2) / 3;
+      cySum += (y0 + y1 + y2) / 3;
+      czSum += (z0 + z1 + z2) / 3;
+      validTris++;
+    }
+
+    const center = Array.isArray(c.center) && c.center.length === 3
+      ? [c.center[0], c.center[1], c.center[2]]
+      : (validTris > 0 ? [cxSum / validTris, cySum / validTris, czSum / validTris] : [0, 0, 0]);
+
+    const aLen = Math.hypot(ax, ay, az);
+    if (validTris === 0 || aLen <= 1e-6) {
+      const fb = Array.isArray(c.coneAxis) && c.coneAxis.length === 3 ? c.coneAxis : [0, 1, 0];
+      const fl = Math.hypot(fb[0], fb[1], fb[2]) || 1;
+      out.push({
+        axis: [fb[0] / fl, fb[1] / fl, fb[2] / fl],
+        cutoff: c.coneCutoff !== undefined ? c.coneCutoff : 1.0,
+        apex: [center[0], center[1], center[2]],
+      });
+      continue;
+    }
+
+    const axis = [ax / aLen, ay / aLen, az / aLen];
+    let minDot = 1.0;
+    for (let t = 0; t < validTris; t++) {
+      const o = t * 3;
+      const d = triNormals[o] * axis[0] + triNormals[o + 1] * axis[1] + triNormals[o + 2] * axis[2];
+      if (d < minDot) minDot = d;
+    }
+
+    let cutoff = 1.0;
+    let apex = [center[0], center[1], center[2]];
+    if (minDot > 0.05) {
+      cutoff = Math.sqrt(Math.max(0, 1 - minDot * minDot));
+      // Place apex behind all triangle planes along -axis so dot(apex - p_t, n_t) <= 0
+      let maxT = -Infinity;
+      for (let t = 0; t < validTris; t++) {
+        const o = t * 3;
+        const denom = axis[0] * triNormals[o] + axis[1] * triNormals[o + 1] + axis[2] * triNormals[o + 2];
+        if (denom > 0.05) {
+          const distPlane = (center[0] - triPts[o]) * triNormals[o]
+            + (center[1] - triPts[o + 1]) * triNormals[o + 1]
+            + (center[2] - triPts[o + 2]) * triNormals[o + 2];
+          const tVal = distPlane / denom;
+          if (tVal > maxT) maxT = tVal;
+        }
+      }
+      if (Number.isFinite(maxT)) {
+        apex = [
+          center[0] - axis[0] * maxT,
+          center[1] - axis[1] * maxT,
+          center[2] - axis[2] * maxT,
+        ];
+      }
+    }
+
+    out.push({ axis, cutoff, apex });
+  }
+
+  return out;
+}

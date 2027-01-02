@@ -276,3 +276,102 @@ export function deserializeWorldState(json, spec = {}) {
   if (parsed.flags && typeof parsed.flags === 'object') base.flags = { ...parsed.flags };
   return base;
 }
+
+const ELEMENTAL_SYNERGY_TABLE = Object.freeze({
+  'earth+fire': Object.freeze({ reaction: 'Magma Crust', multiplier: 1.4, status: 'slag', bonusText: 'Molten shrapnel softens target armor.' }),
+  'earth+water': Object.freeze({ reaction: 'Mire', multiplier: 1.2, status: 'rooted', bonusText: 'Bogs down movement and delays turn order.' }),
+  'earth+wind': Object.freeze({ reaction: 'Sandstorm', multiplier: 1.3, status: 'blinded', bonusText: 'Abrasive gusts erode hit chance.' }),
+  'fire+ice': Object.freeze({ reaction: 'Melt', multiplier: 2.0, status: 'thawed', bonusText: 'Thermal shock doubles burst damage and strips frost guard.' }),
+  'fire+lightning': Object.freeze({ reaction: 'Overload', multiplier: 1.75, status: 'staggered', bonusText: 'Explosive blast breaks stance and knocks targets back.' }),
+  'fire+water': Object.freeze({ reaction: 'Vaporize', multiplier: 1.5, status: 'scalded', bonusText: 'Steam surge amplifies damage by 1.5x and reduces accuracy.' }),
+  'fire+wind': Object.freeze({ reaction: 'Inferno Swirl', multiplier: 1.6, status: 'burning', bonusText: 'Spreads combustion in an AoE vortex.' }),
+  'ice+lightning': Object.freeze({ reaction: 'Superconduct', multiplier: 1.5, status: 'brittle', bonusText: 'Lowers physical defense and chills nearby foes.' }),
+  'ice+water': Object.freeze({ reaction: 'Freeze', multiplier: 1.25, status: 'frozen', bonusText: 'Immobilizes target and raises shatter vulnerability.' }),
+  'ice+wind': Object.freeze({ reaction: 'Blizzard', multiplier: 1.45, status: 'chilled', bonusText: 'Extends frostbite and slows action gauge recovery.' }),
+  'light+shadow': Object.freeze({ reaction: 'Eclipse', multiplier: 2.1, status: 'sundered', bonusText: 'Opposing polarities detonate for massive true damage.' }),
+  'lightning+water': Object.freeze({ reaction: 'Electro-Charged', multiplier: 1.6, status: 'shocked', bonusText: 'Arcs chain lightning damage across wet targets.' }),
+  'lightning+wind': Object.freeze({ reaction: 'Tempest', multiplier: 1.5, status: 'static', bonusText: 'Carries ionized charges for follow-up crits.' }),
+  'arcane+fire': Object.freeze({ reaction: 'Resonance', multiplier: 1.65, status: 'primed', bonusText: 'Arcane catalyst amplifies elemental potency.' }),
+  'arcane+ice': Object.freeze({ reaction: 'Resonance', multiplier: 1.65, status: 'primed', bonusText: 'Arcane catalyst amplifies elemental potency.' }),
+  'arcane+lightning': Object.freeze({ reaction: 'Resonance', multiplier: 1.65, status: 'primed', bonusText: 'Arcane catalyst amplifies elemental potency.' }),
+  'arcane+water': Object.freeze({ reaction: 'Resonance', multiplier: 1.65, status: 'primed', bonusText: 'Arcane catalyst amplifies elemental potency.' }),
+  'arcane+light': Object.freeze({ reaction: 'Astral Rupture', multiplier: 1.85, status: 'exposed', bonusText: 'Unravels barrier resistance.' }),
+  'arcane+shadow': Object.freeze({ reaction: 'Astral Rupture', multiplier: 1.85, status: 'exposed', bonusText: 'Unravels barrier resistance.' }),
+});
+
+/**
+ * Symmetric elemental reaction lookup for tactical combo chaining.
+ */
+export function evaluateElementalSynergy(elemA, elemB) {
+  const a = String(elemA ?? '').trim().toLowerCase();
+  const b = String(elemB ?? '').trim().toLowerCase();
+  if (!a || !b || a === 'physical' || b === 'physical' || a === 'none' || b === 'none') {
+    return { reaction: 'None', multiplier: 1.0, status: 'none', bonusText: 'No elemental synergy triggered.' };
+  }
+  if (a === b) {
+    return {
+      reaction: 'Amplify',
+      multiplier: 1.15,
+      status: 'empowered',
+      bonusText: 'Stacked elemental affinity grants a modest boost.',
+    };
+  }
+  const key = a < b ? `${a}+${b}` : `${b}+${a}`;
+  const hit = ELEMENTAL_SYNERGY_TABLE[key];
+  if (hit) return { ...hit };
+  return { reaction: 'None', multiplier: 1.0, status: 'none', bonusText: 'No elemental synergy triggered.' };
+}
+
+/**
+ * Deterministic action-gauge (CTB) turn-order simulator (threshold = 100).
+ * Pure function: does not mutate caller combatants.
+ */
+export function simulateCombatTurnOrder(combatants = [], ticks = 8) {
+  const totalTicks = Math.max(0, Math.floor(Number(ticks) || 0));
+  if (!Array.isArray(combatants) || combatants.length === 0 || totalTicks === 0) return [];
+
+  const actors = combatants.map((c, idx) => ({
+    idx,
+    id: c?.id ?? `actor_${idx}`,
+    name: c?.name ?? String(c?.id ?? `Actor ${idx + 1}`),
+    speed: Math.max(1, Number(c?.speed) || 10),
+    gauge: Math.max(0, Number(c?.actionGauge) || 0),
+  }));
+
+  const THRESHOLD = 100;
+  const timeline = [];
+
+  for (let tick = 1; tick <= totalTicks; tick++) {
+    let minDt = Infinity;
+    for (let i = 0; i < actors.length; i++) {
+      const rem = Math.max(0, THRESHOLD - actors[i].gauge);
+      const dt = rem / actors[i].speed;
+      if (dt < minDt) minDt = dt;
+    }
+
+    let nextIdx = 0;
+    for (let i = 0; i < actors.length; i++) {
+      actors[i].gauge += actors[i].speed * minDt;
+      const best = actors[nextIdx];
+      const cur = actors[i];
+      if (
+        cur.gauge > best.gauge + 1e-9 ||
+        (Math.abs(cur.gauge - best.gauge) <= 1e-9 && cur.speed > best.speed) ||
+        (Math.abs(cur.gauge - best.gauge) <= 1e-9 && cur.speed === best.speed && cur.idx < best.idx)
+      ) {
+        nextIdx = i;
+      }
+    }
+
+    const chosen = actors[nextIdx];
+    timeline.push({
+      tick,
+      actorId: chosen.id,
+      name: chosen.name,
+      actionGauge: Number(chosen.gauge.toFixed(4)),
+    });
+    chosen.gauge = Math.max(0, chosen.gauge - THRESHOLD);
+  }
+
+  return timeline;
+}

@@ -529,11 +529,24 @@ async function runBenchmark(n = count) {
   if (statusEl) statusEl.textContent = `DONE · 1:1 PBR (${res.backend.toUpperCase()}) · Median of ${SAMPLES} @ N=${n.toLocaleString()}`;
   const verdictEl = document.getElementById('benchVerdict');
   if (verdictEl) {
-    verdictEl.innerHTML =
-      `Raw WebGL2 + <strong>XL WASM32 SIMD128</strong> (${res.xlWasmKb} KB, 0-import) is <strong>${res.bundleRatio}× lighter</strong>, ` +
-      `runs <strong>${res.kernelSpeedup}× faster</strong> SE(3) exp+pack, uploads <strong>2.0× less GPU data</strong>, ` +
-      `and submits <strong>${res.submitSpeedup}× faster</strong> total. ` +
-      `Live Raw mode adds 4× MSAA HDR Bloom + procedural backdrop.`;
+    const strong = (txt) => {
+      const s = document.createElement('strong');
+      s.textContent = String(txt);
+      return s;
+    };
+    verdictEl.replaceChildren(
+      document.createTextNode('Raw WebGL2 + '),
+      strong('XL WASM32 SIMD128'),
+      document.createTextNode(` (${res.xlWasmKb} KB, 0-import) is `),
+      strong(`${res.bundleRatio}× lighter`),
+      document.createTextNode(', runs '),
+      strong(`${res.kernelSpeedup}× faster`),
+      document.createTextNode(' SE(3) exp+pack, uploads '),
+      strong('2.0× less GPU data'),
+      document.createTextNode(', and submits '),
+      strong(`${res.submitSpeedup}× faster`),
+      document.createTextNode(' total. Live Raw mode adds 4× MSAA HDR Bloom + procedural backdrop.'),
+    );
   }
 
   lastBench = res;

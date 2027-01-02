@@ -455,3 +455,205 @@ export {
   evalBayer4,
 } from './shader-craft.mjs';
 
+// --- Milestone 1: SE(3) Control, Pro Geometry, Anim Graph, Physics World, XL Physics, Color/Lighting, Music DSP ---
+export {
+  adjointSE3,
+  adjointInvSE3,
+  coadjointSE3,
+  smallAdjointSE3,
+  lieBracketSE3,
+  se3PDController,
+  minimumJerkSE3,
+  trapezoidalProfileSE3,
+  slerpSquad,
+  solveFABRIK,
+  solveCCDIK,
+  bchComposeTwists,
+  se3RightJacobian,
+  se3RightJacobianInv,
+  handEyeCalibrateAXZB,
+  computeManipulability,
+  solveNullSpaceIK,
+  projectToSO3Polar,
+  evalSE3Bezier,
+  computeGeodesicVelocityStats,
+  evalDualInertiaTensor,
+  detectGimbalRisk,
+} from './se3-control.mjs';
+
+export {
+  rayTriangleIntersectMT,
+  buildMeshBVH,
+  raycastMeshBVH,
+  closestPointOnTriangle,
+  gjkIntersect,
+  epaPenetration,
+  computeConvexHull3D,
+  simplifyMeshQEM,
+  weldMeshVertices,
+  computeMeshVolumeAndCentroid,
+  computeVertexAO,
+  packRectanglesShelf,
+  distanceToMeshBVH,
+  laplacianSmoothMesh,
+  extractSilhouetteEdges,
+  generateLODChain,
+  computeOBBFromPoints,
+  voxelizeMeshSurface,
+  extractSurfaceNetsFromField,
+  generateTubeAlongSpline,
+  computeUVStretchMetrics,
+  exportSTLBinary,
+  parseSTLBinary,
+} from './geometry-pro.mjs';
+
+export {
+  createAnimStateMachine,
+  stepAnimStateMachine,
+  crossFadePosesSE3,
+  additivePoseBlend,
+  blendSpace1D,
+  blendSpace2D,
+  extractRootMotionDelta,
+  solveFootLockIK,
+  solveLookAtConstraint,
+  createSpringDamperSE3,
+  stepSpringDamperSE3,
+  retargetHumanoidPose,
+  computeBoneMasks,
+  evaluateAnimEvents,
+  applyHitstopAndTimeScale,
+  bakeAnimClipToVKP1,
+  detectFootSkate,
+  generateProceduralBreathOverlay,
+  solveAimOffset2D,
+  compressAnimClipKeyframes,
+  createMotionMatcherIndex,
+  queryMotionMatch,
+  blendLayeredSkeleton,
+} from './anim-graph.mjs';
+
+export {
+  createSpatialHashGrid3D,
+  createRigidBodyWorld,
+  addRigidBody,
+  resolveSphereSphereContact,
+  resolveBoxPlaneContacts,
+  addDistanceJoint,
+  addHingeJoint,
+  stepRigidBodyWorld,
+  sweptSphereCast,
+  serializePhysicsSnapshot,
+  restorePhysicsSnapshot,
+  auditPhysicsEnergy,
+  buildNavMeshFromGrid,
+  findNavPathAStar,
+  smoothNavPathFunnel,
+  buildFlowField2D,
+  stepORCAAgents,
+  createCharacterController,
+  moveCharacter,
+  createBuoyancyVolume,
+  applyBuoyancy,
+  createRopeChainXPBD,
+  stepRopeChain,
+  computeBallisticArc,
+  createSpringSuspensionVehicle,
+  stepVehicleRaycast,
+  applyExplosionImpulse,
+  createTriggerVolume,
+  evaluateTriggers,
+  computeImpactDamage,
+  stepSoftBodyTetraXPBD,
+} from './physics-world.mjs';
+
+export {
+  stepVerletBatchJS,
+  stepParticleFieldJS,
+  loadPhysicsXl,
+} from './xl-physics.mjs';
+
+export {
+  srgbToLinear,
+  linearToSrgb,
+  rgbToOklab,
+  oklabToRgb,
+  oklchToRgb,
+  contrastRatioWCAG,
+  auditPaletteContrast,
+  acesFilmicTonemap,
+  agxTonemap,
+  AGX_TONEMAP_GLSL,
+  kelvinToRGB,
+  computeSunPosition,
+  projectEnvToSH9,
+  evalSH9Irradiance,
+  bakeBRDFIntegrationLUT,
+  computeRayleighMieSky,
+  simulateColorBlindness,
+  extractDominantPaletteKMeans,
+  generateOklchRamp,
+  computeExposureEV100,
+  ev100ToExposure,
+  evalSchlickFresnel,
+  iorToF0,
+  PHYS_IOR_TABLE,
+  computeSSIM,
+  computePSNR,
+  generateBlueNoise2D,
+  computeHistogramLuma,
+  bakePrefilteredSpecularMip,
+  generateHaltonSequence,
+  generateSobol2D,
+  packNormalOctahedral,
+  unpackNormalOctahedral,
+  PBR_MATERIAL_LIBRARY,
+} from './color-lighting.mjs';
+
+export {
+  MUSIC_SCALES,
+  midiToFreq,
+  noteToMidi,
+  quantizeToScale,
+  generateEuclideanRhythm,
+  generateMarkovMelody,
+  generateChordProgression,
+  synthesizeKarplusStrong,
+  synthesizeFMVoice,
+  computeBinauralPan,
+  encodeWavPCM16,
+  applyBiquadFilterPCM,
+  applySoftLimiterPCM,
+  measureAudioLoudness,
+  renderAdaptiveCuePCM,
+  synthesizeModalBar,
+  computeAcousticRayOcclusion,
+  generateLFO,
+  computeSpectrumDFT,
+  applyStereoChorusPCM,
+  synthesizeChiptuneFanfarePCM,
+  createDynamicMusicDirector,
+  synthesizeFormantVowel,
+  applyBitcrushPCM,
+  decodeWavHeader,
+} from './music-dsp.mjs';
+
+// --- Milestone 2: Additive Exporter & Subsystem Upgrades ---
+export {
+  exportUSDA,
+  exportBabylonJS,
+  exportWebGPUWGSL,
+} from './img-to-vaektor/exporters.mjs';
+export { auditHtmlDirectoryBatch } from './visual-oracle.mjs';
+export { inspectVkp1Header } from './vkp1-codec.mjs';
+export { signAndVerifyArtifactBundle } from './ed25519-receipt.mjs';
+export { generateMaterialPreviewSwatch } from './megascans-loader.mjs';
+export { computeMeshletBoundingCones } from './meshlet-clusters.mjs';
+export { buildNormalConeUniforms, cullMeshletConeCPU } from './webgpu-meshlets.mjs';
+export { SHOWCASE_DIRECTORY } from './portal-bridge.mjs';
+export { computeDollyZoomFov, computeRuleOfThirdsOffset } from './camera-director.mjs';
+export { applyCurlNoiseFieldToParticles, applyVortexForce } from './particles.mjs';
+export { computeWorldConnectivityMetrics } from './world-graph.mjs';
+export { evaluateElementalSynergy, simulateCombatTurnOrder } from './rpg-systems.mjs';
+
+

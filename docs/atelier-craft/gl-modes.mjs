@@ -436,24 +436,60 @@ void main() {
     }
   }
 
-  // Lantern mode warm floating cedar-and-washi paper lanterns
+  // Lantern mode warm floating cedar-and-washi paper lanterns (soft rounded silhouettes + radial halos + water wobble)
   if (uTimeOfDay == 3) {
     vec2 lp[3];
     lp[0] = vec2(-0.32 + 0.025 * sin(uTime * 0.4),  0.14 + 0.018 * cos(uTime * 0.5));
     lp[1] = vec2( 0.28 + 0.020 * cos(uTime * 0.35), -0.10 + 0.022 * sin(uTime * 0.42));
     lp[2] = vec2( 0.04 + 0.022 * sin(uTime * 0.28),  0.26 + 0.018 * sin(uTime * 0.33));
     for (int i = 0; i < 3; i++) {
+      float fi = float(i);
       vec2 ld = p - lp[i];
       float d = length(ld);
-      float sq = max(abs(ld.x), abs(ld.y));
-      float baseWood = 1.0 - smoothstep(0.036, 0.041, sq);
-      float washi = 1.0 - smoothstep(0.026, 0.031, sq);
-      float core = 1.0 - smoothstep(0.006, 0.016, d);
-      float flicker = 0.92 + 0.08 * sin(uTime * 7.2 + float(i) * 2.4);
-      col += vec3(1.0, 0.58, 0.20) * exp(-d * 6.5) * 0.34 * flicker;
-      col = mix(col, vec3(0.20, 0.12, 0.07), baseWood * 0.94);
-      vec3 paper = mix(vec3(0.95, 0.58, 0.22), vec3(1.0, 0.94, 0.72), core) * flicker;
-      col = mix(col, paper, washi * 0.98);
+      float flicker = 0.92 + 0.08 * sin(uTime * 6.8 + fi * 2.4) * (0.94 + 0.06 * sin(uTime * 13.7 + fi));
+      float ang = 0.14 * sin(uTime * 0.36 + fi * 2.1) + fi * 0.65;
+      float ca = cos(ang), sa = sin(ang);
+      vec2 q = vec2(ca * ld.x + sa * ld.y, -sa * ld.x + ca * ld.y);
+
+      // Wave-distorted candlelight reflection wobbling across pond ripples
+      vec2 refOff = surfGrad * 0.055 + vec2(sin(p.y * 78.0 - uTime * 3.4 + fi * 1.9) * 0.010, -0.026);
+      float refD = length((ld - refOff) * vec2(0.86, 1.48));
+      float shimmer = 0.56 + 0.44 * sin(ld.y * 145.0 + surfGrad.y * 26.0 - uTime * 4.2 + fi * 2.3);
+      col += vec3(1.0, 0.56, 0.19) * exp(-refD * 10.5) * 0.34 * shimmer * flicker;
+
+      // Multi-band soft warm radial halo pooling over surrounding water
+      float haloWide = exp(-d * 4.6) * 0.22;
+      float haloMid  = exp(-d * 10.2) * 0.32;
+      col += vec3(1.0, 0.58, 0.21) * (haloWide + haloMid) * flicker;
+
+      // Soft submerged drop shadow under floating cedar base
+      float trayShadowDist = length(max(abs(q - vec2(0.008, -0.010)) - vec2(0.022), 0.0)) - 0.020;
+      float trayShadow = 1.0 - smoothstep(-0.004, 0.014, trayShadowDist);
+      col *= 1.0 - trayShadow * 0.28;
+
+      // Rounded cedar-wood collar base (rounded box SDF, zero sharp corners)
+      float trayD = length(max(abs(q) - vec2(0.021), 0.0)) - 0.019;
+      float baseWood = 1.0 - smoothstep(-0.003, 0.004, trayD);
+      float woodGrain = 0.84 + 0.16 * sin(q.x * 165.0 + q.y * 42.0 + fi);
+      vec3 cedar = vec3(0.22, 0.13, 0.075) * woodGrain;
+      col = mix(col, cedar, baseWood * 0.92);
+
+      // Soft circular-squircle translucent washi paper shade + delicate bamboo ribs
+      float pqx = max(abs(q.x), 1e-6);
+      float pqy = max(abs(q.y), 1e-6);
+      float lpNorm = pow(max(pow(pqx, 2.6) + pow(pqy, 2.6), 1e-12), 1.0 / 2.6);
+      float squircle = mix(length(q), lpNorm, 0.42);
+      float washi = 1.0 - smoothstep(0.024, 0.032, squircle);
+      float paperNorm = clamp(squircle / 0.030, 0.0, 1.0);
+      float ribs = 0.88 + 0.12 * cos(atan(q.y, q.x) * 8.0);
+      float core = exp(-d * d * 5200.0);
+      float candleRim = smoothstep(0.65, 1.0, paperNorm);
+      vec3 paper = mix(vec3(0.99, 0.86, 0.56), vec3(0.88, 0.48, 0.17), candleRim * 0.82);
+      paper = mix(paper, vec3(1.0, 0.97, 0.84), core * 0.92) * ribs * flicker;
+      col = mix(col, paper, washi * 0.95);
+
+      // Subtle glowing inner halo bloom hugging paper edge
+      col += vec3(1.0, 0.72, 0.34) * exp(-max(0.0, squircle - 0.022) * 58.0) * 0.22 * flicker;
     }
   }
 

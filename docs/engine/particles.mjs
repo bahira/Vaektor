@@ -186,3 +186,96 @@ export function stepParticleSystem(sys, dt, {
   sys.activeCount = active;
   return active;
 }
+
+/**
+ * Applies an analytic divergence-free 3D curl-noise velocity field (curl of smooth
+ * trigonometric vector potential) to all alive particles. Zero allocations, deterministic.
+ */
+export function applyCurlNoiseFieldToParticles(sys, dt, { strength = 2.0, freq = 0.5, time = 0 } = {}) {
+  const safeDt = Math.max(0, Math.min(0.1, Number(dt) || 0));
+  if (!sys || !sys.alive || safeDt === 0) return 0;
+  const f = Number.isFinite(Number(freq)) ? Number(freq) : 0.5;
+  const s = Number.isFinite(Number(strength)) ? Number(strength) : 2.0;
+  const t = Number.isFinite(Number(time)) ? Number(time) : 0;
+  const scale = s * safeDt;
+  const pos = sys.pos;
+  const vel = sys.vel;
+  const alive = sys.alive;
+  const n = sys.maxParticles | 0;
+  let updated = 0;
+
+  for (let i = 0; i < n; i++) {
+    if (!alive[i]) continue;
+    const o3 = i * 3;
+    const x = pos[o3] * f;
+    const y = pos[o3 + 1] * f;
+    const z = pos[o3 + 2] * f;
+
+    // Normalized derivatives of Psi = (sin(y+0.7t)cos(z-0.5t), sin(z+0.6t)cos(x-0.4t), sin(x+0.5t)cos(y-0.3t))
+    // Omitting the common scalar factor f preserves div(curl(Psi)) === 0 while bounding amplitude by 2*strength.
+    const dPsiZ_dy = -Math.sin(x + 0.5 * t) * Math.sin(y - 0.3 * t);
+    const dPsiY_dz = Math.cos(z + 0.6 * t) * Math.cos(x - 0.4 * t);
+    const dPsiX_dz = -Math.sin(y + 0.7 * t) * Math.sin(z - 0.5 * t);
+    const dPsiZ_dx = Math.cos(x + 0.5 * t) * Math.cos(y - 0.3 * t);
+    const dPsiY_dx = -Math.sin(z + 0.6 * t) * Math.sin(x - 0.4 * t);
+    const dPsiX_dy = Math.cos(y + 0.7 * t) * Math.cos(z - 0.5 * t);
+
+    vel[o3] += (dPsiZ_dy - dPsiY_dz) * scale;
+    vel[o3 + 1] += (dPsiX_dz - dPsiZ_dx) * scale;
+    vel[o3 + 2] += (dPsiY_dx - dPsiX_dy) * scale;
+    updated++;
+  }
+  return updated;
+}
+
+/**
+ * Applies a right-hand swirling vortex tangential acceleration around (center, axis)
+ * to all alive particles. Zero allocations, singularity-safe core falloff.
+ */
+export function applyVortexForce(sys, center = [0, 0, 0], axis = [0, 1, 0], strength = 5.0, dt = 1 / 60) {
+  const safeDt = Math.max(0, Math.min(0.1, Number(dt) || 0));
+  if (!sys || !sys.alive || safeDt === 0) return 0;
+  const cx = Number(center?.[0]) || 0;
+  const cy = Number(center?.[1]) || 0;
+  const cz = Number(center?.[2]) || 0;
+  const rawAx = Number(axis?.[0]) || 0;
+  const rawAy = Number(axis?.[1]) || 0;
+  const rawAz = Number(axis?.[2]) || 0;
+  const aLen = Math.hypot(rawAx, rawAy, rawAz);
+  const ax = aLen > 1e-8 ? rawAx / aLen : 0;
+  const ay = aLen > 1e-8 ? rawAy / aLen : 1;
+  const az = aLen > 1e-8 ? rawAz / aLen : 0;
+  const s = Number.isFinite(Number(strength)) ? Number(strength) : 5.0;
+  const pos = sys.pos;
+  const vel = sys.vel;
+  const alive = sys.alive;
+  const n = sys.maxParticles | 0;
+  let updated = 0;
+
+  for (let i = 0; i < n; i++) {
+    if (!alive[i]) continue;
+    const o3 = i * 3;
+    const dx = pos[o3] - cx;
+    const dy = pos[o3 + 1] - cy;
+    const dz = pos[o3 + 2] - cz;
+    const axial = dx * ax + dy * ay + dz * az;
+    const rx = dx - ax * axial;
+    const ry = dy - ay * axial;
+    const rz = dz - az * axial;
+    const rLen = Math.hypot(rx, ry, rz);
+    if (rLen <= 1e-4) continue;
+
+    // Tangent t = axis x normalize(r_perp)
+    const invR = 1 / rLen;
+    const tx = (ay * rz - az * ry) * invR;
+    const ty = (az * rx - ax * rz) * invR;
+    const tz = (ax * ry - ay * rx) * invR;
+    const mag = (s * safeDt) / (1 + rLen * 0.25);
+
+    vel[o3] += tx * mag;
+    vel[o3 + 1] += ty * mag;
+    vel[o3 + 2] += tz * mag;
+    updated++;
+  }
+  return updated;
+}

@@ -379,8 +379,15 @@ function readAccessor(gltf, binBytes, accessorIndex, forceFloat) {
   if (!compCount || !compSize) {
     throw new Error('Unsupported accessor type/componentType: ' + acc.type + '/' + acc.componentType);
   }
-  const count = acc.count >>> 0;
+  const rawCount = acc.count;
+  if (!Number.isInteger(rawCount) || rawCount < 0 || rawCount > 50000000) {
+    throw new Error('Invalid glTF accessor count: ' + rawCount);
+  }
+  const count = rawCount;
   const total = count * compCount;
+  if (!Number.isSafeInteger(total) || total > 200000000) {
+    throw new Error('glTF accessor exceeds safe element limit: ' + total);
+  }
   const normalized = !!acc.normalized;
 
   let out;
@@ -407,18 +414,33 @@ function readAccessor(gltf, binBytes, accessorIndex, forceFloat) {
     const bv = gltf.bufferViews && gltf.bufferViews[acc.bufferView];
     if (!bv) throw new Error('Invalid glTF bufferView index: ' + acc.bufferView);
 
+    const bvOffset = bv.byteOffset === undefined ? 0 : bv.byteOffset;
+    const accOffset = acc.byteOffset === undefined ? 0 : acc.byteOffset;
+    if (!Number.isInteger(bvOffset) || bvOffset < 0 || !Number.isInteger(accOffset) || accOffset < 0) {
+      throw new Error('glTF accessor/bufferView has negative or invalid byteOffset');
+    }
+    const bvEnd = bv.byteLength === undefined ? binBytes.byteLength : bvOffset + bv.byteLength;
+    if (!Number.isSafeInteger(bvEnd) || (bv.byteLength !== undefined && bv.byteLength < 0) || bvEnd > binBytes.byteLength) {
+      throw new Error('glTF bufferView out of BIN bounds: ' + bvEnd + ' > ' + binBytes.byteLength);
+    }
+
     const elemSize = compCount * compSize;
-    const stride = bv.byteStride && bv.byteStride > 0 ? bv.byteStride : elemSize;
-    const baseOffset = (bv.byteOffset || 0) + (acc.byteOffset || 0);
+    const rawStride = bv.byteStride === undefined ? 0 : bv.byteStride;
+    if (!Number.isInteger(rawStride) || rawStride < 0 || (rawStride > 0 && rawStride < elemSize)) {
+      throw new Error('Invalid glTF bufferView byteStride: ' + rawStride + ' (elemSize ' + elemSize + ')');
+    }
+    const stride = rawStride > 0 ? rawStride : elemSize;
+    const baseOffset = bvOffset + accOffset;
     const neededEnd = count > 0 ? baseOffset + (count - 1) * stride + elemSize : baseOffset;
-    if (neededEnd > binBytes.byteLength) {
+    if (!Number.isSafeInteger(neededEnd) || baseOffset < 0 || neededEnd > bvEnd || neededEnd > binBytes.byteLength) {
       throw new Error(
-        'glTF accessor out of BIN bounds: needed ' + neededEnd + ' > ' + binBytes.byteLength
+        'glTF accessor out of BIN bounds: needed ' + neededEnd + ' > ' + Math.min(bvEnd, binBytes.byteLength)
       );
     }
 
     // Fast path for tightly-packed Float32 aligned buffers
     const canFastF32 =
+      count > 0 &&
       out instanceof Float32Array &&
       acc.componentType === COMP_FLOAT &&
       !normalized &&
@@ -428,7 +450,7 @@ function readAccessor(gltf, binBytes, accessorIndex, forceFloat) {
     if (canFastF32) {
       const src = new Float32Array(binBytes.buffer, binBytes.byteOffset + baseOffset, total);
       out.set(src);
-    } else {
+    } else if (count > 0) {
       let dst = 0;
       for (let i = 0; i < count; i++) {
         let rowOff = baseOffset + i * stride;
@@ -441,29 +463,69 @@ function readAccessor(gltf, binBytes, accessorIndex, forceFloat) {
   }
 
   // Optional glTF sparse accessor override
-  if (acc.sparse && acc.sparse.count > 0 && binDV) {
+  if (acc.sparse && acc.sparse.count > 0) {
+    if (!binDV) throw new Error('glTF sparse accessor requires BIN chunk');
     const sp = acc.sparse;
-    const spCount = sp.count >>> 0;
+    if (!Number.isInteger(sp.count) || sp.count < 0 || sp.count > count) {
+      throw new Error('Invalid glTF sparse accessor count: ' + sp.count);
+    }
+    const spCount = sp.count;
     const idxInfo = sp.indices;
     const valInfo = sp.values;
     const idxBV = idxInfo && gltf.bufferViews && gltf.bufferViews[idxInfo.bufferView];
     const valBV = valInfo && gltf.bufferViews && gltf.bufferViews[valInfo.bufferView];
-    const idxCompSize = idxInfo && COMP_SIZES[idxInfo.componentType];
+    const validIdxType =
+      idxInfo &&
+      (idxInfo.componentType === COMP_UBYTE ||
+        idxInfo.componentType === COMP_USHORT ||
+        idxInfo.componentType === COMP_UINT);
+    const idxCompSize = validIdxType ? COMP_SIZES[idxInfo.componentType] : 0;
     if (!idxBV || !valBV || !idxCompSize) {
       throw new Error('Invalid glTF sparse accessor bufferView or index componentType');
     }
-    const idxBase = (idxBV.byteOffset || 0) + (idxInfo.byteOffset || 0);
-    const valBase = (valBV.byteOffset || 0) + (valInfo.byteOffset || 0);
+    const idxBvOff = idxBV.byteOffset === undefined ? 0 : idxBV.byteOffset;
+    const valBvOff = valBV.byteOffset === undefined ? 0 : valBV.byteOffset;
+    const idxOff = idxInfo.byteOffset === undefined ? 0 : idxInfo.byteOffset;
+    const valOff = valInfo.byteOffset === undefined ? 0 : valInfo.byteOffset;
+    if (
+      !Number.isInteger(idxBvOff) || idxBvOff < 0 ||
+      !Number.isInteger(valBvOff) || valBvOff < 0 ||
+      !Number.isInteger(idxOff) || idxOff < 0 ||
+      !Number.isInteger(valOff) || valOff < 0
+    ) {
+      throw new Error('glTF sparse accessor has negative or invalid byteOffset');
+    }
+    const idxBvEnd = idxBV.byteLength === undefined ? binBytes.byteLength : idxBvOff + idxBV.byteLength;
+    const valBvEnd = valBV.byteLength === undefined ? binBytes.byteLength : valBvOff + valBV.byteLength;
+    if (
+      (idxBV.byteLength !== undefined && idxBV.byteLength < 0) ||
+      (valBV.byteLength !== undefined && valBV.byteLength < 0) ||
+      idxBvEnd > binBytes.byteLength ||
+      valBvEnd > binBytes.byteLength
+    ) {
+      throw new Error('glTF sparse accessor bufferView out of BIN bounds');
+    }
+    const idxBase = idxBvOff + idxOff;
+    const valBase = valBvOff + valOff;
     const valElemSize = compCount * compSize;
-    const valStride = valBV.byteStride && valBV.byteStride > 0 ? valBV.byteStride : valElemSize;
+    const rawValStride = valBV.byteStride === undefined ? 0 : valBV.byteStride;
+    if (!Number.isInteger(rawValStride) || rawValStride < 0 || (rawValStride > 0 && rawValStride < valElemSize)) {
+      throw new Error('Invalid glTF sparse value byteStride: ' + rawValStride);
+    }
+    const valStride = rawValStride > 0 ? rawValStride : valElemSize;
     const idxEnd = idxBase + spCount * idxCompSize;
     const valEnd = valBase + (spCount - 1) * valStride + valElemSize;
-    if (idxBase < 0 || valBase < 0 || idxEnd > binBytes.byteLength || valEnd > binBytes.byteLength) {
+    if (
+      !Number.isSafeInteger(idxEnd) || !Number.isSafeInteger(valEnd) ||
+      idxBase < 0 || valBase < 0 ||
+      idxEnd > idxBvEnd || valEnd > valBvEnd ||
+      idxEnd > binBytes.byteLength || valEnd > binBytes.byteLength
+    ) {
       throw new Error('glTF sparse accessor out of BIN bounds');
     }
     for (let i = 0; i < spCount; i++) {
       const targetIdx = readComponent(binDV, idxBase + i * idxCompSize, idxInfo.componentType, false);
-      if (!(targetIdx >= 0 && targetIdx < count) || (targetIdx | 0) !== targetIdx) {
+      if (!(targetIdx >= 0 && targetIdx < count) || Math.floor(targetIdx) !== targetIdx) {
         throw new Error('glTF sparse accessor target index out of range: ' + targetIdx);
       }
       let rowOff = valBase + i * valStride;
@@ -643,7 +705,9 @@ function parseGLB(input, opts) {
     offset += chunkLen;
   }
 
-  if (!gltf) throw new Error('GLB missing JSON chunk');
+  if (!gltf || typeof gltf !== 'object' || Array.isArray(gltf)) {
+    throw new Error('GLB missing valid JSON object chunk');
+  }
 
   // Build node parent map & world transforms
   const nodes = gltf.nodes || [];
@@ -853,10 +917,13 @@ function parseGLB(input, opts) {
     let primIdx;
     if (prim.indices !== undefined) {
       const iAcc = readAccessor(gltf, binBytes, prim.indices, false);
+      if (!iAcc || iAcc.components !== 1) {
+        throw new Error('glTF primitive indices accessor must be SCALAR');
+      }
       primIdx = new Uint32Array(iAcc.count);
       for (let i = 0; i < iAcc.count; i++) {
         const idxVal = iAcc.data[i];
-        if (!(idxVal >= 0 && idxVal < vCount)) {
+        if (!(idxVal >= 0 && idxVal < vCount) || Math.floor(idxVal) !== idxVal) {
           throw new Error('glTF primitive index out of range: ' + idxVal + ' >= ' + vCount);
         }
         primIdx[i] = idxVal + totalVerts;
@@ -865,10 +932,17 @@ function parseGLB(input, opts) {
       primIdx = new Uint32Array(vCount);
       for (let i = 0; i < vCount; i++) primIdx[i] = i + totalVerts;
     }
+    if (vCount === 0 || primIdx.length === 0) {
+      throw new Error('glTF primitive has zero vertices or indices');
+    }
     idxChunks.push(primIdx);
 
     totalVerts += vCount;
     totalIndices += primIdx.length;
+  }
+
+  if (totalVerts === 0 || totalIndices === 0) {
+    throw new Error('GLB contains zero valid vertices or triangle indices');
   }
 
   // Flatten merged arrays
@@ -1918,10 +1992,37 @@ function createGLBCharacter(gl, parsed, imageObj, opts) {
     throw new TypeError('createGLBCharacter requires parsed GLB meshData');
   }
   const options = opts || {};
+  const vertCount = parsed.vertCount || ((parsed.positions.length / 3) | 0);
+  const indexCount = parsed.indices.length;
+  if (
+    vertCount <= 0 ||
+    parsed.positions.length < vertCount * 3 ||
+    parsed.positions.length % 3 !== 0 ||
+    indexCount <= 0
+  ) {
+    throw new RangeError('createGLBCharacter received empty or malformed geometry buffers');
+  }
+  const safeNormals =
+    parsed.normals && parsed.normals.length >= vertCount * 3
+      ? parsed.normals
+      : computeSmoothNormals(parsed.positions, parsed.indices, vertCount);
+  const safeUvs =
+    parsed.uvs && parsed.uvs.length >= vertCount * 2
+      ? parsed.uvs
+      : new Float32Array(vertCount * 2);
 
   // Ensure mesh has valid skin data
   if (!hasValidSourceSkin(parsed)) {
     computeAutoSkin(parsed, options);
+  }
+  if (
+    !parsed.skin ||
+    !parsed.joints ||
+    !parsed.weights ||
+    parsed.joints.length < vertCount * 4 ||
+    parsed.weights.length < vertCount * 4
+  ) {
+    throw new RangeError('createGLBCharacter received invalid skinning buffers');
   }
 
   const skin = parsed.skin;
@@ -1929,50 +2030,91 @@ function createGLBCharacter(gl, parsed, imageObj, opts) {
   const parentIndices = skin.parentIndices;
   const restBonePos = skin.restBonePos;
   const rigMode = skin.rigMode || 'battle_pose';
-  const vertCount = parsed.vertCount || ((parsed.positions.length / 3) | 0);
-  const indexCount = parsed.indices.length;
   const triCount = (indexCount / 3) | 0;
 
   // Upload VAO & buffers (joints passed as vec4 float for cross-driver WebGL2/SwiftShader safety)
-  const jointsFloat = new Float32Array(parsed.joints.length);
-  for (let i = 0; i < parsed.joints.length; i++) jointsFloat[i] = parsed.joints[i];
+  const jointsFloat = new Float32Array(vertCount * 4);
+  for (let i = 0; i < jointsFloat.length; i++) jointsFloat[i] = parsed.joints[i];
+  const posUpload = parsed.positions.length === vertCount * 3 ? parsed.positions : parsed.positions.subarray(0, vertCount * 3);
+  const nrmUpload = safeNormals.length === vertCount * 3 ? safeNormals : safeNormals.subarray(0, vertCount * 3);
+  const uvUpload = safeUvs.length === vertCount * 2 ? safeUvs : safeUvs.subarray(0, vertCount * 2);
+  const wgtUpload = parsed.weights.length === vertCount * 4 ? parsed.weights : parsed.weights.subarray(0, vertCount * 4);
 
-  const vao = gl.createVertexArray();
-  gl.bindVertexArray(vao);
+  let vao = null;
+  let vboPos = null;
+  let vboNrm = null;
+  let vboUv = null;
+  let vboJnt = null;
+  let vboWgt = null;
+  let ibo = null;
+  let baseTex = null;
+  let hasTexture = false;
+  let outlineProg = null;
+  let mainProg = null;
 
-  function createAttribVBO(loc, data, size) {
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
-    return buf;
+  const delIf = (fn, h) => {
+    if (h && typeof gl[fn] === 'function') gl[fn](h);
+  };
+  const cleanupHandles = () => {
+    delIf('deleteVertexArray', vao); vao = null;
+    delIf('deleteBuffer', vboPos); vboPos = null;
+    delIf('deleteBuffer', vboNrm); vboNrm = null;
+    delIf('deleteBuffer', vboUv); vboUv = null;
+    delIf('deleteBuffer', vboJnt); vboJnt = null;
+    delIf('deleteBuffer', vboWgt); vboWgt = null;
+    delIf('deleteBuffer', ibo); ibo = null;
+    delIf('deleteTexture', baseTex); baseTex = null;
+    delIf('deleteProgram', outlineProg); outlineProg = null;
+    delIf('deleteProgram', mainProg); mainProg = null;
+  };
+
+  try {
+    vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+
+    function createAttribVBO(loc, data, size) {
+      if (!data || data.byteLength === 0) {
+        throw new RangeError('GLB vertex buffer is empty for attribute location ' + loc);
+      }
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+      return buf;
+    }
+
+    vboPos = createAttribVBO(0, posUpload, 3);
+    vboNrm = createAttribVBO(1, nrmUpload, 3);
+    vboUv = createAttribVBO(2, uvUpload, 2);
+    vboJnt = createAttribVBO(3, jointsFloat, 4);
+    vboWgt = createAttribVBO(4, wgtUpload, 4);
+
+    ibo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    const indicesU32 =
+      parsed.indices instanceof Uint32Array ? parsed.indices : new Uint32Array(parsed.indices);
+    if (indicesU32.byteLength === 0) {
+      throw new RangeError('GLB index buffer is empty');
+    }
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indicesU32, gl.STATIC_DRAW);
+
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+
+    // Upload baseColorTexture (or 1x1 white fallback)
+    const texInfo = uploadBaseTexture(gl, imageObj);
+    baseTex = texInfo.tex;
+    hasTexture = texInfo.hasTexture;
+
+    // Compile shader programs
+    outlineProg = linkProgram(gl, OUTLINE_VS, OUTLINE_FS, 'glb_outline');
+    mainProg = linkProgram(gl, MAIN_VS, MAIN_FS, 'glb_main');
+  } catch (err) {
+    cleanupHandles();
+    throw err;
   }
-
-  const vboPos = createAttribVBO(0, parsed.positions, 3);
-  const vboNrm = createAttribVBO(1, parsed.normals, 3);
-  const vboUv = createAttribVBO(2, parsed.uvs, 2);
-  const vboJnt = createAttribVBO(3, jointsFloat, 4);
-  const vboWgt = createAttribVBO(4, parsed.weights, 4);
-
-  const ibo = gl.createBuffer();
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
-  const indicesU32 =
-    parsed.indices instanceof Uint32Array ? parsed.indices : new Uint32Array(parsed.indices);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indicesU32, gl.STATIC_DRAW);
-
-  gl.bindVertexArray(null);
-  gl.bindBuffer(gl.ARRAY_BUFFER, null);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-
-  // Upload baseColorTexture (or 1x1 white fallback)
-  const texInfo = uploadBaseTexture(gl, imageObj);
-  const baseTex = texInfo.tex;
-  const hasTexture = texInfo.hasTexture;
-
-  // Compile shader programs
-  const outlineProg = linkProgram(gl, OUTLINE_VS, OUTLINE_FS, 'glb_outline');
-  const mainProg = linkProgram(gl, MAIN_VS, MAIN_FS, 'glb_main');
 
   const outlineLocs = {
     uViewProj: gl.getUniformLocation(outlineProg, 'uViewProj'),
@@ -2344,16 +2486,7 @@ function createGLBCharacter(gl, parsed, imageObj, opts) {
   function dispose() {
     if (disposed) return;
     disposed = true;
-    gl.deleteVertexArray(vao);
-    gl.deleteBuffer(vboPos);
-    gl.deleteBuffer(vboNrm);
-    gl.deleteBuffer(vboUv);
-    gl.deleteBuffer(vboJnt);
-    gl.deleteBuffer(vboWgt);
-    gl.deleteBuffer(ibo);
-    gl.deleteTexture(baseTex);
-    gl.deleteProgram(outlineProg);
-    gl.deleteProgram(mainProg);
+    cleanupHandles();
   }
 
   return {

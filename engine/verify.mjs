@@ -1,10 +1,18 @@
 // Runtime info and live self-check verifier for the VAEKTOR SE(3) engine.
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as ref from '../release/index.mjs';
 import { loadVaektorWasm } from './wasm-runtime.mjs';
 import { solveTwoBoneIK } from './kinematics.mjs';
+import {
+  adjointSE3,
+  adjointInvSE3,
+  coadjointSE3,
+  lieBracketSE3,
+  projectToSO3Polar,
+} from './se3-control.mjs';
 
 const REPO_ROOT_URL = new URL('../', import.meta.url);
 
@@ -114,6 +122,83 @@ export async function runSelfCheck() {
   const ik = solveTwoBoneIK([0, 1.4, 0], [0.1, 1.15, 0.35], 0.30, 0.27, [0.5, 0, -0.5]);
   checks.push({ name: 'ik_2bone_precision', pass: ik.error < 1e-12, maxErr: ik.error });
 
+  // 7. SE(3) control Lie algebra & polar SO(3) projection invariants
+  const samplePose = vk.exp([0.35, -0.8, 1.1, 0.4, -0.6, 0.25]);
+  const ad = adjointSE3(samplePose);
+  const adInv = adjointInvSE3(samplePose);
+  const coad = coadjointSE3(samplePose);
+  let adjointInvErr = 0;
+  let coadjointErr = 0;
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < 6; c++) {
+      let sumInv = 0;
+      let sumCo = 0;
+      for (let k = 0; k < 6; k++) {
+        sumInv += ad[r * 6 + k] * adInv[k * 6 + c];
+        sumCo += ad[k * 6 + r] * coad[k * 6 + c];
+      }
+      const target = r === c ? 1 : 0;
+      adjointInvErr = Math.max(adjointInvErr, Math.abs(sumInv - target));
+      coadjointErr = Math.max(coadjointErr, Math.abs(sumCo - target));
+    }
+  }
+
+  const xiA = [0.7, -0.2, 0.4, 0.3, -0.5, 0.2];
+  const xiB = [-0.4, 0.9, -0.1, -0.2, 0.4, 0.6];
+  const xiC = [0.2, 0.5, -0.8, 0.5, 0.1, -0.7];
+  const j1 = lieBracketSE3(xiA, lieBracketSE3(xiB, xiC));
+  const j2 = lieBracketSE3(xiB, lieBracketSE3(xiC, xiA));
+  const j3 = lieBracketSE3(xiC, lieBracketSE3(xiA, xiB));
+  let jacobiErr = 0;
+  for (let i = 0; i < 6; i++) jacobiErr = Math.max(jacobiErr, Math.abs(j1[i] + j2[i] + j3[i]));
+
+  const polarSamples = [
+    [1.15, -0.32, 0.18, 0.29, 0.94, -0.21, -0.14, 0.27, 1.08],
+    [-0.95, 0.22, 0.11, 0.19, 1.04, -0.16, 0.08, 0.14, 0.91],
+  ];
+  let polarOrthoErr = 0;
+  let polarDetErr = 0;
+  for (const m of polarSamples) {
+    const R = projectToSO3Polar(m);
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        let sum = 0;
+        for (let k = 0; k < 3; k++) sum += R[k * 3 + r] * R[k * 3 + c];
+        polarOrthoErr = Math.max(polarOrthoErr, Math.abs(sum - (r === c ? 1 : 0)));
+      }
+    }
+    const det =
+      R[0] * (R[4] * R[8] - R[5] * R[7]) -
+      R[1] * (R[3] * R[8] - R[5] * R[6]) +
+      R[2] * (R[3] * R[7] - R[4] * R[6]);
+    polarDetErr = Math.max(polarDetErr, Math.abs(det - 1));
+  }
+  checks.push({
+    name: 'se3_control_invariants',
+    pass:
+      adjointInvErr < 1e-12 &&
+      coadjointErr < 1e-12 &&
+      jacobiErr < 1e-12 &&
+      polarOrthoErr < 1e-12 &&
+      polarDetErr < 1e-12,
+    adjointInvErr,
+    coadjointErr,
+    jacobiErr,
+    polarOrthoErr,
+    polarDetErr,
+  });
+
   const allPass = checks.every((c) => c.pass);
   return { pass: allPass, wasmSha256: vk.wasmSha256, checks };
+}
+
+const isDirectRun =
+  typeof process !== 'undefined' &&
+  Boolean(process.argv?.[1]) &&
+  fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+
+if (isDirectRun) {
+  const result = await runSelfCheck();
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  process.exitCode = result.pass ? 0 : 1;
 }

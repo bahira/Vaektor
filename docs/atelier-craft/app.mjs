@@ -25,6 +25,12 @@ import {
   stepChladniGrains,
   loadCraftXl
 } from '../engine/sim-kernels.mjs';
+import {
+  contrastRatioWCAG,
+  rgbToOklab,
+  projectEnvToSH9,
+  evalSH9Irradiance
+} from '../engine/color-lighting.mjs';
 import { createAtelierGL2 } from './gl-modes.mjs';
 import { createAtelierCanvas2D } from './canvas2d-fallback.mjs';
 
@@ -87,6 +93,83 @@ function populateReticleTicks() {
   }
 }
 
+function hexToRgbBytes(hex) {
+  const clean = String(hex || '').trim().replace(/^#/, '');
+  if (clean.length === 3) {
+    return [
+      parseInt(clean[0] + clean[0], 16) || 0,
+      parseInt(clean[1] + clean[1], 16) || 0,
+      parseInt(clean[2] + clean[2], 16) || 0
+    ];
+  }
+  if (clean.length >= 6) {
+    return [
+      parseInt(clean.slice(0, 2), 16) || 0,
+      parseInt(clean.slice(2, 4), 16) || 0,
+      parseInt(clean.slice(4, 6), 16) || 0
+    ];
+  }
+  return [12, 13, 16];
+}
+
+function hexToRgba(hex, alpha) {
+  const [r, g, b] = hexToRgbBytes(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function formatOklch(hex) {
+  const [r, g, b] = hexToRgbBytes(hex);
+  const [L, a, ob] = rgbToOklab(r / 255, g / 255, b / 255, { srgb: true });
+  const c = Math.hypot(a, ob);
+  let h = (Math.atan2(ob, a) * 180) / Math.PI;
+  if (h < 0) h += 360;
+  return `oklch(${L.toFixed(2)} ${c.toFixed(2)} ${Math.round(h)}°)`;
+}
+
+function sampleModeEnv(mode, tod) {
+  if (mode === 'pond') {
+    if (tod === 'dawn') {
+      return (d) => {
+        const up = clamp(d[1] * 0.5 + 0.5, 0, 1);
+        const sun = Math.pow(Math.max(0, d[0] * 0.65 + d[1] * 0.45 + d[2] * 0.60), 6);
+        return [0.22 + 0.72 * up + 0.9 * sun, 0.28 + 0.44 * up + 0.6 * sun, 0.30 + 0.32 * up + 0.4 * sun];
+      };
+    }
+    if (tod === 'dusk') {
+      return (d) => {
+        const up = clamp(d[1] * 0.5 + 0.5, 0, 1);
+        const sun = Math.pow(Math.max(0, -d[0] * 0.62 + d[1] * 0.38 + d[2] * 0.62), 6);
+        return [0.14 + 0.40 * up + 0.8 * sun, 0.12 + 0.26 * up + 0.4 * sun, 0.22 + 0.38 * up + 0.3 * sun];
+      };
+    }
+    if (tod === 'lantern') {
+      return (d) => {
+        const low = clamp(1 - d[1], 0, 1);
+        const glow = Math.pow(Math.max(0, d[2] * 0.7 + d[0] * 0.2), 4);
+        return [0.06 + 0.72 * glow + 0.08 * low, 0.10 + 0.38 * glow + 0.06 * low, 0.14 + 0.14 * glow + 0.08 * low];
+      };
+    }
+    return (d) => {
+      const up = clamp(d[1] * 0.5 + 0.5, 0, 1);
+      const sun = Math.pow(Math.max(0, d[0] * 0.38 + d[1] * 0.52 + d[2] * 0.76), 6);
+      return [0.14 + 0.58 * up + 0.7 * sun, 0.34 + 0.58 * up + 0.7 * sun, 0.32 + 0.54 * up + 0.65 * sun];
+    };
+  }
+  if (mode === 'iridescent') {
+    return (d) => {
+      const up = clamp(d[1] * 0.5 + 0.5, 0, 1);
+      const boxA = Math.pow(Math.max(0, d[0] * 0.65 + d[1] * 0.75 + d[2] * 0.35), 8);
+      const boxB = Math.pow(Math.max(0, -d[0] * 0.78 + d[1] * 0.42 + d[2] * 0.45), 8);
+      return [0.12 + 0.24 * up + 1.0 * boxA + 0.5 * boxB, 0.14 + 0.28 * up + 0.96 * boxA + 0.7 * boxB, 0.22 + 0.38 * up + 0.9 * boxA + 1.0 * boxB];
+    };
+  }
+  return (d) => {
+    const up = clamp(d[1] * 0.5 + 0.5, 0, 1);
+    const key = Math.pow(Math.max(0, -d[0] * 0.45 + d[1] * 0.65 + d[2] * 0.6), 5);
+    return [0.18 + 0.32 * up + 1.05 * key, 0.13 + 0.24 * up + 0.78 * key, 0.08 + 0.14 * up + 0.34 * key];
+  };
+}
+
 function injectCraftTokens(paletteId) {
   const key = CRAFT_PALETTES && CRAFT_PALETTES[paletteId] ? paletteId : 'sumi-ink';
   let styleEl = document.getElementById('craft-tokens-injected');
@@ -105,6 +188,34 @@ function injectCraftTokens(paletteId) {
   } catch {
     // Non-fatal fallback to baseline style.css tokens
   }
+}
+
+function applyPaletteOverrideCSS(paletteId, isOverride) {
+  const root = document.documentElement;
+  const key = CRAFT_PALETTES && CRAFT_PALETTES[paletteId] ? paletteId : 'sumi-ink';
+  const pal = CRAFT_PALETTES[key];
+  root.dataset.palette = key;
+  if (!isOverride || !pal) {
+    root.removeAttribute('data-palette-mode');
+    ['--at-bg', '--at-surface', '--at-surface-solid', '--at-ink', '--at-ink-muted', '--at-accent', '--at-accent-ink', '--at-border', '--at-border-strong'].forEach((prop) => {
+      root.style.removeProperty(prop);
+    });
+    return;
+  }
+  const isLight = pal.mode === 'light';
+  const accentInk = contrastRatioWCAG(pal.accent, '#0c0d10') >= contrastRatioWCAG(pal.accent, '#fbf8f2')
+    ? '#0c0d10'
+    : '#fbf8f2';
+  root.dataset.paletteMode = pal.mode;
+  root.style.setProperty('--at-bg', pal.bg);
+  root.style.setProperty('--at-surface', hexToRgba(pal.surface, isLight ? 0.86 : 0.76));
+  root.style.setProperty('--at-surface-solid', hexToRgba(pal.surface, 0.96));
+  root.style.setProperty('--at-ink', pal.ink);
+  root.style.setProperty('--at-ink-muted', pal.inkMuted);
+  root.style.setProperty('--at-accent', pal.accent);
+  root.style.setProperty('--at-accent-ink', accentInk);
+  root.style.setProperty('--at-border', pal.border);
+  root.style.setProperty('--at-border-strong', hexToRgba(pal.ink, isLight ? 0.34 : 0.42));
 }
 
 function applyGrainTexture() {
@@ -130,6 +241,9 @@ function applyGrainTexture() {
   const queryN = parseInt(urlParams.get('n') || '', 10);
   const queryM = parseInt(urlParams.get('m') || '', 10);
   const queryPlate = urlParams.get('plate');
+  const queryPalette = urlParams.get('palette');
+  const queryPanel = urlParams.get('panel');
+  const validPaletteOverride = queryPalette && CRAFT_PALETTES && CRAFT_PALETTES[queryPalette] ? queryPalette : null;
 
   const state = {
     mode: VALID_MODES.includes(queryMode)
@@ -162,7 +276,9 @@ function applyGrainTexture() {
     pulse: 0.32,
     chladniExcitation: 0.55,
     hudVisible: queryHud !== '0',
-    drawerOpen: false
+    paletteOverride: validPaletteOverride,
+    specsOpen: queryPanel === 'specs',
+    drawerOpen: queryPanel === 'specs'
   };
 
   // Simulation state (bounded typed-array arenas, pre-warmed for alive Frame 1)
@@ -172,7 +288,8 @@ function applyGrainTexture() {
     rd: createGrayScottState(64, 64, state.rdPreset, 7),
     grains: createChladniGrains(12000, 37096),
     xl: null,
-    simBackend: 'js'
+    simBackend: 'js',
+    physicsWasm: { loaded: false, url: null, byteLength: 0, imports: 0, exports: [] }
   };
 
   // Pre-warm simulations so Frame 1 is immediately rich and sculptural
@@ -245,6 +362,36 @@ function applyGrainTexture() {
     .catch(() => {
       sim.simBackend = 'js';
     });
+
+  // Optional zero-import Physics XL WASM32 SIMD128 status probe (../ -> ./)
+  (async function probePhysicsXl() {
+    const candidates = [];
+    try { candidates.push(new URL('../vaektor-physics-xl.wasm', import.meta.url).href); } catch {}
+    candidates.push('./vaektor-physics-xl.wasm');
+    for (let i = 0; i < candidates.length; i++) {
+      try {
+        const res = await fetch(candidates[i]);
+        if (!res.ok) continue;
+        const buf = await res.arrayBuffer();
+        const mod = await WebAssembly.compile(buf);
+        const imps = WebAssembly.Module.imports(mod);
+        const exps = WebAssembly.Module.exports(mod).map((e) => e.name);
+        sim.physicsWasm = {
+          loaded: true,
+          url: candidates[i],
+          byteLength: buf.byteLength,
+          imports: imps.length,
+          exports: exps
+        };
+        updateSpecsPanel();
+        return;
+      } catch {
+        // Try next candidate or stay gracefully unloaded
+      }
+    }
+    sim.physicsWasm = { loaded: false, url: null, byteLength: 0, imports: 0, exports: [] };
+    updateSpecsPanel();
+  })();
 
   // Procedural audio foley engine (strictly gesture-gated, rejected promises swallowed)
   const foley = createFoleySynth({ seed: 1337, maxVoices: 12, masterGain: state.masterGain });
@@ -587,6 +734,129 @@ function applyGrainTexture() {
     if (announceEl) announceEl.textContent = msg;
   }
 
+  function getActivePaletteId() {
+    return state.paletteOverride || MODE_META[state.mode].palette;
+  }
+
+  function renderSH9Swatch(sh9) {
+    const swatch = document.getElementById('sh9Swatch');
+    if (!swatch || typeof swatch.getContext !== 'function') return;
+    const ctx = swatch.getContext('2d');
+    if (!ctx) return;
+    const w = swatch.width || 64;
+    const h = swatch.height || 64;
+    const img = ctx.createImageData(w, h);
+    const data = img.data;
+    const halfW = w * 0.5;
+    const halfH = h * 0.5;
+    const rad = Math.min(halfW, halfH) - 1;
+    for (let y = 0; y < h; y++) {
+      const ny = -(y + 0.5 - halfH) / rad;
+      for (let x = 0; x < w; x++) {
+        const nx = (x + 0.5 - halfW) / rad;
+        const r2 = nx * nx + ny * ny;
+        const o = (y * w + x) * 4;
+        if (r2 > 1.0) {
+          data[o] = data[o + 1] = data[o + 2] = 0;
+          data[o + 3] = 0;
+          continue;
+        }
+        const nz = Math.sqrt(Math.max(0, 1 - r2));
+        const irr = evalSH9Irradiance(sh9, nx, ny, nz);
+        const r = clamp(Math.pow(irr[0] / (1 + irr[0]), 1 / 2.2), 0, 1);
+        const g = clamp(Math.pow(irr[1] / (1 + irr[1]), 1 / 2.2), 0, 1);
+        const b = clamp(Math.pow(irr[2] / (1 + irr[2]), 1 / 2.2), 0, 1);
+        const edge = Math.min(1, (1 - Math.sqrt(r2)) * rad);
+        data[o] = Math.round(r * 255);
+        data[o + 1] = Math.round(g * 255);
+        data[o + 2] = Math.round(b * 255);
+        data[o + 3] = Math.round(edge * 255);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  function updateSpecsPanel() {
+    const palId = getActivePaletteId();
+    const pal = (CRAFT_PALETTES && CRAFT_PALETTES[palId]) || CRAFT_PALETTES['sumi-ink'];
+    const palNameEl = document.getElementById('specPaletteName');
+    if (palNameEl) {
+      palNameEl.textContent = `${pal.label}${state.paletteOverride ? ' (override)' : ''}`;
+    }
+    const gridEl = document.getElementById('specContrastGrid');
+    if (gridEl) {
+      gridEl.textContent = '';
+      const checks = [
+        ['ink / bg', pal.ink, pal.bg],
+        ['muted / bg', pal.inkMuted, pal.bg],
+        ['accent / bg', pal.accent, pal.bg],
+        ['ink / surf', pal.ink, pal.surface]
+      ];
+      for (let i = 0; i < checks.length; i++) {
+        const [label, fg, bg] = checks[i];
+        const ratio = contrastRatioWCAG(fg, bg);
+        const level = ratio >= 7 ? 'AAA' : ratio >= 4.5 ? 'AA' : ratio >= 3 ? 'AA-L' : 'LOW';
+        const row = document.createElement('div');
+        row.className = 'contrast-item';
+        const chip = document.createElement('span');
+        chip.className = 'contrast-chip';
+        chip.style.background = fg;
+        const name = document.createElement('span');
+        name.textContent = `${label} · ${formatOklch(fg)}`;
+        const val = document.createElement('span');
+        val.textContent = `${ratio.toFixed(1)}:1`;
+        const badge = document.createElement('span');
+        badge.className = `contrast-badge${ratio < 4.5 ? ' is-fail' : ''}`;
+        badge.textContent = level;
+        row.appendChild(chip);
+        row.appendChild(name);
+        row.appendChild(val);
+        row.appendChild(badge);
+        gridEl.appendChild(row);
+      }
+    }
+    const sh9 = projectEnvToSH9(sampleModeEnv(state.mode, state.tod), { samples: 64 });
+    renderSH9Swatch(sh9);
+    const sh9El = document.getElementById('specSh9Readout');
+    if (sh9El) {
+      sh9El.textContent = `L0 (${sh9[0].toFixed(2)}, ${sh9[1].toFixed(2)}, ${sh9[2].toFixed(2)})\nL1y (${sh9[3].toFixed(2)}, ${sh9[4].toFixed(2)}, ${sh9[5].toFixed(2)})`;
+    }
+    const physEl = document.getElementById('specPhysicsStatus');
+    if (physEl) {
+      physEl.textContent = sim.physicsWasm.loaded
+        ? `Loaded · ${sim.physicsWasm.imports} imp · ${sim.physicsWasm.byteLength} B`
+        : 'Optional (not loaded)';
+    }
+  }
+
+  function setSpecsOpen(open) {
+    state.specsOpen = Boolean(open);
+    const panel = document.getElementById('specsPanel');
+    const btn = document.getElementById('specsToggleBtn');
+    if (panel) panel.hidden = !state.specsOpen;
+    if (btn) btn.setAttribute('aria-expanded', String(state.specsOpen));
+    if (state.specsOpen) updateSpecsPanel();
+  }
+
+  function exportSnapshotPNG() {
+    try {
+      if (renderer) renderer.renderFrame(state.mode, simTime, renderParams());
+      const dataUrl = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `atelier-vaektor-${state.mode}-${state.tod}.png`;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      announce(`Exported PNG snapshot for ${MODE_META[state.mode].title}`);
+      return true;
+    } catch {
+      announce('PNG export unavailable in this context.');
+      return false;
+    }
+  }
+
   function syncModeUI() {
     document.documentElement.dataset.mode = state.mode;
     document.body.dataset.mode = state.mode;
@@ -595,7 +865,9 @@ function applyGrainTexture() {
     document.body.classList.toggle('hud-hidden', !state.hudVisible);
 
     const meta = MODE_META[state.mode];
-    injectCraftTokens(meta.palette);
+    const activePaletteId = getActivePaletteId();
+    injectCraftTokens(activePaletteId);
+    applyPaletteOverrideCSS(activePaletteId, Boolean(state.paletteOverride));
 
     document.querySelectorAll('[data-mode-btn]').forEach((btn) => {
       const active = btn.dataset.modeBtn === state.mode;
@@ -673,6 +945,7 @@ function applyGrainTexture() {
 
     syncAudioBeds();
     updateTelemetryDOM();
+    updateSpecsPanel();
   }
 
   function updateTelemetryDOM() {
@@ -887,13 +1160,26 @@ function applyGrainTexture() {
     });
   }
 
+  const exportPngBtn = document.getElementById('exportPngBtn');
+  if (exportPngBtn) {
+    exportPngBtn.addEventListener('click', () => exportSnapshotPNG());
+  }
+
+  const specsToggleBtn = document.getElementById('specsToggleBtn');
+  if (specsToggleBtn) {
+    specsToggleBtn.addEventListener('click', () => setSpecsOpen(!state.specsOpen));
+  }
+
   window.addEventListener('keydown', (ev) => {
     const tag = ev.target && ev.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (ev.key === '1') { unlockAudioOnce(); setMode('pond'); }
     else if (ev.key === '2') { unlockAudioOnce(); setMode('iridescent'); }
     else if (ev.key === '3') { unlockAudioOnce(); setMode('chladni'); }
-    else if (ev.key === 'm' || ev.key === 'M') { audioBtn && audioBtn.click(); }
+    else if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && (ev.key === 'e' || ev.key === 'E')) {
+      ev.preventDefault();
+      exportSnapshotPNG();
+    } else if (ev.key === 'm' || ev.key === 'M') { audioBtn && audioBtn.click(); }
     else if (ev.key === 'h' || ev.key === 'H') {
       state.hudVisible = !state.hudVisible;
       document.body.classList.toggle('hud-hidden', !state.hudVisible);
@@ -931,6 +1217,8 @@ function applyGrainTexture() {
   applyGrainTexture();
   bindCanvasEvents(canvas);
   initRenderer(force2D);
+  setSpecsOpen(state.specsOpen);
+  setDrawerOpen(state.drawerOpen);
   syncModeUI();
   stepAndRender(0.016);
   lifecycle.start();
@@ -945,6 +1233,24 @@ function applyGrainTexture() {
     getMode() {
       return state.mode;
     },
+    setPalette(palId) {
+      if (palId && CRAFT_PALETTES && CRAFT_PALETTES[palId]) {
+        state.paletteOverride = palId;
+      } else {
+        state.paletteOverride = null;
+      }
+      syncModeUI();
+      announce(`Palette set to ${getActivePaletteId()}`);
+      return getActivePaletteId();
+    },
+    setSpecsOpen(open) {
+      setSpecsOpen(open);
+      if (open) setDrawerOpen(true);
+      return state.specsOpen;
+    },
+    exportPNG() {
+      return exportSnapshotPNG();
+    },
     getBackend() {
       return renderer ? renderer.backend : 'none';
     },
@@ -954,8 +1260,12 @@ function applyGrainTexture() {
     getStats() {
       return {
         mode: state.mode,
+        palette: getActivePaletteId(),
+        paletteOverride: state.paletteOverride,
+        specsOpen: state.specsOpen,
         backend: renderer ? renderer.backend : 'none',
         simBackend: sim.simBackend,
+        physicsWasm: sim.physicsWasm,
         fps: Math.round(fpsSmooth),
         dpr: currentDpr,
         width: canvas.width,

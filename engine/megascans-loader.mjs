@@ -976,3 +976,191 @@ export async function inspectFabMegascansBundle(input = {}) {
     licenseNote: 'Fab Standard License: load user-downloaded Megascans assets locally client-side; do not redistribute raw files inside MIT repos.',
   };
 }
+
+function unwrapTexMap(map, fallbackW, fallbackH) {
+  if (!map) return null;
+  if (map instanceof Uint8Array || map instanceof Uint8ClampedArray) {
+    const px = fallbackW * fallbackH;
+    if (px > 0 && map.length >= px) {
+      const ch = map.length >= px * 4 ? 4 : (map.length >= px * 3 ? 3 : 1);
+      return { data: map, width: fallbackW, height: fallbackH, channels: ch };
+    }
+    return null;
+  }
+  if (map.data && (map.data instanceof Uint8Array || map.data instanceof Uint8ClampedArray)) {
+    const w = Math.max(1, (map.width ?? fallbackW) | 0);
+    const h = Math.max(1, (map.height ?? fallbackH) | 0);
+    const px = w * h;
+    const ch = map.data.length >= px * 4 ? 4 : (map.data.length >= px * 3 ? 3 : 1);
+    return { data: map.data, width: w, height: h, channels: ch };
+  }
+  return null;
+}
+
+function sampleTexBilinear(tex, u, v, fallback) {
+  if (!tex) return fallback;
+  const { data, width, height, channels } = tex;
+  const uu = ((u % 1) + 1) % 1;
+  const vv = ((v % 1) + 1) % 1;
+  const fx = uu * width;
+  const fy = vv * height;
+  const x0 = Math.floor(fx) % width;
+  const y0 = Math.floor(fy) % height;
+  const x1 = (x0 + 1) % width;
+  const y1 = (y0 + 1) % height;
+  const tx = fx - Math.floor(fx);
+  const ty = fy - Math.floor(fy);
+
+  const readPx = (x, y) => {
+    const o = (y * width + x) * channels;
+    if (channels === 1) {
+      const g = data[o] / 255;
+      return [g, g, g];
+    }
+    return [data[o] / 255, data[o + 1] / 255, data[o + 2] / 255];
+  };
+
+  const c00 = readPx(x0, y0);
+  const c10 = readPx(x1, y0);
+  const c01 = readPx(x0, y1);
+  const c11 = readPx(x1, y1);
+  const out = [0, 0, 0];
+  for (let k = 0; k < 3; k++) {
+    const a = c00[k] + (c10[k] - c00[k]) * tx;
+    const b = c01[k] + (c11[k] - c01[k]) * tx;
+    out[k] = a + (b - a) * ty;
+  }
+  return out;
+}
+
+/**
+ * Generates a deterministic sphere-lit software PBR material preview swatch.
+ * Uses albedo, tangent-space normal, and packed ORM (or standalone AO/roughness/metalness).
+ */
+export function generateMaterialPreviewSwatch(pbrSet = {}, { size = 64 } = {}) {
+  const s = Math.max(8, Math.min(512, Math.round(Number(size) || 64)));
+  const rgba = new Uint8Array(s * s * 4);
+  const defW = Math.max(1, (pbrSet?.width ?? pbrSet?.albedo?.width ?? pbrSet?.normal?.width ?? pbrSet?.orm?.width ?? 1) | 0);
+  const defH = Math.max(1, (pbrSet?.height ?? pbrSet?.albedo?.height ?? pbrSet?.normal?.height ?? pbrSet?.orm?.height ?? 1) | 0);
+
+  const albedoMap = unwrapTexMap(pbrSet?.albedo, defW, defH);
+  const normalMap = unwrapTexMap(pbrSet?.normal, defW, defH);
+  const ormMap = unwrapTexMap(pbrSet?.orm, defW, defH);
+  const aoMap = unwrapTexMap(pbrSet?.ao, defW, defH);
+  const roughMap = unwrapTexMap(pbrSet?.roughness, defW, defH);
+  const metalMap = unwrapTexMap(pbrSet?.metalness, defW, defH);
+
+  // Calibrated 3-point studio light rig (key, cool fill, warm rim)
+  const norm3 = (x, y, z) => {
+    const l = Math.hypot(x, y, z) || 1;
+    return [x / l, y / l, z / l];
+  };
+  const keyDir = norm3(0.58, 0.62, 0.54);
+  const fillDir = norm3(-0.72, 0.25, 0.45);
+  const rimDir = norm3(-0.25, 0.55, -0.78);
+  const keyCol = [1.45, 1.36, 1.24];
+  const fillCol = [0.34, 0.44, 0.60];
+  const rimCol = [0.48, 0.64, 0.88];
+  const radius = 0.86;
+  const PI = Math.PI;
+
+  const srgbEncode = (c) => {
+    const x = Math.max(0, Math.min(1, c));
+    return x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
+  };
+  const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+
+  for (let py = 0; py < s; py++) {
+    const ny = 1 - ((py + 0.5) / s) * 2;
+    for (let px = 0; px < s; px++) {
+      const nx = ((px + 0.5) / s) * 2 - 1;
+      const sx = nx / radius;
+      const sy = ny / radius;
+      const r2 = sx * sx + sy * sy;
+      const o = (py * s + px) * 4;
+
+      if (r2 > 1) {
+        // Subtle radial studio backdrop
+        const bg = 0.045 + 0.045 * Math.max(0, 1 - Math.sqrt(r2) * 0.55) + 0.02 * (0.5 + 0.5 * ny);
+        rgba[o] = Math.round(Math.min(255, bg * 235));
+        rgba[o + 1] = Math.round(Math.min(255, bg * 245));
+        rgba[o + 2] = Math.round(Math.min(255, bg * 265));
+        rgba[o + 3] = 255;
+        continue;
+      }
+
+      const sz = Math.sqrt(Math.max(0, 1 - r2));
+      const u = 0.5 + Math.atan2(sx, sz) / (2 * PI);
+      const v = 0.5 - Math.asin(Math.max(-1, Math.min(1, sy))) / PI;
+
+      const albSrgb = sampleTexBilinear(albedoMap, u, v, [0.72, 0.72, 0.75]);
+      const albedo = [toLinear(albSrgb[0]), toLinear(albSrgb[1]), toLinear(albSrgb[2])];
+
+      const ormSample = sampleTexBilinear(ormMap, u, v, [1.0, 0.5, 0.0]);
+      const ao = aoMap ? sampleTexBilinear(aoMap, u, v, [1.0, 1.0, 1.0])[0] : ormSample[0];
+      const rough = Math.max(0.05, Math.min(1.0, roughMap ? sampleTexBilinear(roughMap, u, v, [0.5, 0.5, 0.5])[0] : ormSample[1]));
+      const metal = Math.max(0.0, Math.min(1.0, metalMap ? sampleTexBilinear(metalMap, u, v, [0.0, 0.0, 0.0])[0] : ormSample[2]));
+
+      // Tangent-space frame on unit sphere
+      const tLen = Math.hypot(sz, sx) || 1;
+      const tx = sz / tLen, ty = 0, tz = -sx / tLen;
+      const bx = sy * tz - sz * ty;
+      const by = sz * tx - sx * tz;
+      const bz = sx * ty - sy * tx;
+
+      const nTex = sampleTexBilinear(normalMap, u, v, [0.5, 0.5, 1.0]);
+      const tnX = nTex[0] * 2 - 1;
+      const tnY = nTex[1] * 2 - 1;
+      const tnZ = nTex[2] * 2 - 1;
+      const N = norm3(
+        tx * tnX + bx * tnY + sx * tnZ,
+        ty * tnX + by * tnY + sy * tnZ,
+        tz * tnX + bz * tnY + sz * tnZ,
+      );
+
+      const nDotV = Math.max(1e-4, N[2]); // camera at +Z
+      const f0 = [
+        0.04 + (albedo[0] - 0.04) * metal,
+        0.04 + (albedo[1] - 0.04) * metal,
+        0.04 + (albedo[2] - 0.04) * metal,
+      ];
+      const a = rough * rough;
+      const a2 = a * a;
+      const k = ((rough + 1) * (rough + 1)) * 0.125;
+
+      const evalLight = (L, col) => {
+        const nDotL = Math.max(0, N[0] * L[0] + N[1] * L[1] + N[2] * L[2]);
+        if (nDotL <= 0) return [0, 0, 0];
+        const H = norm3(L[0], L[1], L[2] + 1);
+        const nDotH = Math.max(0, N[0] * H[0] + N[1] * H[1] + N[2] * H[2]);
+        const hDotV = Math.max(0, H[2]);
+        const dDen = nDotH * nDotH * (a2 - 1) + 1;
+        const D = a2 / Math.max(PI * dDen * dDen, 1e-6);
+        const G = (nDotV / Math.max(nDotV * (1 - k) + k, 1e-6)) * (nDotL / Math.max(nDotL * (1 - k) + k, 1e-6));
+        const fres = Math.pow(Math.max(0, 1 - hDotV), 5);
+        return [0, 1, 2].map((c) => {
+          const F = f0[c] + (1 - f0[c]) * fres;
+          const spec = (D * G * F) / Math.max(4 * nDotV * nDotL, 1e-4);
+          const diff = (1 - F) * (1 - metal) * albedo[c] / PI;
+          return (diff + spec) * col[c] * nDotL;
+        });
+      };
+
+      const lk = evalLight(keyDir, keyCol);
+      const lf = evalLight(fillDir, fillCol);
+      const lr = evalLight(rimDir, rimCol);
+      const rimEdge = Math.pow(Math.max(0, 1 - nDotV), 3.0) * 0.18;
+
+      for (let c = 0; c < 3; c++) {
+        const lin = (albedo[c] * (0.08 + 0.04 * N[1]) * (1 - 0.35 * metal) + rimEdge * rimCol[c]) * ao
+          + lk[c] + lf[c] + lr[c];
+        // ACES-like filmic rolloff + sRGB encode
+        const tm = (lin * (2.51 * lin + 0.03)) / (lin * (2.43 * lin + 0.59) + 0.14);
+        rgba[o + c] = Math.round(srgbEncode(tm) * 255);
+      }
+      rgba[o + 3] = 255;
+    }
+  }
+
+  return { width: s, height: s, rgba };
+}

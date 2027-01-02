@@ -26,7 +26,7 @@
     }
     *, *::before, *::after { box-sizing: border-box; }
     html, body {
-      margin: 0; padding: 0; width: 100%; height: 100%;
+      margin: 0; padding: 0; width: 100%; height: 100%; min-height: 100dvh;
       overflow: hidden; background: var(--bg); color: var(--text);
       font-family: var(--sans); -webkit-font-smoothing: antialiased;
     }
@@ -246,6 +246,14 @@
       .mobile-biomes::-webkit-scrollbar { display: none; }
       .mobile-biomes .chip-btn { flex: 1 0 auto; justify-content: center; height: 26px; font-size: 0.58rem; padding: 0 8px; }
     }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
   </style>
 </head>
 <body>
@@ -447,5 +455,14 @@
   </div>
 
   <script type="module" src="./megascans-vault/main.mjs"></script>
+  <script>
+    (() => {
+      const syncVis = (paused) => { document.documentElement.dataset.vkPaused = paused ? '1' : '0'; };
+      document.addEventListener('visibilitychange', () => syncVis(document.hidden));
+      window.addEventListener('pagehide', () => syncVis(true));
+      window.addEventListener('pageshow', () => syncVis(Boolean(document.hidden)));
+      syncVis(Boolean(document.hidden));
+    })();
+  </script>
 </body>
 </html>

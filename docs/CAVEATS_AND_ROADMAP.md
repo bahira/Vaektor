@@ -37,7 +37,7 @@ Frozen 6-function FP64 ABI (`release/vaektor.h`) preserved verbatim; zero extern
 | 7 | `vaektor_s1_cert.h` was only used as a test oracle, not in `vaektor.c`; `kf_s1_inv_j_coef_*` untested | **Medium** | **DONE** | `#include "vaektor_s1_cert.h"` in `vaektor.c` + `cuda/vaektor_se3_cuda.cu`; `inv_j_coef` verified in `test_s1_synergy.c` |
 | 8 | Lossy SuperSPEAR fast slots (`~1e-3`) unsafe for FP64 contract | **Medium** | **DONE** | Kept FP64 core strictly exact; isolated opt-in FP32 CSE fast header in `release/vaektor_fast_f32.h` (`< 1e-4` on `|θ| ≤ 1`) |
 | 9 | `S2` branch-and-bound slows down on unstructured uniform clouds (`0%` pruned) | **Medium** | **DONE** | Added `XPv4-ADAPTIVE` `< 12.5%` probe fallback in both `examples/certified-se3-argmax.mjs` and `release/vaektor_s2_bnb.h` |
-| 10 | Huge-angle trig reduction (`|θ| >> 2π`), C batch overlap safety, and `expBatch` temporary allocation | **Low (documented)** | **DEFERRED** | Cody-Waite covers bounded SE(3) inputs; full Payne-Hanek adds code size for non-SE(3) inputs; C batch API forbids overlapping buffers by contract |
+| 10 | Huge-angle trig reduction (`|θ| >> 2π`), C batch overlap safety, and `expBatch` temporary allocation | **Low (documented)** | **PARTIAL / DEFERRED** | Cody-Waite covers bounded SE(3) inputs; SIMD128 acceleration shipped via companion 0-import kernels (`vaektor-xl-simd.wasm`, `vaektor-craft-xl.wasm`, `vaektor-physics-xl.wasm`), while full Payne-Hanek (`|θ| > 1e6`) stays deferred to keep `release/vaektor.wasm` minimal; C batch API forbids overlapping buffers by contract |
 
 ---
 
@@ -46,7 +46,7 @@ Frozen 6-function FP64 ABI (`release/vaektor.h`) preserved verbatim; zero extern
 | # | Item | Status | Artifact / Evidence |
 | :--- | :--- | :--- | :--- |
 | 1 | Frozen 6-function FP64 ABI (`vaektor.h`) | **DONE** | `G1_frozen_abi: true` |
-| 2 | Zero-import freestanding `wasm32` rebuild | **DONE** | `release/vaektor.wasm` (`11 016 B`, `0` imports) |
+| 2 | Zero-import freestanding `wasm32` rebuild | **DONE** | `release/vaektor.wasm` (`11 054 B`, `0` imports) |
 | 3 | Real `SHA256SUMS` verification in Gate G4 | **DONE** | `release/verify_production_cert.mjs` |
 | 4 | Remove stale `UNLICENSED` `.tgz` & orphan `vaektor_zig.wasm` | **DONE** | Deleted from repo |
 | 5 | Zero-division FP64 Horner `sin`/`cos`/`atan2` in WASM | **DONE** | `release/standalone_math.c` |
@@ -67,6 +67,18 @@ Frozen 6-function FP64 ABI (`release/vaektor.h`) preserved verbatim; zero extern
 | 20 | Reusable `community.yml` (no `pull_request_target`) | **DONE** | `.github/workflows/community.yml` |
 | 21 | `CHANGELOG.md` + 20-Site Observatory + `XL v2.0.0` docs | **DONE** | `CHANGELOG.md`, `README.md`, `docs/index.html` |
 | 22 | `docs/vaektor.wasm` byte-identical parity with `release/vaektor.wasm` | **DONE** | `md5sum` verified |
-| 23 | Tag-triggered `v3.12.0` GitHub Release & npm publish | **DEFERRED** | Requires explicit maintainer push/tag |
-| 24 | Real GB10 `sm_121` CUDA execution receipt | **DEFERRED** | Needs DGX Spark hardware (`nvcc` unavailable in VM) |
-| 25 | Payne-Hanek arbitrary-angle trig reduction (`|θ| > 1e6`) & SIMD128 `expBatch` | **DEFERRED** | Preserves minimal 11 KB 0-import WASM footprint; tracked for `v3.13+` |
+| 23 | Tag-triggered GitHub Release & npm publish | **DEFERRED** | Requires explicit maintainer push/tag |
+| 24 | Real GB10 `sm_121` CUDA execution receipt | **DEFERRED** | Needs DGX Spark hardware (`nvcc` live execution `unverified` in VM) |
+| 25 | Payne-Hanek arbitrary-angle trig reduction (`|θ| > 1e6`) & SIMD128 companions | **PARTIAL / DEFERRED** | Companion `0`-import SIMD128 WASMs shipped (`vaektor-xl-simd.wasm`, `vaektor-craft-xl.wasm` `4 086 B`, `vaektor-physics-xl.wasm` `2 946 B` up to **`14.20×`**); Payne-Hanek (`|θ| > 1e6`) stays deferred to preserve minimal `11 054 B` FP64 core |
+
+---
+
+## Resolved in `v3.13.0` — Top 200 Inédits ([`docs/TOP200_INEDITS.md`](TOP200_INEDITS.md))
+
+| Area | Status | Evidence |
+| :--- | :--- | :--- |
+| `16/16 docs/*.html` hardening & XSS | **DONE** | `auditCraftHtml` **`100/100`** (`0` defects, `0` warnings) across all 16 HTML pages; `reduced-motion`, `visibilitychange`/`pagehide`/`pageshow`, `100dvh`/`viewport-fit=cover`, `webglcontextlost`/`restored` on `obsidian-caldera.html`; `escapeHtml`+`safeCssColor` & `replaceChildren` (`0` `.innerHTML` in `docs/raw-webgl2-arena.mjs`) |
+| GPU & GLB resource cleanup (`dispose()`) | **DONE** | Idempotent `createPostFX(...).dispose()`, `createGL2WithFallback` Canvas2D swap, `createTimerQueryPool.dispose()` in `docs/vaektor-gl2.mjs`; `readAccessor`/`parseGLB` bounds guards + idempotent `createGLBCharacter.dispose()` in `docs/vaektor-glb.mjs` |
+| Companion SIMD128 WASMs (`0` imports) | **DONE** | `docs/vaektor-craft-xl.wasm` (`4,086 B`: **`2.09×`** wave, **`7.72×`** Chladni) & `docs/vaektor-physics-xl.wasm` (`2,946 B`: **`7.68×`** Verlet, **`14.20×`** particle field, `maxErr=0.00e+0`) + parallel WGSL `@workgroup_size(64)` |
+| `37/37` browser mirrors, `11` exporters, `9` blueprints & `60/17/10` MCP | **DONE** | `docs/TOP200_INEDITS.md`, `scripts/audit-docs-html.mjs`, `scripts/bench-kernels.mjs`, `engine/verify.mjs` check #7 `se3_control_invariants` |
+| Live Playwright mobile/desktop QA & GB10 CUDA execution | **DEFERRED / PENDING** | `MH-098`/`MH-100`/`NH-100` verified post-push in M4; physical `DGX Spark GB10 sm_121` CUDA run still requires hardware |

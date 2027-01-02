@@ -43,3 +43,36 @@ python <xeno-lang-v2>/xlc.py xl/vaektor_se3_batch.xl \
 ```
 
 > **Windows note (upstream `xeno-lang` `v2.0.0`):** Unpatched `xlc_core/propcheck.py` leaves the `ctypes.CDLL` handle loaded when `TemporaryDirectory.__exit__` removes `libprops.so`, raising `PermissionError [WinError 5]` / `NotADirectoryError [WinError 267]` on Windows cleanup after compilation succeeds. Linux/macOS run `--check-props` directly; on Windows, apply `xl/xeno-lang-v2-propcheck-windows.patch` to your local `xeno-lang` `v2.0.0` checkout first.
+
+---
+
+## Companion Multi-Target XL Kernels (0-Import WASM32 SIMD128 + WGSL)
+
+None of the companion builds touch frozen `release/vaektor.wasm`, `SHA256SUMS`, or `xl/vaektor_se3_batch.*`:
+
+| Source | WASM Companion (`docs/`) | Imports | Exports | `xlc.facts.v1` SHA-256 | WGSL Mirror (`@workgroup_size(64)`) |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| `vaektor_swarm_f32.xl` | `vaektor-xl-simd.wasm` (`2,879 B`) | `0` | `xl_se3_exp_pack32_f32`, `xl_se3_small_angle_soa_f32` | `1dfefe29...` | `docs/vaektor-swarm-f32.wgsl` |
+| `vaektor_holostack.xl` | `vaektor-xl-holostack.wasm` (`6,494 B`) | `0` | `xl_holostack_{pbr_maps_u32,tomo_scan_f32,tomo_smooth_v_f32,voxel_fill_u32,voxel_cull6_u32}` | `5f8dcaf3...` | `docs/vaektor-holostack.wgsl` |
+| `vaektor_chrono_sim.xl` | `vaektor-chrono-xl.wasm` (`2,827 B`) | `0` | `xl_chrono_step_swarm_f32`, `xl_chrono_step_debris_f32` | `7dbc49cb...` | `docs/vaektor-chrono-xl.wgsl` |
+| **`vaektor_craft_sim.xl`** | **`vaektor-craft-xl.wasm` (`4,086 B`)** | **`0`** | `xl_wave_step_f32`, `xl_chladni_step_f32` | `aee78445...` (`xlc 2.2.0`) | `docs/vaektor-craft-xl.wgsl` |
+| **`vaektor_physics_xl.xl`** | **`vaektor-physics-xl.wasm` (`2,946 B`)** | **`0`** | `xl_verlet_step_f32`, `xl_particle_field_f32` | `635d9179...` (`xlc 2.2.0`) | `docs/vaektor-physics-xl.wgsl` (`11,712 B`) |
+
+### Measured Benchmarks (`npm run bench:kernels`, median 5 rounds, Node v22.23.5 linux-x64)
+
+| Kernel | Input | WASM SIMD128 | JS Ref | Speedup | Max Error |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| `vaektor_craft_sim.xl` · `xl_wave_step_f32` | `64×64` grid | `0.0124 ms` | `0.0260 ms` | **`2.09×`** | `1.19e-7` |
+| `vaektor_craft_sim.xl` · `xl_chladni_step_f32` | `4,096` grains | `0.0377 ms` | `0.2912 ms` | **`7.72×`** | `5.96e-8` |
+| `vaektor_physics_xl.xl` · `xl_verlet_step_f32` | `4,096` bodies | `0.0089 ms` | `0.0681 ms` | **`7.68×`** | `0.00e+0` |
+| `vaektor_physics_xl.xl` · `xl_particle_field_f32` | `4,096` particles | `0.0124 ms` | `0.1757 ms` | **`14.20×`** | `0.00e+0` |
+
+### Build, Benchmark & Audit Commands
+
+```bash
+npm run build:xl:chrono   # bash xl/build_chrono_xl.sh
+npm run build:xl:craft    # bash xl/build_craft_xl.sh
+npm run build:xl:physics  # bash xl/build_physics_xl.sh
+npm run bench:kernels     # node scripts/bench-kernels.mjs [--json]
+npm run audit:html        # node scripts/audit-docs-html.mjs [--json]
+```

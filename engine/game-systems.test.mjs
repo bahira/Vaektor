@@ -238,8 +238,8 @@ test('rpg-systems: tactical strike, breakable parts, style rank, evolving weapon
   assert.ok(restored.unlockedSummons.includes('leviathan'));
 });
 
-test('scene-blueprint: generates all 7 templates with invariants & MCP workflow', () => {
-  assert.equal(BLUEPRINT_TEMPLATES.length, 7);
+test('scene-blueprint: generates all 9 templates with invariants & MCP workflow', () => {
+  assert.equal(BLUEPRINT_TEMPLATES.length, 9);
   for (const tpl of BLUEPRINT_TEMPLATES) {
     const bp = generateSceneBlueprint({ template: tpl, name: 'Astral Trial', climates: ['tundra', 'volcano'] });
     assert.equal(bp.template, tpl);
@@ -251,11 +251,11 @@ test('scene-blueprint: generates all 7 templates with invariants & MCP workflow'
   }
 });
 
-test('docs/engine/*.mjs mirror parity: 30/30 byte-identical & zero forbidden imports', async () => {
+test('docs/engine/*.mjs mirror parity: 37/37 byte-identical & zero forbidden imports', async () => {
   const docsEngDir = path.join(REPO_ROOT, 'docs', 'engine');
   const engDir = path.join(REPO_ROOT, 'engine');
   const files = (await fs.readdir(docsEngDir)).filter((f) => f.endsWith('.mjs')).sort();
-  assert.equal(files.length, 30);
+  assert.equal(files.length, 37);
   for (const f of files) {
     const [a, b] = await Promise.all([
       fs.readFile(path.join(engDir, f)),

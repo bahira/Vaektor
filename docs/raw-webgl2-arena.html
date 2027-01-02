@@ -203,6 +203,14 @@ body.hud-qa-hidden [data-vaektor-portal-return="raw-webgl2-arena"] { display: no
     left: calc(8px + env(safe-area-inset-left, 0px)) !important;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
 </style>
 </head>
 <body>
@@ -280,5 +288,14 @@ body.hud-qa-hidden [data-vaektor-portal-return="raw-webgl2-arena"] { display: no
 </div>
 
 <script type="module" src="./raw-webgl2-arena.mjs"></script>
+<script>
+  (() => {
+    const syncVis = (paused) => { document.documentElement.dataset.vkPaused = paused ? '1' : '0'; };
+    document.addEventListener('visibilitychange', () => syncVis(document.hidden));
+    window.addEventListener('pagehide', () => syncVis(true));
+    window.addEventListener('pageshow', () => syncVis(Boolean(document.hidden)));
+    syncVis(Boolean(document.hidden));
+  })();
+</script>
 </body>
 </html>

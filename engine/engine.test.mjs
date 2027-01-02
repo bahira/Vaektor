@@ -216,7 +216,7 @@ test('verify getEngineInfo and runSelfCheck pass', async () => {
 
   const check = await runSelfCheck();
   assert.equal(check.pass, true, JSON.stringify(check.checks, null, 2));
-  assert.equal(check.checks.length, 6);
+  assert.equal(check.checks.length, 7);
 });
 
 test('se3-ops lossless pose & orientation converters', () => {

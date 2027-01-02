@@ -864,3 +864,33 @@ export function verifySe3Receipt(receiptInput) {
     computedSha256,
   };
 }
+
+/**
+ * Signs an arbitrary canonical JSON artifact manifest with Ed25519 over its SHA-256
+ * digest and immediately verifies the resulting signature using the module's pure-JS helpers.
+ */
+export function signAndVerifyArtifactBundle(manifest, seedBytes) {
+  if (!isPlainObject(manifest)) {
+    throw new TypeError('signAndVerifyArtifactBundle: manifest must be a plain object');
+  }
+  const seed = typeof seedBytes === 'string'
+    ? hexToBytes(seedBytes, 32)
+    : toBytes(seedBytes);
+  if (!(seed instanceof Uint8Array) || seed.length !== 32) {
+    throw new RangeError('signAndVerifyArtifactBundle: seedBytes must be 32 bytes (or 64 hex chars)');
+  }
+
+  const digestBytes = sha256Bytes(utf8Encode(canonicalJson(manifest)));
+  const digestHex = bytesToHex(digestBytes);
+  const publicKey = ed25519PublicKeyFromSeed(seed);
+  const signature = ed25519Sign(digestBytes, seed);
+  const verified = ed25519Verify(digestBytes, signature, publicKey);
+
+  return {
+    manifest,
+    signatureHex: bytesToHex(signature),
+    publicKeyHex: bytesToHex(publicKey),
+    digestHex,
+    verified,
+  };
+}

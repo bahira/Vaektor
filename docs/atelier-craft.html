@@ -258,6 +258,28 @@
         <div class="drawer-btn-row">
           <button type="button" id="backendSwitchBtn" class="ghost-btn">Switch to Canvas2D</button>
           <button type="button" id="hudToggleBtn" class="ghost-btn">Hide HUD (H)</button>
+          <button type="button" id="exportPngBtn" class="ghost-btn" title="Export PNG snapshot (E)">Export PNG (E)</button>
+          <button type="button" id="specsToggleBtn" class="ghost-btn" aria-expanded="false" aria-controls="specsPanel">Specs</button>
+        </div>
+      </div>
+
+      <div id="specsPanel" class="drawer-section specs-panel" hidden>
+        <h3 class="section-heading">Color, IBL &amp; Physics Specs</h3>
+        <div class="specs-row">
+          <span class="specs-label">Palette</span>
+          <span id="specPaletteName" class="specs-value vk-tabular">—</span>
+        </div>
+        <div id="specContrastGrid" class="specs-contrast-list vk-tabular" aria-label="OKLCH and WCAG contrast checks"></div>
+        <div class="specs-sh9-wrap">
+          <canvas id="sh9Swatch" class="sh9-swatch" width="64" height="64" aria-label="SH9 irradiance preview sphere"></canvas>
+          <div class="specs-sh9-meta vk-tabular">
+            <span class="specs-label">SH9 Irradiance</span>
+            <span id="specSh9Readout" class="specs-mono">—</span>
+          </div>
+        </div>
+        <div class="specs-row">
+          <span class="specs-label">Physics XL WASM</span>
+          <span id="specPhysicsStatus" class="specs-value vk-tabular">Probing…</span>
         </div>
       </div>
 
@@ -274,7 +296,7 @@
       <div class="drawer-section">
         <h3 class="section-heading">Shortcuts</h3>
         <p class="shortcuts-copy">
-          <kbd>1</kbd> Pond · <kbd>2</kbd> Lab · <kbd>3</kbd> Plate · <kbd>Space</kbd> Pulse/Strike · <kbd>M</kbd> Mute · <kbd>H</kbd> HUD · <kbd>D</kbd> Drawer
+          <kbd>1</kbd> Pond · <kbd>2</kbd> Lab · <kbd>3</kbd> Plate · <kbd>Space</kbd> Pulse/Strike · <kbd>E</kbd> PNG · <kbd>M</kbd> Mute · <kbd>H</kbd> HUD · <kbd>D</kbd> Drawer
         </p>
       </div>
     </div>
@@ -287,6 +309,16 @@
     </div>
   </noscript>
 
+  <script>
+    (function () {
+      var root = document.documentElement;
+      function syncVis() { root.dataset.paused = document.hidden ? '1' : '0'; }
+      document.addEventListener('visibilitychange', syncVis, { passive: true });
+      window.addEventListener('pagehide', function () { root.dataset.paused = '1'; }, { passive: true });
+      window.addEventListener('pageshow', function () { root.dataset.paused = '0'; }, { passive: true });
+      syncVis();
+    })();
+  </script>
   <script type="module" src="./atelier-craft/app.mjs"></script>
 </body>
 </html>

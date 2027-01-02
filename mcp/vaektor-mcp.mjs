@@ -150,6 +150,90 @@ import {
   generatePBRTextureSet,
   BLUEPRINT_TEMPLATES,
 } from '../engine/index.mjs';
+import { readFileSync } from 'node:fs';
+import { createSE3EKF } from '../engine/se3-ekf.mjs';
+import { runSe3FuzzSuite } from '../engine/fuzzer.mjs';
+import {
+  adjointSE3,
+  lieBracketSE3,
+  se3PDController,
+  minimumJerkSE3,
+  solveFABRIK,
+  bchComposeTwists,
+  se3RightJacobian,
+  se3RightJacobianInv,
+  projectToSO3Polar,
+  detectGimbalRisk,
+} from '../engine/se3-control.mjs';
+import {
+  rayTriangleIntersectMT,
+  buildMeshBVH,
+  raycastMeshBVH,
+  gjkIntersect,
+  computeConvexHull3D,
+  simplifyMeshQEM,
+  computeMeshVolumeAndCentroid,
+  computeOBBFromPoints,
+  packRectanglesShelf,
+  computeUVStretchMetrics,
+} from '../engine/geometry-pro.mjs';
+import {
+  crossFadePosesSE3,
+  additivePoseBlend,
+  blendSpace1D,
+  extractRootMotionDelta,
+  solveFootLockIK,
+  solveLookAtConstraint,
+  createSpringDamperSE3,
+  stepSpringDamperSE3,
+  bakeAnimClipToVKP1,
+  compressAnimClipKeyframes,
+} from '../engine/anim-graph.mjs';
+import {
+  createRigidBodyWorld,
+  addRigidBody,
+  stepRigidBodyWorld,
+  auditPhysicsEnergy,
+  computeBallisticArc,
+  buildNavMeshFromGrid,
+  findNavPathAStar,
+  stepORCAAgents,
+  buildFlowField2D,
+  computeImpactDamage,
+} from '../engine/physics-world.mjs';
+import {
+  rgbToOklab,
+  auditPaletteContrast,
+  agxTonemap,
+  kelvinToRGB,
+  computeSunPosition,
+  projectEnvToSH9,
+  evalSH9Irradiance,
+  computeRayleighMieSky,
+  generateOklchRamp,
+  computeExposureEV100,
+  ev100ToExposure,
+  PBR_MATERIAL_LIBRARY,
+  PHYS_IOR_TABLE,
+} from '../engine/color-lighting.mjs';
+import {
+  MUSIC_SCALES,
+  quantizeToScale,
+  generateEuclideanRhythm,
+  generateMarkovMelody,
+  generateChordProgression,
+  computeBinauralPan,
+  computeAcousticRayOcclusion,
+  synthesizeChiptuneFanfarePCM,
+  measureAudioLoudness,
+} from '../engine/music-dsp.mjs';
+import {
+  loadPhysicsXl,
+  stepVerletBatchJS,
+  stepParticleFieldJS,
+} from '../engine/xl-physics.mjs';
+import { SHOWCASE_DIRECTORY } from '../engine/portal-bridge.mjs';
+import { exporterRegistry } from '../engine/img-to-vaektor/exporters.mjs';
 import { decodeBase64ImageRGBA, loadImageFileRGBA, RIGMESH_ASSET_PRESETS, RIGMESH_ASSET_PRESET_IDS } from '../scripts/image-io.mjs';
 import { parseGLB, computeAutoSkin } from '../docs/vaektor-glb.mjs';
 
@@ -172,16 +256,27 @@ async function getMcpHoloStackXl() {
   return mcpHoloStackXlPromise;
 }
 
+let mcpPhysicsXlPromise = null;
+async function getMcpPhysicsXl() {
+  if (!mcpPhysicsXlPromise) {
+    const wasmPath = fileURLToPath(new URL('docs/vaektor-physics-xl.wasm', REPO_ROOT_URL));
+    const bytes = readFileSync(wasmPath);
+    mcpPhysicsXlPromise = loadPhysicsXl(bytes);
+  }
+  return mcpPhysicsXlPromise;
+}
+
 const LOG_LEVELS = new Set(['debug', 'info', 'notice', 'warning', 'error', 'critical', 'alert', 'emergency']);
 let currentLogLevel = 'info';
 
 const SERVER_INSTRUCTIONS = [
-  'VÆKTOR v3.13.0 — Certified Float64 SE(3) Lie algebra & game-engine MCP server backed by freestanding 0-import vaektor.wasm (11,054 B).',
+  'VÆKTOR v3.13.0 — Certified Float64 SE(3) Lie algebra & game-engine MCP server backed by freestanding 0-import vaektor.wasm (11,054 B) + companion XL SIMD128 kernels (vaektor-craft-xl.wasm 4,086 B, vaektor-physics-xl.wasm 2,946 B).',
+  'Surface: 60 read-only annotated tools (with outputSchema), 17 vaektor:// resources, 10 workflow prompts, 11 exporters, 9 scene blueprint templates.',
   'Conventions: twist=[rho_x,rho_y,rho_z,phi_x,phi_y,phi_z] (translation rho first, rotation rad phi second); pose=[qw,qx,qy,qz,tx,ty,tz] (scalar-first unit quat); 6x6 left Jacobian is row-major.',
   'Use vaektor_convert_pose to convert losslessly between vaektor [wxyz,t], xyzw (Three.js/glTF/ROS), Matrix4 (col/row-major), Euler (XYZ/ZYX), and axis-angle.',
-  'Use vaektor_img_to_scene (ImgToVÆKTOR) to turn any image path, base64/data-URL, built-in preset, or external .glb into a 3D PBR mesh (relief/extrude/depth-layers/voxel/pbr-card/holostack/voxel-tomo/articulated RigMesh-3D with optional back-view dual atlas & 20-bone DQS), GLB/OBJ/Unity C#/Godot 4 GDScript export, SE(3) turntable poses, standalone Raw WebGL2 HTML/ESM, Three.js SkinnedMesh/HoloStack-3D snippet, and optional 0-import XL WASM32 SIMD128 acceleration.',
+  'Use vaektor_img_to_scene (ImgToVÆKTOR) or vaektor_export_asset across all 11 exporters (glb/obj/esm/html/three-js/unity/godot/raysynapse/usda/babylon/webgpu).',
   'Use vaektor_pipeline to chain up to 32 tool calls in one round-trip with $prev / $step[i].field references.',
-  'Game/scene builders: vaektor_camera_director, vaektor_world_layout, vaektor_rpg_simulate, vaektor_glb_inspect, vaektor_mesh_generate, vaektor_particle_sim, vaektor_scene_scaffold, vaektor_frustum_cull, vaektor_receipt_verify, vaektor_megascans_inspect, vaektor_visual_oracle, vaektor_meshlet_build, vaektor_img_to_scene, vaektor_craft_audit, vaektor_foley_recipe, vaektor_craft_tokens, vaektor_sim_kernel_step, and vaektor_bake_craft_texture mirror the 30 browser-verbatim docs/engine/*.mjs modules.',
+  'Top 200 Inédits modules mirrored 37/37 in docs/engine/*.mjs: se3-control, geometry-pro, anim-graph, physics-world, color-lighting, music-dsp, xl-physics, plus all prior craft/game/algebraic-jewels modules.',
   'Algebraic Jewels & Ecosystem v2.6.1: vaektor_exact_numerics (Kulisch92/Welford/Mahler 2-U), vaektor_freivalds_verify (F_{2^61-1}), vaektor_valuation_rbf_filter (0-mul IEEE-754 0 FN), vaektor_se3_mitm_search & vaektor_se3_mitm_benchmark, vaektor_receipt_verify (pure-JS RFC 8032 Ed25519 vaektor.se3.receipt.v1 / xl.mind.se3.receipt.v1), and vaektor_frustum_cull (INT8 signed-interval BVH, 0 FN).',
   'Canonical half-turn sign is enforced at theta=pi (q == -q). Left Jacobian inverse guards theta=2*pi*k singularities (code: SINGULARITY_2PI).',
 ].join(' ');
@@ -207,18 +302,17 @@ const EXAMPLES_CATALOG_JSON = JSON.stringify({
     { name: 'quaternion-filter', path: 'examples/quaternion-filter.mjs', summary: 'Geodesic S^3 IMU outlier-healing filter (~9.01 deg -> 1.87 deg RMS)' },
     { name: 'ik-elbow', path: 'examples/ik-elbow.mjs', summary: 'Analytic two-link IK composing VAEKTOR exp + SPEAR elbow kernel' },
   ],
-  liveDemos: [
-    { name: 'AETHER DRIFT (Playable 3D Zero-Three.js SE(3) Action Game + XL SIMD128 + VKP1 Replay)', url: 'https://bahira.github.io/Vaektor/aether-drift.html' },
-    { name: 'Gold Saucer Arcade (10 Mini-Game Attractions Hub)', url: 'https://bahira.github.io/Vaektor/arcade.html' },
-    { name: 'ImgToVÆKTOR Studio (Image-to-3D Raw WebGL2 PBR + Pareto Frontier)', url: 'https://bahira.github.io/Vaektor/img-to-vaektor.html' },
-    { name: 'SE(3) & 6x6 Jacobian Workbench', url: 'https://bahira.github.io/Vaektor/' },
-    { name: 'HELIOS-IX Autonomous Orbital Foundry (Raw WebGL2 + XL SIMD128 8,192 Swarm)', url: 'https://bahira.github.io/Vaektor/helios-showcase.html' },
-    { name: '16K Hyper-Swarm Arena (Raw WebGL2 PBR/HDR)', url: 'https://bahira.github.io/Vaektor/raw-webgl2-arena.html' },
-    { name: 'Orbital Docking Control (J^-1 + S^3 + VKP1)', url: 'https://bahira.github.io/Vaektor/orbital-docking.html' },
-    { name: 'Bio-Mech 96-Joint IK + S2 Memory', url: 'https://bahira.github.io/Vaektor/biomech-ik-s2.html' },
-    { name: '10-Subsystem Native Engine Lab (Raw WebGL2 PBR/SSAO/DoF/SSS)', url: 'https://bahira.github.io/Vaektor/vaektor-engine-lab.html' },
-    { name: 'SE(3) MITM & Algebraic Jewels Lab', url: 'https://bahira.github.io/Vaektor/se3-mitm-demo.html' },
-  ],
+  hub: { id: 'index', name: 'SE(3) & 6x6 Jacobian Workbench', href: 'index.html', url: 'https://bahira.github.io/Vaektor/' },
+  arcadeHub: { id: 'arcade', name: 'Gold Saucer Arcade (10 Mini-Game Attractions Hub)', href: 'arcade.html', url: 'https://bahira.github.io/Vaektor/arcade.html' },
+  liveDemos: SHOWCASE_DIRECTORY.map((d) => ({
+    id: d.id,
+    name: d.title,
+    href: d.href,
+    url: `https://bahira.github.io/Vaektor/${d.href}`,
+    category: d.category,
+    description: d.description,
+    tags: d.tags,
+  })),
 }, null, 2);
 
 const ALGEBRAIC_JEWELS_JSON = JSON.stringify({
@@ -258,10 +352,57 @@ const ALGEBRAIC_JEWELS_JSON = JSON.stringify({
   ],
 }, null, 2);
 
+const TOP200_CATALOG_MD = [
+  '# VÆKTOR Top 200 Inédits — Compact Catalog (`MH-001..100` + `NH-001..100`)',
+  '',
+  'Authoritative ledger: `docs/TOP200_INEDITS.md`. Mirrored `37/37` browser-verbatim `docs/engine/*.mjs` modules, `60` MCP tools, `17` resources, `10` prompts, `11` exporters, `9` blueprint templates.',
+  '',
+  '## Top 100 MUST HAVE (`MH-001..100`)',
+  '- `MH-001..010` — HTML Hardening & WebGL2 Core: `16/16 docs/*.html` at `100/100` (`auditCraftHtml`), `createGL2WithFallback`, `createPostFX.dispose()`, `auditHtmlDirectoryBatch`.',
+  '- `MH-011..020` — SE(3) Lie Control (`engine/se3-control.mjs`): `adjointSE3`, `adjointInvSE3`, `coadjointSE3`, `lieBracketSE3`, `se3PDController`, `minimumJerkSE3`, `trapezoidalProfileSE3`, `slerpSquad`, `solveFABRIK`, `bchComposeTwists`.',
+  '- `MH-021..030` — Geometry Pro (`engine/geometry-pro.mjs`): `rayTriangleIntersectMT`, `buildMeshBVH`, `raycastMeshBVH`, `gjkIntersect`, `epaPenetration`, `computeConvexHull3D`, `simplifyMeshQEM`, `weldMeshVertices`, `computeMeshVolumeAndCentroid`, `computeVertexAO`, `packRectanglesShelf`.',
+  '- `MH-031..040` — Animation Graph (`engine/anim-graph.mjs`): `createAnimStateMachine`, `stepAnimStateMachine`, `crossFadePosesSE3`, `additivePoseBlend`, `blendSpace1D`, `blendSpace2D`, `extractRootMotionDelta`, `solveFootLockIK`, `solveLookAtConstraint`, `createSpringDamperSE3`, `stepSpringDamperSE3`.',
+  '- `MH-041..050` — Physics World & Nav (`engine/physics-world.mjs`): `createRigidBodyWorld`, `stepRigidBodyWorld`, `resolveSphereSphereContact`, `resolveBoxPlaneContacts`, `addDistanceJoint`, `addHingeJoint`, `sweptSphereCast`, `buildNavMeshFromGrid`, `findNavPathAStar`, `smoothNavPathFunnel`, `stepORCAAgents`, `buildFlowField2D`.',
+  '- `MH-051..060` — Color & Lighting (`engine/color-lighting.mjs`): `srgbToLinear`, `linearToSrgb`, `rgbToOklab`, `oklabToRgb`, `oklchToRgb`, `generateOklchRamp`, `contrastRatioWCAG`, `auditPaletteContrast`, `acesFilmicTonemap`, `agxTonemap`, `kelvinToRGB`, `computeSunPosition`, `projectEnvToSH9`, `evalSH9Irradiance`, `bakeBRDFIntegrationLUT`, `computeRayleighMieSky`.',
+  '- `MH-061..070` — Music & Acoustic DSP (`engine/music-dsp.mjs`): `MUSIC_SCALES`, `midiToFreq`, `noteToMidi`, `quantizeToScale`, `generateEuclideanRhythm`, `generateMarkovMelody`, `generateChordProgression`, `synthesizeKarplusStrong`, `synthesizeFMVoice`, `computeBinauralPan`, `encodeWavPCM16`, `decodeWavHeader`, `applyBiquadFilterPCM`, `applySoftLimiterPCM`, `renderAdaptiveCuePCM`.',
+  '- `MH-071..075` — XL Physics WASM (`engine/xl-physics.mjs`, `docs/vaektor-physics-xl.wasm` `2,946 B`, `0` imports, SIMD128, WGSL `@workgroup_size(64)`): `xl_verlet_step_f32` (`7.68x`), `xl_particle_field_f32` (`14.20x`).',
+  '- `MH-076..080` — Exporters, Blueprints & GLB Hardening: `usda`, `babylon`, `webgpu` (`11` total exporters), `webgpu-compute-sim` & `robotics-digital-twin` (`9` blueprints), strict `parseGLB` + `createGLBCharacter.dispose()`.',
+  '- `MH-081..090` — MCP `60/17/10` Sync: `vaektor://examples` (`14` labs), `build_vaektor_game_scene` (`9` templates), 10 new read-only annotated tools with `outputSchema`.',
+  '- `MH-091..100` — XSS Hardening (`obsidian-caldera.html`, `raw-webgl2-arena.mjs`), Shift-Left/audit scripts, `docs/TOP200_INEDITS.md`, `CHANGELOG.md`, portfolio row sync, final CI.',
+  '',
+  '## Top 100 NICE TO HAVE (`NH-001..100`)',
+  '- `NH-001..010` — `index.html` search shortcuts (`/` / `Escape`), URL filter state, skip-link/ARIA, GL2 `COLOR_GRADE_PRESETS` (8), `geoIcosahedron`, `geoSuperellipsoid`, `getGL2Capabilities`, `createTimerQueryPool`, Atelier `E` PNG export & `?palette=`.',
+  '- `NH-011..020` — Extended `se3-control.mjs`: `smallAdjointSE3`, `se3RightJacobian`/`Inv`, `handEyeCalibrateAXZB`, `computeManipulability`, `solveNullSpaceIK`, `projectToSO3Polar`, `evalSE3Bezier`, `computeGeodesicVelocityStats`, `evalDualInertiaTensor`, `detectGimbalRisk`, `solveCCDIK`.',
+  '- `NH-021..030` — Extended `geometry-pro.mjs`: `closestPointOnTriangle`, `distanceToMeshBVH`, `laplacianSmoothMesh`, `extractSilhouetteEdges`, `generateLODChain`, `computeOBBFromPoints`, `voxelizeMeshSurface`, `extractSurfaceNetsFromField`, `generateTubeAlongSpline`, `computeUVStretchMetrics`, `exportSTLBinary`/`parseSTLBinary`.',
+  '- `NH-031..040` — Extended `anim-graph.mjs`: `retargetHumanoidPose`, `computeBoneMasks`, `evaluateAnimEvents`, `applyHitstopAndTimeScale`, `detectFootSkate`, `generateProceduralBreathOverlay`, `bakeAnimClipToVKP1`, `compressAnimClipKeyframes`, `createMotionMatcherIndex`, `queryMotionMatch`, `blendLayeredSkeleton`.',
+  '- `NH-041..050` — Extended `physics-world.mjs`: `createCharacterController`/`moveCharacter`, `createBuoyancyVolume`/`applyBuoyancy`, `createRopeChainXPBD`/`stepRopeChain`, `computeBallisticArc`, `createSpringSuspensionVehicle`/`stepVehicleRaycast`, `applyExplosionImpulse`, `createTriggerVolume`/`evaluateTriggers`, `computeImpactDamage`, `stepSoftBodyTetraXPBD`, `auditPhysicsEnergy`.',
+  '- `NH-051..060` — Extended `color-lighting.mjs`: `simulateColorBlindness`, `extractDominantPaletteKMeans`, `computeExposureEV100`/`ev100ToExposure`, `evalSchlickFresnel`/`iorToF0`/`PHYS_IOR_TABLE` (22), `computeSSIM`/`computePSNR`, `generateBlueNoise2D`, `computeHistogramLuma`, `bakePrefilteredSpecularMip`, `generateHaltonSequence`/`generateSobol2D`, `packNormalOctahedral`/`unpackNormalOctahedral`, `PBR_MATERIAL_LIBRARY` (24).',
+  '- `NH-061..070` — Extended `music-dsp.mjs`: `synthesizeModalBar`, `computeAcousticRayOcclusion`, `generateLFO`, `computeSpectrumDFT`, `applyStereoChorusPCM`, `synthesizeChiptuneFanfarePCM`, `createDynamicMusicDirector`, `synthesizeFormantVowel`, `applyBitcrushPCM`, `measureAudioLoudness`.',
+  '- `NH-071..080` — Subsystem Upgrades: `inspectVkp1Header`, `signAndVerifyArtifactBundle`, `generateMaterialPreviewSwatch`, `computeMeshletBoundingCones`, `buildNormalConeUniforms`/`cullMeshletConeCPU`, `SHOWCASE_DIRECTORY` (14), `computeDollyZoomFov`/`computeRuleOfThirdsOffset`, `applyCurlNoiseFieldToParticles`/`applyVortexForce`, `computeWorldConnectivityMetrics`, `evaluateElementalSynergy`/`simulateCombatTurnOrder`.',
+  '- `NH-081..090` — MCP `vaektor_export_asset`, `vaektor_xl_physics`, 3 new resources (`top200-catalog`, `pbr-materials`, `exporters-matrix`), 3 new prompts (`audit_and_harden_html_page`, `design_robotics_controller`, `compose_interactive_audio_scene`), `setup.mjs` companion WASM doctor.',
+  '- `NH-091..100` — Atelier `?panel=specs`, `audit-docs-html.mjs`, `bench-kernels.mjs`, `verify.mjs` check #7 (`se3_control_invariants`), `CAVEATS_AND_ROADMAP.md`, `examples/README.md` + `xl/README.md`, `npm run audit:html` + `npm run bench:kernels`.',
+].join('\n');
+
+const PBR_MATERIALS_JSON = JSON.stringify({
+  materialCount: Object.keys(PBR_MATERIAL_LIBRARY).length,
+  iorCount: Object.keys(PHYS_IOR_TABLE).length,
+  materials: PBR_MATERIAL_LIBRARY,
+  iorTable: PHYS_IOR_TABLE,
+}, null, 2);
+
+const EXPORTERS_MATRIX_JSON = JSON.stringify({
+  count: exporterRegistry.list().length,
+  exporters: exporterRegistry.list().map((e) => ({
+    id: e.id,
+    extension: e.extension,
+    mimeType: e.mimeType,
+  })),
+}, null, 2);
+
 const CRAFT_PLAYBOOK_MD = [
   '# VÆKTOR Grok-5 Craft Playbook',
   '',
-  'Zero-CDN, zero-Three.js browser craft standards shipped across `30/30` mirrored `docs/engine/*.mjs` modules.',
+  'Zero-CDN, zero-Three.js browser craft standards shipped across `37/37` mirrored `docs/engine/*.mjs` modules.',
   '',
   '## 1. Mandatory Invariants (`auditCraftHtml`)',
   '- Zero external CDN URLs (`cdn.`, `unpkg`, `jsdelivr`, `fonts.googleapis`, `pexels`, `cdnjs`).',
@@ -295,11 +436,12 @@ const CRAFT_PLAYBOOK_MD = [
   `## 6. Scene Blueprint Templates (\`${BLUEPRINT_TEMPLATES.length}\` templates)`,
   BLUEPRINT_TEMPLATES.map((t) => `- \`${t}\``).join('\n'),
   '',
-  '## 7. `docs/vaektor-craft-xl.wasm` (0-import XL WASM32 SIMD128)',
-  '- Loader: `loadCraftXl(wasmUrlOrBytes)` -> `{ backend: "xl-simd128"|"js", stats, stepWave(...), stepChladni(...) }`.',
-  '- Exports: `memory`, `xl_wasm_reset`, `xl_wasm_alloc`, `xl_wave_step_f32(prev, curr, next, w, h, total, c2_in, damp)`, `xl_chladni_step_f32(px, py, vx, vy, count, n_mode, m_mode, dt, excitation, damp)`.',
-  '- `wave` kernel clamps `c2` to CFL ceiling `0.48`; `chladni` kernel runs analytical polynomial-sin square standing waves.',
-  '- Parallel WGSL compute shader: `xl/vaektor_craft_sim.wgsl` (`@workgroup_size(64)`).',
+  '## 7. `docs/vaektor-craft-xl.wasm` (`4,086 B`) & `docs/vaektor-physics-xl.wasm` (`2,946 B`) (0-import XL WASM32 SIMD128)',
+  '- Craft Loader: `loadCraftXl(wasmUrlOrBytes)` -> `{ backend: "xl-simd128"|"js", stats, stepWave(...), stepChladni(...) }`.',
+  '- Craft Exports: `memory`, `xl_wasm_reset`, `xl_wasm_alloc`, `xl_wave_step_f32`, `xl_chladni_step_f32`.',
+  '- Physics Loader: `loadPhysicsXl(wasmUrlOrBytes)` -> `{ backend: "xl-simd128"|"js", stats, stepVerlet(...), stepParticleField(...) }`.',
+  '- Physics Exports: `memory`, `xl_wasm_reset`, `xl_wasm_alloc`, `xl_verlet_step_f32`, `xl_particle_field_f32`.',
+  '- Parallel WGSL compute shaders: `xl/vaektor_craft_sim.wgsl`, `xl/vaektor_physics_xl.wgsl` (`@workgroup_size(64)`).',
   '',
   '## 8. Companion Craft Sim Kernels (`engine/sim-kernels.mjs`)',
   '- `createBoidsState` / `stepBoids` (O(N) counting sort, `Uint32Array`, zero row-wrap leak)',
@@ -315,37 +457,44 @@ const GAME_SYSTEMS_JSON = JSON.stringify({
     { file: 'docs/engine/cloth.mjs', mcpTools: ['vaektor_cloth_step'], summary: 'XPBD cloth grid simulation with wind gusts, zero-length guards, pin tethers & sphere/OBB colliders' },
     { file: 'docs/engine/hitboxes.mjs', mcpTools: ['vaektor_hitbox_check'], summary: 'SE(3) sphere/capsule/OBB collision detection & raycasting' },
     { file: 'docs/engine/mesh-ops.mjs', mcpTools: ['vaektor_mesh_generate'], summary: 'UV sphere, torus, grid, capsule, box, smooth normals, tangents, subdivision, OBJ I/O' },
-    { file: 'docs/engine/particles.mjs', mcpTools: ['vaektor_particle_sim'], summary: 'Zero-alloc SoA particle burst simulation packed for WebGL2 upload' },
+    { file: 'docs/engine/particles.mjs', mcpTools: ['vaektor_particle_sim'], summary: 'Zero-alloc SoA particle burst simulation + curl noise field & vortex force packed for WebGL2 upload' },
     { file: 'docs/engine/procedural-textures.mjs', mcpTools: ['vaektor_bake_craft_texture'], summary: '12 deterministic seamless PBR/craft texture sets + generateMipBlurRGBA fallback' },
     { file: 'docs/engine/skeletal-rig.mjs', mcpTools: ['vaektor_rig_evaluate'], summary: 'Hierarchical skeleton evaluation & GPU DQS mesh skinning' },
-    { file: 'docs/engine/camera-director.mjs', mcpTools: ['vaektor_camera_director'], summary: 'SE(3) lookAt/orbit/C² B-spline shot director & portrait-aware follow cam' },
-    { file: 'docs/engine/world-graph.mjs', mcpTools: ['vaektor_world_layout'], summary: 'Multi-biome world spec, rivers/bridges, barriers, rooms, BFS portal pathing & QA validator' },
-    { file: 'docs/engine/rpg-systems.mjs', mcpTools: ['vaektor_rpg_simulate'], summary: 'Tactical strikes, breakable parts, Style Rank D->SSS, evolving weapons, quests & sandbox-safe saves' },
-    { file: 'docs/engine/scene-blueprint.mjs', mcpTools: ['vaektor_scene_scaffold'], summary: 'Zero-CDN starter blueprints & hardened QA checklists (7 templates incl. 3 craft archetypes)' },
+    { file: 'docs/engine/camera-director.mjs', mcpTools: ['vaektor_camera_director'], summary: 'SE(3) lookAt/orbit/C² B-spline shot director, dolly zoom, rule-of-thirds & portrait-aware follow cam' },
+    { file: 'docs/engine/world-graph.mjs', mcpTools: ['vaektor_world_layout'], summary: 'Multi-biome world spec, rivers/bridges, barriers, rooms, BFS portal pathing, connectivity metrics & QA validator' },
+    { file: 'docs/engine/rpg-systems.mjs', mcpTools: ['vaektor_rpg_simulate'], summary: 'Tactical strikes, elemental synergy, turn order, Style Rank D->SSS, evolving weapons, quests & sandbox-safe saves' },
+    { file: 'docs/engine/scene-blueprint.mjs', mcpTools: ['vaektor_scene_scaffold'], summary: 'Zero-CDN starter blueprints & hardened QA checklists (9 templates incl. craft, webgpu-compute-sim & robotics-digital-twin)' },
     { file: 'docs/engine/exact-numerics.mjs', mcpTools: ['vaektor_exact_numerics', 'vaektor_freivalds_verify'], summary: 'Kulisch92 0-ULP FP64 accumulator, compensated Sum2/Dot2, Welford stats, Freivalds F_{2^61-1}, Mahler (2-U) FFT & SHA-256 receipts' },
     { file: 'docs/engine/valuation-filter.mjs', mcpTools: ['vaektor_valuation_rbf_filter'], summary: '0-mul IEEE-754 bit-order & dyadic valuation RBF/Gaussian pre-filter (0 FN) + 64-bit BITBUCKET Dual-Bound & MSD entropy auto-tuner' },
     { file: 'docs/engine/se3-mitm.mjs', mcpTools: ['vaektor_se3_mitm_search', 'vaektor_se3_mitm_benchmark'], summary: 'Greedy-clustered zero-alloc SE(3) Z₂ MITM with exact SO(3) operator-norm bound, entropy auto-tuner & optional 0-import WASM loader' },
     { file: 'docs/engine/audio-mixer.mjs', mcpTools: [], summary: 'Procedural Web Audio synthesizer, combat foley, music beds & dynamic SFX mixer' },
-    { file: 'docs/engine/img-to-vaektor.mjs', mcpTools: ['vaektor_img_to_scene'], summary: 'SOLID Image-to-3D PBR & RigMesh-3D pipeline (8 modes incl. articulated 20-bone DQS & .glb adaptation, greedy quad merge, Pareto frontier, GLB/OBJ/HTML/ESM/Three.js/Unity C#/Godot 4 GDScript exporters)' },
-    { file: 'docs/engine/portal-bridge.mjs', mcpTools: [], summary: 'Cross-demo portal state bridge & deep-link serialization' },
-    { file: 'docs/engine/vkp1-codec.mjs', mcpTools: ['vaektor_vkp1_codec'], summary: 'Browser-verbatim VKP1 SE(3) twist-delta zigzag varint replay codec' },
+    { file: 'docs/engine/img-to-vaektor.mjs', mcpTools: ['vaektor_img_to_scene', 'vaektor_export_asset'], summary: 'SOLID Image-to-3D PBR & RigMesh-3D pipeline (8 modes, 11 exporters incl. USDA/Babylon/WebGPU WGSL/Unity C#/Godot 4 GDScript/RaySynapse TS)' },
+    { file: 'docs/engine/portal-bridge.mjs', mcpTools: [], summary: 'Cross-demo portal state bridge, deep-link serialization & SHOWCASE_DIRECTORY (14 flagship labs)' },
+    { file: 'docs/engine/vkp1-codec.mjs', mcpTools: ['vaektor_pose_codec'], summary: 'Browser-verbatim VKP1 SE(3) twist-delta zigzag varint replay codec + inspectVkp1Header' },
     { file: 'docs/engine/xl-simd.mjs', mcpTools: [], summary: 'Xeno-lang SIMD128 WebAssembly kernel loader & JS fallback dispatch' },
-    { file: 'docs/engine/ed25519-receipt.mjs', mcpTools: ['vaektor_receipt_verify'], summary: 'Zero-dep pure-JS FIPS 180-4 SHA-256/SHA-512 & RFC 8032 Ed25519 receipt signer/verifier (vaektor.se3.receipt.v1 + xeno-lang v2.6.1 xl.mind.se3.receipt.v1)' },
+    { file: 'docs/engine/ed25519-receipt.mjs', mcpTools: ['vaektor_receipt_verify'], summary: 'Zero-dep pure-JS FIPS 180-4 SHA-256/SHA-512 & RFC 8032 Ed25519 receipt signer/verifier + artifact bundle signing' },
     { file: 'docs/engine/frustum-cull.mjs', mcpTools: ['vaektor_frustum_cull'], summary: 'Zero-dep Gribb-Hartmann 6-plane frustum culling & conservative INT8 signed-interval BVH broadphase (0 false negatives)' },
-    { file: 'docs/engine/megascans-loader.mjs', mcpTools: ['vaektor_megascans_inspect'], summary: 'Zero-dep Fab / Quixel Megascans filename classifier, metadata parser, Web Streams ZIP extractor, DX/GL normal flip, height-to-normal, ORM packer & multi-primitive GLB parser' },
-    { file: 'docs/engine/visual-oracle.mjs', mcpTools: ['vaektor_visual_oracle', 'vaektor_craft_audit'], summary: '8 calibrated look presets, Rec.709 photometry auditor, anti-floating grounding oracle & static HTML craft auditor' },
+    { file: 'docs/engine/megascans-loader.mjs', mcpTools: ['vaektor_megascans_inspect'], summary: 'Zero-dep Fab / Quixel Megascans filename classifier, metadata parser, Web Streams ZIP extractor, ORM packer & swatch preview' },
+    { file: 'docs/engine/visual-oracle.mjs', mcpTools: ['vaektor_visual_oracle', 'vaektor_craft_audit'], summary: '8 calibrated look presets, Rec.709 photometry auditor, grounding oracle, HTML craft auditor & batch directory audit' },
     { file: 'docs/engine/render-passes.mjs', mcpTools: [], summary: 'Analytical Capsule Body Shade (fitRigCapsules, packCapsuleBuffer, CAPSULE_BODY_SHADE_GLSL)' },
-    { file: 'docs/engine/meshlet-clusters.mjs', mcpTools: ['vaektor_meshlet_build'], summary: 'Spatial Morton meshlet builder, normal-cone backface & Hi-Z cluster culler + docs/vaektor-webgpu-meshlets.wgsl' },
-    { file: 'docs/engine/foley-synth.mjs', mcpTools: ['vaektor_foley_recipe'], summary: 'Zero-CDN procedural Web Audio foley synth (12 presets), deterministic white/pink/brown noise, stereo hall IR & DSP graph recipes' },
-    { file: 'docs/engine/craft-tokens.mjs', mcpTools: ['vaektor_craft_tokens'], summary: '8 editorial palettes, SVG feTurbulence grain data URI, buildCraftCSS, mulberry32, safe storage, lifecycle governor & cloneNode(false) Canvas2D swap' },
-    { file: 'docs/engine/sim-kernels.mjs', mcpTools: ['vaektor_sim_kernel_step'], summary: 'Counting-sort Uint32 boids, CFL wave-eq, Gray-Scott RD, Chladni square/circular, D2Q9 LBM, curl noise, heap Dijkstra, Float64 log zoom & 0-import XL SIMD128 loader' },
+    { file: 'docs/engine/meshlet-clusters.mjs', mcpTools: ['vaektor_meshlet_build'], summary: 'Spatial Morton meshlet builder, bounding cones, normal-cone backface & Hi-Z cluster culler' },
+    { file: 'docs/engine/foley-synth.mjs', mcpTools: ['vaektor_foley_recipe'], summary: 'Zero-CDN procedural Web Audio foley synth (12 presets), deterministic noise, stereo hall IR & DSP graph recipes' },
+    { file: 'docs/engine/craft-tokens.mjs', mcpTools: ['vaektor_craft_tokens'], summary: '8 editorial palettes, SVG feTurbulence grain data URI, buildCraftCSS, mulberry32, safe storage, lifecycle governor & swapCanvasTo2D' },
+    { file: 'docs/engine/sim-kernels.mjs', mcpTools: ['vaektor_sim_kernel_step'], summary: 'Counting-sort Uint32 boids, CFL wave-eq, Gray-Scott RD, Chladni square/circular, D2Q9 LBM, curl noise, heap Dijkstra, log zoom & craft XL loader' },
     { file: 'docs/engine/shader-craft.mjs', mcpTools: [], summary: '9 GLSL ES 3.00 craft shader snippets + pure-JS evalThinFilmRGB & evalBayer4 evaluators' },
     { file: 'docs/engine/chrono-xl.mjs', mcpTools: [], summary: 'CHRONO AETHER 0-import XL WASM32 SIMD128 swarm/debris runtime + JS fallback' },
-    { file: 'docs/engine/webgpu-meshlets.mjs', mcpTools: [], summary: 'Optional WebGPU compute meshlet culler with CPU fallback' },
+    { file: 'docs/engine/webgpu-meshlets.mjs', mcpTools: [], summary: 'Optional WebGPU compute meshlet culler, normal-cone uniforms & CPU cone cull helper' },
+    { file: 'docs/engine/se3-control.mjs', mcpTools: ['vaektor_se3_control'], summary: '22 SE(3) Lie control & robotics exports: Ad/ad/CoAd, Lie bracket, PD wrench, min-jerk, SQUAD, FABRIK/CCD/null-space IK, BCH, right Jacobian, hand-eye, polar SO(3), gimbal risk' },
+    { file: 'docs/engine/geometry-pro.mjs', mcpTools: ['vaektor_geometry_pro'], summary: '23 geometry-pro exports: MT ray-tri, mesh BVH ray/distance, GJK/EPA, 3D convex hull, QEM simplify, weld, volume/centroid, AO, shelf pack, Taubin smooth, OBB, voxel, Surface Nets, UV stretch, binary STL' },
+    { file: 'docs/engine/anim-graph.mjs', mcpTools: ['vaektor_anim_graph'], summary: '23 anim-graph exports: state machine, SE(3) crossfade, additive, 1D/2D blend spaces, root motion, foot lock, look-at, aim offset, implicit spring-damper, retarget, masks, events, VKP1 bake, RDP compress, motion matching' },
+    { file: 'docs/engine/physics-world.mjs', mcpTools: ['vaektor_physics_step'], summary: '31 physics-world exports: rigid world + spatial hash, joints, swept sphere, navmesh A*/funnel, flow field, ORCA, character controller, buoyancy, XPBD rope/soft-body, ballistic arc, raycast vehicle, triggers, energy audit' },
+    { file: 'docs/engine/color-lighting.mjs', mcpTools: ['vaektor_color_lighting'], summary: '34 color/lighting exports: sRGB/OKLab/OKLCH, WCAG audit, ACES/AgX, Kelvin, sun pos, SH9 irradiance, BRDF LUT, Rayleigh/Mie sky, colorblind sim, K-Means palette, EV100, SSIM/PSNR, blue noise, Halton/Sobol, octahedral normals, 24 PBR materials, 22 IORs' },
+    { file: 'docs/engine/music-dsp.mjs', mcpTools: ['vaektor_music_dsp'], summary: '25 music/DSP exports: 12 scales, Euclidean rhythms, Markov melody, chord progressions, Karplus-Strong, FM, modal bars, formant vowels, binaural pan, acoustic ray occlusion, WAV PCM16 I/O, RBJ biquads, limiter, chorus, bitcrush, DFT, adaptive cues, fanfare, loudness' },
+    { file: 'docs/engine/xl-physics.mjs', mcpTools: ['vaektor_xl_physics'], summary: '0-import XL WASM32 SIMD128 Verlet & vortex particle field runtime (`docs/vaektor-physics-xl.wasm`, 2,946 B) with pure-JS parity fallback' },
   ],
   standaloneWebGL2Modules: [
-    { file: 'docs/vaektor-gl2.mjs', resource: 'vaektor://gl2-engine', summary: 'Raw WebGL2 Cook-Torrance PBR, HDR Bloom, Volumetric Fog, SSAO, Bokeh DoF, SSS, ACES Color Grading & opt-in grain/halftone/paper post-FX' },
-    { file: 'docs/vaektor-glb.mjs', resource: 'vaektor://glb-engine', mcpTools: ['vaektor_glb_inspect'], summary: 'Zero-Three.js GLB 2.0 loader, auto-rigger (battle_pose/a_pose), GPU DQS & cel/PBR/ink renderer' },
+    { file: 'docs/vaektor-gl2.mjs', resource: 'vaektor://gl2-engine', summary: 'Raw WebGL2 Cook-Torrance PBR, HDR Bloom, Volumetric Fog, SSAO, Bokeh DoF, SSS, 8 color-grade presets, geoIcosahedron/geoSuperellipsoid, createGL2WithFallback & PostFX.dispose()' },
+    { file: 'docs/vaektor-glb.mjs', resource: 'vaektor://glb-engine', mcpTools: ['vaektor_glb_inspect'], summary: 'Zero-Three.js hardened GLB 2.0 loader, auto-rigger (battle_pose/a_pose), GPU DQS, strict accessor bounds & idempotent dispose()' },
   ],
 }, null, 2);
 
@@ -416,14 +565,14 @@ const RESOURCES = [
   {
     uri: 'vaektor://game-systems',
     name: 'Reusable Browser Game & Scene Modules',
-    description: 'Catalog mapping all 30 verbatim docs/engine/*.mjs modules plus WebGL2/GLB engines to MCP tools',
+    description: 'Catalog mapping all 37 verbatim docs/engine/*.mjs modules plus WebGL2/GLB engines to MCP tools',
     mimeType: 'application/json',
     inlineText: GAME_SYSTEMS_JSON,
   },
   {
     uri: 'vaektor://examples',
     name: 'Examples & Live Demos Catalog',
-    description: 'Catalog of runnable CLI examples and all 10 live GitHub Pages demos',
+    description: 'Catalog of runnable CLI examples, hub pages, and all 14 flagship GitHub Pages demos from SHOWCASE_DIRECTORY',
     mimeType: 'application/json',
     inlineText: EXAMPLES_CATALOG_JSON,
   },
@@ -444,9 +593,30 @@ const RESOURCES = [
   {
     uri: 'vaektor://craft-playbook',
     name: 'Grok-5 Craft Playbook',
-    description: 'Compact markdown reference for Grok-5 craft invariants, 12 PBR/craft textures, 12 foley presets, 8 palettes, 9 shader snippets, 7 blueprint templates, and vaektor-craft-xl.wasm API',
+    description: 'Compact markdown reference for Grok-5 craft invariants, 12 PBR/craft textures, 12 foley presets, 8 palettes, 9 shader snippets, 9 blueprint templates, and craft/physics XL WASM APIs',
     mimeType: 'text/markdown',
     inlineText: CRAFT_PLAYBOOK_MD,
+  },
+  {
+    uri: 'vaektor://top200-catalog',
+    name: 'Top 200 Inédits Catalog',
+    description: 'Compact summary of Top 100 MUST HAVE (MH-001..100) and Top 100 NICE TO HAVE (NH-001..100) categories and modules',
+    mimeType: 'text/markdown',
+    inlineText: TOP200_CATALOG_MD,
+  },
+  {
+    uri: 'vaektor://pbr-materials',
+    name: 'PBR Material Library & IOR Table',
+    description: '24 physically-grounded PBR material presets (PBR_MATERIAL_LIBRARY) and 22 refractive indices (PHYS_IOR_TABLE)',
+    mimeType: 'application/json',
+    inlineText: PBR_MATERIALS_JSON,
+  },
+  {
+    uri: 'vaektor://exporters-matrix',
+    name: 'Asset Exporters Matrix',
+    description: 'All 11 registered ImgToVÆKTOR exporters (glb, obj, esm, html, three-js, unity, godot, raysynapse, usda, babylon, webgpu)',
+    mimeType: 'application/json',
+    inlineText: EXPORTERS_MATRIX_JSON,
   },
 ];
 
@@ -527,7 +697,7 @@ const PROMPTS = [
         'Run a full VÆKTOR health & integrity audit:',
         '1. Call vaektor_info and vaektor_verify_selfcheck.',
         '2. Read resources vaektor://receipt and vaektor://claims.',
-        '3. Confirm wasm.bytes === 11054, wasm.imports === 0, all 6 self-checks pass, and receipt SHA-256 matches.',
+        '3. Confirm wasm.bytes === 11054, wasm.imports === 0, all self-checks pass, and receipt SHA-256 matches.',
       ].join('\n');
     },
   },
@@ -535,7 +705,7 @@ const PROMPTS = [
     name: 'build_vaektor_game_scene',
     description: 'Scaffold a new zero-CDN VÆKTOR game or WebGL2 showcase scene reusing docs/engine/*.mjs modules.',
     arguments: [
-      { name: 'template', description: 'raw-webgl2-pbr | hd2d-action-rpg | arena-fighter | expand-existing', required: false },
+      { name: 'template', description: BLUEPRINT_TEMPLATES.join(' | '), required: false },
       { name: 'name', description: 'Display name of the game or scene', required: false },
       { name: 'climates', description: 'Comma-separated climates (e.g. temperate,desert,tundra,volcano)', required: false },
     ],
@@ -545,7 +715,7 @@ const PROMPTS = [
       const climates = args.climates || 'temperate,desert,tundra,volcano';
       return [
         `Design and build "${nm}" using VÆKTOR template "${tpl}" (climates: ${climates}).`,
-        '1. Read vaektor://game-systems to reuse all 18 verbatim docs/engine/*.mjs modules plus vaektor-gl2.mjs and vaektor-glb.mjs.',
+        '1. Read vaektor://game-systems to reuse all 37 verbatim docs/engine/*.mjs modules plus vaektor-gl2.mjs and vaektor-glb.mjs.',
         `2. Call vaektor_scene_scaffold with template="${tpl}", name="${nm}", climates=${JSON.stringify(climates.split(',').map((s) => s.trim()).filter(Boolean))}.`,
         '3. Validate world connectivity via vaektor_world_layout, cutscenes via vaektor_camera_director, combat/quests via vaektor_rpg_simulate, and GLB assets via vaektor_glb_inspect.',
         '4. Preserve zero external CDNs, release/* untouched, mobile viewport-fit=cover, and ?scene=/?hud=0 QA hooks.',
@@ -570,6 +740,67 @@ const PROMPTS = [
         '2. Model the updated biome rects, barriers, rooms, and portal links and validate with vaektor_world_layout(op="validate" and op="path").',
         '3. Balance new enemies/weapons/quests using vaektor_rpg_simulate and frame the reveal shot with vaektor_camera_director.',
         '4. Verify zero regression on existing ?scene=... routes, desktop+mobile HUD overlap=0, and shift_left.py CI pass.',
+      ].join('\n');
+    },
+  },
+  {
+    name: 'audit_and_harden_html_page',
+    description: 'Audit a standalone HTML page with vaektor_craft_audit, eliminate XSS/CDN/motion/context-loss defects, and check WCAG contrast.',
+    arguments: [
+      { name: 'path', description: 'Path to HTML page (default docs/index.html)', required: false },
+      { name: 'palette', description: 'Target craft palette ID (default museum-paper)', required: false },
+    ],
+    build(args) {
+      const pagePath = args.path || 'docs/index.html';
+      const palette = args.palette || 'museum-paper';
+      return [
+        `Audit and harden "${pagePath}" to 100/100 craft score:`,
+        '1. Call vaektor_craft_audit on the HTML source and list every defect/warning.',
+        '2. Enforce zero external CDNs, @media (prefers-reduced-motion: reduce), visibilitychange/pagehide pause, webglcontextlost/restored recovery, viewport-fit=cover + 100dvh, try/catch localStorage, and AudioContext.resume().catch().',
+        '3. Eliminate unsafe innerHTML interpolation (use textContent / replaceChildren or strict escaping).',
+        `4. Validate foreground/background readability via vaektor_color_lighting(op="wcag_audit") and fetch CSS tokens via vaektor_craft_tokens(palette="${palette}").`,
+      ].join('\n');
+    },
+  },
+  {
+    name: 'design_robotics_controller',
+    description: 'Design and verify an SE(3) robotics manipulation/control loop using PD control, FABRIK/chain IK, EKF estimation, and fuzz certification.',
+    arguments: [
+      { name: 'dof', description: 'Degrees of freedom (default 6)', required: false },
+      { name: 'task', description: 'Task description (default pick-and-place docking)', required: false },
+      { name: 'dt', description: 'Control timestep in seconds (default 0.01)', required: false },
+    ],
+    build(args) {
+      const dof = args.dof || '6';
+      const task = args.task || 'pick-and-place docking';
+      const dt = args.dt || '0.01';
+      return [
+        `Design a certified ${dof}-DOF SE(3) controller for "${task}" at dt=${dt}s:`,
+        '1. Read vaektor://conventions and verify twist=[rho(3), phi(3)] / pose=[qw,qx,qy,qz,tx,ty,tz].',
+        '2. Plan smooth trajectories with vaektor_se3_control(op="min_jerk"), check gimbal risk (op="gimbal"), and solve joint targets via op="fabrik" or vaektor_chain_ik.',
+        '3. Compute closed-loop body/spatial wrench commands via vaektor_se3_control(op="pd") and estimate state via vaektor_se3_ekf_step.',
+        '4. Run vaektor_se3_fuzz_cert(trials=64) and scaffold docs/code via vaektor_scene_scaffold(template="robotics-digital-twin").',
+      ].join('\n');
+    },
+  },
+  {
+    name: 'compose_interactive_audio_scene',
+    description: 'Compose a deterministic zero-CDN procedural audio & acoustic occlusion scene using music-dsp and foley-synth.',
+    arguments: [
+      { name: 'scale', description: 'Musical scale (default hirajoshi)', required: false },
+      { name: 'mood', description: 'Cue mood (default mystery)', required: false },
+      { name: 'bpm', description: 'Tempo in BPM (default 112)', required: false },
+    ],
+    build(args) {
+      const scale = args.scale || 'hirajoshi';
+      const mood = args.mood || 'mystery';
+      const bpm = args.bpm || '112';
+      return [
+        `Compose an interactive zero-CDN procedural audio scene (scale="${scale}", mood="${mood}", bpm=${bpm}):`,
+        `1. Call vaektor_music_dsp(op="chords", scale="${scale}", bars=4), op="markov_melody", and op="euclidean" for rhythmic pulse layers.`,
+        '2. Model spatial listener attenuation and wall filtering via vaektor_music_dsp(op="binaural_pan" and op="acoustic_occlusion").',
+        '3. Pair SFX triggers with vaektor_foley_recipe presets and verify headroom via vaektor_music_dsp(op="fanfare_stats" or op="loudness").',
+        '4. Guard AudioContext.resume() with .catch(() => {}) inside user gesture handlers and honor mute toggles.',
       ].join('\n');
     },
   },
@@ -1654,7 +1885,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        template: { type: 'string', enum: ['raw-webgl2-pbr', 'hd2d-action-rpg', 'arena-fighter', 'expand-existing'] },
+        template: { type: 'string', enum: [...BLUEPRINT_TEMPLATES] },
         name: { type: 'string' },
         slug: { type: 'string' },
         worldSize: { type: 'number', minimum: 16, maximum: 2048 },
@@ -2480,6 +2711,420 @@ const TOOLS = [
         },
       },
       required: ['kind', 'size', 'stats', 'sampleBytes'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_se3_ekf_step',
+    title: 'SE(3) Extended Kalman Filter Step',
+    description: 'Run a manifold-exact SE(3) Extended Kalman Filter predict + optional Mahalanobis-gated measurement update using engine/se3-ekf.mjs.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        initialPose: vecSchema(7, 'Initial pose [qw,qx,qy,qz,tx,ty,tz]'),
+        initialVar: { type: 'number', exclusiveMinimum: 0 },
+        processNoise: { type: 'number', minimum: 0 },
+        measNoise: { type: 'number', exclusiveMinimum: 0 },
+        gateThreshold: { type: 'number', exclusiveMinimum: 0 },
+        twist: vecSchema(6, 'Body/spatial velocity twist for predict step'),
+        dt: { type: 'number', exclusiveMinimum: 0, maximum: 10 },
+        measurement: vecSchema(7, 'Optional observed pose [qw,qx,qy,qz,tx,ty,tz] for gated update'),
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        predicted: { type: ['object', 'null'] },
+        updated: { type: ['object', 'null'] },
+        state: {
+          type: 'object',
+          properties: {
+            pose: { type: 'array', items: { type: 'number' } },
+            covariance: { type: 'array', items: { type: 'number' } },
+            accepted: { type: 'integer' },
+            rejected: { type: 'integer' },
+          },
+          required: ['pose', 'covariance', 'accepted', 'rejected'],
+          additionalProperties: false,
+        },
+      },
+      required: ['predicted', 'updated', 'state'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_se3_fuzz_cert',
+    title: 'SE(3) Differential Fuzzer Certification',
+    description: 'Run the deterministic SE(3) mathematical invariant fuzzer (exp/log, Jacobian inverse, Matrix4, dual-quat, screw, spline, Fréchet, registration, pose graph) via engine/fuzzer.mjs.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        trials: { type: 'integer', minimum: 1, maximum: 1000, description: 'Random fuzz trials (default: 64).' },
+        seed: { type: 'integer', description: 'Deterministic PRNG seed (default: 42).' },
+        tol: { type: 'number', exclusiveMinimum: 0, description: 'Error tolerance (default: 1e-8).' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        pass: { type: 'boolean' },
+        seed: { type: 'integer' },
+        trials: { type: 'integer' },
+        edgeCases: { type: 'integer' },
+        totalTwistCases: { type: 'integer' },
+        maxErr: { type: 'object' },
+        failureCount: { type: 'integer' },
+        failures: { type: 'array' },
+      },
+      required: ['pass', 'seed', 'trials', 'edgeCases', 'totalTwistCases', 'maxErr', 'failureCount', 'failures'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_se3_control',
+    title: 'SE(3) Lie Control & Robotics Ops',
+    description: 'Execute SE(3) control/robotics operations from engine/se3-control.mjs: adjoint, lie_bracket, pd, min_jerk, fabrik, bch, right_jacobian, polar, gimbal.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['adjoint', 'lie_bracket', 'pd', 'min_jerk', 'fabrik', 'bch', 'right_jacobian', 'polar', 'gimbal'] },
+        pose: vecSchema(7, 'Pose [qw,qx,qy,qz,tx,ty,tz]'),
+        poseA: vecSchema(7, 'Start pose'),
+        poseB: vecSchema(7, 'End pose'),
+        currentPose: vecSchema(7, 'Current pose for pd'),
+        targetPose: vecSchema(7, 'Target pose for pd'),
+        currentTwist: vecSchema(6, 'Current twist for pd'),
+        targetTwist: vecSchema(6, 'Target twist for pd'),
+        twist: vecSchema(6, 'Twist for right_jacobian'),
+        xi1: vecSchema(6, 'First twist for lie_bracket/bch'),
+        xi2: vecSchema(6, 'Second twist for lie_bracket/bch'),
+        inverse: { type: 'boolean', description: 'Compute right Jacobian inverse (default false).' },
+        order: { oneOf: [{ type: 'integer', minimum: 1, maximum: 4 }, { type: 'string', enum: ['XYZ', 'ZYX'] }] },
+        u: { type: 'number', description: 'Normalized time in [0, 1] for min_jerk.' },
+        duration: { type: 'number', exclusiveMinimum: 0 },
+        kp: { type: 'number', minimum: 0 },
+        kd: { type: 'number', minimum: 0 },
+        dt: { type: 'number', exclusiveMinimum: 0 },
+        points: { type: 'array', items: vecSchema(3, 'Joint position [x,y,z]') },
+        lengths: { type: 'array', items: { type: 'number', exclusiveMinimum: 0 } },
+        target: vecSchema(3, 'FABRIK target [x,y,z]'),
+        pole: vecSchema(3, 'Optional FABRIK pole vector'),
+        iterations: { type: 'integer', minimum: 1, maximum: 200 },
+        tolerance: { type: 'number', exclusiveMinimum: 0 },
+        mat3: vecSchema(9, 'Row-major 3x3 matrix for polar SO(3) projection'),
+        thresholdDeg: { type: 'number', minimum: 0, maximum: 89 },
+      },
+      required: ['op'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: { op: { type: 'string' } },
+      required: ['op'],
+    },
+  },
+  {
+    name: 'vaektor_geometry_pro',
+    title: 'Computational Geometry Pro Suite',
+    description: 'Execute geometry operations from engine/geometry-pro.mjs: ray_tri, bvh_raycast, gjk, convex_hull, qem_simplify, volume, obb, pack_shelf, uv_stretch.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['ray_tri', 'bvh_raycast', 'gjk', 'convex_hull', 'qem_simplify', 'volume', 'obb', 'pack_shelf', 'uv_stretch'] },
+        shape: { type: 'string', enum: ['sphere', 'torus', 'box', 'grid'] },
+        radius: { type: 'number', minimum: 0.05, maximum: 50 },
+        orig: vecSchema(3, 'Ray origin [x,y,z]'),
+        dir: vecSchema(3, 'Ray direction [x,y,z]'),
+        v0: vecSchema(3, 'Triangle vertex 0'),
+        v1: vecSchema(3, 'Triangle vertex 1'),
+        v2: vecSchema(3, 'Triangle vertex 2'),
+        vertsA: { type: 'array', items: vecSchema(3, 'Vertex [x,y,z]') },
+        vertsB: { type: 'array', items: vecSchema(3, 'Vertex [x,y,z]') },
+        points: { type: 'array', items: vecSchema(3, 'Point [x,y,z]') },
+        targetRatio: { type: 'number', minimum: 0.05, maximum: 1.0 },
+        rects: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: ['string', 'integer'] },
+              w: { type: 'number', exclusiveMinimum: 0 },
+              h: { type: 'number', exclusiveMinimum: 0 },
+            },
+            required: ['w', 'h'],
+            additionalProperties: false,
+          },
+        },
+        maxWidth: { type: 'integer', minimum: 1, maximum: 16384 },
+        padding: { type: 'integer', minimum: 0, maximum: 64 },
+      },
+      required: ['op'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: { op: { type: 'string' } },
+      required: ['op'],
+    },
+  },
+  {
+    name: 'vaektor_anim_graph',
+    title: 'SE(3) Animation Graph & Compression',
+    description: 'Execute animation operations from engine/anim-graph.mjs: crossfade, additive, blend1d, root_motion, foot_lock, look_at, spring_step, bake_vkp1, compress.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['crossfade', 'additive', 'blend1d', 'root_motion', 'foot_lock', 'look_at', 'spring_step', 'bake_vkp1', 'compress'] },
+        poseA: vecSchema(7, 'Pose A'),
+        poseB: vecSchema(7, 'Pose B'),
+        basePose: vecSchema(7, 'Base pose for additive'),
+        additivePose: vecSchema(7, 'Additive pose'),
+        refPose: vecSchema(7, 'Reference pose'),
+        prevRootPose: vecSchema(7, 'Previous root pose'),
+        currRootPose: vecSchema(7, 'Current root pose'),
+        initialPose: vecSchema(7, 'Initial spring pose'),
+        headPose: vecSchema(7, 'Head pose for look_at'),
+        targetPose: vecSchema(7, 'Target pose for spring_step'),
+        alpha: { type: 'number', minimum: 0, maximum: 1 },
+        weight: { type: 'number' },
+        samples: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              param: { type: 'number' },
+              pose: vecSchema(7, 'Sample pose'),
+            },
+            required: ['param', 'pose'],
+            additionalProperties: false,
+          },
+        },
+        param: { type: 'number' },
+        footPos: vecSchema(3, 'Foot position [x,y,z]'),
+        groundY: { type: 'number' },
+        ankleHeight: { type: 'number', minimum: 0 },
+        lockWeight: { type: 'number', minimum: 0, maximum: 1 },
+        targetPos: vecSchema(3, 'Look-at target [x,y,z]'),
+        maxYawRad: { type: 'number', minimum: 0 },
+        maxPitchRad: { type: 'number', minimum: 0 },
+        dt: { type: 'number', exclusiveMinimum: 0, maximum: 0.2 },
+        steps: { type: 'integer', minimum: 1, maximum: 120 },
+        stiffness: { type: 'number', minimum: 0 },
+        damping: { type: 'number', minimum: 0 },
+        frames: { type: 'array', items: vecSchema(7, 'Keyframe pose') },
+        boneIndex: { type: 'integer', minimum: 0 },
+        fps: { type: 'number', exclusiveMinimum: 0 },
+        posTol: { type: 'number', minimum: 0 },
+        rotTolRad: { type: 'number', minimum: 0 },
+      },
+      required: ['op'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: { op: { type: 'string' } },
+      required: ['op'],
+    },
+  },
+  {
+    name: 'vaektor_physics_step',
+    title: 'Physics World, NavMesh & ORCA Step',
+    description: 'Execute physics & navigation ops from engine/physics-world.mjs: rigid_step, ballistic_arc, astar_nav, orca_step, flow_field, impact_damage, energy_audit.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['rigid_step', 'ballistic_arc', 'astar_nav', 'orca_step', 'flow_field', 'impact_damage', 'energy_audit'] },
+        steps: { type: 'integer', minimum: 0, maximum: 240 },
+        dt: { type: 'number', exclusiveMinimum: 0, maximum: 0.1 },
+        floorY: { type: 'number' },
+        bodies: { type: 'array', items: { type: 'object' } },
+        origin: vecSchema(3, 'Ballistic origin [x,y,z]'),
+        target: vecSchema(3, 'Ballistic target [x,y,z]'),
+        speed: { type: 'number', exclusiveMinimum: 0 },
+        gravity: { type: 'number' },
+        highArc: { type: 'boolean' },
+        width: { type: 'integer', minimum: 2, maximum: 64 },
+        height: { type: 'integer', minimum: 2, maximum: 64 },
+        walkable: { type: 'array', items: { type: 'number' } },
+        costs: { type: 'array', items: { type: 'number' } },
+        start: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+        goal: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+        agents: { type: 'array', items: { type: 'object' } },
+        relSpeed: { type: 'number', minimum: 0 },
+        massA: { type: 'number', exclusiveMinimum: 0 },
+        massB: { type: 'number', exclusiveMinimum: 0 },
+      },
+      required: ['op'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: { op: { type: 'string' } },
+      required: ['op'],
+    },
+  },
+  {
+    name: 'vaektor_color_lighting',
+    title: 'Color Science, Lighting & PBR Library',
+    description: 'Execute color/lighting ops from engine/color-lighting.mjs: oklab, wcag_audit, agx, kelvin, sun_pos, sh9_const, sky, oklch_ramp, ev100, pbr_library.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['oklab', 'wcag_audit', 'agx', 'kelvin', 'sun_pos', 'sh9_const', 'sky', 'oklch_ramp', 'ev100', 'pbr_library'] },
+        rgb: vecSchema(3, 'RGB triplet [r,g,b]'),
+        srgb: { type: 'boolean' },
+        palette: { description: 'Object map or array of hex colors for wcag_audit' },
+        punch: { type: 'number', minimum: 0.2, maximum: 4.0 },
+        kelvin: { type: 'number', minimum: 1000, maximum: 40000 },
+        dayOfYear: { type: 'number', minimum: 1, maximum: 366 },
+        hour: { type: 'number' },
+        latDeg: { type: 'number' },
+        lonDeg: { type: 'number' },
+        color: vecSchema(3, 'Constant environment RGB for sh9_const'),
+        samples: { type: 'integer', minimum: 4, maximum: 1024 },
+        normal: vecSchema(3, 'Surface normal [x,y,z]'),
+        dir: vecSchema(3, 'Sky view direction [x,y,z]'),
+        sunDir: vecSchema(3, 'Sun direction [x,y,z]'),
+        turbidity: { type: 'number', minimum: 1, maximum: 20 },
+        hex: { type: 'string' },
+        steps: { type: 'integer', minimum: 2, maximum: 21 },
+        aperture: { type: 'number', exclusiveMinimum: 0 },
+        shutterSec: { type: 'number', exclusiveMinimum: 0 },
+        iso: { type: 'number', exclusiveMinimum: 0 },
+        material: { type: 'string', description: 'Optional single material key in PBR_MATERIAL_LIBRARY' },
+      },
+      required: ['op'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: { op: { type: 'string' } },
+      required: ['op'],
+    },
+  },
+  {
+    name: 'vaektor_music_dsp',
+    title: 'Music Theory & Acoustic DSP Engine',
+    description: 'Execute audio/music ops from engine/music-dsp.mjs: scale_quantize, euclidean, markov_melody, chords, binaural_pan, acoustic_occlusion, fanfare_stats, loudness.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['scale_quantize', 'euclidean', 'markov_melody', 'chords', 'binaural_pan', 'acoustic_occlusion', 'fanfare_stats', 'loudness'] },
+        midi: { type: 'number' },
+        rootMidi: { type: 'integer', minimum: 0, maximum: 127 },
+        scale: { type: 'string', enum: Object.keys(MUSIC_SCALES) },
+        pulses: { type: 'integer', minimum: 0, maximum: 64 },
+        steps: { type: 'integer', minimum: 1, maximum: 64 },
+        rotation: { type: 'integer' },
+        length: { type: 'integer', minimum: 1, maximum: 64 },
+        bars: { type: 'integer', minimum: 1, maximum: 16 },
+        seed: { type: 'integer' },
+        azimuthRad: { type: 'number' },
+        distance: { type: 'number', minimum: 0 },
+        refDist: { type: 'number', exclusiveMinimum: 0 },
+        maxDist: { type: 'number', exclusiveMinimum: 0 },
+        src: vecSchema(3, 'Sound source [x,y,z]'),
+        listener: vecSchema(3, 'Listener [x,y,z]'),
+        aabbs: { type: 'array', items: { type: 'object' } },
+        preset: { type: 'string', enum: ['victory', 'levelup', 'crit'] },
+        sampleRate: { type: 'integer', minimum: 8000, maximum: 96000 },
+        samples: { type: 'array', items: { type: 'number' }, maxItems: 8192 },
+      },
+      required: ['op'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: { op: { type: 'string' } },
+      required: ['op'],
+    },
+  },
+  {
+    name: 'vaektor_export_asset',
+    title: 'Multi-Engine Asset Exporter',
+    description: 'Export a synthetic/preset ImgToVÆKTOR mesh using any of glb, obj, esm, html, usda, babylon, webgpu, unity, godot, raysynapse, returning byte/char stats and header preview.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        format: { type: 'string', enum: ['glb', 'obj', 'esm', 'html', 'usda', 'babylon', 'webgpu', 'unity', 'godot', 'raysynapse'] },
+        preset: { type: 'string', enum: [...IMG_TO_VAEKTOR_PRESETS] },
+        mode: { type: 'string', enum: [...IMG_TO_VAEKTOR_MODES] },
+        resolution: { type: 'integer', minimum: 12, maximum: 48 },
+        name: { type: 'string' },
+        look: { type: 'string' },
+      },
+      required: ['format'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        format: { type: 'string' },
+        preset: { type: 'string' },
+        mode: { type: 'string' },
+        resolution: { type: 'integer' },
+        vertices: { type: 'integer' },
+        triangles: { type: 'integer' },
+        isBinary: { type: 'boolean' },
+        byteLength: { type: 'integer' },
+        charLength: { type: 'integer' },
+        mimeType: { type: ['string', 'null'] },
+        extension: { type: ['string', 'null'] },
+        preview: { type: 'string' },
+      },
+      required: ['format', 'preset', 'mode', 'resolution', 'vertices', 'triangles', 'isBinary', 'byteLength', 'charLength', 'preview'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_xl_physics',
+    title: 'XL Physics WASM32 SIMD128 Kernel Runner',
+    description: 'Load docs/vaektor-physics-xl.wasm (2,946 B, 0 imports, SIMD128) via fs.readFileSync + loadPhysicsXl(bytes), run verlet or particle_field steps, and return exact parity vs JS plus speedup stats.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['verlet', 'particle_field'] },
+        count: { type: 'integer', minimum: 1, maximum: 8192 },
+        steps: { type: 'integer', minimum: 1, maximum: 32 },
+        dt: { type: 'number', exclusiveMinimum: 0, maximum: 0.05 },
+        drag: { type: 'number', minimum: 0, maximum: 1 },
+        vortexStrength: { type: 'number' },
+        gravity: { type: 'number' },
+        floorY: { type: 'number' },
+        seed: { type: 'integer' },
+      },
+      required: ['op'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string' },
+        backend: { type: 'string' },
+        wasmBytes: { type: 'integer' },
+        zeroImport: { type: 'boolean' },
+        hasSimd128: { type: 'boolean' },
+        count: { type: 'integer' },
+        steps: { type: 'integer' },
+        maxErr: { type: 'number' },
+        wasmMs: { type: 'number' },
+        jsMs: { type: 'number' },
+        speedup: { type: 'number' },
+        preview: { type: 'array' },
+      },
+      required: ['op', 'backend', 'wasmBytes', 'zeroImport', 'hasSimd128', 'count', 'steps', 'maxErr', 'wasmMs', 'jsMs', 'speedup', 'preview'],
       additionalProperties: false,
     },
   },
@@ -4331,6 +4976,809 @@ async function callTool(name, args, runtime) {
           normal: Array.from(tex.normal.subarray(0, 16)),
           orm: Array.from(tex.orm.subarray(0, 16)),
         },
+      };
+    }
+
+    case 'vaektor_se3_ekf_step': {
+      const ekfOpts = {};
+      if (a.initialPose !== undefined) ekfOpts.initialPose = asFiniteVec(a.initialPose, 7, 'initialPose');
+      if (a.initialVar !== undefined) ekfOpts.initialVar = a.initialVar;
+      if (a.processNoise !== undefined) ekfOpts.processNoise = a.processNoise;
+      if (a.measNoise !== undefined) ekfOpts.measNoise = a.measNoise;
+      if (a.gateThreshold !== undefined) ekfOpts.gateThreshold = a.gateThreshold;
+      const ekf = createSE3EKF(ekfOpts);
+      let predicted = null;
+      if (a.twist !== undefined || a.dt !== undefined) {
+        const twist = a.twist !== undefined ? asFiniteVec(a.twist, 6, 'twist') : [0, 0, 0, 0, 0, 0];
+        const dt = Math.max(1e-6, Math.min(10, Number(a.dt ?? 0.05)));
+        const p = ekf.predict(twist, dt);
+        predicted = {
+          pose: Array.from(p.pose),
+          accepted: p.accepted,
+          rejected: p.rejected,
+        };
+      }
+      let updated = null;
+      if (a.measurement !== undefined) {
+        const meas = asFiniteVec(a.measurement, 7, 'measurement');
+        const u = ekf.update(meas);
+        updated = {
+          accepted: Boolean(u.accepted),
+          mahalanobis2: u.mahalanobis2,
+          innovation: Array.from(u.innovation),
+        };
+      }
+      const st = ekf.state();
+      return {
+        predicted,
+        updated,
+        state: {
+          pose: Array.from(st.pose),
+          covariance: Array.from(st.covariance),
+          accepted: st.accepted,
+          rejected: st.rejected,
+        },
+      };
+    }
+
+    case 'vaektor_se3_fuzz_cert': {
+      const rawTrials = Math.floor(Number(a.trials ?? 64));
+      const trials = Math.max(1, Math.min(1000, Number.isFinite(rawTrials) ? rawTrials : 64));
+      const seed = Number.isFinite(Number(a.seed)) ? Math.floor(Number(a.seed)) : 42;
+      const tol = Number.isFinite(Number(a.tol)) && Number(a.tol) > 0 ? Number(a.tol) : 1e-8;
+      return runSe3FuzzSuite({ trials, seed, tol });
+    }
+
+    case 'vaektor_se3_control': {
+      const op = a.op;
+      const idPose = [1, 0, 0, 0, 0, 0, 0];
+      switch (op) {
+        case 'adjoint': {
+          const pose = a.pose !== undefined ? asFiniteVec(a.pose, 7, 'pose') : idPose;
+          return { op, matrix: Array.from(adjointSE3(pose)) };
+        }
+        case 'lie_bracket': {
+          const xi1 = a.xi1 !== undefined ? asFiniteVec(a.xi1, 6, 'xi1') : [0.2, 0, 0, 0, 0.3, 0];
+          const xi2 = a.xi2 !== undefined ? asFiniteVec(a.xi2, 6, 'xi2') : [0, 0.1, 0, 0.2, 0, 0];
+          return { op, bracket: Array.from(lieBracketSE3(xi1, xi2)) };
+        }
+        case 'pd': {
+          const cur = a.currentPose !== undefined ? asFiniteVec(a.currentPose, 7, 'currentPose') : idPose;
+          const tgt = a.targetPose !== undefined ? asFiniteVec(a.targetPose, 7, 'targetPose') : [1, 0, 0, 0, 1, 0, 0];
+          const curTw = a.currentTwist !== undefined ? asFiniteVec(a.currentTwist, 6, 'currentTwist') : [0, 0, 0, 0, 0, 0];
+          const tgtTw = a.targetTwist !== undefined ? asFiniteVec(a.targetTwist, 6, 'targetTwist') : [0, 0, 0, 0, 0, 0];
+          const opts = {};
+          if (a.kp !== undefined) opts.kp = a.kp;
+          if (a.kd !== undefined) opts.kd = a.kd;
+          if (a.dt !== undefined) opts.dt = a.dt;
+          const res = se3PDController(cur, tgt, curTw, tgtTw, opts);
+          return {
+            op,
+            errorTwist: Array.from(res.errorTwist),
+            wrench: Array.from(res.wrench),
+            nextTwist: Array.from(res.nextTwist),
+          };
+        }
+        case 'min_jerk': {
+          const pA = a.poseA !== undefined ? asFiniteVec(a.poseA, 7, 'poseA') : idPose;
+          const pB = a.poseB !== undefined ? asFiniteVec(a.poseB, 7, 'poseB') : [1, 0, 0, 0, 2, 1, 0];
+          const u = Number.isFinite(Number(a.u)) ? Number(a.u) : 0.5;
+          const duration = Number.isFinite(Number(a.duration)) && Number(a.duration) > 0 ? Number(a.duration) : 1;
+          const res = minimumJerkSE3(pA, pB, u, duration);
+          return {
+            op,
+            u,
+            duration,
+            pose: Array.from(res.pose),
+            twist: Array.from(res.twist),
+            accel: Array.from(res.accel),
+          };
+        }
+        case 'fabrik': {
+          const pts = Array.isArray(a.points) && a.points.length >= 2
+            ? a.points.map((p, i) => Array.from(asFiniteVec(p, 3, `points[${i}]`)))
+            : [[0, 0, 0], [1, 0, 0], [2, 0, 0]];
+          const lens = Array.isArray(a.lengths) && a.lengths.length === pts.length - 1
+            ? a.lengths
+            : pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1], p[2] - pts[i][2]));
+          const tgt = a.target !== undefined ? Array.from(asFiniteVec(a.target, 3, 'target')) : [1.2, 0.8, 0];
+          const res = solveFABRIK(pts, lens, tgt, {
+            iterations: a.iterations ?? 16,
+            tolerance: a.tolerance ?? 1e-5,
+            pole: a.pole !== undefined ? Array.from(asFiniteVec(a.pole, 3, 'pole')) : null,
+          });
+          return {
+            op,
+            points: res.points.map((p) => Array.from(p)),
+            error: res.error,
+            iterations: res.iterations,
+            converged: res.converged,
+          };
+        }
+        case 'bch': {
+          const xi1 = a.xi1 !== undefined ? asFiniteVec(a.xi1, 6, 'xi1') : [0.1, 0, 0, 0, 0.2, 0];
+          const xi2 = a.xi2 !== undefined ? asFiniteVec(a.xi2, 6, 'xi2') : [0, 0.1, 0, 0.15, 0, 0];
+          const ord = typeof a.order === 'number' ? a.order : 4;
+          return { op, order: ord, twist: Array.from(bchComposeTwists(xi1, xi2, ord)) };
+        }
+        case 'right_jacobian': {
+          const tw = a.twist !== undefined ? asFiniteVec(a.twist, 6, 'twist') : [0.1, -0.2, 0.3, 0.2, -0.1, 0.4];
+          const isInv = Boolean(a.inverse);
+          const mat = isInv ? se3RightJacobianInv(tw) : se3RightJacobian(tw);
+          return { op, inverse: isInv, matrix: Array.from(mat) };
+        }
+        case 'polar': {
+          const mat3 = a.mat3 !== undefined ? asFiniteVec(a.mat3, 9, 'mat3') : [1.02, -0.01, 0, 0.02, 0.99, 0, 0, 0, 1.01];
+          return { op, matrix: Array.from(projectToSO3Polar(mat3)) };
+        }
+        case 'gimbal': {
+          const pose = a.pose !== undefined ? asFiniteVec(a.pose, 7, 'pose') : [Math.SQRT1_2, 0, Math.SQRT1_2, 0, 0, 0, 0];
+          const order = a.order === 'ZYX' ? 'ZYX' : 'XYZ';
+          const thresholdDeg = Number.isFinite(Number(a.thresholdDeg)) ? Number(a.thresholdDeg) : 8;
+          return { op, order, ...detectGimbalRisk(pose, { thresholdDeg, order }) };
+        }
+        default:
+          throw new RangeError(`Unsupported se3_control op "${String(op)}"`);
+      }
+    }
+
+    case 'vaektor_geometry_pro': {
+      const op = a.op;
+      const makeMesh = () => {
+        const shape = a.shape || 'sphere';
+        const r = Math.max(0.05, Math.min(50, Number(a.radius ?? 1.0)));
+        if (shape === 'torus') return buildTorus(r, r * 0.25, 16, 12);
+        if (shape === 'box') return buildBoxMesh(r, r, r);
+        if (shape === 'grid') return buildGrid(r * 2, r * 2, 8, 8);
+        return buildUVSphere(r, 16, 12);
+      };
+      switch (op) {
+        case 'ray_tri': {
+          const orig = a.orig !== undefined ? Array.from(asFiniteVec(a.orig, 3, 'orig')) : [0, 0, 2];
+          const dir = a.dir !== undefined ? Array.from(asFiniteVec(a.dir, 3, 'dir')) : [0, 0, -1];
+          const v0 = a.v0 !== undefined ? Array.from(asFiniteVec(a.v0, 3, 'v0')) : [-1, -1, 0];
+          const v1 = a.v1 !== undefined ? Array.from(asFiniteVec(a.v1, 3, 'v1')) : [1, -1, 0];
+          const v2 = a.v2 !== undefined ? Array.from(asFiniteVec(a.v2, 3, 'v2')) : [0, 1, 0];
+          const hit = rayTriangleIntersectMT(orig, dir, v0, v1, v2);
+          return { op, hit: Boolean(hit), intersection: hit ?? null };
+        }
+        case 'bvh_raycast': {
+          const mesh = makeMesh();
+          const bvh = buildMeshBVH(mesh);
+          const orig = a.orig !== undefined ? Array.from(asFiniteVec(a.orig, 3, 'orig')) : [0, 0, 5];
+          const dir = a.dir !== undefined ? Array.from(asFiniteVec(a.dir, 3, 'dir')) : [0, 0, -1];
+          const rc = raycastMeshBVH(bvh, mesh, orig, dir);
+          return {
+            op,
+            hit: rc.hit,
+            t: Number.isFinite(rc.t) ? rc.t : null,
+            triIndex: rc.triIndex,
+            u: rc.u,
+            v: rc.v,
+            point: rc.point,
+            normal: rc.normal,
+            visited: rc.visited,
+            depth: bvh.depth,
+            triCount: bvh.triCount,
+          };
+        }
+        case 'gjk': {
+          const vA = Array.isArray(a.vertsA) && a.vertsA.length > 0
+            ? a.vertsA.map((p, i) => Array.from(asFiniteVec(p, 3, `vertsA[${i}]`)))
+            : [[-1, -1, -1], [1, -1, -1], [0, 1, 0], [0, 0, 1]];
+          const vB = Array.isArray(a.vertsB) && a.vertsB.length > 0
+            ? a.vertsB.map((p, i) => Array.from(asFiniteVec(p, 3, `vertsB[${i}]`)))
+            : [[0, -1, -1], [2, -1, -1], [1, 1, 0], [1, 0, 1]];
+          const g = gjkIntersect(vA, vB);
+          return {
+            op,
+            intersecting: g.intersecting,
+            iterations: g.iterations,
+            closestDistance: g.closestDistance,
+            simplexSize: Array.isArray(g.simplex) ? g.simplex.length : 0,
+          };
+        }
+        case 'convex_hull': {
+          const pts = Array.isArray(a.points) && a.points.length >= 4
+            ? a.points.map((p, i) => Array.from(asFiniteVec(p, 3, `points[${i}]`)))
+            : [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
+          const h = computeConvexHull3D(pts);
+          return { op, vertexCount: h.vertexCount, triCount: h.triCount, volume: h.volume };
+        }
+        case 'qem_simplify': {
+          const mesh = makeMesh();
+          const ratio = Math.max(0.05, Math.min(1.0, Number(a.targetRatio ?? 0.5)));
+          const q = simplifyMeshQEM(mesh, ratio);
+          return {
+            op,
+            targetRatio: ratio,
+            origTris: q.origTris,
+            outTris: q.outTris,
+            maxError: q.maxError,
+            vertexCount: Math.round(q.positions.length / 3),
+          };
+        }
+        case 'volume': {
+          const mesh = makeMesh();
+          return { op, ...computeMeshVolumeAndCentroid(mesh) };
+        }
+        case 'obb': {
+          const pts = Array.isArray(a.points) && a.points.length >= 3
+            ? a.points.map((p, i) => Array.from(asFiniteVec(p, 3, `points[${i}]`)))
+            : [[0, 0, 0], [2, 0, 0], [0, 1, 0], [0, 0, 3], [2, 1, 3]];
+          return { op, ...computeOBBFromPoints(pts) };
+        }
+        case 'pack_shelf': {
+          const rects = Array.isArray(a.rects) && a.rects.length > 0
+            ? a.rects
+            : [{ id: 'a', w: 64, h: 32 }, { id: 'b', w: 48, h: 48 }, { id: 'c', w: 32, h: 24 }];
+          return {
+            op,
+            ...packRectanglesShelf(rects, {
+              maxWidth: a.maxWidth ?? 256,
+              padding: a.padding ?? 2,
+            }),
+          };
+        }
+        case 'uv_stretch': {
+          const mesh = makeMesh();
+          return { op, ...computeUVStretchMetrics(mesh) };
+        }
+        default:
+          throw new RangeError(`Unsupported geometry_pro op "${String(op)}"`);
+      }
+    }
+
+    case 'vaektor_anim_graph': {
+      const op = a.op;
+      const idPose = [1, 0, 0, 0, 0, 0, 0];
+      switch (op) {
+        case 'crossfade': {
+          const pA = a.poseA !== undefined ? asFiniteVec(a.poseA, 7, 'poseA') : idPose;
+          const pB = a.poseB !== undefined ? asFiniteVec(a.poseB, 7, 'poseB') : [1, 0, 0, 0, 1, 0, 0];
+          const alpha = Number.isFinite(Number(a.alpha)) ? Number(a.alpha) : 0.5;
+          return { op, alpha, pose: Array.from(crossFadePosesSE3(pA, pB, alpha)) };
+        }
+        case 'additive': {
+          const base = a.basePose !== undefined ? asFiniteVec(a.basePose, 7, 'basePose') : idPose;
+          const add = a.additivePose !== undefined ? asFiniteVec(a.additivePose, 7, 'additivePose') : [1, 0, 0, 0, 0, 0.2, 0];
+          const ref = a.refPose !== undefined ? asFiniteVec(a.refPose, 7, 'refPose') : idPose;
+          const weight = Number.isFinite(Number(a.weight)) ? Number(a.weight) : 1.0;
+          return { op, weight, pose: Array.from(additivePoseBlend(base, add, ref, weight)) };
+        }
+        case 'blend1d': {
+          const samples = Array.isArray(a.samples) && a.samples.length > 0
+            ? a.samples.map((s, i) => ({ param: Number(s.param), pose: asFiniteVec(s.pose, 7, `samples[${i}].pose`) }))
+            : [{ param: 0, pose: idPose }, { param: 1, pose: [1, 0, 0, 0, 2, 0, 0] }];
+          const param = Number.isFinite(Number(a.param)) ? Number(a.param) : 0.5;
+          return { op, param, pose: Array.from(blendSpace1D(samples, param)) };
+        }
+        case 'root_motion': {
+          const prev = a.prevRootPose !== undefined ? asFiniteVec(a.prevRootPose, 7, 'prevRootPose') : idPose;
+          const curr = a.currRootPose !== undefined ? asFiniteVec(a.currRootPose, 7, 'currRootPose') : [1, 0, 0, 0, 1, 0, 0.5];
+          const rm = extractRootMotionDelta(prev, curr);
+          return {
+            op,
+            deltaYaw: rm.deltaYaw,
+            horizontalDelta: rm.horizontalDelta,
+            deltaTwist: Array.from(rm.deltaTwist),
+            localDeltaPose: Array.from(rm.localDeltaPose),
+          };
+        }
+        case 'foot_lock': {
+          const footPos = a.footPos !== undefined ? Array.from(asFiniteVec(a.footPos, 3, 'footPos')) : [0, 0.02, 0];
+          const groundY = Number.isFinite(Number(a.groundY)) ? Number(a.groundY) : 0;
+          return {
+            op,
+            ...solveFootLockIK(footPos, groundY, {
+              ankleHeight: a.ankleHeight ?? 0.08,
+              lockWeight: a.lockWeight ?? 1.0,
+            }),
+          };
+        }
+        case 'look_at': {
+          const head = a.headPose !== undefined ? asFiniteVec(a.headPose, 7, 'headPose') : idPose;
+          const tgt = a.targetPos !== undefined ? Array.from(asFiniteVec(a.targetPos, 3, 'targetPos')) : [1, 0.2, 4];
+          const res = solveLookAtConstraint(head, tgt, {
+            maxYawRad: a.maxYawRad ?? 1.2,
+            maxPitchRad: a.maxPitchRad ?? 0.7,
+            weight: a.weight ?? 1.0,
+          });
+          return { op, pose: Array.from(res) };
+        }
+        case 'spring_step': {
+          const init = a.initialPose !== undefined ? asFiniteVec(a.initialPose, 7, 'initialPose') : idPose;
+          const tgt = a.targetPose !== undefined ? asFiniteVec(a.targetPose, 7, 'targetPose') : [1, 0, 0, 0, 1, 0, 0];
+          const dt = Math.max(1e-4, Math.min(0.2, Number(a.dt ?? 1 / 60)));
+          const steps = Math.max(1, Math.min(120, Math.floor(Number(a.steps ?? 4))));
+          let st = createSpringDamperSE3(init);
+          for (let i = 0; i < steps; i++) {
+            st = stepSpringDamperSE3(st, tgt, dt, {
+              stiffness: a.stiffness ?? 120,
+              damping: a.damping ?? 18,
+            });
+          }
+          return { op, steps, dt, pose: Array.from(st.pose), velocity: Array.from(st.velocity) };
+        }
+        case 'bake_vkp1': {
+          const frames = Array.isArray(a.frames) && a.frames.length > 0
+            ? a.frames.map((f, i) => Array.from(asFiniteVec(f, 7, `frames[${i}]`)))
+            : [idPose, [1, 0, 0, 0, 0.5, 0, 0], [1, 0, 0, 0, 1, 0, 0]];
+          const baked = bakeAnimClipToVKP1(frames, {
+            boneIndex: a.boneIndex ?? 0,
+            fps: a.fps ?? 30,
+          });
+          return {
+            op,
+            magic: baked.magic,
+            boneIndex: baked.boneIndex,
+            frameCount: baked.frameCount,
+            byteLength: baked.bytes.byteLength,
+            base64: Buffer.from(baked.bytes.buffer, baked.bytes.byteOffset, baked.bytes.byteLength).toString('base64'),
+          };
+        }
+        case 'compress': {
+          const frames = Array.isArray(a.frames) && a.frames.length > 0
+            ? a.frames.map((f, i) => Array.from(asFiniteVec(f, 7, `frames[${i}]`)))
+            : [idPose, [1, 0, 0, 0, 0.25, 0, 0], [1, 0, 0, 0, 0.5, 0, 0], [1, 0, 0, 0, 0.75, 0, 0], [1, 0, 0, 0, 1, 0, 0]];
+          const cmp = compressAnimClipKeyframes(frames, {
+            posTol: a.posTol ?? 1e-3,
+            rotTolRad: a.rotTolRad ?? 2e-3,
+          });
+          return {
+            op,
+            inputFrames: frames.length,
+            keptCount: cmp.keptIndices.length,
+            keptIndices: cmp.keptIndices,
+            ratio: cmp.ratio,
+            maxPosErr: cmp.maxPosErr,
+            maxRotErr: cmp.maxRotErr,
+          };
+        }
+        default:
+          throw new RangeError(`Unsupported anim_graph op "${String(op)}"`);
+      }
+    }
+
+    case 'vaektor_physics_step': {
+      const op = a.op;
+      const buildWorld = () => {
+        const w = createRigidBodyWorld({ floorY: Number.isFinite(Number(a.floorY)) ? Number(a.floorY) : 0 });
+        const defs = Array.isArray(a.bodies) && a.bodies.length > 0
+          ? a.bodies
+          : [
+              { id: 'b0', shape: 'sphere', pos: [0, 3, 0], radius: 0.5, mass: 2 },
+              { id: 'b1', shape: 'sphere', pos: [0.3, 4.5, 0], radius: 0.4, mass: 1.5 },
+            ];
+        for (const def of defs) addRigidBody(w, def);
+        return w;
+      };
+      switch (op) {
+        case 'rigid_step': {
+          const w = buildWorld();
+          const dt = Math.max(1e-4, Math.min(0.1, Number(a.dt ?? 1 / 60)));
+          const steps = Math.max(0, Math.min(240, Math.floor(Number(a.steps ?? 10))));
+          for (let i = 0; i < steps; i++) stepRigidBodyWorld(w, dt);
+          return {
+            op,
+            steps,
+            dt,
+            bodyCount: w.bodies.length,
+            bodies: w.bodies.map((b) => ({
+              id: b.id,
+              pos: [b.pos[0], b.pos[1], b.pos[2]],
+              vel: [b.vel[0], b.vel[1], b.vel[2]],
+            })),
+            energy: auditPhysicsEnergy(w),
+          };
+        }
+        case 'energy_audit': {
+          const w = buildWorld();
+          const dt = Math.max(1e-4, Math.min(0.1, Number(a.dt ?? 1 / 60)));
+          const steps = Math.max(0, Math.min(240, Math.floor(Number(a.steps ?? 0))));
+          for (let i = 0; i < steps; i++) stepRigidBodyWorld(w, dt);
+          return { op, steps, bodyCount: w.bodies.length, energy: auditPhysicsEnergy(w) };
+        }
+        case 'ballistic_arc': {
+          const origin = a.origin !== undefined ? Array.from(asFiniteVec(a.origin, 3, 'origin')) : [0, 0, 0];
+          const target = a.target !== undefined ? Array.from(asFiniteVec(a.target, 3, 'target')) : [5, 0, 0];
+          const speed = Math.max(0.01, Number(a.speed ?? 10));
+          const arc = computeBallisticArc(origin, target, speed, {
+            gravity: Number.isFinite(Number(a.gravity)) ? Number(a.gravity) : 9.81,
+            highArc: Boolean(a.highArc),
+          });
+          return { op, ...arc };
+        }
+        case 'astar_nav': {
+          const w = Math.max(2, Math.min(64, Math.floor(Number(a.width ?? 4))));
+          const h = Math.max(2, Math.min(64, Math.floor(Number(a.height ?? 4))));
+          let walk = Array.isArray(a.walkable) && a.walkable.length === w * h ? a.walkable : null;
+          if (!walk) {
+            walk = new Array(w * h).fill(1);
+            if (w >= 3 && h >= 3) walk[Math.floor(h / 2) * w + Math.floor(w / 2)] = 0;
+          }
+          const nav = buildNavMeshFromGrid(walk, w, h);
+          const start = Array.isArray(a.start) && a.start.length === 2 ? a.start : [0, 0];
+          const goal = Array.isArray(a.goal) && a.goal.length === 2 ? a.goal : [w - 1, h - 1];
+          const res = findNavPathAStar(nav, start, goal);
+          return {
+            op,
+            width: w,
+            height: h,
+            found: res.found,
+            visited: res.visited,
+            cost: Number.isFinite(res.cost) ? res.cost : null,
+            path: res.path,
+          };
+        }
+        case 'orca_step': {
+          const agents = Array.isArray(a.agents) && a.agents.length > 0
+            ? a.agents.map((ag, i) => ({
+                id: ag.id ?? i,
+                pos: ag.pos ? [...ag.pos] : [i * 2, 0, 0],
+                vel: ag.vel ? [...ag.vel] : [i === 0 ? 1 : -1, 0, 0],
+                prefVel: ag.prefVel ? [...ag.prefVel] : [i === 0 ? 1 : -1, 0, 0],
+                radius: ag.radius ?? 0.4,
+              }))
+            : [
+                { id: 0, pos: [0, 0, 0], vel: [1, 0, 0], prefVel: [1, 0, 0], radius: 0.4 },
+                { id: 1, pos: [2, 0, 0], vel: [-1, 0, 0], prefVel: [-1, 0, 0], radius: 0.4 },
+              ];
+          const dt = Math.max(1e-4, Math.min(0.1, Number(a.dt ?? 0.1)));
+          const out = stepORCAAgents(agents, dt);
+          return { op, dt, agents: out };
+        }
+        case 'flow_field': {
+          const w = Math.max(2, Math.min(64, Math.floor(Number(a.width ?? 4))));
+          const h = Math.max(2, Math.min(64, Math.floor(Number(a.height ?? 4))));
+          const costs = Array.isArray(a.costs) && a.costs.length === w * h ? a.costs : new Array(w * h).fill(1);
+          const goal = Array.isArray(a.goal) && a.goal.length === 2 ? a.goal : [w - 1, h - 1];
+          const ff = buildFlowField2D(costs, w, h, goal[0], goal[1]);
+          let reachableCells = 0;
+          for (let i = 0; i < ff.dist.length; i++) {
+            if (Number.isFinite(ff.dist[i])) reachableCells++;
+          }
+          const previewLen = Math.min(8, ff.dirX.length);
+          const dirPreview = Array.from({ length: previewLen }, (_, i) => [
+            Number(ff.dirX[i].toFixed(4)),
+            Number(ff.dirY[i].toFixed(4)),
+          ]);
+          return { op, width: ff.width, height: ff.height, goal, reachableCells, dirPreview };
+        }
+        case 'impact_damage': {
+          const relSpeed = Number.isFinite(Number(a.relSpeed)) ? Number(a.relSpeed) : 10;
+          const massA = Number.isFinite(Number(a.massA)) ? Number(a.massA) : 2;
+          const massB = Number.isFinite(Number(a.massB)) ? Number(a.massB) : 2;
+          return { op, ...computeImpactDamage(relSpeed, massA, massB) };
+        }
+        default:
+          throw new RangeError(`Unsupported physics_step op "${String(op)}"`);
+      }
+    }
+
+    case 'vaektor_color_lighting': {
+      const op = a.op;
+      switch (op) {
+        case 'oklab': {
+          const rgb = a.rgb !== undefined ? Array.from(asFiniteVec(a.rgb, 3, 'rgb')) : [0.23, 0.51, 0.96];
+          const srgb = a.srgb !== false;
+          return { op, rgb, srgb, lab: rgbToOklab(rgb[0], rgb[1], rgb[2], { srgb }) };
+        }
+        case 'wcag_audit': {
+          const palette = a.palette ?? { bg: '#0b0e14', fg: '#f4f6fa', accent: '#7be6ff' };
+          return { op, ...auditPaletteContrast(palette) };
+        }
+        case 'agx': {
+          const rgb = a.rgb !== undefined ? Array.from(asFiniteVec(a.rgb, 3, 'rgb')) : [1.0, 0.5, 0.1];
+          const punch = Number.isFinite(Number(a.punch)) ? Number(a.punch) : 1.0;
+          return { op, input: rgb, punch, output: agxTonemap(rgb[0], rgb[1], rgb[2], { punch }) };
+        }
+        case 'kelvin': {
+          const kelvin = Number.isFinite(Number(a.kelvin)) ? Number(a.kelvin) : 6500;
+          return { op, kelvin, rgb: kelvinToRGB(kelvin) };
+        }
+        case 'sun_pos': {
+          return {
+            op,
+            ...computeSunPosition({
+              dayOfYear: a.dayOfYear ?? 172,
+              hour: a.hour ?? 12,
+              latDeg: a.latDeg ?? 48.85,
+              lonDeg: a.lonDeg ?? 2.35,
+            }),
+          };
+        }
+        case 'sh9_const': {
+          const col = a.color !== undefined ? Array.from(asFiniteVec(a.color, 3, 'color')) : [1, 0.5, 0.25];
+          const samples = Math.max(4, Math.min(1024, Math.floor(Number(a.samples ?? 64))));
+          const n = a.normal !== undefined ? Array.from(asFiniteVec(a.normal, 3, 'normal')) : [0, 1, 0];
+          const sh9 = projectEnvToSH9(() => col, { samples });
+          return {
+            op,
+            color: col,
+            samples,
+            normal: n,
+            coeffs: Array.from(sh9),
+            irradiance: evalSH9Irradiance(sh9, n[0], n[1], n[2]),
+          };
+        }
+        case 'sky': {
+          const dir = a.dir !== undefined ? Array.from(asFiniteVec(a.dir, 3, 'dir')) : [0, 1, 0];
+          const sunDir = a.sunDir !== undefined ? Array.from(asFiniteVec(a.sunDir, 3, 'sunDir')) : [0, 0.5, 0.866];
+          const turbidity = Number.isFinite(Number(a.turbidity)) ? Number(a.turbidity) : 2.2;
+          return { op, dir, sunDir, turbidity, rgb: computeRayleighMieSky(dir, sunDir, { turbidity }) };
+        }
+        case 'oklch_ramp': {
+          const baseHex = typeof a.hex === 'string' && a.hex.trim() ? a.hex.trim() : '#3b82f6';
+          const steps = Math.max(2, Math.min(21, Math.floor(Number(a.steps ?? 5))));
+          return { op, baseHex, ramp: generateOklchRamp(baseHex, steps) };
+        }
+        case 'ev100': {
+          const aperture = Number.isFinite(Number(a.aperture)) ? Number(a.aperture) : 4;
+          const shutterSec = Number.isFinite(Number(a.shutterSec)) ? Number(a.shutterSec) : 1 / 60;
+          const iso = Number.isFinite(Number(a.iso)) ? Number(a.iso) : 100;
+          const ev100 = computeExposureEV100(aperture, shutterSec, iso);
+          return { op, aperture, shutterSec, iso, ev100, exposure: ev100ToExposure(ev100) };
+        }
+        case 'pbr_library': {
+          if (typeof a.material === 'string' && a.material.length > 0) {
+            if (!Object.prototype.hasOwnProperty.call(PBR_MATERIAL_LIBRARY, a.material)) {
+              throw new RangeError(`Unknown PBR material "${a.material}". Valid: ${Object.keys(PBR_MATERIAL_LIBRARY).join(', ')}`);
+            }
+            return {
+              op,
+              material: a.material,
+              props: PBR_MATERIAL_LIBRARY[a.material],
+            };
+          }
+          return {
+            op,
+            materialCount: Object.keys(PBR_MATERIAL_LIBRARY).length,
+            iorCount: Object.keys(PHYS_IOR_TABLE).length,
+            materialNames: Object.keys(PBR_MATERIAL_LIBRARY),
+            iorNames: Object.keys(PHYS_IOR_TABLE),
+            materials: PBR_MATERIAL_LIBRARY,
+          };
+        }
+        default:
+          throw new RangeError(`Unsupported color_lighting op "${String(op)}"`);
+      }
+    }
+
+    case 'vaektor_music_dsp': {
+      const op = a.op;
+      switch (op) {
+        case 'scale_quantize': {
+          const midi = Number.isFinite(Number(a.midi)) ? Number(a.midi) : 61;
+          const rootMidi = Number.isFinite(Number(a.rootMidi)) ? Math.floor(Number(a.rootMidi)) : 60;
+          const scale = typeof a.scale === 'string' && Object.prototype.hasOwnProperty.call(MUSIC_SCALES, a.scale)
+            ? a.scale
+            : 'hirajoshi';
+          return { op, midi, rootMidi, scale, quantized: quantizeToScale(midi, rootMidi, scale) };
+        }
+        case 'euclidean': {
+          const pulses = Math.max(0, Math.min(64, Math.floor(Number(a.pulses ?? 5))));
+          const steps = Math.max(1, Math.min(64, Math.floor(Number(a.steps ?? 12))));
+          const rotation = Math.floor(Number(a.rotation ?? 0));
+          const pat = generateEuclideanRhythm(pulses, steps, rotation);
+          return { op, pulses, steps, rotation, pattern: Array.from(pat) };
+        }
+        case 'markov_melody': {
+          const scale = typeof a.scale === 'string' && Object.prototype.hasOwnProperty.call(MUSIC_SCALES, a.scale)
+            ? a.scale
+            : 'pentatonicMinor';
+          const rootMidi = Math.max(0, Math.min(127, Math.floor(Number(a.rootMidi ?? 60))));
+          const length = Math.max(1, Math.min(64, Math.floor(Number(a.length ?? 8))));
+          const seed = Math.floor(Number(a.seed ?? 42));
+          return { op, scale, rootMidi, notes: generateMarkovMelody({ scale, rootMidi, length, seed }) };
+        }
+        case 'chords': {
+          const scale = typeof a.scale === 'string' && Object.prototype.hasOwnProperty.call(MUSIC_SCALES, a.scale)
+            ? a.scale
+            : 'minor';
+          const rootMidi = Math.max(0, Math.min(127, Math.floor(Number(a.rootMidi ?? 60))));
+          const bars = Math.max(1, Math.min(16, Math.floor(Number(a.bars ?? 4))));
+          const seed = Math.floor(Number(a.seed ?? 7));
+          return { op, scale, rootMidi, chords: generateChordProgression({ rootMidi, scale, bars, seed }) };
+        }
+        case 'binaural_pan': {
+          const az = Number.isFinite(Number(a.azimuthRad)) ? Number(a.azimuthRad) : 0.5;
+          const dist = Math.max(0, Number(a.distance ?? 2));
+          return {
+            op,
+            azimuthRad: az,
+            distance: dist,
+            ...computeBinauralPan(az, dist, { refDist: a.refDist ?? 1, maxDist: a.maxDist ?? 25 }),
+          };
+        }
+        case 'acoustic_occlusion': {
+          const src = a.src !== undefined ? Array.from(asFiniteVec(a.src, 3, 'src')) : [0, 0, 0];
+          const listener = a.listener !== undefined ? Array.from(asFiniteVec(a.listener, 3, 'listener')) : [5, 0, 0];
+          const aabbs = Array.isArray(a.aabbs) ? a.aabbs : [{ min: [2, -1, -1], max: [3, 1, 1] }];
+          return { op, ...computeAcousticRayOcclusion(src, listener, aabbs) };
+        }
+        case 'fanfare_stats': {
+          const preset = ['victory', 'levelup', 'crit'].includes(a.preset) ? a.preset : 'victory';
+          const sampleRate = Math.max(8000, Math.min(96000, Math.floor(Number(a.sampleRate ?? 24000))));
+          const fan = synthesizeChiptuneFanfarePCM(preset, { sampleRate });
+          return {
+            op,
+            preset: fan.preset,
+            sampleRate: fan.sampleRate,
+            durationSec: fan.durationSec,
+            sampleCount: fan.left.length,
+            loudnessLeft: measureAudioLoudness(fan.left, fan.sampleRate),
+            loudnessRight: measureAudioLoudness(fan.right, fan.sampleRate),
+          };
+        }
+        case 'loudness': {
+          const sampleRate = Math.max(8000, Math.min(96000, Math.floor(Number(a.sampleRate ?? 48000))));
+          const buf = Array.isArray(a.samples) && a.samples.length > 0
+            ? Float32Array.from(a.samples)
+            : Float32Array.from({ length: 512 }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 440 * i) / sampleRate));
+          return { op, sampleCount: buf.length, sampleRate, ...measureAudioLoudness(buf, sampleRate) };
+        }
+        default:
+          throw new RangeError(`Unsupported music_dsp op "${String(op)}"`);
+      }
+    }
+
+    case 'vaektor_export_asset': {
+      const format = a.format;
+      const ALLOWED_EXPORTS = ['glb', 'obj', 'esm', 'html', 'usda', 'babylon', 'webgpu', 'unity', 'godot', 'raysynapse'];
+      if (!ALLOWED_EXPORTS.includes(format)) {
+        throw new RangeError(`Unsupported format "${String(format)}". Expected one of: ${ALLOWED_EXPORTS.join(', ')}`);
+      }
+      const preset = typeof a.preset === 'string' && IMG_TO_VAEKTOR_PRESETS.includes(a.preset) ? a.preset : 'neon-crest';
+      const mode = typeof a.mode === 'string' && IMG_TO_VAEKTOR_MODES.includes(a.mode) ? a.mode : 'extrude';
+      const resolution = Math.max(12, Math.min(48, Math.floor(Number(a.resolution ?? 16))));
+      const img = createPresetImage(preset, Math.max(32, resolution));
+      const asset = imgToVaektor(img, {
+        name: typeof a.name === 'string' && a.name.trim() ? a.name.trim() : preset,
+        mode,
+        resolution,
+      });
+      const opts = format === 'raysynapse' ? { look: typeof a.look === 'string' ? a.look : 'golden' } : {};
+      const exported = exportAsset(asset, format, opts);
+      const spec = exporterRegistry.get(format);
+      const isBinary = exported instanceof Uint8Array || ArrayBuffer.isView(exported);
+      const byteLength = isBinary ? exported.byteLength : Buffer.byteLength(String(exported), 'utf8');
+      const charLength = isBinary ? 0 : String(exported).length;
+      const preview = isBinary
+        ? `hex:${Buffer.from(exported.buffer, exported.byteOffset, Math.min(16, exported.byteLength)).toString('hex')}`
+        : String(exported).slice(0, 240);
+      return {
+        format,
+        preset,
+        mode,
+        resolution,
+        vertices: asset.stats.vertices,
+        triangles: asset.stats.triangles,
+        isBinary,
+        byteLength,
+        charLength,
+        mimeType: spec?.mimeType ?? null,
+        extension: spec?.extension ?? null,
+        preview,
+      };
+    }
+
+    case 'vaektor_xl_physics': {
+      const op = a.op;
+      if (op !== 'verlet' && op !== 'particle_field') {
+        throw new RangeError(`Unsupported xl_physics op "${String(op)}"`);
+      }
+      const count = Math.max(1, Math.min(8192, Math.floor(Number(a.count ?? 512))));
+      const steps = Math.max(1, Math.min(32, Math.floor(Number(a.steps ?? 4))));
+      const dt = Math.max(1e-4, Math.min(0.05, Number(a.dt ?? 1 / 60)));
+      const drag = Number.isFinite(Number(a.drag)) ? Number(a.drag) : 0.99;
+      const vortexStrength = Number.isFinite(Number(a.vortexStrength)) ? Number(a.vortexStrength) : 1.0;
+      const gravity = Number.isFinite(Number(a.gravity)) ? Number(a.gravity) : -9.81;
+      const floorY = Number.isFinite(Number(a.floorY)) ? Number(a.floorY) : 0;
+      let rngState = (Math.floor(Number(a.seed ?? 42)) >>> 0) || 42;
+      const rand = () => {
+        rngState = (rngState + 0x6d2b79f5) | 0;
+        let t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      const xl = await getMcpPhysicsXl();
+      let wasmMs = 0;
+      let jsMs = 0;
+      let maxErr = 0;
+      let preview = [];
+      if (op === 'verlet') {
+        const px0 = new Float32Array(count), py0 = new Float32Array(count), pz0 = new Float32Array(count);
+        const ox0 = new Float32Array(count), oy0 = new Float32Array(count), oz0 = new Float32Array(count);
+        const ax0 = new Float32Array(count), ay0 = new Float32Array(count), az0 = new Float32Array(count);
+        for (let i = 0; i < count; i++) {
+          px0[i] = (rand() - 0.5) * 4;
+          py0[i] = 0.5 + rand() * 4;
+          pz0[i] = (rand() - 0.5) * 4;
+          ox0[i] = px0[i] - (rand() - 0.5) * 0.05;
+          oy0[i] = py0[i] - (rand() - 0.5) * 0.05;
+          oz0[i] = pz0[i] - (rand() - 0.5) * 0.05;
+          ax0[i] = (rand() - 0.5) * 0.2;
+          ay0[i] = gravity;
+          az0[i] = (rand() - 0.5) * 0.2;
+        }
+        const wPx = px0.slice(), wPy = py0.slice(), wPz = pz0.slice();
+        const wOx = ox0.slice(), wOy = oy0.slice(), wOz = oz0.slice();
+        const jPx = px0.slice(), jPy = py0.slice(), jPz = pz0.slice();
+        const jOx = ox0.slice(), jOy = oy0.slice(), jOz = oz0.slice();
+
+        const tW0 = performance.now();
+        for (let s = 0; s < steps; s++) xl.stepVerlet(wPx, wPy, wPz, wOx, wOy, wOz, ax0, ay0, az0, count, dt, drag, floorY);
+        wasmMs = performance.now() - tW0;
+
+        const tJ0 = performance.now();
+        for (let s = 0; s < steps; s++) stepVerletBatchJS(jPx, jPy, jPz, jOx, jOy, jOz, ax0, ay0, az0, count, dt, drag, floorY);
+        jsMs = performance.now() - tJ0;
+
+        for (let i = 0; i < count; i++) {
+          const ex = Math.abs(wPx[i] - jPx[i]);
+          const ey = Math.abs(wPy[i] - jPy[i]);
+          const ez = Math.abs(wPz[i] - jPz[i]);
+          if (ex > maxErr) maxErr = ex;
+          if (ey > maxErr) maxErr = ey;
+          if (ez > maxErr) maxErr = ez;
+        }
+        preview = Array.from({ length: Math.min(4, count) }, (_, i) => [
+          Number(wPx[i].toFixed(4)),
+          Number(wPy[i].toFixed(4)),
+          Number(wPz[i].toFixed(4)),
+        ]);
+      } else {
+        const px0 = new Float32Array(count), py0 = new Float32Array(count), pz0 = new Float32Array(count);
+        const vx0 = new Float32Array(count), vy0 = new Float32Array(count), vz0 = new Float32Array(count);
+        for (let i = 0; i < count; i++) {
+          px0[i] = (rand() - 0.5) * 4;
+          py0[i] = 0.5 + rand() * 4;
+          pz0[i] = (rand() - 0.5) * 4;
+          vx0[i] = (rand() - 0.5) * 1.5;
+          vy0[i] = (rand() - 0.5) * 0.5;
+          vz0[i] = (rand() - 0.5) * 1.5;
+        }
+        const wPx = px0.slice(), wPy = py0.slice(), wPz = pz0.slice();
+        const wVx = vx0.slice(), wVy = vy0.slice(), wVz = vz0.slice();
+        const jPx = px0.slice(), jPy = py0.slice(), jPz = pz0.slice();
+        const jVx = vx0.slice(), jVy = vy0.slice(), jVz = vz0.slice();
+
+        const tW0 = performance.now();
+        for (let s = 0; s < steps; s++) xl.stepParticleField(wPx, wPy, wPz, wVx, wVy, wVz, count, dt, vortexStrength, gravity, floorY);
+        wasmMs = performance.now() - tW0;
+
+        const tJ0 = performance.now();
+        for (let s = 0; s < steps; s++) stepParticleFieldJS(jPx, jPy, jPz, jVx, jVy, jVz, count, dt, vortexStrength, gravity, floorY);
+        jsMs = performance.now() - tJ0;
+
+        for (let i = 0; i < count; i++) {
+          const ex = Math.abs(wPx[i] - jPx[i]);
+          const ey = Math.abs(wPy[i] - jPy[i]);
+          const ez = Math.abs(wPz[i] - jPz[i]);
+          if (ex > maxErr) maxErr = ex;
+          if (ey > maxErr) maxErr = ey;
+          if (ez > maxErr) maxErr = ez;
+        }
+        preview = Array.from({ length: Math.min(4, count) }, (_, i) => [
+          Number(wPx[i].toFixed(4)),
+          Number(wPy[i].toFixed(4)),
+          Number(wPz[i].toFixed(4)),
+        ]);
+      }
+      return {
+        op,
+        backend: xl.backend,
+        wasmBytes: xl.stats.wasmBytes,
+        zeroImport: xl.stats.zeroImport,
+        hasSimd128: xl.stats.hasSimd128,
+        count,
+        steps,
+        maxErr,
+        wasmMs: Number(wasmMs.toFixed(4)),
+        jsMs: Number(jsMs.toFixed(4)),
+        speedup: Number((jsMs / Math.max(0.001, wasmMs)).toFixed(2)),
+        preview,
       };
     }
 
