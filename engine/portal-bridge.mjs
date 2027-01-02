@@ -265,6 +265,14 @@ export const SHOWCASE_DIRECTORY = deepFreeze([
     description: 'Interactive Z₂ SE(3) Meet-in-the-Middle search, Kulisch sums, and Freivalds checks.',
     tags: ['mitm', 'exact-numerics', 'freivalds', 'lab'],
   },
+  {
+    id: 'motion-lab',
+    title: 'Human Motion & Biomech Lab',
+    href: 'motion-lab.html',
+    category: 'physics',
+    description: 'Zero-dep 51-joint choreographer, curved locomotion, 8-metric biomechanical physics oracle, BVH/Ajian JSON I/O & RigMesh-3D retargeting.',
+    tags: ['webgl2', 'physics', 'biomechanics', 'bvh'],
+  },
 ]);
 
 export const ARCADE_MAIN_STAGES = deepFreeze([

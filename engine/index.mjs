@@ -656,4 +656,34 @@ export { applyCurlNoiseFieldToParticles, applyVortexForce } from './particles.mj
 export { computeWorldConnectivityMetrics } from './world-graph.mjs';
 export { evaluateElementalSynergy, simulateCombatTurnOrder } from './rpg-systems.mjs';
 
-
+// --- Human Motion Engine & BVH/Ajian JSON Codec (MIT clean-room) ---
+export {
+  HUMAN_RIG_JOINTS,
+  HUMAN_RIG_JOINT_COUNT,
+  HUMAN_RIG_JOINT_INDEX,
+  AJIAN_TO_VAEKTOR_BONE_MAP,
+  GESTURE_FORMS,
+  GESTURE_PURPOSES,
+  DEFAULT_BIOMECH_LIMITS,
+  createHumanRigSkeleton,
+  evaluateHumanMotionFrame,
+  applyPalmCarryDigits,
+  planConversationalGestures,
+  generateCurvedLocomotion,
+  compileMotionScene,
+  reconstructSparseKeyPoses,
+  auditMotionBiomechanics,
+  retargetMotionToVaektorRig,
+  clipToVkp1Frames,
+  convexHull2D,
+  distToConvexPolygon2D,
+} from './human-motion.mjs';
+export {
+  quatToEulerZXYDeg,
+  eulerDegToQuat,
+  exportBVH,
+  parseBVH,
+  parseAjianMotionJSON,
+  exportAjianMotionJSON,
+} from './bvh-codec.mjs';
+export { exportAssetBVH } from './img-to-vaektor/exporters.mjs';

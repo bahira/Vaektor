@@ -141,9 +141,9 @@ test('vaektor-mcp 2025-06-18 NDJSON: 60 tools, 17 resources, 10 prompts, batch, 
     assert.deepEqual(batchResp[0].result, {});
     assert.deepEqual(batchResp[1].result, { resourceTemplates: [] });
 
-    // 60 tools with annotations + outputSchema
+    // 64 tools with annotations + outputSchema
     const toolsList = await client.request('tools/list');
-    assert.equal(toolsList.result.tools.length, 60);
+    assert.equal(toolsList.result.tools.length, 64);
     for (const t of toolsList.result.tools) {
       assert.equal(typeof t.title, 'string');
       assert.equal(t.annotations?.readOnlyHint, true);
@@ -153,18 +153,18 @@ test('vaektor-mcp 2025-06-18 NDJSON: 60 tools, 17 resources, 10 prompts, batch, 
       assert.ok(t.outputSchema, `Missing outputSchema on ${t.name}`);
     }
 
-    // 17 resources
+    // 18 resources
     const resList = await client.request('resources/list');
-    assert.equal(resList.result.resources.length, 17);
+    assert.equal(resList.result.resources.length, 18);
     for (const r of resList.result.resources) {
       const read = await client.request('resources/read', { uri: r.uri });
       assert.equal(read.result.contents.length, 1);
       assert.ok(read.result.contents[0].text.length > 0, `Empty resource ${r.uri}`);
     }
 
-    // 10 prompts
+    // 11 prompts
     const promptList = await client.request('prompts/list');
-    assert.equal(promptList.result.prompts.length, 10);
+    assert.equal(promptList.result.prompts.length, 11);
     for (const p of promptList.result.prompts) {
       const got = await client.request('prompts/get', { name: p.name, arguments: {} });
       assert.equal(got.result.messages.length, 1);
@@ -759,9 +759,9 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   assert.ok(v.stdout.includes('3.13.0') && v.stdout.includes('2025-06-18'));
 
   const h = await execFileAsync(process.execPath, [SERVER_PATH, '--help']);
-  assert.ok(h.stdout.includes('Tools (60)'));
-  assert.ok(h.stdout.includes('Resources (17)'));
-  assert.ok(h.stdout.includes('Prompts (10)'));
+  assert.ok(h.stdout.includes('Tools (64)'));
+  assert.ok(h.stdout.includes('Resources (18)'));
+  assert.ok(h.stdout.includes('Prompts (11)'));
 
   const sc = await execFileAsync(process.execPath, [SERVER_PATH, '--selfcheck']);
   assert.equal(JSON.parse(sc.stdout).pass, true);
@@ -772,9 +772,9 @@ test('vaektor-mcp CLI flags & setup.mjs --doctor --json', async () => {
   const doc = await execFileAsync(process.execPath, [SETUP_PATH, '--doctor', '--json']);
   const report = JSON.parse(doc.stdout);
   assert.equal(report.pass, true);
-  assert.equal(report.counts.tools, 60);
-  assert.equal(report.counts.resources, 17);
-  assert.equal(report.counts.prompts, 10);
+  assert.equal(report.counts.tools, 64);
+  assert.equal(report.counts.resources, 18);
+  assert.equal(report.counts.prompts, 11);
   assert.equal(report.companions.craftXlWasm.bytes, 4086);
   assert.equal(report.companions.craftXlWasm.imports, 0);
   assert.equal(report.companions.physicsXlWasm.bytes, 2946);
@@ -1203,21 +1203,21 @@ test('vaektor-mcp Top 200 Inédits: 10 new tools, 3 new resources, 3 new prompts
       assert.equal(xl.preview.length, 4);
     }
 
-    // Synced vaektor://examples (14 flagship docs/*.html labs)
+    // Synced vaektor://examples (15 flagship docs/*.html labs)
     const exRes = await client.request('resources/read', { uri: 'vaektor://examples' });
     const exData = JSON.parse(exRes.result.contents[0].text);
-    assert.equal(exData.liveDemos.length, 14);
+    assert.equal(exData.liveDemos.length, 15);
     const ids = new Set(exData.liveDemos.map((d) => d.id));
-    for (const reqId of ['atelier-craft', 'megascans-vault', 'chrono-aether', 'house-always-wins', 'obsidian-caldera', 'rigmesh-arena']) {
+    for (const reqId of ['atelier-craft', 'megascans-vault', 'chrono-aether', 'house-always-wins', 'obsidian-caldera', 'rigmesh-arena', 'motion-lab']) {
       assert.ok(ids.has(reqId), `Missing flagship lab ${reqId} in vaektor://examples`);
     }
 
-    // Synced vaektor://game-systems (37 mirrors)
+    // Synced vaektor://game-systems (39 mirrors)
     const gsRes = await client.request('resources/read', { uri: 'vaektor://game-systems' });
     const gsData = JSON.parse(gsRes.result.contents[0].text);
-    assert.equal(gsData.browserEngineModules.length, 37);
+    assert.equal(gsData.browserEngineModules.length, 39);
 
-    // 3 new resources
+    // 4 new resources incl. vaektor://human-motion-guide
     const t200 = await client.request('resources/read', { uri: 'vaektor://top200-catalog' });
     assert.equal(t200.result.contents[0].mimeType, 'text/markdown');
     assert.ok(t200.result.contents[0].text.includes('MH-001..100') && t200.result.contents[0].text.includes('NH-001..100'));
@@ -1231,7 +1231,55 @@ test('vaektor-mcp Top 200 Inédits: 10 new tools, 3 new resources, 3 new prompts
     const expM = await client.request('resources/read', { uri: 'vaektor://exporters-matrix' });
     assert.equal(expM.result.contents[0].mimeType, 'application/json');
     const expData = JSON.parse(expM.result.contents[0].text);
-    assert.equal(expData.count, 11);
+    assert.equal(expData.count, 12);
+
+    const hmg = await client.request('resources/read', { uri: 'vaektor://human-motion-guide' });
+    assert.equal(hmg.result.contents[0].mimeType, 'text/markdown');
+    assert.ok(hmg.result.contents[0].text.includes('M = diag(-1, 1, 1)'));
+
+    // Human motion tools (#61-64) + bvh export via vaektor_export_asset
+    const bvhExp = await call('vaektor_export_asset', { format: 'bvh', preset: 'neon-crest' });
+    assert.equal(bvhExp.format, 'bvh');
+    assert.ok(bvhExp.preview.startsWith('HIERARCHY'));
+
+    const mc = await call('vaektor_motion_compose', {
+      duration: 4.0,
+      fps: 30,
+      events: [
+        { type: 'shift', at: 0.2, duration: 3.4, x: 0.04 },
+        { type: 'wave', at: 0.4, duration: 1.8, side: 'right' },
+        { type: 'gesture', at: 0.5, duration: 1.2, purpose: 'inform' },
+      ],
+      includeBvhPreview: true,
+    });
+    assert.equal(mc.jointCount, 51);
+    assert.equal(mc.audit.ok, true);
+    assert.equal(mc.ajianRowLength, 207);
+    assert.ok(mc.bvhByteLength > 1000);
+
+    const ml = await call('vaektor_motion_locomotion', { mode: 'curved', pace: 'sprint', turnDeg: 75, duration: 2.0 });
+    assert.equal(ml.fps, 60);
+    assert.equal(ml.audit.ok, true);
+
+    const mlSp = await call('vaektor_motion_locomotion', { mode: 'sparse', duration: 2.0 });
+    assert.equal(mlSp.audit.ok, true);
+
+    const mck = await call('vaektor_motion_check', { locomotion: { pace: 'jog', duration: 2.0 } });
+    assert.equal(mck.source, 'locomotion');
+    assert.equal(mck.ok, true);
+
+    const bvhOut = await call('vaektor_bvh_codec', { op: 'export_bvh', duration: 1.0, fps: 15, includePayload: true });
+    assert.equal(bvhOut.canonical51, true);
+    const bvhIn = await call('vaektor_bvh_codec', { op: 'parse_bvh', bvhText: bvhOut.payload });
+    assert.equal(bvhIn.canonical51, true);
+    assert.equal(bvhIn.jointCount, 51);
+    const ajOut = await call('vaektor_bvh_codec', { op: 'export_ajian_json', duration: 1.0, fps: 15, includePayload: true });
+    assert.equal(ajOut.rowLength, 207);
+    const ajIn = await call('vaektor_bvh_codec', { op: 'parse_ajian_json', ajianJson: ajOut.payload });
+    assert.equal(ajIn.jointCount, 51);
+    const rt = await call('vaektor_bvh_codec', { op: 'retarget_rigmesh', duration: 1.0, fps: 15 });
+    assert.equal(rt.boneCount, 20);
+    assert.equal(rt.mirrorX, true);
 
     // Synced build_vaektor_game_scene prompt (9 blueprint templates)
     const pList = await client.request('prompts/list');
@@ -1246,8 +1294,8 @@ test('vaektor-mcp Top 200 Inédits: 10 new tools, 3 new resources, 3 new prompts
       assert.ok(tplDesc.includes(tpl), `Missing blueprint template ${tpl} in build_vaektor_game_scene`);
     }
 
-    // 3 new prompts
-    for (const pName of ['audit_and_harden_html_page', 'design_robotics_controller', 'compose_interactive_audio_scene']) {
+    // 4 new prompts
+    for (const pName of ['audit_and_harden_html_page', 'design_robotics_controller', 'compose_interactive_audio_scene', 'choreograph_and_certify_human_motion']) {
       const got = await client.request('prompts/get', { name: pName, arguments: {} });
       assert.equal(got.result.messages.length, 1);
       assert.ok(got.result.messages[0].content.text.length > 40);

@@ -17,9 +17,9 @@ import { parseGLB } from '../docs/vaektor-glb.mjs';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DOCS_DIR = path.join(REPO_ROOT, 'docs');
 
-test('html-gates: all 16/16 docs/*.html pass auditCraftHtml at 100/100 (0 defects, 0 warnings)', async () => {
+test('html-gates: all 17/17 docs/*.html pass auditCraftHtml at 100/100 (0 defects, 0 warnings)', async () => {
   const htmlFiles = (await fs.readdir(DOCS_DIR)).filter((f) => f.endsWith('.html')).sort();
-  assert.equal(htmlFiles.length, 16);
+  assert.equal(htmlFiles.length, 17);
 
   const entries = [];
   for (const name of htmlFiles) {
@@ -34,8 +34,8 @@ test('html-gates: all 16/16 docs/*.html pass auditCraftHtml at 100/100 (0 defect
 
   const batch = auditHtmlDirectoryBatch(entries);
   assert.equal(batch.ok, true);
-  assert.equal(batch.total, 16);
-  assert.equal(batch.passCount, 16);
+  assert.equal(batch.total, 17);
+  assert.equal(batch.passCount, 17);
   assert.equal(batch.failCount, 0);
   assert.equal(batch.avgScore, 100);
 });

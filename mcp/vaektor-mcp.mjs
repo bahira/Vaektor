@@ -234,6 +234,25 @@ import {
 } from '../engine/xl-physics.mjs';
 import { SHOWCASE_DIRECTORY } from '../engine/portal-bridge.mjs';
 import { exporterRegistry } from '../engine/img-to-vaektor/exporters.mjs';
+import {
+  HUMAN_RIG_JOINTS,
+  HUMAN_RIG_JOINT_COUNT,
+  GESTURE_FORMS,
+  GESTURE_PURPOSES,
+  DEFAULT_BIOMECH_LIMITS,
+  planConversationalGestures,
+  generateCurvedLocomotion,
+  compileMotionScene,
+  reconstructSparseKeyPoses,
+  auditMotionBiomechanics,
+  retargetMotionToVaektorRig,
+} from '../engine/human-motion.mjs';
+import {
+  exportBVH,
+  parseBVH,
+  parseAjianMotionJSON,
+  exportAjianMotionJSON,
+} from '../engine/bvh-codec.mjs';
 import { decodeBase64ImageRGBA, loadImageFileRGBA, RIGMESH_ASSET_PRESETS, RIGMESH_ASSET_PRESET_IDS } from '../scripts/image-io.mjs';
 import { parseGLB, computeAutoSkin } from '../docs/vaektor-glb.mjs';
 
@@ -271,12 +290,13 @@ let currentLogLevel = 'info';
 
 const SERVER_INSTRUCTIONS = [
   'VÆKTOR v3.13.0 — Certified Float64 SE(3) Lie algebra & game-engine MCP server backed by freestanding 0-import vaektor.wasm (11,054 B) + companion XL SIMD128 kernels (vaektor-craft-xl.wasm 4,086 B, vaektor-physics-xl.wasm 2,946 B).',
-  'Surface: 60 read-only annotated tools (with outputSchema), 17 vaektor:// resources, 10 workflow prompts, 11 exporters, 9 scene blueprint templates.',
+  'Surface: 64 read-only annotated tools (with outputSchema), 18 vaektor:// resources, 11 workflow prompts, 12 exporters, 9 scene blueprint templates.',
   'Conventions: twist=[rho_x,rho_y,rho_z,phi_x,phi_y,phi_z] (translation rho first, rotation rad phi second); pose=[qw,qx,qy,qz,tx,ty,tz] (scalar-first unit quat); 6x6 left Jacobian is row-major.',
   'Use vaektor_convert_pose to convert losslessly between vaektor [wxyz,t], xyzw (Three.js/glTF/ROS), Matrix4 (col/row-major), Euler (XYZ/ZYX), and axis-angle.',
-  'Use vaektor_img_to_scene (ImgToVÆKTOR) or vaektor_export_asset across all 11 exporters (glb/obj/esm/html/three-js/unity/godot/raysynapse/usda/babylon/webgpu).',
+  'Use vaektor_img_to_scene (ImgToVÆKTOR) or vaektor_export_asset across all 12 exporters (glb/obj/esm/html/three-js/unity/godot/raysynapse/usda/babylon/webgpu/bvh).',
+  'Use vaektor_motion_compose, vaektor_motion_locomotion, vaektor_motion_check, and vaektor_bvh_codec for 51-joint procedural motion, biomechanical physics auditing, BVH/Ajian JSON I/O, and 20-bone RigMesh-3D retargeting.',
   'Use vaektor_pipeline to chain up to 32 tool calls in one round-trip with $prev / $step[i].field references.',
-  'Top 200 Inédits modules mirrored 37/37 in docs/engine/*.mjs: se3-control, geometry-pro, anim-graph, physics-world, color-lighting, music-dsp, xl-physics, plus all prior craft/game/algebraic-jewels modules.',
+  'Top 200 Inédits + Human Motion modules mirrored 39/39 in docs/engine/*.mjs: human-motion, bvh-codec, se3-control, geometry-pro, anim-graph, physics-world, color-lighting, music-dsp, xl-physics, plus all prior craft/game/algebraic-jewels modules.',
   'Algebraic Jewels & Ecosystem v2.6.1: vaektor_exact_numerics (Kulisch92/Welford/Mahler 2-U), vaektor_freivalds_verify (F_{2^61-1}), vaektor_valuation_rbf_filter (0-mul IEEE-754 0 FN), vaektor_se3_mitm_search & vaektor_se3_mitm_benchmark, vaektor_receipt_verify (pure-JS RFC 8032 Ed25519 vaektor.se3.receipt.v1 / xl.mind.se3.receipt.v1), and vaektor_frustum_cull (INT8 signed-interval BVH, 0 FN).',
   'Canonical half-turn sign is enforced at theta=pi (q == -q). Left Jacobian inverse guards theta=2*pi*k singularities (code: SINGULARITY_2PI).',
 ].join(' ');
@@ -399,10 +419,37 @@ const EXPORTERS_MATRIX_JSON = JSON.stringify({
   })),
 }, null, 2);
 
+const HUMAN_MOTION_GUIDE_MD = [
+  '# VÆKTOR Human Motion & Biomechanics Guide (MIT Clean-Room)',
+  '',
+  'Zero-dependency procedural 51-joint humanoid animation, conversational hand gesture planning, curved-path locomotion, sparse planted-foot key-pose reconstruction, 8-metric biomechanical physics oracle, Biovision `.bvh` 1.0 codec, Ajian Motion MIT JSON bridge, and `RigMesh-3D` 20-bone retargeting.',
+  '',
+  '## Coordinate Space & Conversions',
+  '- Canonical 51-joint human rig: metres, `+Y` up, `+Z` forward, `+X` actor right, scalar-first `WXYZ` quaternions.',
+  '- Ajian Motion MIT JSON format: `207` finite floats/row (`[pelvisXYZ, 51 × XYZW]`). Losslessly converted via `parseAjianMotionJSON` / `exportAjianMotionJSON`.',
+  '- Biovision `.bvh` 1.0 format: offsets & root translation in cm (`×100`), intrinsic `ZXY` Euler degrees, `End Site` tips. Parsed/exported via `parseBVH` / `exportBVH` and registered as exporter #12 (`bvh`).',
+  '- `RigMesh-3D` 20-bone retargeting applies proper SO(3) reflection conjugation `M = diag(-1, 1, 1)`: `(x,y,z)->(-x,y,z)`, `(w,x,y,z)->(w,x,-y,-z)` (`det=+1`).',
+  '',
+  '## Biomechanical Audit Limits (`auditMotionBiomechanics`)',
+  '- `slide <= 0.01 m` (planted heel/ball/toe horizontal slip)',
+  '- `dip <= 0.01 m` (penetration below floor = 5th percentile of sole heights)',
+  '- `pop <= 0.01 m` (4-neighbor joint trajectory outlier vs 0.25 s local median × 4)',
+  '- `fall <= 1.3 g` (downward CoM acceleration over 0.1 s span)',
+  '- `load <= 5.0 BW` (vertical ground reaction force on feet)',
+  '- `grip <= 1.0` (required sideways/vertical friction ratio when loaded >= 0.8 BW)',
+  '- `balance <= 0.05 m` (ZMP distance outside 2D convex hull of planted sole points for >= 0.1 s during ±0.3 s sustained stance)',
+  '- `quatContinuity`: zero double-cover sign flips (`dot(q[f], q[f-1]) >= 0`), unit norm err `< 1e-3`',
+  '- `handFollow`: screens palms rotating >= 20° while median digit base turns <= 30% of palm rotation',
+  '- `fingerFold <= 120°`',
+  '',
+  '## License Boundary',
+  '- MIT clean-room engineering inspired solely by Ajian Motion MIT source/schema/format concepts. Zero character likeness (`Ajian-AC02`), zero bundled `Motions/*` files, zero `.npz` weights.',
+].join('\n');
+
 const CRAFT_PLAYBOOK_MD = [
   '# VÆKTOR Grok-5 Craft Playbook',
   '',
-  'Zero-CDN, zero-Three.js browser craft standards shipped across `37/37` mirrored `docs/engine/*.mjs` modules.',
+  'Zero-CDN, zero-Three.js browser craft standards shipped across `39/39` mirrored `docs/engine/*.mjs` modules.',
   '',
   '## 1. Mandatory Invariants (`auditCraftHtml`)',
   '- Zero external CDN URLs (`cdn.`, `unpkg`, `jsdelivr`, `fonts.googleapis`, `pexels`, `cdnjs`).',
@@ -491,6 +538,8 @@ const GAME_SYSTEMS_JSON = JSON.stringify({
     { file: 'docs/engine/color-lighting.mjs', mcpTools: ['vaektor_color_lighting'], summary: '34 color/lighting exports: sRGB/OKLab/OKLCH, WCAG audit, ACES/AgX, Kelvin, sun pos, SH9 irradiance, BRDF LUT, Rayleigh/Mie sky, colorblind sim, K-Means palette, EV100, SSIM/PSNR, blue noise, Halton/Sobol, octahedral normals, 24 PBR materials, 22 IORs' },
     { file: 'docs/engine/music-dsp.mjs', mcpTools: ['vaektor_music_dsp'], summary: '25 music/DSP exports: 12 scales, Euclidean rhythms, Markov melody, chord progressions, Karplus-Strong, FM, modal bars, formant vowels, binaural pan, acoustic ray occlusion, WAV PCM16 I/O, RBJ biquads, limiter, chorus, bitcrush, DFT, adaptive cues, fanfare, loudness' },
     { file: 'docs/engine/xl-physics.mjs', mcpTools: ['vaektor_xl_physics'], summary: '0-import XL WASM32 SIMD128 Verlet & vortex particle field runtime (`docs/vaektor-physics-xl.wasm`, 2,946 B) with pure-JS parity fallback' },
+    { file: 'docs/engine/human-motion.mjs', mcpTools: ['vaektor_motion_compose', 'vaektor_motion_locomotion', 'vaektor_motion_check'], summary: '51-joint portable human rig, timed choreographer, conversational gesture planner, curved locomotion, sparse planted-foot reconstruction, 8-metric biomechanical physics oracle, and RigMesh-3D 20-bone retargeting' },
+    { file: 'docs/engine/bvh-codec.mjs', mcpTools: ['vaektor_bvh_codec', 'vaektor_export_asset'], summary: 'Zero-dep Biovision Hierarchy (.bvh) 1.0 exporter/parser (cm<->m, ZXY/arbitrary Euler) and Ajian Motion MIT JSON (207 floats/row, XYZW<->WXYZ) codec' },
   ],
   standaloneWebGL2Modules: [
     { file: 'docs/vaektor-gl2.mjs', resource: 'vaektor://gl2-engine', summary: 'Raw WebGL2 Cook-Torrance PBR, HDR Bloom, Volumetric Fog, SSAO, Bokeh DoF, SSS, 8 color-grade presets, geoIcosahedron/geoSuperellipsoid, createGL2WithFallback & PostFX.dispose()' },
@@ -572,7 +621,7 @@ const RESOURCES = [
   {
     uri: 'vaektor://examples',
     name: 'Examples & Live Demos Catalog',
-    description: 'Catalog of runnable CLI examples, hub pages, and all 14 flagship GitHub Pages demos from SHOWCASE_DIRECTORY',
+    description: 'Catalog of runnable CLI examples, hub pages, and all 15 flagship GitHub Pages demos from SHOWCASE_DIRECTORY',
     mimeType: 'application/json',
     inlineText: EXAMPLES_CATALOG_JSON,
   },
@@ -614,9 +663,16 @@ const RESOURCES = [
   {
     uri: 'vaektor://exporters-matrix',
     name: 'Asset Exporters Matrix',
-    description: 'All 11 registered ImgToVÆKTOR exporters (glb, obj, esm, html, three-js, unity, godot, raysynapse, usda, babylon, webgpu)',
+    description: 'All 12 registered ImgToVÆKTOR exporters (glb, obj, esm, html, three-js, unity, godot, raysynapse, usda, babylon, webgpu, bvh)',
     mimeType: 'application/json',
     inlineText: EXPORTERS_MATRIX_JSON,
+  },
+  {
+    uri: 'vaektor://human-motion-guide',
+    name: 'Human Motion & Biomechanics Guide',
+    description: '51-joint portable skeleton schema, 8-metric biomechanical physics limits, BVH/Ajian JSON interop, RigMesh-3D X-mirror conjugation, and MIT license boundary.',
+    mimeType: 'text/markdown',
+    inlineText: HUMAN_MOTION_GUIDE_MD,
   },
 ];
 
@@ -801,6 +857,26 @@ const PROMPTS = [
         '2. Model spatial listener attenuation and wall filtering via vaektor_music_dsp(op="binaural_pan" and op="acoustic_occlusion").',
         '3. Pair SFX triggers with vaektor_foley_recipe presets and verify headroom via vaektor_music_dsp(op="fanfare_stats" or op="loudness").',
         '4. Guard AudioContext.resume() with .catch(() => {}) inside user gesture handlers and honor mute toggles.',
+      ].join('\n');
+    },
+  },
+  {
+    name: 'choreograph_and_certify_human_motion',
+    description: 'Compose or generate 51-joint human motion, run the 8-metric biomechanical physics oracle, iterate until 0 errors, then export .bvh or retarget to RigMesh-3D.',
+    arguments: [
+      { name: 'scenario', description: 'Motion scenario (default greeting_with_dialogue)', required: false },
+      { name: 'target', description: 'Export target: bvh | ajian_json | rigmesh (default bvh)', required: false },
+    ],
+    build(args) {
+      const scenario = args.scenario || 'greeting_with_dialogue';
+      const target = args.target || 'bvh';
+      return [
+        `Choreograph and certify human motion for scenario="${scenario}" targeting "${target}":`,
+        '1. Read `vaektor://human-motion-guide` for the 51-joint layout, handedness conjugation M = diag(-1,1,1), and physical limits.',
+        '2. Generate the clip with `vaektor_motion_compose` (timed look/wave/nod/bow/squat/gesture events) or `vaektor_motion_locomotion` (mode="curved" or "sparse").',
+        '3. Certify physics via `vaektor_motion_check` (slide <= 1 cm, dip <= 1 cm, pop <= 1 cm, fall <= 1.3 g, load <= 5 BW, grip <= 1.0, balance <= 5 cm, zero quat flips, handFollow).',
+        '4. If any finding appears, soften event fadeIn/fadeOut, lower squat depth, use 60 fps for fast runs/sprints, and re-verify.',
+        `5. Export with \`vaektor_bvh_codec\` (op="${target === 'rigmesh' ? 'retarget_rigmesh' : target === 'ajian_json' ? 'export_ajian_json' : 'export_bvh'}") or \`vaektor_export_asset(format="bvh")\`.`,
       ].join('\n');
     },
   },
@@ -3052,12 +3128,12 @@ const TOOLS = [
   {
     name: 'vaektor_export_asset',
     title: 'Multi-Engine Asset Exporter',
-    description: 'Export a synthetic/preset ImgToVÆKTOR mesh using any of glb, obj, esm, html, usda, babylon, webgpu, unity, godot, raysynapse, returning byte/char stats and header preview.',
+    description: 'Export a synthetic/preset ImgToVÆKTOR mesh using any of glb, obj, esm, html, usda, babylon, webgpu, unity, godot, raysynapse, bvh, returning byte/char stats and header preview.',
     annotations: READONLY_ANNOTATIONS,
     inputSchema: {
       type: 'object',
       properties: {
-        format: { type: 'string', enum: ['glb', 'obj', 'esm', 'html', 'usda', 'babylon', 'webgpu', 'unity', 'godot', 'raysynapse'] },
+        format: { type: 'string', enum: ['glb', 'obj', 'esm', 'html', 'usda', 'babylon', 'webgpu', 'unity', 'godot', 'raysynapse', 'bvh'] },
         preset: { type: 'string', enum: [...IMG_TO_VAEKTOR_PRESETS] },
         mode: { type: 'string', enum: [...IMG_TO_VAEKTOR_MODES] },
         resolution: { type: 'integer', minimum: 12, maximum: 48 },
@@ -3125,6 +3201,165 @@ const TOOLS = [
         preview: { type: 'array' },
       },
       required: ['op', 'backend', 'wasmBytes', 'zeroImport', 'hasSimd128', 'count', 'steps', 'maxErr', 'wasmMs', 'jsMs', 'speedup', 'preview'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_motion_compose',
+    title: '51-Joint Human Motion Choreographer',
+    description: 'Compile declarative timed motor-envelope events (look, nod, shake, bow, shift, squat, wave, arm, walk, gesture, rotate) with automatic conversational hand planning, attainable hip-ceiling leg IK, palm-carry digits, optional biomechanical audit, and optional BVH/Ajian JSON export preview.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        duration: { type: 'number', minimum: 0.5, maximum: 30 },
+        fps: { type: 'integer', minimum: 12, maximum: 120 },
+        events: { type: 'array', items: { type: 'object' } },
+        runAudit: { type: 'boolean' },
+        includeBvhPreview: { type: 'boolean' },
+        includeAjianJson: { type: 'boolean' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        schema: { type: 'string' },
+        duration: { type: 'number' },
+        fps: { type: 'integer' },
+        frameCount: { type: 'integer' },
+        jointCount: { type: 'integer' },
+        gesturesPlanned: { type: 'integer' },
+        gesturesSkipped: { type: 'integer' },
+        gesturePlan: { type: 'object' },
+        audit: { type: ['object', 'null'] },
+        bvhPreview: { type: ['string', 'null'] },
+        bvhByteLength: { type: 'integer' },
+        ajianRowLength: { type: 'integer' },
+      },
+      required: ['schema', 'duration', 'fps', 'frameCount', 'jointCount', 'gesturesPlanned', 'gesturesSkipped', 'audit', 'bvhByteLength', 'ajianRowLength'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_motion_locomotion',
+    title: 'Curved Locomotion & Sparse Key-Pose Reconstructor',
+    description: 'Generate physics-grounded curved-path multi-pace locomotion (walk/jog/run/sprint + pace ramp + centripetal bank lean) OR reconstruct planted-foot 51-joint motion from sparse key poses on a 0..40 tick grid. Optionally runs the 8-metric biomechanical physics audit and returns BVH preview stats.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['curved', 'sparse'] },
+        pace: { type: 'string', enum: ['walk', 'jog', 'run', 'sprint'] },
+        speed: { type: 'number', minimum: 0.25, maximum: 8 },
+        endSpeed: { type: 'number', minimum: 0.25, maximum: 8 },
+        turnDeg: { type: 'number', minimum: -360, maximum: 360 },
+        duration: { type: 'number', minimum: 0.5, maximum: 20 },
+        fps: { type: 'integer', minimum: 12, maximum: 120 },
+        startYawDeg: { type: 'number' },
+        keyPoses: { type: 'array', items: { type: 'object' } },
+        ticks: { type: 'array', items: { type: 'number' } },
+        tickMax: { type: 'number', exclusiveMinimum: 0 },
+        lockFeet: { type: 'boolean' },
+        runAudit: { type: 'boolean' },
+        includeBvhPreview: { type: 'boolean' },
+      },
+      required: ['mode'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string' },
+        duration: { type: 'number' },
+        fps: { type: 'integer' },
+        frameCount: { type: 'integer' },
+        jointCount: { type: 'integer' },
+        meta: { type: 'object' },
+        audit: { type: ['object', 'null'] },
+        bvhPreview: { type: ['string', 'null'] },
+        bvhByteLength: { type: 'integer' },
+      },
+      required: ['mode', 'duration', 'fps', 'frameCount', 'jointCount', 'meta', 'audit', 'bvhByteLength'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_motion_check',
+    title: '8-Metric Biomechanical Physics Oracle',
+    description: 'Audit any 51-joint human motion clip (raw BVH text, Ajian Motion 207-float JSON, or synthesized events/locomotion spec) for slide, dip, pop, fall, load, grip, ZMP balance hull, quaternion continuity, handFollow, and fingerFold.',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        bvhText: { type: 'string' },
+        ajianJson: { type: ['object', 'string'] },
+        events: { type: 'array', items: { type: 'object' } },
+        locomotion: { type: 'object' },
+        duration: { type: 'number', minimum: 0.5, maximum: 30 },
+        fps: { type: 'integer', minimum: 12, maximum: 120 },
+        limits: { type: 'object' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        source: { type: 'string' },
+        ok: { type: 'boolean' },
+        score: { type: 'integer' },
+        floorY: { type: 'number' },
+        duration: { type: 'number' },
+        frameCount: { type: 'integer' },
+        metrics: { type: 'object' },
+        findings: { type: 'array' },
+        summary: { type: 'string' },
+        defaultLimits: { type: 'object' },
+      },
+      required: ['source', 'ok', 'score', 'floorY', 'duration', 'frameCount', 'metrics', 'findings', 'summary', 'defaultLimits'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'vaektor_bvh_codec',
+    title: 'BVH 1.0 & Ajian JSON Motion Codec + RigMesh-3D Retarget',
+    description: 'Bidirectional conversion and retargeting: export_bvh, parse_bvh, parse_ajian_json, export_ajian_json, or retarget_rigmesh (SO(3) X-mirror conjugation M=diag(-1,1,1) onto 20-bone HUMANOID_BONE_NAMES).',
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['export_bvh', 'parse_bvh', 'parse_ajian_json', 'export_ajian_json', 'retarget_rigmesh'] },
+        bvhText: { type: 'string' },
+        ajianJson: { type: ['object', 'string'] },
+        events: { type: 'array', items: { type: 'object' } },
+        locomotion: { type: 'object' },
+        duration: { type: 'number', minimum: 0.5, maximum: 30 },
+        fps: { type: 'integer', minimum: 12, maximum: 120 },
+        scale: { type: 'number', exclusiveMinimum: 0 },
+        mirrorX: { type: 'boolean' },
+        rootScale: { type: 'number', exclusiveMinimum: 0 },
+        includePayload: { type: 'boolean' },
+      },
+      required: ['op'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string' },
+        frameCount: { type: 'integer' },
+        jointCount: { type: 'integer' },
+        duration: { type: 'number' },
+        fps: { type: 'number' },
+        canonical51: { type: 'boolean' },
+        byteLength: { type: 'integer' },
+        boneCount: { type: 'integer' },
+        mirrorX: { type: 'boolean' },
+        rowLength: { type: 'integer' },
+        preview: { type: ['string', 'object', 'array', 'null'] },
+        payload: { type: ['string', 'object', 'null'] },
+      },
+      required: ['op', 'frameCount', 'jointCount', 'duration', 'fps', 'preview'],
       additionalProperties: false,
     },
   },
@@ -5625,7 +5860,7 @@ async function callTool(name, args, runtime) {
 
     case 'vaektor_export_asset': {
       const format = a.format;
-      const ALLOWED_EXPORTS = ['glb', 'obj', 'esm', 'html', 'usda', 'babylon', 'webgpu', 'unity', 'godot', 'raysynapse'];
+      const ALLOWED_EXPORTS = ['glb', 'obj', 'esm', 'html', 'usda', 'babylon', 'webgpu', 'unity', 'godot', 'raysynapse', 'bvh'];
       if (!ALLOWED_EXPORTS.includes(format)) {
         throw new RangeError(`Unsupported format "${String(format)}". Expected one of: ${ALLOWED_EXPORTS.join(', ')}`);
       }
@@ -5780,6 +6015,226 @@ async function callTool(name, args, runtime) {
         speedup: Number((jsMs / Math.max(0.001, wasmMs)).toFixed(2)),
         preview,
       };
+    }
+
+    case 'vaektor_motion_compose': {
+      const duration = Math.max(0.5, Math.min(30, Number(a.duration ?? 4.0)));
+      const fps = Math.max(12, Math.min(120, Math.floor(Number(a.fps ?? 30))));
+      const events = Array.isArray(a.events) && a.events.length > 0
+        ? a.events
+        : [
+            { type: 'shift', at: 0.2, duration: 3.4, x: 0.045 },
+            { type: 'look', at: 0.1, duration: 3.5, yawDeg: 18, pitchDeg: -4 },
+            { type: 'wave', at: 0.5, duration: 2.0, side: 'right', cycles: 3, height: 0.6 },
+            { type: 'nod', at: 2.6, duration: 1.0, deg: 12, cycles: 2 },
+          ];
+      const clip = compileMotionScene({ duration, fps, events });
+      const audit = a.runAudit === false ? null : auditMotionBiomechanics(clip);
+      const bvhText = a.includeBvhPreview ? exportBVH(clip, { scale: 100 }) : null;
+      const bvhByteLength = bvhText ? Buffer.byteLength(bvhText, 'utf8') : 0;
+      const ajianRowLength = 3 + HUMAN_RIG_JOINT_COUNT * 4;
+      void planConversationalGestures; void HUMAN_RIG_JOINTS;
+      return {
+        schema: clip.schema,
+        duration: clip.duration,
+        fps: clip.fps,
+        frameCount: clip.frameCount,
+        jointCount: clip.jointCount,
+        gesturesPlanned: clip.meta.gesturesPlanned ?? 0,
+        gesturesSkipped: clip.meta.gesturesSkipped ?? 0,
+        gesturePlan: clip.meta.gesturePlan ?? { planned: [], skipped: [] },
+        audit,
+        bvhPreview: bvhText ? bvhText.slice(0, 400) : null,
+        bvhByteLength,
+        ajianRowLength,
+        ...(a.includeAjianJson ? { ajianRow0Preview: exportAjianMotionJSON(clip).poses[0].slice(0, 15) } : {}),
+      };
+    }
+
+    case 'vaektor_motion_locomotion': {
+      const mode = a.mode;
+      let clip;
+      if (mode === 'sparse') {
+        const keyPoses = Array.isArray(a.keyPoses) && a.keyPoses.length >= 2
+          ? a.keyPoses
+          : [
+              { squat: 0, shiftX: 0, leanDeg: 0 },
+              { squat: 0.08, shiftX: 0.04, leanDeg: 8, rArm: [-40, 0, 18, -50] },
+              { squat: 0.16, shiftX: 0.0, leanDeg: 10, lArm: [-50, 0, -20, -60], rArm: [-50, 0, 20, -60] },
+              { squat: 0.04, shiftX: -0.04, leanDeg: 4, head: [-14, 0] },
+              { squat: 0, shiftX: 0, leanDeg: 0 },
+            ];
+        clip = reconstructSparseKeyPoses(keyPoses, a.ticks, {
+          tickMax: Number(a.tickMax ?? 40),
+          duration: Number(a.duration ?? 2.4),
+          fps: Number(a.fps ?? 30),
+          lockFeet: a.lockFeet !== false,
+        });
+      } else if (mode === 'curved') {
+        clip = generateCurvedLocomotion({
+          pace: typeof a.pace === 'string' ? a.pace : 'walk',
+          speed: a.speed,
+          endSpeed: a.endSpeed,
+          turnDeg: Number(a.turnDeg ?? 0),
+          duration: Number(a.duration ?? 3.0),
+          fps: a.fps,
+          startYawDeg: Number(a.startYawDeg ?? 0),
+        });
+      } else {
+        throw new RangeError(`Unsupported locomotion mode "${String(mode)}"`);
+      }
+      const audit = a.runAudit === false ? null : auditMotionBiomechanics(clip);
+      const bvhText = a.includeBvhPreview ? exportBVH(clip, { scale: 100 }) : null;
+      return {
+        mode,
+        duration: clip.duration,
+        fps: clip.fps,
+        frameCount: clip.frameCount,
+        jointCount: clip.jointCount,
+        meta: clip.meta,
+        audit,
+        bvhPreview: bvhText ? bvhText.slice(0, 400) : null,
+        bvhByteLength: bvhText ? Buffer.byteLength(bvhText, 'utf8') : 0,
+      };
+    }
+
+    case 'vaektor_motion_check': {
+      let clip;
+      let source = 'default_greeting';
+      if (typeof a.bvhText === 'string' && a.bvhText.trim().length > 0) {
+        clip = parseBVH(a.bvhText);
+        source = 'bvh';
+      } else if (a.ajianJson) {
+        clip = parseAjianMotionJSON(a.ajianJson);
+        source = 'ajian_json';
+      } else if (a.locomotion && typeof a.locomotion === 'object') {
+        clip = generateCurvedLocomotion(a.locomotion);
+        source = 'locomotion';
+      } else {
+        const events = Array.isArray(a.events) && a.events.length > 0
+          ? a.events
+          : [{ type: 'wave', at: 0.4, duration: 1.8, side: 'right' }];
+        clip = compileMotionScene({
+          duration: Number(a.duration ?? 3.0),
+          fps: Number(a.fps ?? 30),
+          events,
+        });
+        source = Array.isArray(a.events) && a.events.length > 0 ? 'events' : 'default_greeting';
+      }
+      const rep = auditMotionBiomechanics(clip, a.limits ? { limits: a.limits } : {});
+      return {
+        source,
+        ok: rep.ok,
+        score: rep.score,
+        floorY: rep.floorY,
+        duration: rep.duration,
+        frameCount: rep.frameCount,
+        metrics: rep.metrics,
+        findings: rep.findings,
+        summary: rep.summary,
+        defaultLimits: { ...DEFAULT_BIOMECH_LIMITS },
+      };
+    }
+
+    case 'vaektor_bvh_codec': {
+      const op = a.op;
+      const resolveClip = () => {
+        if (typeof a.bvhText === 'string' && a.bvhText.trim().length > 0) return parseBVH(a.bvhText, { scale: a.scale ?? 0.01 });
+        if (a.ajianJson) return parseAjianMotionJSON(a.ajianJson);
+        if (a.locomotion && typeof a.locomotion === 'object') return generateCurvedLocomotion(a.locomotion);
+        return compileMotionScene({
+          duration: Number(a.duration ?? 2.0),
+          fps: Number(a.fps ?? 30),
+          events: Array.isArray(a.events) && a.events.length > 0 ? a.events : [{ type: 'wave', at: 0.3, duration: 1.2, side: 'right' }],
+        });
+      };
+      if (op === 'export_bvh') {
+        const clip = resolveClip();
+        const bvh = exportBVH(clip, { scale: a.scale ?? 100 });
+        return {
+          op,
+          frameCount: clip.frameCount,
+          jointCount: clip.jointCount,
+          duration: clip.duration,
+          fps: clip.fps,
+          canonical51: clip.jointCount === HUMAN_RIG_JOINT_COUNT && !clip.joints,
+          byteLength: Buffer.byteLength(bvh, 'utf8'),
+          preview: bvh.slice(0, 420),
+          payload: a.includePayload ? bvh : null,
+        };
+      }
+      if (op === 'parse_bvh') {
+        if (typeof a.bvhText !== 'string' || !a.bvhText.trim()) throw new RangeError('parse_bvh requires bvhText');
+        const clip = parseBVH(a.bvhText, { scale: a.scale ?? 0.01 });
+        return {
+          op,
+          frameCount: clip.frameCount,
+          jointCount: clip.jointCount,
+          duration: clip.duration,
+          fps: Number(clip.fps.toFixed(4)),
+          canonical51: Boolean(clip.meta.canonical51),
+          preview: {
+            rootPos0: Array.from(clip.rootPositions.subarray(0, 3)).map((x) => Number(x.toFixed(5))),
+            quat0: Array.from(clip.localQuats.subarray(0, 4)).map((x) => Number(x.toFixed(5))),
+          },
+          payload: null,
+        };
+      }
+      if (op === 'parse_ajian_json') {
+        if (!a.ajianJson) throw new RangeError('parse_ajian_json requires ajianJson');
+        const clip = parseAjianMotionJSON(a.ajianJson);
+        return {
+          op,
+          frameCount: clip.frameCount,
+          jointCount: clip.jointCount,
+          duration: clip.duration,
+          fps: Number(clip.fps.toFixed(4)),
+          canonical51: true,
+          rowLength: 207,
+          preview: {
+            rootPos0: Array.from(clip.rootPositions.subarray(0, 3)).map((x) => Number(x.toFixed(5))),
+            quat0Wxyz: Array.from(clip.localQuats.subarray(0, 4)).map((x) => Number(x.toFixed(5))),
+          },
+          payload: null,
+        };
+      }
+      if (op === 'export_ajian_json') {
+        const clip = resolveClip();
+        const obj = exportAjianMotionJSON(clip);
+        return {
+          op,
+          frameCount: clip.frameCount,
+          jointCount: clip.jointCount,
+          duration: obj.duration,
+          fps: Number(clip.fps.toFixed(4)),
+          canonical51: true,
+          rowLength: obj.poses[0]?.length ?? 0,
+          preview: { duration: obj.duration, frameCount: obj.poses.length, row0Head: obj.poses[0]?.slice(0, 11) ?? [] },
+          payload: a.includePayload ? obj : null,
+        };
+      }
+      if (op === 'retarget_rigmesh') {
+        const clip = resolveClip();
+        const rigClip = retargetMotionToVaektorRig(clip, null, {
+          ...(typeof a.mirrorX === 'boolean' ? { mirrorX: a.mirrorX } : {}),
+          ...(Number.isFinite(a.rootScale) ? { rootScale: a.rootScale } : {}),
+        });
+        return {
+          op,
+          frameCount: rigClip.keyframes.length,
+          jointCount: rigClip.boneCount,
+          boneCount: rigClip.boneCount,
+          duration: rigClip.duration,
+          fps: Number(rigClip.fps.toFixed(4)),
+          mirrorX: rigClip.meta.mirrorX,
+          preview: {
+            boneNames: rigClip.boneNames,
+            pelvisPose0: Array.from(rigClip.keyframes[0].poses.subarray(0, 7)).map((x) => Number(x.toFixed(5))),
+          },
+          payload: null,
+        };
+      }
+      throw new RangeError(`Unsupported bvh_codec op "${String(op)}"`);
     }
 
     case 'vaektor_verify_selfcheck':

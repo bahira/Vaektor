@@ -383,9 +383,9 @@ async function cmdDoctor(asJson) {
     report.companions.craftXlWasm.imports === 0 &&
     report.companions.physicsXlWasm.bytes > 0 &&
     report.companions.physicsXlWasm.imports === 0 &&
-    report.counts.tools === 60 &&
-    report.counts.resources === 17 &&
-    report.counts.prompts === 10 &&
+    report.counts.tools === 64 &&
+    report.counts.resources === 18 &&
+    report.counts.prompts === 11 &&
     report.metadata.allToolsAnnotated &&
     report.metadata.allToolsOutputSchema &&
     report.metadata.hasInstructions;

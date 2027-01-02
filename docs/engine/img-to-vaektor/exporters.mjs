@@ -7,6 +7,8 @@ import { clamp } from './analyzer.mjs';
 import { createRegistry } from './registry.mjs';
 import { generateThreeJSCode, generateThreeJSSkinnedCode } from './three-adapter.mjs';
 import { SKELETON_TYPES, bakeClipKeyframes, sampleArticulatedPose } from './articulated-rig.mjs';
+import { exportBVH } from '../bvh-codec.mjs';
+import { compileMotionScene } from '../human-motion.mjs';
 
 function pad4(n) {
   return (n + 3) & ~3;
@@ -2289,7 +2291,27 @@ exporterRegistry
     extension: '.wgsl.mjs',
     mimeType: 'text/javascript',
     export: (asset, opts = {}) => exportWebGPUWGSL(asset, opts),
+  })
+  .register({
+    id: 'bvh',
+    extension: '.bvh',
+    mimeType: 'text/plain',
+    export: (asset, opts = {}) => exportAssetBVH(asset, opts),
   });
+
+export function exportAssetBVH(asset, opts = {}) {
+  const clip = opts.clip ?? asset?.motionClip ?? compileMotionScene({
+    duration: Number(opts.duration ?? 3.0),
+    fps: Number(opts.fps ?? 30),
+    events: Array.isArray(opts.events) && opts.events.length > 0
+      ? opts.events
+      : [
+          { type: 'shift', at: 0.2, duration: 2.5, x: 0.04 },
+          { type: 'wave', at: 0.4, duration: 1.8, side: 'right', cycles: 2, height: 0.55 },
+        ],
+  });
+  return exportBVH(clip, { scale: opts.scale ?? 100 });
+}
 
 export function registerExporter(exporter) {
   return exporterRegistry.register(exporter);

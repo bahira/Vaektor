@@ -29,7 +29,7 @@ node mcp/setup.mjs --install cursor --write  # merge cleanly
 
 Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./mcp/vaektor-mcp.mjs`).
 
-## Tools (`60`)
+## Tools (`64`)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -91,16 +91,20 @@ Portable project auto-discovery is committed at [`.mcp.json`](../.mcp.json) (`./
 | `vaektor_physics_step` | `rigid_step`, `ballistic_arc`, `astar_nav`, `orca_step`, `flow_field`, `impact_damage`, `energy_audit` (`physics-world.mjs`) |
 | `vaektor_color_lighting` | `oklab`, `wcag_audit`, `agx`, `kelvin`, `sun_pos`, `sh9_const`, `sky`, `oklch_ramp`, `ev100`, `pbr_library` (`color-lighting.mjs`) |
 | `vaektor_music_dsp` | `scale_quantize`, `euclidean`, `markov_melody`, `chords`, `binaural_pan`, `acoustic_occlusion`, `fanfare_stats`, `loudness` (`music-dsp.mjs`) |
-| `vaektor_export_asset` | Export synthetic/preset mesh via `glb`, `obj`, `esm`, `html`, `usda`, `babylon`, `webgpu`, `unity`, `godot`, `raysynapse` (`11` registered incl. `three-js`) |
+| `vaektor_export_asset` | Export synthetic/preset mesh via `glb`, `obj`, `esm`, `html`, `usda`, `babylon`, `webgpu`, `unity`, `godot`, `raysynapse`, `bvh` (`12` registered incl. `three-js`) |
 | `vaektor_xl_physics` | `docs/vaektor-physics-xl.wasm` (`2 946 B`, `0` imports, SIMD128) `verlet` / `particle_field` parity vs JS + speedup stats |
+| `vaektor_motion_compose` | 51-joint timed motor-envelope choreographer + conversational hand planner + palm-carry digits + optional biomech audit & BVH preview |
+| `vaektor_motion_locomotion` | Curved-path multi-pace locomotion (`walk`/`jog`/`run`/`sprint` + pace ramp) OR sparse `0..40` tick planted-foot reconstruction |
+| `vaektor_motion_check` | 8-metric biomechanical physics oracle (`slide`, `dip`, `pop`, `fall`, `load`, `grip`, `balance` hull ZMP, `quatContinuity`, `handFollow`, `fingerFold`) |
+| `vaektor_bvh_codec` | Bidirectional BVH 1.0 + Ajian Motion MIT JSON (`207` floats/row, `XYZW↔WXYZ`) + `RigMesh-3D` 20-bone SO(3) X-mirror retarget |
 
-## Resources (`17`)
+## Resources (`18`)
 
-`vaektor://receipt` · `vaektor://claims` · `vaektor://abi` · `vaektor://skill` · `vaektor://conventions` · `vaektor://engine-types` · `vaektor://readme` · `vaektor://gl2-engine` · `vaektor://glb-engine` · `vaektor://game-systems` · `vaektor://examples` (`14` flagship demos) · `vaektor://top10` · `vaektor://algebraic-jewels` · `vaektor://craft-playbook` · `vaektor://top200-catalog` · `vaektor://pbr-materials` (`24` materials + `22` IORs) · `vaektor://exporters-matrix` (`11` exporters)
+`vaektor://receipt` · `vaektor://claims` · `vaektor://abi` · `vaektor://skill` · `vaektor://conventions` · `vaektor://engine-types` · `vaektor://readme` · `vaektor://gl2-engine` · `vaektor://glb-engine` · `vaektor://game-systems` · `vaektor://examples` (`15` flagship demos) · `vaektor://top10` · `vaektor://algebraic-jewels` · `vaektor://craft-playbook` · `vaektor://top200-catalog` · `vaektor://pbr-materials` (`24` materials + `22` IORs) · `vaektor://exporters-matrix` (`12` exporters) · `vaektor://human-motion-guide`
 
-## Prompts (`10`)
+## Prompts (`11`)
 
-`se3_gauss_newton_docking` · `ik_fk_rig_pipeline` · `s3_imu_outlier_healing` · `s2_pose_memory_search` · `vaektor_audit_verify` · `build_vaektor_game_scene` (`9` templates) · `expand_vaektor_world` · `audit_and_harden_html_page` · `design_robotics_controller` · `compose_interactive_audio_scene`
+`se3_gauss_newton_docking` · `ik_fk_rig_pipeline` · `s3_imu_outlier_healing` · `s2_pose_memory_search` · `vaektor_audit_verify` · `build_vaektor_game_scene` (`9` templates) · `expand_vaektor_world` · `audit_and_harden_html_page` · `design_robotics_controller` · `compose_interactive_audio_scene` · `choreograph_and_certify_human_motion`
 
 ## Companion WASM (`setup.mjs --doctor`)
 

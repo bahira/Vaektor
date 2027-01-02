@@ -541,7 +541,7 @@ test('physics-world + xl-physics: rigid bodies, contacts, joints, cast, nav, ORC
 test('M2 subsystem additions: exporters, blueprints, directories, VKP1, Ed25519, swatch, meshlets, camera, particles, world, RPG', () => {
   const box = buildBoxMesh(1, 1, 1);
   const asset = { name: 'TestBox', mesh: box, bounds: { min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] } };
-  assert.equal(exporterRegistry.list().length, 11);
+  assert.equal(exporterRegistry.list().length, 12);
   assert.ok(exportUSDA(asset).includes('def Xform'));
   assert.ok(exportBabylonJS(asset).includes('VertexData'));
   assert.ok(exportWebGPUWGSL(asset).includes('@vertex'));
@@ -551,7 +551,7 @@ test('M2 subsystem additions: exporters, blueprints, directories, VKP1, Ed25519,
   assert.ok(BLUEPRINT_TEMPLATES.includes('robotics-digital-twin'));
   assert.equal(generateSceneBlueprint({ template: 'robotics-digital-twin' }).template, 'robotics-digital-twin');
 
-  assert.equal(SHOWCASE_DIRECTORY.length, 14);
+  assert.equal(SHOWCASE_DIRECTORY.length, 15);
   assert.equal(ARCADE_CATALOG.length, 10);
 
   const enc = encodeVkp1Replay([IDENTITY_POSE, [1, 0, 0, 0, 1, 0, 0]]);

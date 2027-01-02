@@ -2231,4 +2231,162 @@ export function simulateCombatTurnOrder(
   ticks?: number,
 ): Array<{ tick: number; actorId: string | number; name: string; actionGauge: number }>;
 
-
+// --- Human Motion Engine & BVH/Ajian JSON Codec (MIT clean-room) ---
+export interface HumanRigJointSpec {
+  readonly index: number;
+  readonly id: number;
+  readonly name: string;
+  readonly parent: number;
+  readonly offset: readonly [number, number, number];
+  readonly restPos: readonly [number, number, number];
+}
+export const HUMAN_RIG_JOINTS: ReadonlyArray<HumanRigJointSpec>;
+export const HUMAN_RIG_JOINT_COUNT: number;
+export const HUMAN_RIG_JOINT_INDEX: Readonly<Record<string, number>>;
+export const AJIAN_TO_VAEKTOR_BONE_MAP: Readonly<Record<string, number>>;
+export const GESTURE_FORMS: ReadonlyArray<string>;
+export const GESTURE_PURPOSES: ReadonlyArray<string>;
+export interface BiomechLimits {
+  touch?: number;
+  slideLimit?: number;
+  dipLimit?: number;
+  popLimit?: number;
+  aloneRatio?: number;
+  fallLimit?: number;
+  loadLimit?: number;
+  gripLimit?: number;
+  balanceLimit?: number;
+  spanSec?: number;
+  stillSec?: number;
+  palmTurnDeg?: number;
+  followRatio?: number;
+  fingerFoldLimit?: number;
+}
+export const DEFAULT_BIOMECH_LIMITS: Readonly<Required<BiomechLimits>>;
+export interface HumanMotionClip {
+  schema: string;
+  coordSpace: string;
+  fps: number;
+  duration: number;
+  frameCount: number;
+  jointCount: number;
+  joints?: Array<{ index: number; id: number; name: string; parent: number; offset: number[] }>;
+  rootPositions: Float64Array;
+  localQuats: Float64Array;
+  contacts: Uint8Array;
+  props: Record<string, unknown>;
+  meta: Record<string, unknown>;
+}
+export interface HumanMotionEvent {
+  type: 'look' | 'nod' | 'shake' | 'bow' | 'shift' | 'squat' | 'wave' | 'arm' | 'walk' | 'gesture' | 'rotate';
+  at?: number;
+  duration?: number;
+  fadeIn?: number;
+  fadeOut?: number;
+  side?: 'left' | 'right' | 'both' | 'auto';
+  [key: string]: unknown;
+}
+export interface BiomechFinding {
+  kind: string;
+  severity: 'error' | 'warn';
+  at: number;
+  endAt: number;
+  joint: string;
+  value: number;
+  limit: number;
+  text: string;
+}
+export interface BiomechAuditReport {
+  ok: boolean;
+  score: number;
+  floorY: number;
+  duration: number;
+  frameCount: number;
+  metrics: {
+    slideMaxM: number;
+    dipMaxM: number;
+    popMaxM: number;
+    fallMaxG: number;
+    loadMaxBW: number;
+    gripMax: number;
+    balanceMaxM: number;
+    quatFlipCount: number;
+    quatMaxNormErr: number;
+    handFollowWorstDeg: number;
+    fingerFoldMaxDeg: number;
+  };
+  findings: BiomechFinding[];
+  summary: string;
+}
+export interface VaektorRigClip {
+  duration: number;
+  fps: number;
+  boneCount: number;
+  boneNames: string[];
+  keyframes: Array<{ t: number; poses: Float64Array }>;
+  meta: { sourceSchema: string; mirrorX: boolean; rootScale: number };
+}
+export interface AjianMotionJSON {
+  duration: number;
+  poses: number[][];
+  props?: Record<string, unknown>;
+}
+export function createHumanRigSkeleton(): Skeleton;
+export function evaluateHumanMotionFrame(clip: HumanMotionClip, frameIndex: number): {
+  frameIndex: number;
+  time: number;
+  rootPos: [number, number, number];
+  worldPos: number[][];
+  worldRot: number[][];
+  soles: { lHeel: number[]; lBall: number[]; lToe: number[]; rHeel: number[]; rBall: number[]; rToe: number[] } | null;
+  com: number[];
+};
+export function applyPalmCarryDigits(frameQuats: number[][], side: 'left' | 'right', deltaHandLocalQuat?: number[] | null): void;
+export function planConversationalGestures(
+  events?: ReadonlyArray<HumanMotionEvent>,
+  opts?: { recoverySec?: number },
+): {
+  planned: Array<Record<string, unknown>>;
+  skipped: Array<Record<string, unknown>>;
+};
+export function generateCurvedLocomotion(opts?: {
+  pace?: 'walk' | 'jog' | 'run' | 'sprint';
+  speed?: number;
+  endSpeed?: number;
+  turnDeg?: number;
+  duration?: number;
+  fps?: number;
+  startPos?: [number, number, number];
+  startYawDeg?: number;
+}): HumanMotionClip;
+export function compileMotionScene(spec?: {
+  duration?: number;
+  fps?: number;
+  events?: ReadonlyArray<HumanMotionEvent>;
+  props?: Record<string, unknown>;
+  seed?: number;
+}): HumanMotionClip;
+export function reconstructSparseKeyPoses(
+  keyPoses: ReadonlyArray<Record<string, unknown>>,
+  ticks?: ReadonlyArray<number>,
+  opts?: { tickMax?: number; duration?: number; fps?: number; lockFeet?: boolean },
+): HumanMotionClip;
+export function auditMotionBiomechanics(
+  clip: HumanMotionClip,
+  opts?: BiomechLimits & { limits?: BiomechLimits },
+): BiomechAuditReport;
+export function retargetMotionToVaektorRig(
+  clip: HumanMotionClip,
+  targetSkeleton?: Skeleton | null,
+  opts?: { mirrorX?: boolean; rootScale?: number },
+): VaektorRigClip;
+export function clipToVkp1Frames(clip: HumanMotionClip): Float64Array;
+export function convexHull2D(points: ReadonlyArray<[number, number]>): Array<[number, number]>;
+export function distToConvexPolygon2D(pt: [number, number], poly: ReadonlyArray<[number, number]>): number;
+export function quatToEulerZXYDeg(qIn: ArrayLike<number>): [number, number, number];
+export function eulerDegToQuat(anglesDeg: ArrayLike<number>, order?: string): [number, number, number, number];
+export function exportBVH(clip: HumanMotionClip | VaektorRigClip, opts?: { scale?: number }): string;
+export function parseBVH(bvhText: string, opts?: { scale?: number }): HumanMotionClip;
+export function parseAjianMotionJSON(jsonOrObj: string | AjianMotionJSON): HumanMotionClip;
+export function exportAjianMotionJSON(clip: HumanMotionClip, opts?: { precision?: number }): AjianMotionJSON;
+export function exportAssetBVH(asset: Record<string, unknown> | null | undefined, opts?: { clip?: HumanMotionClip | VaektorRigClip; scale?: number; duration?: number; fps?: number; events?: ReadonlyArray<HumanMotionEvent> }): string;

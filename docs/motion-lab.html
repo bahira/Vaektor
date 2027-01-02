@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="VÆKTOR Human Motion & Biomech Lab — Zero-dependency 51-joint procedural choreographer, curved multi-pace locomotion, sparse planted-foot reconstruction, 8-metric biomechanical physics oracle, BVH 1.0 & Ajian Motion MIT JSON I/O, and RigMesh-3D 20-bone retargeting.">
+  <meta name="theme-color" content="#0d1117">
+  <title>VÆKTOR · Human Motion &amp; Biomech Lab</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d1117'/%3E%3Ccircle cx='16' cy='7' r='3' fill='%23e8e4dc'/%3E%3Cpath d='M16 10v8m-6-5 6 1 6-1m-4 5-3 8m5-8 3 8' stroke='%23d4af57' stroke-width='2' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
+  <style id="motion-critical">
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: #0d1117;
+      color: #eef1f5;
+    }
+    #motionCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+  <link rel="stylesheet" href="./motion-lab/styles.css">
+</head>
+<body>
+  <a href="#inspector" class="skip-link">Skip to motion controls</a>
+
+  <main id="stage" aria-label="Interactive 51-joint human motion and biomechanics stage">
+    <canvas id="motionCanvas" width="1280" height="720" aria-label="VÆKTOR Human Motion 3D Viewport"></canvas>
+
+    <!-- Minimal Editorial Header -->
+    <header class="topbar">
+      <div class="brand-group">
+        <a class="back-link" href="./index.html" aria-label="Back to VÆKTOR portal">&larr; Portal</a>
+        <div class="brand-text">
+          <h1>Human Motion &amp; Biomech Lab</h1>
+          <p class="subtitle">51-Joint Rig &middot; Analytical IK &middot; 8-Metric Physics Oracle &middot; BVH / JSON</p>
+        </div>
+      </div>
+      <div class="top-badges">
+        <span id="backendBadge" class="badge">WebGL2</span>
+        <span id="rigBadge" class="badge badge-accent">51-Joint</span>
+        <button id="drawerToggle" class="icon-btn mobile-only" type="button" aria-expanded="false" aria-controls="inspector" aria-label="Toggle Inspector Panel">Inspector</button>
+      </div>
+    </header>
+
+    <!-- Preset Rail (Bottom Left Desktop / Bottom Bar Above Scrubber) -->
+    <nav class="preset-strip" aria-label="Motion presets">
+      <button class="preset-btn is-active" type="button" data-preset="sprint_curve"><span class="k">1</span>Curved Sprint</button>
+      <button class="preset-btn" type="button" data-preset="walk_run_ramp"><span class="k">2</span>Walk &rarr; Run</button>
+      <button class="preset-btn" type="button" data-preset="greeting"><span class="k">3</span>Greeting</button>
+      <button class="preset-btn" type="button" data-preset="dialogue"><span class="k">4</span>Dialogue</button>
+      <button class="preset-btn" type="button" data-preset="squat_bow"><span class="k">5</span>Squat &amp; Bow</button>
+      <button class="preset-btn" type="button" data-preset="sparse_7"><span class="k">6</span>Sparse 7-Key</button>
+    </nav>
+
+    <!-- Inspector Drawer -->
+    <aside id="inspector" class="inspector" aria-label="Biomechanics and export inspector">
+      <section class="panel-block">
+        <div class="score-row">
+          <div>
+            <div class="label-caps">Biomech Oracle</div>
+            <div id="auditVerdict" class="verdict is-pass">PASS</div>
+          </div>
+          <div class="score-ring">
+            <span id="auditScore">100</span><small>/100</small>
+          </div>
+        </div>
+        <p id="auditSummary" class="audit-summary" role="status" aria-live="polite">Initializing clip&hellip;</p>
+      </section>
+
+      <section class="panel-block">
+        <h2 class="label-caps">Physical Metrics</h2>
+        <div id="metricsGrid" class="metrics-grid"></div>
+      </section>
+
+      <section class="panel-block" id="findingsSection">
+        <h2 class="label-caps">Findings <span id="findingsCount" class="count-pill">0</span></h2>
+        <div id="findingsList" class="findings-list">
+          <div class="empty-msg">Zero biomechanical defects detected.</div>
+        </div>
+      </section>
+
+      <section class="panel-block">
+        <h2 class="label-caps">Rig &amp; Viewport</h2>
+        <div class="toggle-row">
+          <button id="rigToggleBtn" class="chip-btn" type="button" aria-pressed="false">RigMesh-3D (20-Bone X-Mirror)</button>
+          <button id="followBtn" class="chip-btn is-on" type="button" aria-pressed="true">Follow Pelvis</button>
+          <button id="hullBtn" class="chip-btn is-on" type="button" aria-pressed="true">ZMP Hull</button>
+        </div>
+      </section>
+
+      <section class="panel-block">
+        <h2 class="label-caps">Import / Export</h2>
+        <div id="dropZone" class="drop-zone" role="button" tabindex="0" aria-label="Drop BVH or Ajian JSON file to inspect">
+          <span>Drop <code>.bvh</code> or Ajian <code>.json</code></span>
+          <input id="fileInput" type="file" accept=".bvh,.json,text/plain,application/json" hidden>
+        </div>
+        <div class="export-row">
+          <button id="dlBvhBtn" class="action-btn" type="button">Export .bvh</button>
+          <button id="dlJsonBtn" class="action-btn" type="button">Export .json</button>
+          <button id="dlAuditBtn" class="action-btn" type="button">Audit .json</button>
+        </div>
+        <p class="provenance-note">Clean-room MIT algorithms (zero AC02 likeness, zero neural weights, zero external CDNs).</p>
+      </section>
+    </aside>
+
+    <!-- Playback Bar -->
+    <footer class="transport" aria-label="Playback controls">
+      <button id="playBtn" class="play-btn" type="button" aria-label="Pause or play animation" aria-pressed="true">Pause</button>
+      <span id="timeLabel" class="time-label">0.00 / 3.00s</span>
+      <input id="scrubRange" class="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Timeline scrubber">
+      <div class="speed-group" role="group" aria-label="Playback speed">
+        <button class="speed-btn" type="button" data-speed="0.25">0.25&times;</button>
+        <button class="speed-btn" type="button" data-speed="0.5">0.5&times;</button>
+        <button class="speed-btn is-active" type="button" data-speed="1">1&times;</button>
+      </div>
+      <button id="resetCamBtn" class="chip-btn" type="button" title="Reset Camera (R)">Reset</button>
+    </footer>
+  </main>
+
+  <noscript>
+    <div style="position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:#0d1117;color:#eef1f5;font-family:ui-monospace,monospace;text-align:center;">
+      <p>VÆKTOR Human Motion &amp; Biomech Lab requires JavaScript to run its real-time WebGL2 and Canvas2D studio.</p>
+    </div>
+  </noscript>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      function syncVis() { root.dataset.paused = document.hidden ? '1' : '0'; }
+      document.addEventListener('visibilitychange', syncVis, { passive: true });
+      window.addEventListener('pagehide', function () { root.dataset.paused = '1'; }, { passive: true });
+      window.addEventListener('pageshow', function () { root.dataset.paused = '0'; }, { passive: true });
+      syncVis();
+    })();
+  </script>
+  <script type="module" src="./motion-lab/app.mjs"></script>
+</body>
+</html>
