@@ -108,16 +108,17 @@ jobs:
           NODE_PATH=/tmp/pw/node_modules node "${GITHUB_WORKSPACE}/release/test_browser_wasm.mjs"
 
   xl-v2-facts:
-    name: XL v2.0.0 facts receipt & @prop check
+    name: XL v2.0.0 pinned receipt & v2.6.1 compat @prop check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Shallow-clone bahira/xeno-lang v2.0.0 (read-only)
+      - name: Shallow-clone bahira/xeno-lang v2.0.0 and v2.6.1 (read-only)
         run: |
           git clone --branch v2.0.0 --depth 1 https://github.com/bahira/xeno-lang.git /tmp/xeno-lang-v2
+          git clone --branch v2.6.1 --depth 1 https://github.com/bahira/xeno-lang.git /tmp/xeno-lang-v261
       - name: Verify committed facts receipt & run live xlc v2.0.0 compile + @prop checks
         run: |
           python3 /tmp/xeno-lang-v2/xlc.py xl/vaektor_se3_batch.xl \
@@ -151,6 +152,37 @@ jobs:
           )
           assert prop["status"] == "PASS" and prop["passed_props"] == 6, prop
           print("XL v2.0.0 facts + propcheck PASS:", committed["receipt_sha256"], prop["receipt_sha256"])
+          PY
+      - name: Verify forward-compatibility with xlc v2.6.1 compile + @prop + committed receipt
+        run: |
+          python3 /tmp/xeno-lang-v261/xlc.py xl/vaektor_se3_batch.xl \
+            --target c \
+            -o /tmp/vaektor_xl_261.c \
+            --facts /tmp/vaektor_xl_261.facts.json
+          gcc -std=c99 -O2 -c -Wall -Wextra -Werror \
+            -I/tmp/xeno-lang-v261/runtime /tmp/vaektor_xl_261.c -o /tmp/vaektor_xl_261.o
+          python3 /tmp/xeno-lang-v261/xlc.py xl/vaektor_se3_batch.xl \
+            --check-props --prop-runs 500 --prop-seed 20261228 \
+            --prop-json /tmp/vaektor_xl_261.propcheck.json
+          python3 - <<'PY'
+          import json
+          import sys
+
+          sys.path.insert(0, "/tmp/xeno-lang-v261")
+          from xlc_core.facts import verify_facts_receipt
+
+          with open("xl/vaektor_se3_batch.facts.json", encoding="utf-8") as fh:
+              committed = json.load(fh)
+          with open("/tmp/vaektor_xl_261.facts.json", encoding="utf-8") as fh:
+              fresh = json.load(fh)
+          with open("/tmp/vaektor_xl_261.propcheck.json", encoding="utf-8") as fh:
+              prop = json.load(fh)
+
+          assert verify_facts_receipt(committed)["valid"], "committed v2.0.0 receipt invalid under v2.6.1"
+          assert verify_facts_receipt(fresh)["valid"], "fresh v2.6.1 facts receipt invalid"
+          assert verify_facts_receipt(prop)["valid"], "v2.6.1 propcheck receipt invalid"
+          assert prop["status"] == "PASS" and prop["passed_props"] == 6, prop
+          print("XL v2.6.1 compat PASS:", fresh["receipt_sha256"], prop["receipt_sha256"])
           PY
 
   ashen-veil-server:

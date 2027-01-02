@@ -76,13 +76,18 @@ const s1Hdr = fs.readFileSync(path.join(relDir, "vaektor_s1_cert.h"), "utf8");
 const shaMatch = s1Hdr.match(/KF_S1_CERT_SHA256\s+"([0-9a-f]{64})"/);
 gates.G3_s1_sha256 = shaMatch ? shaMatch[1] : null;
 const bin = "/tmp/vaektor_prod_cert_s1";
-execFileSync("cc", [
-  "-std=c99", "-O3", "-Wall", "-Wextra", "-Werror",
-  path.join(relDir, "vaektor.c"),
-  path.join(relDir, "test_s1_synergy.c"),
-  "-lm", "-o", bin,
-]);
-const s1Out = JSON.parse(execFileSync(bin, { encoding: "utf8" }).trim());
+let s1Out;
+try {
+  execFileSync("cc", [
+    "-std=c99", "-O3", "-Wall", "-Wextra", "-Werror",
+    path.join(relDir, "vaektor.c"),
+    path.join(relDir, "test_s1_synergy.c"),
+    "-lm", "-o", bin,
+  ]);
+  s1Out = JSON.parse(execFileSync(bin, { encoding: "utf8" }).trim());
+} finally {
+  fs.rmSync(bin, { force: true });
+}
 gates.G3_certified_numerics =
   Boolean(shaMatch) && s1Out.violations === 0 && s1Out.max_exp_log_err < 1e-10;
 gates.G3_metrics = {
@@ -101,11 +106,48 @@ if (!sumsCheck.ok) {
   gates.G4_failure_sample = sumsCheck.failures.slice(0, 10);
 }
 
-// G2: Multi-runtime presence check (tests committed)
-gates.G2_multiruntime_suites =
+// G2: Multi-runtime presence check (default preserves canonical receipt_sha256);
+// pass --run-all to execute Python ctypes, C99 ecosystem synergy, and browser WASM suites.
+const runAll = process.argv.includes("--run-all");
+const g2FilesExist =
   fs.existsSync(path.join(relDir, "test_browser_wasm.mjs")) &&
   fs.existsSync(path.join(relDir, "test_wasm_python.py")) &&
   fs.existsSync(path.join(relDir, "test_ecosystem_synergy.c"));
+
+let g2SuitesOk = g2FilesExist;
+if (runAll) {
+  const results = {};
+  const runSuite = (name, fn) => {
+    try {
+      results[name] = { ok: true, detail: fn() };
+    } catch (err) {
+      results[name] = { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  };
+  runSuite("python_wasm", () =>
+    execFileSync("python3", [path.join(relDir, "test_wasm_python.py")], { encoding: "utf8" }).trim()
+  );
+  runSuite("ecosystem_synergy_c", () => {
+    const ecoBin = "/tmp/vaektor_prod_cert_eco";
+    try {
+      execFileSync("cc", [
+        "-std=c99", "-O3", "-Wall", "-Wextra", "-Werror",
+        path.join(relDir, "vaektor.c"),
+        path.join(relDir, "test_ecosystem_synergy.c"),
+        "-lm", "-o", ecoBin,
+      ]);
+      return execFileSync(ecoBin, { encoding: "utf8" }).trim();
+    } finally {
+      fs.rmSync(ecoBin, { force: true });
+    }
+  });
+  runSuite("browser_wasm", () =>
+    execFileSync("node", [path.join(relDir, "test_browser_wasm.mjs")], { encoding: "utf8" }).trim()
+  );
+  g2SuitesOk = g2FilesExist && Object.values(results).every((r) => r.ok);
+  gates.G2_run_all = { ok: g2SuitesOk, results };
+}
+gates.G2_multiruntime_suites = g2SuitesOk;
 
 const allPass =
   gates.G1_frozen_abi &&
