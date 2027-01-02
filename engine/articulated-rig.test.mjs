@@ -17,6 +17,8 @@ import {
   buildDualViewPBRAtlas,
   splitTurnaroundRGBA,
   sampleArticulatedPose,
+  solveTwoBoneArmIK,
+  groundRigStanceFoot,
   bakeClipKeyframes,
   parseMinimalGLB,
   adaptModelToVaektorRig,
@@ -29,7 +31,7 @@ import {
   skinMeshDQS,
   loadHoloStackXl,
 } from './index.mjs';
-import { createSkeleton } from './skeletal-rig.mjs';
+import { createSkeleton, evaluateRig } from './skeletal-rig.mjs';
 import { parseGLB } from '../docs/vaektor-glb.mjs';
 import { encodePNG } from '../scripts/image-io.mjs';
 
@@ -1018,5 +1020,80 @@ test('anatomical leg/body proportions stay cylindrical and bridged skirts avoid 
   for (let i = 0; i < wMask.length; i++) wMask[i] = wizData[i * 4 + 3] > 32 ? 1 : 0;
   const { landmarks: wLm } = detectHumanoidLandmarks(wMask, hw, hh, { srcAspect: hw / hh });
   assert.ok(wLm.neckRel > 0.24, `expected wizard hat neckRel > 0.24 (below hat brim), got ${wLm.neckRel.toFixed(3)}`);
+});
+
+test('solveTwoBoneArmIK hits left/right 2H targets accurately and groundRigStanceFoot locks floor contact', () => {
+  const img = makeAPoseHumanoid(64, 80, { armSpread: 1.0, shoulderWidth: 1.0 });
+  const mask = new Uint8Array(64 * 80);
+  for (let i = 0; i < mask.length; i++) mask[i] = img.data[i * 4 + 3] > 32 ? 1 : 0;
+  const { rig } = detectHumanoidLandmarks(mask, 64, 80, { srcAspect: 64 / 80 });
+  const sk = rig.skeleton;
+  const n = rig.boneCount;
+  const bwp = sk.bindWorldPoses;
+  const chestY = bwp[2 * 7 + 5];
+  const shW = Math.abs(bwp[6 * 7 + 4] - bwp[10 * 7 + 4]) * 0.5;
+  const L1 = Math.hypot(sk.restPoses[7 * 7 + 4], sk.restPoses[7 * 7 + 5], sk.restPoses[7 * 7 + 6]);
+  const L2 = Math.hypot(sk.restPoses[8 * 7 + 4], sk.restPoses[8 * 7 + 5], sk.restPoses[8 * 7 + 6]);
+  const reach = (L1 + L2) * 0.72;
+
+  const evalScratch = {
+    worldPoses: new Float64Array(n * 7),
+    skinPoses: new Float64Array(n * 7),
+    skinDualQuats: new Float32Array(n * 8),
+    deltaPoses: new Float64Array(n * 7),
+    localFinal: new Float64Array(n * 7),
+  };
+
+  // 1. 2H weapon IK accuracy on both right & left hands
+  const tw = sampleArticulatedPose(rig, 'idle', 0.4).twists.slice();
+  const rTarget = [-shW * 0.46, chestY + 0.04, reach * 0.65];
+  const lTarget = [shW * 0.14, chestY - 0.10, reach * 0.50];
+  const rRes = solveTwoBoneArmIK(rig, tw, evalScratch, 'right', rTarget, [-0.62, -0.68, -0.38], 1.0);
+  const lRes = solveTwoBoneArmIK(rig, tw, evalScratch, 'left', lTarget, [0.62, -0.68, -0.38], 1.0);
+  assert.equal(rRes.solved, true);
+  assert.equal(lRes.solved, true);
+
+  const evAfter = evaluateRig(sk, tw, evalScratch);
+  const rErr = Math.hypot(
+    evAfter.worldPoses[12 * 7 + 4] - rTarget[0],
+    evAfter.worldPoses[12 * 7 + 5] - rTarget[1],
+    evAfter.worldPoses[12 * 7 + 6] - rTarget[2],
+  );
+  const lErr = Math.hypot(
+    evAfter.worldPoses[8 * 7 + 4] - lTarget[0],
+    evAfter.worldPoses[8 * 7 + 5] - lTarget[1],
+    evAfter.worldPoses[8 * 7 + 6] - lTarget[2],
+  );
+  assert.ok(rErr < 0.015, `right arm IK error too high: ${rErr.toFixed(4)}`);
+  assert.ok(lErr < 0.015, `left arm IK error too high: ${lErr.toFixed(4)}`);
+
+  // Partial blend moves smoothly between FK and IK target
+  const twHalf = sampleArticulatedPose(rig, 'idle', 0.4).twists.slice();
+  const evBase = evaluateRig(sk, twHalf, evalScratch);
+  const baseErr = Math.hypot(
+    evBase.worldPoses[12 * 7 + 4] - rTarget[0],
+    evBase.worldPoses[12 * 7 + 5] - rTarget[1],
+    evBase.worldPoses[12 * 7 + 6] - rTarget[2],
+  );
+  solveTwoBoneArmIK(rig, twHalf, evalScratch, 'right', rTarget, [-0.62, -0.68, -0.38], 0.5);
+  const evHalf = evaluateRig(sk, twHalf, evalScratch);
+  const halfErr = Math.hypot(
+    evHalf.worldPoses[12 * 7 + 4] - rTarget[0],
+    evHalf.worldPoses[12 * 7 + 5] - rTarget[1],
+    evHalf.worldPoses[12 * 7 + 6] - rTarget[2],
+  );
+  assert.ok(halfErr < baseErr && halfErr > rErr, `expected partial IK blend strictly between FK (${baseErr.toFixed(3)}) and full IK (${rErr.toFixed(3)}), got ${halfErr.toFixed(3)}`);
+
+  // 2. Stance-foot grounding locks lowest foot cleanly across walk & combat samples
+  const restMinFootY = Math.min(bwp[15 * 7 + 5], bwp[18 * 7 + 5]);
+  for (const clip of ['walk', 'combat']) {
+    for (let s = 0; s < 6; s++) {
+      const pTw = sampleArticulatedPose(rig, clip, s * 0.19).twists.slice();
+      groundRigStanceFoot(rig, pTw, evalScratch);
+      const evG = evaluateRig(sk, pTw, evalScratch);
+      const minFootY = Math.min(evG.worldPoses[15 * 7 + 5], evG.worldPoses[18 * 7 + 5]);
+      assert.ok(Math.abs(minFootY - restMinFootY) < 0.015, `${clip}@${s}: foot drift ${Math.abs(minFootY - restMinFootY).toFixed(4)}`);
+    }
+  }
 });
 

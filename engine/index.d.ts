@@ -819,6 +819,8 @@ export function computeArticulatedWeights(positions: Float32Array, rig: Record<s
 export function buildArticulatedRigMesh(image: RGBAImage, analysis: Record<string, unknown>, opts?: Record<string, unknown>): ImgToVaektorMesh & { joints: Uint16Array; weights: Float32Array; submeshes: ArticulatedSubmesh[]; rig: Record<string, unknown>; clips: ReadonlyArray<Record<string, unknown>> };
 export function createHumanoidAnimationClips(rig: Record<string, unknown>): ReadonlyArray<{ name: string; label: string; duration: number; loop: boolean }>;
 export function sampleArticulatedPose(rig: Record<string, unknown>, clipName?: string, timeSec?: number, overrides?: Record<string, number>): { worldPoses: Float64Array; skinPoses: Float64Array; skinDualQuats: Float32Array; bonePositions: Float32Array; twists: Float64Array };
+export function solveTwoBoneArmIK(rig: Record<string, unknown>, twists: Float64Array, evalScratch: Record<string, unknown> | null | undefined, side: 'left' | 'right', targetLocal: ArrayLike<number>, poleDir?: ArrayLike<number> | null, blend?: number): { solved: boolean; dist: number; L1: number; L2: number };
+export function groundRigStanceFoot(rig: Record<string, unknown>, twists: Float64Array, evalScratch?: Record<string, unknown> | null): number;
 export function bakeClipKeyframes(rig: Record<string, unknown>, clipName?: string, fps?: number): { name: string; duration: number; times: Float32Array; boneRotations: Float32Array[] };
 export function parseMinimalGLB(input: ArrayBuffer | Uint8Array): Record<string, unknown>;
 export function autoRigMesh3D(positions: Float32Array, normals?: Float32Array, bounds?: Record<string, unknown> | null): { rig: Record<string, unknown>; joints: Uint16Array; weights: Float32Array };

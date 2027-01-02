@@ -318,7 +318,7 @@ export function detectHumanoidLandmarks(mask, w, h, opts = {}) {
     if (!inValley) {
       if (rw > runningPeakW) {
         runningPeakW = rw;
-      } else if (runningPeakW >= 4 && y >= yTop + Math.round(fgH * 0.11) && rw <= runningPeakW * 0.78) {
+      } else if (runningPeakW >= 4 && y >= yTop + Math.round(fgH * 0.145) && rw <= runningPeakW * 0.78) {
         inValley = true;
         valleyMinW = rw;
         valleyMinY = y;
@@ -348,6 +348,11 @@ export function detectHumanoidLandmarks(mask, w, h, opts = {}) {
     }
     neckY = bestY;
     neckMinW = bestW;
+  }
+  // Keep non-hat neck cut cleanly below the chin inside the neck/collar band
+  if (!isPointyHat) {
+    const minNeckY = yTop + Math.round(fgH * 0.162);
+    if (neckY < minNeckY) neckY = Math.min(yBot, minNeckY);
   }
 
   // 2. Shoulder Y: where torso/deltoid width swells past 1.45x neck width below neckY
@@ -1373,13 +1378,31 @@ function computeFastHeightMap(data, w, h) {
 }
 
 /**
+ * Calibrates dielectric/organic ORM maps (both JS and XL WASM paths) so white silk,
+ * fair skin, blonde hair, and white fur never become metallic chrome or double-darkened mud.
+ */
+function calibrateOrganicORM(orm, n, baseMetal) {
+  if (baseMetal >= 0.25) return;
+  const maxMetal = Math.round(clamp(baseMetal + 0.05, 0, 0.25) * 255);
+  for (let i = 0; i < n; i++) {
+    const o = i << 2;
+    if (orm[o + 2] > maxMetal) orm[o + 2] = maxMetal;
+    // Remap cavity AO gently from [0..255] into [212..255] (0.83..1.0)
+    orm[o] = (212 + ((orm[o] * 43) / 255)) | 0;
+  }
+}
+
+/**
  * High-speed flat-index PBR map synthesis matching analyzer.mjs generatePBRMapsFromImage
  * without per-pixel closures or clamp() overhead. Delegates to xlAccelerator when active.
  */
 function generateFastPBRMaps(image, heightMap, opts = {}) {
   const xl = opts.xlAccelerator !== undefined ? opts.xlAccelerator : getHoloStackAccelerator();
+  const baseMetalEarly = clamp(opts.metallic ?? 0.16, 0, 1);
   if (xl && typeof xl.computePBRMaps === 'function') {
-    return generatePBRMapsFromImage(image, heightMap, opts);
+    const res = generatePBRMapsFromImage(image, heightMap, opts);
+    calibrateOrganicORM(res.orm, image.width * image.height, baseMetalEarly);
+    return res;
   }
   const w = image.width;
   const h = image.height;
@@ -1527,6 +1550,7 @@ function generateFastPBRMaps(image, heightMap, opts = {}) {
       dep32[i] = 0xff000000 | (dv << 16) | (dv << 8) | dv;
     }
   }
+  calibrateOrganicORM(orm, n, baseMetal);
   return { width: w, height: h, albedo, normal, orm, depthRGBA };
 }
 
@@ -1563,18 +1587,38 @@ function alignBackImageToFront(frontImg, backImg, alphaThreshold = 24) {
     ? (bb.hSpan / Math.max(1, fb.hSpan))
     : 1;
   const bw = backImg.width, bh = backImg.height, bd = backImg.data;
+  const bw1 = bw - 1, bh1 = bh - 1;
   for (let y = 0; y < dh; y++) {
-    const sy = Math.round(bb.yTop + (y - fb.yTop) * scaleY);
-    if (sy < 0 || sy >= bh) continue;
+    const sy = bb.yTop + (y - fb.yTop) * scaleY;
+    if (sy < -0.5 || sy > bh - 0.5) continue;
+    const y0 = Math.floor(sy);
+    const fy = sy - y0;
+    const cy0 = y0 < 0 ? 0 : (y0 > bh1 ? bh1 : y0);
+    const cy1 = y0 + 1 < 0 ? 0 : (y0 + 1 > bh1 ? bh1 : y0 + 1);
+    const wy0 = 1 - fy, wy1 = fy;
+    const row0 = cy0 * bw, row1 = cy1 * bw;
     for (let x = 0; x < dw; x++) {
-      const sx = Math.round(bb.cx + (x - fb.cx) * scaleX);
-      if (sx < 0 || sx >= bw) continue;
-      const so = (sy * bw + sx) * 4;
-      const doff = (y * dw + x) * 4;
-      out[doff] = bd[so];
-      out[doff + 1] = bd[so + 1];
-      out[doff + 2] = bd[so + 2];
-      out[doff + 3] = bd[so + 3];
+      const sx = bb.cx + (x - fb.cx) * scaleX;
+      if (sx < -0.5 || sx > bw - 0.5) continue;
+      const x0 = Math.floor(sx);
+      const fx = sx - x0;
+      const cx0 = x0 < 0 ? 0 : (x0 > bw1 ? bw1 : x0);
+      const cx1 = x0 + 1 < 0 ? 0 : (x0 + 1 > bw1 ? bw1 : x0 + 1);
+      const wx0 = 1 - fx, wx1 = fx;
+      // Alpha-weighted bilinear interpolation (eliminates nearest-neighbor rear aliasing)
+      const w00 = wx0 * wy0, w10 = wx1 * wy0, w01 = wx0 * wy1, w11 = wx1 * wy1;
+      const o00 = (row0 + cx0) << 2, o10 = (row0 + cx1) << 2;
+      const o01 = (row1 + cx0) << 2, o11 = (row1 + cx1) << 2;
+      const a00 = bd[o00 + 3], a10 = bd[o10 + 3], a01 = bd[o01 + 3], a11 = bd[o11 + 3];
+      const alphaOut = w00 * a00 + w10 * a10 + w01 * a01 + w11 * a11;
+      if (alphaOut <= 0.5) continue;
+      const wa00 = w00 * a00, wa10 = w10 * a10, wa01 = w01 * a01, wa11 = w11 * a11;
+      const invA = 1 / alphaOut;
+      const doff = (y * dw + x) << 2;
+      out[doff]     = ((bd[o00]     * wa00 + bd[o10]     * wa10 + bd[o01]     * wa01 + bd[o11]     * wa11) * invA + 0.5) | 0;
+      out[doff + 1] = ((bd[o00 + 1] * wa00 + bd[o10 + 1] * wa10 + bd[o01 + 1] * wa01 + bd[o11 + 1] * wa11) * invA + 0.5) | 0;
+      out[doff + 2] = ((bd[o00 + 2] * wa00 + bd[o10 + 2] * wa10 + bd[o01 + 2] * wa01 + bd[o11 + 2] * wa11) * invA + 0.5) | 0;
+      out[doff + 3] = (alphaOut + 0.5) | 0;
     }
   }
   return { width: dw, height: dh, data: out };
@@ -1655,44 +1699,219 @@ function alphaDilateRGBA(img, passes = 4, alphaThreshold = 24) {
 }
 
 /**
- * Gently harmonizes the outer 3px rim of the back tile toward the mirrored front rim
- * so 90° side-profile lighting transitions smoothly across the z=0 seam.
+ * Level-bounded 4-neighbor BFS RGB dilation into unseeded pixels using an explicit filled mask.
+ * Leaves alpha untouched and returns/updates `filled` in place.
  */
-function harmonizeSideRim(frontTile, backTile, alphaThreshold = 24) {
-  const { width: w, height: h } = backTile;
-  const fd = frontTile.data, bd = backTile.data;
-  const out = new Uint8ClampedArray(bd);
-  const w2 = w * 2, w3 = w * 3;
-  const wLast = w - 1;
-  const xSafeEnd = w - 3;
-  const ySafeEnd = h - 3;
-
+function dilateRGBWithMask(data, w, h, filled, passes) {
+  if (passes <= 0) return;
+  const n = w * h;
+  ensureDilateScratch(n);
+  const queue = _dilateQueue;
+  const queued = _dilateQueued;
+  queued.fill(0, 0, n);
+  const w1 = w - 1, h1 = h - 1;
+  let qTail = 0;
   for (let y = 0; y < h; y++) {
     const row = y * w;
-    const rowBytes = row << 2;
-    const yBorder = y < 3 || y >= ySafeEnd;
     for (let x = 0; x < w; x++) {
       const i = row + x;
-      const o = i << 2;
-      if (bd[o + 3] <= alphaThreshold) continue;
-      let isRim = yBorder || x < 3 || x >= xSafeEnd;
-      if (!isRim) {
-        isRim = bd[o - 1] <= alphaThreshold || bd[o + 7] <= alphaThreshold
-          || bd[o - (w << 2) + 3] <= alphaThreshold || bd[o + (w << 2) + 3] <= alphaThreshold
-          || bd[o - 5] <= alphaThreshold || bd[o + 11] <= alphaThreshold
-          || bd[o - (w2 << 2) + 3] <= alphaThreshold || bd[o + (w2 << 2) + 3] <= alphaThreshold
-          || bd[o - 9] <= alphaThreshold || bd[o + 15] <= alphaThreshold
-          || bd[o - (w3 << 2) + 3] <= alphaThreshold || bd[o + (w3 << 2) + 3] <= alphaThreshold;
+      if (filled[i]) continue;
+      if ((x > 0 && filled[i - 1]) || (x < w1 && filled[i + 1])
+        || (y > 0 && filled[i - w]) || (y < h1 && filled[i + w])) {
+        queued[i] = 1;
+        queue[qTail++] = i;
       }
-      if (!isRim) continue;
-      const fo = rowBytes + ((wLast - x) << 2);
-      if (fd[fo + 3] <= alphaThreshold) continue;
-      out[o] = (bd[o] * 0.75 + fd[fo] * 0.25) | 0;
-      out[o + 1] = (bd[o + 1] * 0.75 + fd[fo + 1] * 0.25) | 0;
-      out[o + 2] = (bd[o + 2] * 0.75 + fd[fo + 2] * 0.25) | 0;
     }
   }
-  return { width: w, height: h, data: out };
+  let qHead = 0;
+  for (let pass = 0; pass < passes && qHead < qTail; pass++) {
+    const levelEnd = qTail;
+    for (let k = qHead; k < levelEnd; k++) {
+      const i = queue[k];
+      const y = (i / w) | 0;
+      const x = i - y * w;
+      let rs = 0, gs = 0, bs = 0, c = 0;
+      if (x > 0 && filled[i - 1]) { const o = (i - 1) << 2; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
+      if (x < w1 && filled[i + 1]) { const o = (i + 1) << 2; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
+      if (y > 0 && filled[i - w]) { const o = (i - w) << 2; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
+      if (y < h1 && filled[i + w]) { const o = (i + w) << 2; rs += data[o]; gs += data[o + 1]; bs += data[o + 2]; c++; }
+      if (c > 0) {
+        const o = i << 2;
+        data[o] = (rs / c) | 0;
+        data[o + 1] = (gs / c) | 0;
+        data[o + 2] = (bs / c) | 0;
+      }
+    }
+    for (let k = qHead; k < levelEnd; k++) filled[queue[k]] = 1;
+    if (pass + 1 < passes) {
+      for (let k = qHead; k < levelEnd; k++) {
+        const i = queue[k];
+        const y = (i / w) | 0;
+        const x = i - y * w;
+        if (x > 0 && !filled[i - 1] && !queued[i - 1]) { queued[i - 1] = 1; queue[qTail++] = i - 1; }
+        if (x < w1 && !filled[i + 1] && !queued[i + 1]) { queued[i + 1] = 1; queue[qTail++] = i + 1; }
+        if (y > 0 && !filled[i - w] && !queued[i - w]) { queued[i - w] = 1; queue[qTail++] = i - w; }
+        if (y < h1 && !filled[i + w] && !queued[i + w]) { queued[i + w] = 1; queue[qTail++] = i + w; }
+      }
+    }
+    qHead = levelEnd;
+  }
+}
+
+/**
+ * Eliminates 100% of black back-tile overhang slivers by dilating real back RGB (24px),
+ * backfilling any remaining pixels covered by frontRes from mirrored frontRes (* 0.94),
+ * applying a smooth BFS distance-field dual-rim feather (6..12px quadratic falloff),
+ * and finishing both tiles with a 12px outer RGB bleed for zero mipmap edge darkening.
+ */
+function backfillAndHarmonizeDualTiles(frontRes, backRaw, hasBackView, alphaThreshold = 24) {
+  const { width: w, height: h } = frontRes;
+  const n = w * h;
+  const wLast = w - 1;
+  const frontData = new Uint8ClampedArray(frontRes.data);
+  const backData = new Uint8ClampedArray(backRaw.data);
+
+  const frontFilled = new Uint8Array(n);
+  const backFilled = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const aOff = (i << 2) + 3;
+    if (frontData[aOff] > alphaThreshold) frontFilled[i] = 1;
+    if (backData[aOff] > alphaThreshold) backFilled[i] = 1;
+  }
+
+  // 1. Extend real back-view colors across up to 24px of silhouette overhang
+  dilateRGBWithMask(backData, w, h, backFilled, 24);
+
+  // 2. Backfill any remaining uncovered pixels inside mirrored front silhouette (zero black slivers!)
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const bi = row + x;
+      if (backFilled[bi]) continue;
+      const fx = wLast - x;
+      const fi = row + fx;
+      if (frontData[(fi << 2) + 3] <= alphaThreshold) continue;
+      const bo = bi << 2, fo = fi << 2;
+      backData[bo]     = (frontData[fo]     * 0.94 + 0.5) | 0;
+      backData[bo + 1] = (frontData[fo + 1] * 0.94 + 0.5) | 0;
+      backData[bo + 2] = (frontData[fo + 2] * 0.94 + 0.5) | 0;
+      backFilled[bi] = 1;
+    }
+  }
+
+  // 3. Smooth BFS distance-field dual-rim feather inward from front silhouette boundary
+  if (hasBackView) {
+    const R = clamp(Math.round(w * 0.040), 14, 22);
+    const dist = new Uint8Array(n).fill(255);
+    const q = new Int32Array(n);
+    let qHead = 0, qTail = 0;
+    const w1 = w - 1, h1 = h - 1;
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const i = row + x;
+        if (!frontFilled[i]) continue;
+        const isEdge = x === 0 || x === w1 || y === 0 || y === h1
+          || !frontFilled[i - 1] || !frontFilled[i + 1] || !frontFilled[i - w] || !frontFilled[i + w];
+        if (isEdge) { dist[i] = 0; q[qTail++] = i; }
+      }
+    }
+    while (qHead < qTail) {
+      const idx = q[qHead++];
+      const nd = dist[idx] + 1;
+      if (nd >= R) continue;
+      const y = (idx / w) | 0;
+      const x = idx - y * w;
+      if (x > 0 && frontFilled[idx - 1] && dist[idx - 1] === 255) { dist[idx - 1] = nd; q[qTail++] = idx - 1; }
+      if (x < w1 && frontFilled[idx + 1] && dist[idx + 1] === 255) { dist[idx + 1] = nd; q[qTail++] = idx + 1; }
+      if (y > 0 && frontFilled[idx - w] && dist[idx - w] === 255) { dist[idx - w] = nd; q[qTail++] = idx - w; }
+      if (y < h1 && frontFilled[idx + w] && dist[idx + w] === 255) { dist[idx + w] = nd; q[qTail++] = idx + w; }
+    }
+    const frontSnap = new Uint8ClampedArray(frontData);
+    const backSnap = new Uint8ClampedArray(backData);
+    const rampSpan = Math.max(1, R - 4);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const fi = row + x;
+        const d = dist[fi];
+        if (d >= R) continue;
+        const mx = wLast - x;
+        const bi = row + mx;
+        if (!backFilled[bi]) continue;
+        let wB, wF;
+        if (d <= 4) {
+          // Exact 50/50 color meet across z=0 seam band (eliminates vertical split on Vivi's hat & Cael's hair!)
+          wB = 0.50;
+          wF = 0.50;
+        } else {
+          let t = 1.0 - (d - 4) / rampSpan;
+          t = t * t;
+          wB = 0.50 * t;
+          wF = 0.50 * t;
+        }
+        const fo = fi << 2, bo = bi << 2;
+        backData[bo]     = (backSnap[bo]     * (1 - wB) + frontSnap[fo]     * wB + 0.5) | 0;
+        backData[bo + 1] = (backSnap[bo + 1] * (1 - wB) + frontSnap[fo + 1] * wB + 0.5) | 0;
+        backData[bo + 2] = (backSnap[bo + 2] * (1 - wB) + frontSnap[fo + 2] * wB + 0.5) | 0;
+        frontData[fo]     = (frontSnap[fo]     * (1 - wF) + backSnap[bo]     * wF + 0.5) | 0;
+        frontData[fo + 1] = (frontSnap[fo + 1] * (1 - wF) + backSnap[bo + 1] * wF + 0.5) | 0;
+        frontData[fo + 2] = (frontSnap[fo + 2] * (1 - wF) + backSnap[bo + 2] * wF + 0.5) | 0;
+      }
+    }
+
+    // Gentle 5-tap vertical denoise strictly on the outermost 4px rim band (prevents zebra side speckles)
+    frontSnap.set(frontData);
+    backSnap.set(backData);
+    const vWeights = [1, 2, 4, 2, 1];
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const fi = row + x;
+        if (dist[fi] > 4) continue;
+        const mx = wLast - x;
+        let fr = 0, fg = 0, fb = 0, fw = 0;
+        let br = 0, bg = 0, bb = 0, bw = 0;
+        for (let k = -2; k <= 2; k++) {
+          const ny = y + k;
+          if (ny < 0 || ny >= h) continue;
+          const wt = vWeights[k + 2];
+          const nfi = ny * w + x;
+          if (frontFilled[nfi]) {
+            const no = nfi << 2;
+            fr += frontSnap[no] * wt; fg += frontSnap[no + 1] * wt; fb += frontSnap[no + 2] * wt; fw += wt;
+          }
+          const nbi = ny * w + mx;
+          if (backFilled[nbi]) {
+            const no = nbi << 2;
+            br += backSnap[no] * wt; bg += backSnap[no + 1] * wt; bb += backSnap[no + 2] * wt; bw += wt;
+          }
+        }
+        if (fw > 0) {
+          const fo = fi << 2;
+          frontData[fo]     = (fr / fw + 0.5) | 0;
+          frontData[fo + 1] = (fg / fw + 0.5) | 0;
+          frontData[fo + 2] = (fb / fw + 0.5) | 0;
+        }
+        const bi = row + mx;
+        if (backFilled[bi] && bw > 0) {
+          const bo = bi << 2;
+          backData[bo]     = (br / bw + 0.5) | 0;
+          backData[bo + 1] = (bg / bw + 0.5) | 0;
+          backData[bo + 2] = (bb / bw + 0.5) | 0;
+        }
+      }
+    }
+  }
+
+  // 4. Final 12px outer RGB bleed on both tiles (eliminates bilinear & mipmap dark rim bleeding)
+  dilateRGBWithMask(frontData, w, h, frontFilled, 12);
+  dilateRGBWithMask(backData, w, h, backFilled, 12);
+
+  return {
+    frontTile: { width: w, height: h, data: frontData },
+    backTile: { width: w, height: h, data: backData },
+  };
 }
 
 export function buildDualViewPBRAtlas(frontInput, backInput = null, opts = {}) {
@@ -1709,16 +1928,14 @@ export function buildDualViewPBRAtlas(frontInput, backInput = null, opts = {}) {
   }
   const hasBackView = Boolean(backSrc);
   const aspect = frontSrc.width / Math.max(1, frontSrc.height);
-  const maxDim = clamp(Math.round(opts.atlasTileHeight ?? 512), 64, 512);
+  const maxDim = clamp(Math.round(opts.atlasTileHeight ?? 512), 64, 1024);
   const texH = aspect <= 1 ? maxDim : Math.max(64, Math.round(maxDim / aspect));
   const texW = aspect <= 1 ? Math.max(64, Math.round(maxDim * aspect)) : maxDim;
   const alphaThr = opts.alphaThreshold ?? 32;
 
   const frontRes = resampleRGBA(frontSrc, texW, texH);
   const backRaw = backSrc ? alignBackImageToFront(frontRes, resampleRGBA(backSrc, texW, texH), alphaThr) : synthesizeBackFromFront(frontRes);
-  const backHarm = hasBackView ? harmonizeSideRim(frontRes, backRaw, alphaThr) : backRaw;
-  const frontTile = alphaDilateRGBA(frontRes, 4, alphaThr);
-  const backTile = alphaDilateRGBA(backHarm, 4, alphaThr);
+  const { frontTile, backTile } = backfillAndHarmonizeDualTiles(frontRes, backRaw, hasBackView, alphaThr);
 
   const atlasW = texW * 2;
   const atlasH = texH;
@@ -2356,11 +2573,43 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
   const zCenterRaw = new Float32Array(w * h);
   const edgeMask = new Uint8Array(w * h);
   const effDepthRatio = Math.max(0.35, opts.depthRatio ?? (isMech ? 0.72 : 0.68));
-  const armCylScale = (isMech ? 1.18 : 1.16) / effDepthRatio;
+  const armCylScale = (isMech ? 1.24 : 1.28) / effDepthRatio;
   const maxTorsoHalfZ = (isMech ? 0.145 : 0.122) * wH;
   const maxGarmentHalfZ = (isMech ? 0.126 : 0.106) * wH;
   const maxArmHalfZ = (isMech ? 0.115 : 0.088) * wH;
   const neckRelH = landmarks.neckRel ?? ((landmarks.neckY - landmarks.crownY) * (h - 1) / fgH);
+
+  // Vertically-smoothed per-row anatomical half-widths (eliminates corrugated accordion Z-ripples on 3/4 & 90° profile)
+  const partRawRx = [null, new Float32Array(h), new Float32Array(h), null, null, new Float32Array(h), new Float32Array(h)];
+  const bridgeRawRx = new Float32Array(h);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    if (bridgedLegRow[y]) bridgeRawRx[y] = 0.5 * (bridgeXR[y] - bridgeXL[y] + 1) * worldPerPx;
+    for (let x = 0; x < w; x++) {
+      const i = row + x;
+      if (!mask[i]) continue;
+      const p = partMap[i];
+      if (p !== 1 && p !== 2 && p !== 5 && p !== 6) continue;
+      if ((p === 5 || p === 6) && legBridgePx[i]) continue;
+      const rVal = 0.5 * (runXR[i] - runXL[i] + 1) * worldPerPx;
+      if (rVal > partRawRx[p][y]) partRawRx[p][y] = rVal;
+    }
+  }
+  const smooth1DRx = (raw, radius) => {
+    const out = new Float32Array(h);
+    for (let y = 0; y < h; y++) {
+      if (raw[y] <= 0) continue;
+      let sum = 0, cnt = 0;
+      const y0 = Math.max(0, y - radius), y1 = Math.min(h - 1, y + radius);
+      for (let yy = y0; yy <= y1; yy++) {
+        if (raw[yy] > 0) { sum += raw[yy]; cnt++; }
+      }
+      out[y] = cnt > 0 ? sum / cnt : raw[y];
+    }
+    return out;
+  };
+  const partSmoothRx = [null, smooth1DRx(partRawRx[1], 4), smooth1DRx(partRawRx[2], 6), null, null, smooth1DRx(partRawRx[5], 6), smooth1DRx(partRawRx[6], 6)];
+  const bridgeSmoothRx = smooth1DRx(bridgeRawRx, 6);
 
   // Measure waist/torso anchor half-depth so bridged skirts/coats transition smoothly with ZERO bubble shelf!
   const waistAnchorZ = (isMech ? 0.118 : 0.096) * wH;
@@ -2374,11 +2623,9 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
     const yRel = (y - yTopPx) / fgH;
     const tLeg = clamp((yRel - hipRel) / Math.max(0.08, 1.0 - hipRel), 0, 1);
     const soleFade = clamp((yBotPx - y) / Math.max(2, fgH * 0.03), 0.35, 1.0);
-    // Smooth crown & chin dome for head (avoids discontinuous tomoZ band across eyes!)
+    // Smooth C-infinity dome for head (eliminates piecewise brow/chin kink at 90° profile)
     const tHead = clamp(yRel / Math.max(0.06, neckRelH), 0, 1);
-    const headProfile = tHead < 0.22
-      ? Math.sqrt(Math.max(0.08, tHead / 0.22))
-      : (tHead > 0.78 ? 1.0 - 0.36 * ((tHead - 0.78) / 0.22) : 1.0);
+    const headProfile = Math.pow(Math.sin(clamp(tHead * 0.88 + 0.10, 0.08, 0.98) * Math.PI), 0.45);
     // Smooth foot/boot forward profile (shifts boot center slightly +Z)
     const footW = (tLeg > 0.82 && !isWinged) ? Math.sin(clamp((tLeg - 0.82) / 0.18, 0, 1) * Math.PI) : 0;
     // Smooth garment hem taper near bottom of skirt/coat
@@ -2402,51 +2649,56 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
       let zVal = tomoZ[i] * mult[i];
 
       if (p === 1) {
-        // Head: smooth rounded cranium ellipsoid with crown/chin dome (zero horizontal eye-line crease!)
+        // Head: natural rounded cranium ellipsoid with smooth C-infinity dome & subtle curvature
         const xl = runXL[i], xr = runXR[i];
         const runPx = Math.max(1, xr - xl + 1);
-        const rx = 0.5 * runPx * worldPerPx;
+        const localRx = 0.5 * runPx * worldPerPx;
+        const rx = partSmoothRx[1][y] > 0 ? (0.85 * partSmoothRx[1][y] + 0.15 * localRx) : localRx;
         const mid = 0.5 * (xl + xr);
         const u = clamp((x - mid) / Math.max(0.5, 0.5 * (runPx - 1)), -1, 1);
         const ellip = Math.sqrt(Math.max(0, 1 - u * u));
-        const targetR = clamp(rx * (isMech ? 1.12 : 1.16), 0.072 * wH, 0.132 * wH);
-        zVal = targetR * Math.pow(ellip, 0.64) * headProfile + micro * 0.45;
+        const targetR = clamp(rx * (isMech ? 1.04 : 0.94), 0.068 * wH, 0.106 * wH);
+        zVal = targetR * Math.pow(ellip, 0.84) * headProfile + micro * 0.30;
+        zCenterRaw[i] = Math.sin(clamp(tHead, 0, 1) * Math.PI) * 0.004 * wH * ellip;
       } else if (p === 2) {
-        // Torso: athletic oval chest/waist transitioning cleanly into neck & hips with anatomical S-curve
+        // Torso: athletic rounded oval chest/waist transitioning cleanly into neck & hips with sculpted S-curve
         const xl = runXL[i], xr = runXR[i];
         const runPx = Math.max(1, xr - xl + 1);
-        const rx = 0.5 * runPx * worldPerPx;
+        const localRx = 0.5 * runPx * worldPerPx;
+        const rx = partSmoothRx[2][y] > 0 ? (0.85 * partSmoothRx[2][y] + 0.15 * localRx) : localRx;
         const mid = 0.5 * (xl + xr);
         const u = clamp((x - mid) / Math.max(0.5, 0.5 * (runPx - 1)), -1, 1);
         const ellip = Math.sqrt(Math.max(0, 1 - u * u));
         const zRatio = isMech ? 0.84 : 0.78;
-        const cylZ = clamp(rx * zRatio, 0.072 * wH, maxTorsoHalfZ) * Math.pow(ellip, 0.66);
+        const cylZ = clamp(rx * zRatio, 0.072 * wH, maxTorsoHalfZ) * Math.pow(ellip, 0.84);
         const chestSwell = Math.sin(clamp((yRel - 0.16) / 0.30, 0, 1) * Math.PI) * 0.014 * wH * ellip;
-        zVal = cylZ + chestSwell + micro * 0.5;
-        const torsoForward = Math.sin(clamp((yRel - 0.18) / 0.24, 0, 1) * Math.PI) * 0.011 * wH;
-        const hipBack = Math.sin(clamp((yRel - 0.38) / 0.16, 0, 1) * Math.PI) * 0.008 * wH;
+        zVal = cylZ + chestSwell + micro * 0.35;
+        const torsoForward = Math.sin(clamp((yRel - 0.18) / 0.24, 0, 1) * Math.PI) * 0.022 * wH;
+        const hipBack = Math.sin(clamp((yRel - 0.38) / 0.16, 0, 1) * Math.PI) * 0.012 * wH;
         zCenterRaw[i] = (torsoForward - hipBack) * ellip;
       } else if (p === 3 || p === 4) {
-        // Arms: diagonal-safe 8-ray tomography scaled to cylindrical proportion
+        // Arms: full cylindrical forearm/wrist volume (prevents flat ribbon arms at 90° profile)
         const armRaw = tomoZ[i] * armCylScale;
-        const armFloor = Math.min(armRaw * 1.32, 0.044 * wH);
-        zVal = clamp(Math.max(armRaw, armFloor) + micro * 0.5, 0.018, maxArmHalfZ);
+        const armFloor = Math.min(armRaw * 1.48, 0.048 * wH);
+        zVal = clamp(Math.max(armRaw, armFloor) + micro * 0.30, 0.024 * wH, maxArmHalfZ);
       } else if (p === 5 || p === 6) {
         if (legBridgePx[i]) {
-          // Case A: Unified skirt/coat/robe cross-section matched to waist depth above (NO bubble shelf!)
+          // Case A: Unified skirt/coat/robe rounded cross-section matched to waist depth above (NO bubble shelf!)
           const xl = bridgeXL[y], xr = bridgeXR[y];
           const runPx = Math.max(1, xr - xl + 1);
-          const rx = 0.5 * runPx * worldPerPx;
+          const localRx = 0.5 * runPx * worldPerPx;
+          const rx = bridgeSmoothRx[y] > 0 ? (0.85 * bridgeSmoothRx[y] + 0.15 * localRx) : localRx;
           const mid = 0.5 * (xl + xr);
           const u = clamp((x - mid) / Math.max(0.5, 0.5 * (runPx - 1)), -1, 1);
           const ellip = Math.sqrt(Math.max(0, 1 - u * u));
           const targetR = clamp(rx * 0.56, waistAnchorZ * 0.90, maxGarmentHalfZ) * garmentTaper;
-          zVal = targetR * Math.pow(ellip, 0.66) * soleFade + micro * 0.45;
+          zVal = targetR * Math.pow(ellip, 0.84) * soleFade + micro * 0.30;
         } else {
-          // Case B: Individual separated leg — full cylindrical thigh/knee/calf + deeper boot/foot + S-curve
+          // Case B: Individual separated leg — smooth cylindrical thigh/knee/calf + deeper boot/foot + sculpted S-curve
           const xl = runXL[i], xr = runXR[i];
           const runPx = Math.max(1, xr - xl + 1);
-          const rx = 0.5 * runPx * worldPerPx;
+          const localRx = 0.5 * runPx * worldPerPx;
+          const rx = partSmoothRx[p][y] > 0 ? (0.85 * partSmoothRx[p][y] + 0.15 * localRx) : localRx;
           const mid = 0.5 * (xl + xr);
           const u = clamp((x - mid) / Math.max(0.5, 0.5 * (runPx - 1)), -1, 1);
           const ellip = Math.sqrt(Math.max(0, 1 - u * u));
@@ -2476,12 +2728,12 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
           const capZ = capMul * wH;
           const floorZ = Math.min(rx * 1.38, (0.050 - 0.008 * tLeg) * wH);
           const targetR = clamp(rx * zRatio, floorZ, capZ);
-          zVal = targetR * Math.pow(ellip, 0.64) * soleFade + micro * 0.4;
+          zVal = targetR * Math.pow(ellip, 0.84) * soleFade + micro * 0.30;
           let legZOff = 0;
-          if (tLeg < 0.28) legZOff -= Math.sin((tLeg / 0.28) * Math.PI) * 0.008 * wH;
-          else if (tLeg < 0.52) legZOff += Math.sin(((tLeg - 0.28) / 0.24) * Math.PI) * 0.007 * wH;
-          if (tLeg > 0.56 && tLeg < 0.84) legZOff -= Math.sin(((tLeg - 0.56) / 0.28) * Math.PI) * 0.009 * wH;
-          if (footW > 0) legZOff += 0.026 * wH * footW;
+          if (tLeg < 0.28) legZOff -= Math.sin((tLeg / 0.28) * Math.PI) * 0.014 * wH;
+          else if (tLeg < 0.52) legZOff += Math.sin(((tLeg - 0.28) / 0.24) * Math.PI) * 0.011 * wH;
+          if (tLeg > 0.56 && tLeg < 0.84) legZOff -= Math.sin(((tLeg - 0.56) / 0.28) * Math.PI) * 0.014 * wH;
+          if (footW > 0) legZOff += 0.036 * wH * footW;
           zCenterRaw[i] = legZOff * ellip;
         }
       } else {
@@ -2504,7 +2756,7 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
     if ((pA === 2 && (pB === 5 || pB === 6)) || ((pA === 5 || pA === 6) && pB === 2)) return true;
     return false;
   };
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 6; pass++) {
     htTmp.set(halfThick);
     for (let y = 0; y < h; y++) {
       const row = y * w;
@@ -2512,6 +2764,8 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
         const i = row + x;
         if (!mask[i] || edgeMask[i]) continue;
         const pA = partMap[i], bA = legBridgePx[i];
+        // Limit arms to 2 gentle passes so narrow diagonal forearms/wrists keep cylindrical volume
+        if (pass >= 2 && (pA === 3 || pA === 4)) continue;
         let sum = htTmp[i] * 4.0, wt = 4.0;
         if (x > 0 && mask[i - 1] && canSmoothPair(pA, bA, partMap[i - 1], legBridgePx[i - 1])) { sum += htTmp[i - 1]; wt += 1.0; }
         if (x + 1 < w && mask[i + 1] && canSmoothPair(pA, bA, partMap[i + 1], legBridgePx[i + 1])) { sum += htTmp[i + 1]; wt += 1.0; }
@@ -2522,18 +2776,22 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
     }
   }
   const zCenter = new Float32Array(zCenterRaw);
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    for (let x = 0; x < w; x++) {
-      const i = row + x;
-      if (!mask[i] || edgeMask[i]) { zCenter[i] = 0; continue; }
-      const pA = partMap[i], bA = legBridgePx[i];
-      let sum = zCenterRaw[i] * 4.0, wt = 4.0;
-      if (x > 0 && mask[i - 1] && canSmoothPair(pA, bA, partMap[i - 1], legBridgePx[i - 1])) { sum += zCenterRaw[i - 1]; wt += 1.0; }
-      if (x + 1 < w && mask[i + 1] && canSmoothPair(pA, bA, partMap[i + 1], legBridgePx[i + 1])) { sum += zCenterRaw[i + 1]; wt += 1.0; }
-      if (y > 0 && mask[i - w] && canSmoothPair(pA, bA, partMap[i - w], legBridgePx[i - w])) { sum += zCenterRaw[i - w]; wt += 1.0; }
-      if (y + 1 < h && mask[i + w] && canSmoothPair(pA, bA, partMap[i + w], legBridgePx[i + w])) { sum += zCenterRaw[i + w]; wt += 1.0; }
-      zCenter[i] = sum / wt;
+  const zcTmp = htTmp;
+  for (let pass = 0; pass < 3; pass++) {
+    zcTmp.set(zCenter);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const i = row + x;
+        if (!mask[i] || edgeMask[i]) { zCenter[i] = 0; continue; }
+        const pA = partMap[i], bA = legBridgePx[i];
+        let sum = zcTmp[i] * 4.0, wt = 4.0;
+        if (x > 0 && mask[i - 1] && canSmoothPair(pA, bA, partMap[i - 1], legBridgePx[i - 1])) { sum += zcTmp[i - 1]; wt += 1.0; }
+        if (x + 1 < w && mask[i + 1] && canSmoothPair(pA, bA, partMap[i + 1], legBridgePx[i + 1])) { sum += zcTmp[i + 1]; wt += 1.0; }
+        if (y > 0 && mask[i - w] && canSmoothPair(pA, bA, partMap[i - w], legBridgePx[i - w])) { sum += zcTmp[i - w]; wt += 1.0; }
+        if (y + 1 < h && mask[i + w] && canSmoothPair(pA, bA, partMap[i + w], legBridgePx[i + w])) { sum += zcTmp[i + w]; wt += 1.0; }
+        zCenter[i] = sum / wt;
+      }
     }
   }
 
@@ -2654,6 +2912,11 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
   const pNy = new Float32Array(totalPx);
   const frontIdx = new Int32Array(totalPx);
   const backIdx = new Int32Array(totalPx);
+  const rimSlot = new Int32Array(totalPx).fill(-1);
+  const bridgeVIds = [];
+  const bridgeHalfWs = [];
+  const neckVIds = [];
+  const waistVIds = [];
   const CUT_BEVEL = [0.0, 0.72, 0.88, 0.96, 1.0, 1.0];
   const BRIDGE_BEVEL = [0.0, 0.86, 0.95, 0.99, 1.0];
   const OUTER_BEVEL = [0.0, 0.64, 0.88, 0.97, 1.0];
@@ -2679,6 +2942,7 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
     let bqHead = 0, bqTail = 0;
     let oqHead = 0, oqTail = 0;
     const isLegPart = p === 5 || p === 6;
+    const isSoftCutPart = isLegPart || p === 1 || p === 2;
     const sibPart = p === 5 ? 6 : 5;
     for (let y = 0; y < h; y++) {
       const row = y * w;
@@ -2692,8 +2956,11 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
           if (!mask[ni]) { hitOuter = true; return; }
           if (pMask[ni]) return;
           const nbP = partMap[ni];
-          // ONLY exempt the bridged lower-garment midline (lLeg<->rLeg); head/torso/leg cuts taper smoothly to z=0 into joint caps!
-          if (isLegPart && legBridgePx[i] && nbP === sibPart && legBridgePx[ni]) hitBridge = true;
+          // Exempt bridged garment midline (lLeg<->rLeg), head<->torso neck cut, AND torso<->leg waist cut so none pinches to z=0!
+          if ((isLegPart && legBridgePx[i] && nbP === sibPart && legBridgePx[ni])
+            || (p === 1 && nbP === 2) || (p === 2 && nbP === 1)
+            || (p === 2 && (nbP === 5 || nbP === 6))
+            || ((p === 5 || p === 6) && nbP === 2)) hitBridge = true;
           else hitHard = true;
         };
         if (x > 0) checkNb(i - 1);
@@ -2735,7 +3002,7 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
       if (y > 0 && pMask[idx - w] && outerDistBuf[idx - w] === 255) { outerDistBuf[idx - w] = nd; outerQueue[oqTail++] = idx - w; }
       if (y + 1 < h && pMask[idx + w] && outerDistBuf[idx + w] === 255) { outerDistBuf[idx + w] = nd; outerQueue[oqTail++] = idx + w; }
     }
-    if (isLegPart) {
+    if (isSoftCutPart) {
       while (bqHead < bqTail) {
         const idx = bridgeQueue[bqHead++];
         const nd = bridgeDistBuf[idx] + 1;
@@ -2762,7 +3029,7 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
         if (!pMask[i]) continue;
         const isEdge = x === 0 || y === 0 || x === w - 1 || y === h - 1
           || !pMask[i - 1] || !pMask[i + 1] || !pMask[i - w] || !pMask[i + w];
-        const isBridgeSeam = isEdge && isLegPart && bridgeDistBuf[i] === 0 && cutDistBuf[i] > 1;
+        const isBridgeSeam = isEdge && isSoftCutPart && bridgeDistBuf[i] === 0 && cutDistBuf[i] > 1;
         pEdge[i] = isEdge ? 1 : 0;
         if (isEdge && !isBridgeSeam) {
           pThick[i] = 0.0;
@@ -2784,11 +3051,11 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
           const bd = bridgeDistBuf[i];
           const od = outerDistBuf[i];
           const hardBevel = cd < CUT_BEVEL.length ? CUT_BEVEL[cd] : 1.0;
-          const bridgeBevel = isLegPart && bd < BRIDGE_BEVEL.length ? BRIDGE_BEVEL[bd] : 1.0;
+          const bridgeBevel = isSoftCutPart && bd < BRIDGE_BEVEL.length ? BRIDGE_BEVEL[bd] : 1.0;
           const outerBevel = od < OUTER_BEVEL.length ? OUTER_BEVEL[od] : 1.0;
-          // Bridged garment midline stays full and continuous (no pinched V-canyon!) while respecting air/cut edges
+          // Bridged garment midline & neck cut stay full and continuous (no pinched V-canyon!) while respecting air/cut edges
           const bevel = isBridgeSeam
-            ? Math.min(hardBevel, 0.86)
+            ? Math.min(hardBevel, 0.86) * (od === 0 ? 0.0 : 1.0)
             : Math.min(hardBevel, bridgeBevel) * outerBevel;
           const isOverlapSib = isLegPart && partMap[i] === sibPart && legBridgePx[i];
           const zBias = p === 1 ? 1.02 : (isOverlapSib ? 0.97 : 1.00);
@@ -2804,6 +3071,24 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
     frontIdx.fill(-1);
     backIdx.fill(-1);
 
+    // Face-preserving rim-inset UV capped strictly in mesh pixels (stays inside the 50/50 harmonized band!)
+    const rimInsetUNorm = (x, i, y) => {
+      const baseU = w > 1 ? x / (w - 1) : 0.5;
+      if (p !== 1 && p !== 2 && p !== 5 && p !== 6) return clamp(baseU, 0.004, 0.996);
+      const isBridged = (p === 5 || p === 6) && legBridgePx[i];
+      const xl = isBridged ? bridgeXL[y] : runXL[i];
+      const xr = isBridged ? bridgeXR[y] : runXR[i];
+      const halfRun = 0.5 * (xr - xl);
+      if (halfRun < 3.0) return clamp(baseU, 0.004, 0.996);
+      const distFromEdge = Math.min(x - xl, xr - x);
+      if (distFromEdge >= 2.5) return clamp(baseU, 0.004, 0.996);
+      const maxInsetPx = Math.min(1.6, halfRun * 0.08);
+      const k = 1.0 - distFromEdge / 2.5;
+      const shift = k * k * maxInsetPx;
+      const xEff = x < 0.5 * (xl + xr) ? x + shift : x - shift;
+      return clamp(w > 1 ? xEff / (w - 1) : 0.5, 0.004, 0.996);
+    };
+
     const fStart = mb.vCount;
     for (let y = 0; y < h; y++) {
       const vNorm = h > 1 ? y / (h - 1) : 0.5;
@@ -2812,8 +3097,8 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
       for (let x = 0; x < w; x++) {
         const i = row + x;
         if (!pMask[i]) continue;
-        const uNorm = w > 1 ? x / (w - 1) : 0.5;
-        const uF = clamp(uNorm, 0.004, 0.996) * 0.5;
+        const uNorm = rimInsetUNorm(x, i, y);
+        const uF = uNorm * 0.5;
         const o = i << 2;
         frontIdx[i] = pushV(
           xAt(x), py, pZOff[i] + pThick[i],
@@ -2832,8 +3117,8 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
       for (let x = 0; x < w; x++) {
         const i = row + x;
         if (!pMask[i]) continue;
-        const uNorm = w > 1 ? x / (w - 1) : 0.5;
-        const uB = 0.5 + (1.0 - clamp(uNorm, 0.004, 0.996)) * 0.5;
+        const uNorm = rimInsetUNorm(x, i, y);
+        const uB = 0.5 + (1.0 - uNorm) * 0.5;
         const o = i << 2;
         backIdx[i] = pushV(
           xAt(x), py, pZOff[i] - pThick[i],
@@ -2884,8 +3169,218 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
     }
     const bIdxCount = mb.iCount - bIdxStart;
 
+    // Record bridged skirt/coat vertices for symmetric midline dress skinning (zero scissor-tear!)
+    if (isLegPart) {
+      for (let y = hipYPx; y <= yBotPx; y++) {
+        if (!bridgedLegRow[y]) continue;
+        const row = y * w;
+        const bHalfW = 0.5 * (xAt(bridgeXR[y]) - xAt(bridgeXL[y]));
+        for (let x = bridgeXL[y]; x <= bridgeXR[y]; x++) {
+          const i = row + x;
+          if (!pMask[i] || !legBridgePx[i]) continue;
+          const fid = frontIdx[i], bid = backIdx[i];
+          if (fid >= 0) { bridgeVIds.push(fid); bridgeHalfWs.push(bHalfW); }
+          if (bid >= 0) { bridgeVIds.push(bid); bridgeHalfWs.push(bHalfW); }
+        }
+      }
+    }
+
+    // Record head<->torso soft neck seam & torso<->leg soft waist seam vertices
+    if (p === 1 || p === 2 || p === 5 || p === 6) {
+      for (let y = 1; y < h - 1; y++) {
+        const row = y * w;
+        for (let x = 1; x < w - 1; x++) {
+          const i = row + x;
+          if (!pMask[i] || bridgeDistBuf[i] !== 0 || cutDistBuf[i] <= 1 || outerDistBuf[i] === 0) continue;
+          const nL = partMap[i - 1], nR = partMap[i + 1], nU = partMap[i - w], nD = partMap[i + w];
+          const touchesNeck = p === 1
+            ? (nL === 2 || nR === 2 || nU === 2 || nD === 2)
+            : (p === 2 && (nL === 1 || nR === 1 || nU === 1 || nD === 1));
+          if (touchesNeck) {
+            const fid = frontIdx[i], bid = backIdx[i];
+            if (fid >= 0) neckVIds.push(fid);
+            if (bid >= 0) neckVIds.push(bid);
+            continue;
+          }
+          const touchesWaist = p === 2
+            ? (nL === 5 || nL === 6 || nR === 5 || nR === 6 || nU === 5 || nU === 6 || nD === 5 || nD === 6)
+            : ((p === 5 || p === 6) && (nL === 2 || nR === 2 || nU === 2 || nD === 2));
+          if (touchesWaist) {
+            const fid = frontIdx[i], bid = backIdx[i];
+            if (fid >= 0) waistVIds.push(fid);
+            if (bid >= 0) waistVIds.push(bid);
+          }
+        }
+      }
+    }
+
+    // 2-pass Taubin outer silhouette contour smoothing (removes staircase sawtooth edges on front & back identically)
+    const rimPx = [];
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const i = row + x;
+        if (pMask[i] && pEdge[i] === 1 && outerDistBuf[i] === 0 && cutDistBuf[i] > 1) {
+          rimSlot[i] = rimPx.length;
+          rimPx.push(i);
+        }
+      }
+    }
+    const rimCount = rimPx.length;
+    if (rimCount >= 3) {
+      const origX = new Float32Array(rimCount);
+      const origY = new Float32Array(rimCount);
+      const curX = new Float32Array(rimCount);
+      const curY = new Float32Array(rimCount);
+      const tmpX = new Float32Array(rimCount);
+      const tmpY = new Float32Array(rimCount);
+      const adj = new Array(rimCount);
+      const maxDisp = 0.55 * worldPerPx;
+      const maxDispSq = maxDisp * maxDisp;
+
+      for (let k = 0; k < rimCount; k++) {
+        const pi = rimPx[k];
+        const fid = frontIdx[pi];
+        const vx = mb.pos[fid * 3], vy = mb.pos[fid * 3 + 1];
+        origX[k] = vx; origY[k] = vy;
+        curX[k] = vx; curY[k] = vy;
+        const y = (pi / w) | 0;
+        const x = pi - y * w;
+        const nb = [];
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= h) continue;
+          const nrow = ny * w;
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx;
+            if (nx < 0 || nx >= w) continue;
+            const rs = rimSlot[nrow + nx];
+            if (rs >= 0) nb.push(rs);
+          }
+        }
+        adj[k] = nb;
+      }
+
+      const taubinStep = (weight) => {
+        for (let k = 0; k < rimCount; k++) {
+          const nb = adj[k];
+          const nc = nb.length;
+          if (nc === 0) { tmpX[k] = curX[k]; tmpY[k] = curY[k]; continue; }
+          let ax = 0, ay = 0;
+          for (let j = 0; j < nc; j++) { ax += curX[nb[j]]; ay += curY[nb[j]]; }
+          const inv = 1 / nc;
+          tmpX[k] = curX[k] + weight * (ax * inv - curX[k]);
+          tmpY[k] = curY[k] + weight * (ay * inv - curY[k]);
+        }
+        curX.set(tmpX);
+        curY.set(tmpY);
+      };
+
+      for (let pass = 0; pass < 2; pass++) {
+        taubinStep(0.42);
+        taubinStep(-0.43);
+      }
+
+      const inv2HW = 1 / Math.max(1e-6, 2 * halfW);
+      const inv2HH = 1 / Math.max(1e-6, 2 * halfH);
+      for (let k = 0; k < rimCount; k++) {
+        let dx = curX[k] - origX[k];
+        let dy = curY[k] - origY[k];
+        const d2 = dx * dx + dy * dy;
+        if (d2 > maxDispSq) {
+          const sc = maxDisp / Math.sqrt(d2);
+          dx *= sc; dy *= sc;
+        }
+        const nx = origX[k] + dx;
+        const ny = origY[k] + dy;
+        curX[k] = nx; curY[k] = ny;
+        const vNorm = clamp(0.5 - ny * inv2HH, 0.004, 0.996);
+        const du = dx * inv2HW * 0.5;
+        const pi = rimPx[k];
+        const fid = frontIdx[pi], bid = backIdx[pi];
+        if (fid >= 0) {
+          mb.pos[fid * 3] = nx; mb.pos[fid * 3 + 1] = ny;
+          mb.uv[fid * 2] = clamp(mb.uv[fid * 2] + du, 0.002, 0.498);
+          mb.uv[fid * 2 + 1] = vNorm;
+        }
+        if (bid >= 0) {
+          mb.pos[bid * 3] = nx; mb.pos[bid * 3 + 1] = ny;
+          mb.uv[bid * 2] = clamp(mb.uv[bid * 2] - du, 0.502, 0.998);
+          mb.uv[bid * 2 + 1] = vNorm;
+        }
+      }
+
+      // 1 gentle relaxation pass on the 1px interior ring toward its smoothed rim neighbors
+      const maxInDisp = 0.28 * worldPerPx;
+      const maxInDispSq = maxInDisp * maxInDisp;
+      for (let y = 0; y < h; y++) {
+        const row = y * w;
+        for (let x = 0; x < w; x++) {
+          const i = row + x;
+          if (!pMask[i] || outerDistBuf[i] !== 1 || pEdge[i]) continue;
+          let sx = 0, sy = 0, cnt = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            const ny = y + dy;
+            if (ny < 0 || ny >= h) continue;
+            const nrow = ny * w;
+            for (let dx = -1; dx <= 1; dx++) {
+              if (dx === 0 && dy === 0) continue;
+              const nx = x + dx;
+              if (nx < 0 || nx >= w) continue;
+              const rs = rimSlot[nrow + nx];
+              if (rs >= 0) { sx += curX[rs] - origX[rs]; sy += curY[rs] - origY[rs]; cnt++; }
+            }
+          }
+          if (cnt === 0) continue;
+          let rx = (sx / cnt) * 0.22;
+          let ry = (sy / cnt) * 0.22;
+          const r2 = rx * rx + ry * ry;
+          if (r2 > maxInDispSq) { const sc = maxInDisp / Math.sqrt(r2); rx *= sc; ry *= sc; }
+          const fid = frontIdx[i], bid = backIdx[i];
+          if (fid >= 0) { mb.pos[fid * 3] += rx; mb.pos[fid * 3 + 1] += ry; }
+          if (bid >= 0) { mb.pos[bid * 3] += rx; mb.pos[bid * 3 + 1] += ry; }
+        }
+      }
+
+      for (let k = 0; k < rimCount; k++) rimSlot[rimPx[k]] = -1;
+    }
+
     smoothRange(fStart, fEnd, fIdxStart, fIdxCount, 1);
     smoothRange(bStart, bEnd, bIdxStart, bIdxCount, -1);
+
+    // Gentle 1px seam-ring normal blend toward adjacent outward seam normal (removes d=0 <-> d=1 ridge!)
+    for (let y = 1; y < h - 1; y++) {
+      const row = y * w;
+      for (let x = 1; x < w - 1; x++) {
+        const i = row + x;
+        if (!pMask[i] || outerDistBuf[i] !== 1 || pEdge[i]) continue;
+        let snx = 0, sny = 0, sc = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const nrow = (y + dy) * w;
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const ni = nrow + x + dx;
+            if (pEdge[ni] && outerDistBuf[ni] === 0) { snx += pNx[ni]; sny += pNy[ni]; sc++; }
+          }
+        }
+        if (sc === 0) continue;
+        const sl = Math.hypot(snx, sny);
+        if (sl < 1e-6) continue;
+        const onx = snx / sl, ony = sny / sl;
+        const blendN = (vid) => {
+          if (vid < 0) return;
+          const o = vid * 3;
+          const nx = mb.nrm[o] * 0.78 + onx * 0.22;
+          const ny = mb.nrm[o + 1] * 0.78 + ony * 0.22;
+          const nz = mb.nrm[o + 2] * 0.78;
+          const l = Math.hypot(nx, ny, nz);
+          if (l > 1e-8) { mb.nrm[o] = nx / l; mb.nrm[o + 1] = ny / l; mb.nrm[o + 2] = nz / l; }
+        };
+        blendN(frontIdx[i]);
+        blendN(backIdx[i]);
+      }
+    }
 
     const vEnd = mb.vCount;
     submeshes.push({
@@ -3025,6 +3520,7 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
   const shMidY = yAt(yTopPx + (shRel + armpitRel) * 0.5 * fgH);
   const midlineX = rp[0];
   const seatInward = (x) => midlineX + (x - midlineX) * 0.88;
+  const seatHipInward = (x) => midlineX + (x - midlineX) * 0.84;
   const pxWorldW = (2 * halfW) / Math.max(1, w - 1);
   const clampCapToSilhouette = (jd) => {
     let cx = jd.x;
@@ -3068,16 +3564,16 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
     return { cx, cy: jd.y, cz: jd.z, rx, ry, rz };
   };
   const jointDefs = [
-    // neck: chest (2) <-> neck (3), seated at lower neck base (UV clamped below visor!)
-    { name: 'neck', x: rp[9], y: rp[10] - 0.012 * wH, z: rp[11], rx: 0.042 * wH, ry: 0.044 * wH, p: 2, c: 3, maxSampleY: rp[10] - 0.008 * wH },
+    // neck: chest (2) <-> neck (3), tucked smaller & deeper so cap never pokes through chin
+    { name: 'neck', x: rp[9], y: rp[10] - 0.018 * wH, z: rp[11], rx: 0.036 * wH, ry: 0.036 * wH, p: 2, c: 3, maxSampleY: rp[10] - 0.012 * wH },
     // lShoulder: chest (2) <-> lUpperArm (6), seated inward & silhouette-clamped so armor stays clean
     { name: 'lShoulder', x: seatInward(rp[15] * 0.35 + rp[18] * 0.65), y: (rp[19] * 0.6 + shMidY * 0.4), z: rp[17] * 0.35 + rp[20] * 0.65, rx: 0.054 * 0.76 * wH, ry: 0.056 * 0.76 * wH, p: 2, c: 6 },
     // rShoulder: chest (2) <-> rUpperArm (10)
     { name: 'rShoulder', x: seatInward(rp[27] * 0.35 + rp[30] * 0.65), y: (rp[31] * 0.6 + shMidY * 0.4), z: rp[29] * 0.35 + rp[32] * 0.65, rx: 0.054 * 0.76 * wH, ry: 0.056 * 0.76 * wH, p: 2, c: 10 },
-    // lHip: pelvis (0) <-> lThigh (13)
-    { name: 'lHip', x: seatInward(rp[39]), y: rp[40], z: rp[41], rx: 0.058 * 0.76 * wH, ry: 0.058 * 0.76 * wH, p: 0, c: 13 },
+    // lHip: pelvis (0) <-> lThigh (13), tucked inward so caps never bulge outside coat/trousers
+    { name: 'lHip', x: seatHipInward(rp[39]), y: rp[40], z: rp[41], rx: 0.046 * 0.72 * wH, ry: 0.046 * 0.72 * wH, p: 0, c: 13 },
     // rHip: pelvis (0) <-> rThigh (16)
-    { name: 'rHip', x: seatInward(rp[48]), y: rp[49], z: rp[50], rx: 0.058 * 0.76 * wH, ry: 0.058 * 0.76 * wH, p: 0, c: 16 },
+    { name: 'rHip', x: seatHipInward(rp[48]), y: rp[49], z: rp[50], rx: 0.046 * 0.72 * wH, ry: 0.046 * 0.72 * wH, p: 0, c: 16 },
   ];
   if (isWinged && rig.boneCount >= 26) {
     jointDefs.push(
@@ -3115,6 +3611,68 @@ export function buildArticulatedRigMesh(image, analysis, opts = {}) {
     const o4 = mb.capVId[k] * 4;
     joints[o4] = mb.capJ0[k]; joints[o4 + 1] = mb.capJ1[k]; joints[o4 + 2] = 0; joints[o4 + 3] = 0;
     weights[o4] = mb.capW0[k]; weights[o4 + 1] = mb.capW1[k]; weights[o4 + 2] = 0; weights[o4 + 3] = 0;
+  }
+
+  // Smooth 50/50 chest(2) <-> neck(3) skinning along the soft neck seam so turning head never cracks
+  if (neckVIds.length > 0 && rig.boneCount >= 4) {
+    for (let k = 0; k < neckVIds.length; k++) {
+      const o4 = neckVIds[k] * 4;
+      joints[o4] = 2; joints[o4 + 1] = 3; joints[o4 + 2] = 0; joints[o4 + 3] = 0;
+      weights[o4] = 0.50; weights[o4 + 1] = 0.50; weights[o4 + 2] = 0.0; weights[o4 + 3] = 0.0;
+    }
+  }
+
+  // Smooth 55/45 pelvis(0) <-> hip/thigh(13/16) skinning along the soft waist seam (no lower-back V-notch!)
+  if (waistVIds.length > 0 && rig.boneCount >= 17) {
+    for (let k = 0; k < waistVIds.length; k++) {
+      const vid = waistVIds[k];
+      const o4 = vid * 4;
+      joints[o4] = 0; joints[o4 + 1] = positions[vid * 3] >= midlineX ? 13 : 16; joints[o4 + 2] = 0; joints[o4 + 3] = 0;
+      weights[o4] = 0.55; weights[o4 + 1] = 0.45; weights[o4 + 2] = 0.0; weights[o4 + 3] = 0.0;
+    }
+  }
+
+  // Zero-tear symmetric midline skinning across bridged skirt/coat/robe rows
+  if (bridgeVIds.length > 0 && rig.boneCount >= 17) {
+    const bwScratch = new Float32Array(rig.boneCount);
+    const touched = [];
+    for (let k = 0; k < bridgeVIds.length; k++) {
+      const vid = bridgeVIds[k];
+      const vx = positions[vid * 3];
+      const tMid = clamp(Math.abs(vx - midlineX) / Math.max(0.06 * wH, bridgeHalfWs[k]), 0, 1);
+      const midBlend = (1 - tMid) * (1 - tMid);
+      if (midBlend <= 1e-4) continue;
+      const keep = 1 - midBlend;
+      const o4 = vid * 4;
+      touched.length = 0;
+      const addW = (bi, wVal) => {
+        if (wVal <= 0 || bi < 0 || bi >= rig.boneCount) return;
+        if (bwScratch[bi] === 0) touched.push(bi);
+        bwScratch[bi] += wVal;
+      };
+      for (let c = 0; c < 4; c++) addW(joints[o4 + c], weights[o4 + c] * keep);
+      addW(0, midBlend * 0.40);
+      addW(13, midBlend * 0.30);
+      addW(16, midBlend * 0.30);
+      let j0 = 0, j1 = 0, j2 = 0, j3 = 0;
+      let w0 = -1, w1 = -1, w2 = -1, w3 = -1;
+      for (let t = 0; t < touched.length; t++) {
+        const bi = touched[t];
+        const wv = bwScratch[bi];
+        bwScratch[bi] = 0;
+        if (wv > w0) { w3 = w2; j3 = j2; w2 = w1; j2 = j1; w1 = w0; j1 = j0; w0 = wv; j0 = bi; }
+        else if (wv > w1) { w3 = w2; j3 = j2; w2 = w1; j2 = j1; w1 = wv; j1 = bi; }
+        else if (wv > w2) { w3 = w2; j3 = j2; w2 = wv; j2 = bi; }
+        else if (wv > w3) { w3 = wv; j3 = bi; }
+      }
+      const nw0 = w0 > 0 ? w0 : 0, nw1 = w1 > 0 ? w1 : 0, nw2 = w2 > 0 ? w2 : 0, nw3 = w3 > 0 ? w3 : 0;
+      const ws = nw0 + nw1 + nw2 + nw3;
+      if (ws > 1e-12) {
+        const inv = 1 / ws;
+        joints[o4] = j0; joints[o4 + 1] = j1; joints[o4 + 2] = j2; joints[o4 + 3] = j3;
+        weights[o4] = nw0 * inv; weights[o4 + 1] = nw1 * inv; weights[o4 + 2] = nw2 * inv; weights[o4 + 3] = nw3 * inv;
+      }
+    }
   }
 
   const tangents = computeTangents(positions, normals, uvs, indices);
@@ -3216,6 +3774,247 @@ function setBoneTrans(twists, idx, tx, ty, tz, n) {
   twists[o] += tx;
   twists[o + 1] += ty;
   twists[o + 2] += tz;
+}
+
+// Module-scoped zero-alloc scratch buffers for analytical 2-bone Arm IK
+const _ikQP = new Float64Array(4);
+const _ikQPC = new Float64Array(4);
+const _ikQUp = new Float64Array(4);
+const _ikQUpW = new Float64Array(4);
+const _ikQUpWC = new Float64Array(4);
+const _ikQFo = new Float64Array(4);
+const _ikCurUpQ = new Float64Array(4);
+const _ikCurFoQ = new Float64Array(4);
+const _ikPhiUp = new Float64Array(3);
+const _ikPhiFo = new Float64Array(3);
+const _ikV0 = new Float64Array(3);
+const _ikV1 = new Float64Array(3);
+const _ikV2 = new Float64Array(3);
+const _ikD = new Float64Array(3);
+const _ikDHat = new Float64Array(3);
+const _ikPole = new Float64Array(3);
+const _ikElbow = new Float64Array(3);
+const _ikURest = new Float64Array(3);
+const _ikFRest = new Float64Array(3);
+const _ikULoc = new Float64Array(3);
+const _ikFLoc = new Float64Array(3);
+
+function quatMulInto(a, b, out) {
+  const aw = a[0], ax = a[1], ay = a[2], az = a[3];
+  const bw = b[0], bx = b[1], by = b[2], bz = b[3];
+  let cw = aw * bw - ax * bx - ay * by - az * bz;
+  let cx = aw * bx + ax * bw + ay * bz - az * by;
+  let cy = aw * by - ax * bz + ay * bw + az * bx;
+  let cz = aw * bz + ax * by - ay * bx + az * bw;
+  const l = Math.hypot(cw, cx, cy, cz) || 1;
+  out[0] = cw / l; out[1] = cx / l; out[2] = cy / l; out[3] = cz / l;
+  return out;
+}
+
+function quatRotateVecInto(q, vx, vy, vz, out) {
+  const qw = q[0], qx = q[1], qy = q[2], qz = q[3];
+  const tx = 2 * (qy * vz - qz * vy);
+  const ty = 2 * (qz * vx - qx * vz);
+  const tz = 2 * (qx * vy - qy * vx);
+  out[0] = vx + qw * tx + (qy * tz - qz * ty);
+  out[1] = vy + qw * ty + (qz * tx - qx * tz);
+  out[2] = vz + qw * tz + (qx * ty - qy * tx);
+  return out;
+}
+
+function quatFromToInto(ax, ay, az, bx, by, bz, out) {
+  const al = Math.hypot(ax, ay, az) || 1;
+  const bl = Math.hypot(bx, by, bz) || 1;
+  const ux = ax / al, uy = ay / al, uz = az / al;
+  const vx = bx / bl, vy = by / bl, vz = bz / bl;
+  const dot = ux * vx + uy * vy + uz * vz;
+  if (dot < -0.99995) {
+    // 180-degree orthogonal fallback axis
+    let px = 0, py = -uz, pz = uy;
+    let pl = Math.hypot(px, py, pz);
+    if (pl < 1e-4) { px = uz; py = 0; pz = -ux; pl = Math.hypot(px, py, pz) || 1; }
+    out[0] = 0; out[1] = px / pl; out[2] = py / pl; out[3] = pz / pl;
+    return out;
+  }
+  const cx = uy * vz - uz * vy;
+  const cy = uz * vx - ux * vz;
+  const cz = ux * vy - uy * vx;
+  const w = 1 + dot;
+  const l = Math.hypot(w, cx, cy, cz) || 1;
+  out[0] = w / l; out[1] = cx / l; out[2] = cy / l; out[3] = cz / l;
+  return out;
+}
+
+function quatToAxisAngleInto(q, out) {
+  let w = q[0], x = q[1], y = q[2], z = q[3];
+  const l = Math.hypot(w, x, y, z) || 1;
+  w /= l; x /= l; y /= l; z /= l;
+  if (w < 0) { w = -w; x = -x; y = -y; z = -z; }
+  const vLen = Math.hypot(x, y, z);
+  if (vLen < 1e-8) {
+    out[0] = x * 2; out[1] = y * 2; out[2] = z * 2;
+    return out;
+  }
+  const th = 2 * Math.atan2(vLen, clamp(w, -1, 1));
+  const k = th / vLen;
+  out[0] = x * k; out[1] = y * k; out[2] = z * k;
+  return out;
+}
+
+function axisAngleToQuatInto(rx, ry, rz, out) {
+  const th = Math.hypot(rx, ry, rz);
+  if (th < 1e-8) {
+    const th2 = th * th;
+    out[0] = 1 - th2 * 0.125;
+    out[1] = rx * 0.5; out[2] = ry * 0.5; out[3] = rz * 0.5;
+    return out;
+  }
+  const half = th * 0.5;
+  const s = Math.sin(half) / th;
+  out[0] = Math.cos(half);
+  out[1] = rx * s; out[2] = ry * s; out[3] = rz * s;
+  return out;
+}
+
+/**
+ * Analytical 2-bone Arm IK solver in rig-local space (zero allocations when evalScratch is provided).
+ * Solves exact law-of-cosines elbow bend so hand bone (8 or 12) reaches targetLocal cleanly.
+ */
+export function solveTwoBoneArmIK(rig, twists, evalScratch, side, targetLocal, poleDir, blend = 1.0) {
+  const sk = rig?.skeleton;
+  const n = sk?.count ?? 0;
+  if (!sk || !twists || n < 13 || blend <= 1e-4) {
+    return { solved: false, dist: 0, L1: 0, L2: 0 };
+  }
+  const isLeft = side === 'left';
+  const parentIdx = isLeft ? 5 : 9;
+  const upperIdx = isLeft ? 6 : 10;
+  const foreIdx = isLeft ? 7 : 11;
+  const handIdx = isLeft ? 8 : 12;
+
+  const ev = evaluateRig(sk, twists, evalScratch || undefined);
+  const wp = ev.worldPoses;
+  const rp = sk.restPoses;
+
+  const pO = parentIdx * 7;
+  _ikQP[0] = wp[pO]; _ikQP[1] = wp[pO + 1]; _ikQP[2] = wp[pO + 2]; _ikQP[3] = wp[pO + 3];
+  _ikQPC[0] = _ikQP[0]; _ikQPC[1] = -_ikQP[1]; _ikQPC[2] = -_ikQP[2]; _ikQPC[3] = -_ikQP[3];
+
+  const sO = upperIdx * 7;
+  const sx = wp[sO + 4], sy = wp[sO + 5], sz = wp[sO + 6];
+
+  const fO = foreIdx * 7;
+  const hO = handIdx * 7;
+  _ikURest[0] = rp[fO + 4]; _ikURest[1] = rp[fO + 5]; _ikURest[2] = rp[fO + 6];
+  _ikFRest[0] = rp[hO + 4]; _ikFRest[1] = rp[hO + 5]; _ikFRest[2] = rp[hO + 6];
+  const L1 = Math.hypot(_ikURest[0], _ikURest[1], _ikURest[2]);
+  const L2 = Math.hypot(_ikFRest[0], _ikFRest[1], _ikFRest[2]);
+  if (L1 < 1e-4 || L2 < 1e-4) return { solved: false, dist: 0, L1, L2 };
+
+  const dxRaw = targetLocal[0] - sx;
+  const dyRaw = targetLocal[1] - sy;
+  const dzRaw = targetLocal[2] - sz;
+  const rawDist = Math.hypot(dxRaw, dyRaw, dzRaw);
+  const minDist = Math.abs(L1 - L2) + 0.015;
+  const maxDist = (L1 + L2) * 0.988;
+  const d = clamp(rawDist, minDist, maxDist);
+
+  if (rawDist > 1e-5) {
+    _ikDHat[0] = dxRaw / rawDist; _ikDHat[1] = dyRaw / rawDist; _ikDHat[2] = dzRaw / rawDist;
+  } else {
+    _ikDHat[0] = 0; _ikDHat[1] = -1; _ikDHat[2] = 0;
+  }
+  _ikD[0] = sx + _ikDHat[0] * d;
+  _ikD[1] = sy + _ikDHat[1] * d;
+  _ikD[2] = sz + _ikDHat[2] * d;
+
+  // Orthogonalize anatomical elbow pole vector against target ray
+  const pX = poleDir ? poleDir[0] : (isLeft ? 0.55 : -0.55);
+  const pY = poleDir ? poleDir[1] : -0.78;
+  const pZ = poleDir ? poleDir[2] : -0.35;
+  const pDot = pX * _ikDHat[0] + pY * _ikDHat[1] + pZ * _ikDHat[2];
+  let ox = pX - _ikDHat[0] * pDot;
+  let oy = pY - _ikDHat[1] * pDot;
+  let oz = pZ - _ikDHat[2] * pDot;
+  let ol = Math.hypot(ox, oy, oz);
+  if (ol < 1e-4) {
+    ox = -_ikDHat[1]; oy = _ikDHat[0]; oz = 0;
+    ol = Math.hypot(ox, oy, oz);
+    if (ol < 1e-4) { ox = 0; oy = -_ikDHat[2]; oz = _ikDHat[1]; ol = Math.hypot(ox, oy, oz) || 1; }
+  }
+  _ikPole[0] = ox / ol; _ikPole[1] = oy / ol; _ikPole[2] = oz / ol;
+
+  // Law of cosines for shoulder-to-elbow projection & height
+  const a = clamp((L1 * L1 - L2 * L2 + d * d) / (2 * d), -L1, L1);
+  const h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+  _ikElbow[0] = sx + _ikDHat[0] * a + _ikPole[0] * h;
+  _ikElbow[1] = sy + _ikDHat[1] * a + _ikPole[1] * h;
+  _ikElbow[2] = sz + _ikDHat[2] * a + _ikPole[2] * h;
+
+  const b = clamp(blend, 0, 1);
+
+  // Upper arm local target rotation
+  quatRotateVecInto(_ikQPC, _ikElbow[0] - sx, _ikElbow[1] - sy, _ikElbow[2] - sz, _ikULoc);
+  quatFromToInto(_ikURest[0], _ikURest[1], _ikURest[2], _ikULoc[0], _ikULoc[1], _ikULoc[2], _ikQUp);
+  quatToAxisAngleInto(_ikQUp, _ikPhiUp);
+
+  const uTO = upperIdx * 6 + 3;
+  const newUpX = twists[uTO] + (_ikPhiUp[0] - twists[uTO]) * b;
+  const newUpY = twists[uTO + 1] + (_ikPhiUp[1] - twists[uTO + 1]) * b;
+  const newUpZ = twists[uTO + 2] + (_ikPhiUp[2] - twists[uTO + 2]) * b;
+  twists[uTO] = newUpX; twists[uTO + 1] = newUpY; twists[uTO + 2] = newUpZ;
+
+  // Forearm local target rotation relative to updated upper arm world pose
+  axisAngleToQuatInto(newUpX, newUpY, newUpZ, _ikCurUpQ);
+  quatMulInto(_ikQP, _ikCurUpQ, _ikQUpW);
+  _ikQUpWC[0] = _ikQUpW[0]; _ikQUpWC[1] = -_ikQUpW[1]; _ikQUpWC[2] = -_ikQUpW[2]; _ikQUpWC[3] = -_ikQUpW[3];
+
+  quatRotateVecInto(_ikQUpWC, _ikD[0] - _ikElbow[0], _ikD[1] - _ikElbow[1], _ikD[2] - _ikElbow[2], _ikFLoc);
+  quatFromToInto(_ikFRest[0], _ikFRest[1], _ikFRest[2], _ikFLoc[0], _ikFLoc[1], _ikFLoc[2], _ikQFo);
+  quatToAxisAngleInto(_ikQFo, _ikPhiFo);
+
+  const fTO = foreIdx * 6 + 3;
+  if (b < 0.999) {
+    // Slerp-like blend in axis-angle space cleanly around shortest hemisphere
+    axisAngleToQuatInto(twists[fTO], twists[fTO + 1], twists[fTO + 2], _ikCurFoQ);
+    const dot = _ikCurFoQ[0] * _ikQFo[0] + _ikCurFoQ[1] * _ikQFo[1] + _ikCurFoQ[2] * _ikQFo[2] + _ikCurFoQ[3] * _ikQFo[3];
+    const sgn = dot < 0 ? -1 : 1;
+    _ikV0[0] = _ikCurFoQ[0] + (_ikQFo[0] * sgn - _ikCurFoQ[0]) * b;
+    _ikV0[1] = _ikCurFoQ[1] + (_ikQFo[1] * sgn - _ikCurFoQ[1]) * b;
+    _ikV0[2] = _ikCurFoQ[2] + (_ikQFo[2] * sgn - _ikCurFoQ[2]) * b;
+    const nw = _ikV0[0];
+    const nx = _ikCurFoQ[1] + (_ikQFo[1] * sgn - _ikCurFoQ[1]) * b;
+    const ny = _ikCurFoQ[2] + (_ikQFo[2] * sgn - _ikCurFoQ[2]) * b;
+    const nz = _ikCurFoQ[3] + (_ikQFo[3] * sgn - _ikCurFoQ[3]) * b;
+    _ikCurFoQ[0] = nw; _ikCurFoQ[1] = nx; _ikCurFoQ[2] = ny; _ikCurFoQ[3] = nz;
+    quatToAxisAngleInto(_ikCurFoQ, _ikPhiFo);
+    twists[fTO] = _ikPhiFo[0]; twists[fTO + 1] = _ikPhiFo[1]; twists[fTO + 2] = _ikPhiFo[2];
+  } else {
+    twists[fTO] = _ikPhiFo[0]; twists[fTO + 1] = _ikPhiFo[1]; twists[fTO + 2] = _ikPhiFo[2];
+  }
+
+  return { solved: true, dist: rawDist, L1, L2 };
+}
+
+/**
+ * Anchors the lowest stance foot (lFoot=15, rFoot=18) cleanly to restMinFootY by
+ * offsetting pelvis Y (twists[0*6 + 1]), preventing floating or floor sinking mid-stride.
+ */
+export function groundRigStanceFoot(rig, twists, evalScratch) {
+  const sk = rig?.skeleton;
+  const n = sk?.count ?? 0;
+  if (!sk || !twists || n < 19) return 0;
+  const skelType = rig.skeletonType || 'humanoid';
+  if (skelType === 'quadruped') return 0;
+
+  const ev = evaluateRig(sk, twists, evalScratch || undefined);
+  const wp = ev.worldPoses;
+  const bwp = sk.bindWorldPoses;
+  const restMinFootY = Math.min(bwp[15 * 7 + 5], bwp[18 * 7 + 5]);
+  const curMinFootY = Math.min(wp[15 * 7 + 5], wp[18 * 7 + 5]);
+  const deltaY = clamp(restMinFootY - curMinFootY, -0.09, 0.14);
+  twists[1] += deltaY;
+  return deltaY;
 }
 
 /**
@@ -3364,19 +4163,26 @@ export function sampleArticulatedPose(rig, clipName = 'idle', timeSec = 0, overr
     const s2 = Math.sin(t * omega * 2);
     const heavy = skelType === 'mech' ? 0.65 : 1.0;
     trn(0, 0, s * 0.014 * heavy, 0);
-    rot(1, s * 0.024 * heavy, s * 0.036 * heavy, 0);
+    rot(0, 0.01, s * 0.022 * heavy, c * 0.012 * heavy);
+    rot(1, s * 0.024 * heavy, s * 0.036 * heavy, -c * 0.010 * heavy);
     rot(2, s * 0.032 * heavy, 0, 0);
     rot(3, -s * 0.012, s2 * 0.045, 0);
     rot(4, -s * 0.022, s2 * 0.085, c * 0.018);
-    // Subtle heroic guard breathing (lower arms naturally from 45 deg A-pose: -rz drops lArm, +rz drops rArm!)
+    // Natural clavicles & relaxed heroic guard breathing (-rz drops lArm, +rz drops rArm)
+    rot(5, 0, 0, s * 0.016 * heavy);
     rot(6, 0.05 + s * 0.03 * heavy, 0, -0.34 + c * 0.02 * heavy);
-    rot(7, -0.22 - s * 0.04 * heavy, 0, 0);
+    rot(7, -0.24 - s * 0.04 * heavy, 0, 0);
+    rot(8, -0.04, 0, c * 0.03);
+    rot(9, 0, 0, -s * 0.016 * heavy);
     rot(10, 0.05 - s * 0.03 * heavy, 0, 0.34 - c * 0.02 * heavy);
-    rot(11, -0.22 + s * 0.04 * heavy, 0, 0);
-    rot(13, -0.03, 0, 0);
-    rot(16, 0.03, 0, 0);
+    rot(11, -0.24 + s * 0.04 * heavy, 0, 0);
+    rot(12, -0.04, 0, -c * 0.03);
+    rot(13, -0.04, 0, 0);
+    rot(14, 0.06 * heavy, 0, 0);
+    rot(16, 0.02, 0, 0);
+    rot(17, 0.07 * heavy, 0, 0);
   } else if (clipName === 'walk') {
-    // Strictly periodic on T = 1.05s; right-handed +X axis: -rx swings leg forward (+Z), +rx bends knee backward (-Z)
+    // 4-phase biomechanical human gait (heel-strike -> loading -> toe-off -> swing), strictly periodic T = 1.05s
     const ph = t * ((Math.PI * 2) / 1.05);
     const s = Math.sin(ph);
     const s2 = Math.sin(ph * 2);
@@ -3384,72 +4190,89 @@ export function sampleArticulatedPose(rig, clipName = 'idle', timeSec = 0, overr
     const c2 = Math.cos(ph * 2);
     const stomp = skelType === 'mech' ? 1.35 : 1.0;
     const stride = skelType === 'mech' ? 0.78 : 1.0;
-    trn(0, s * 0.016, c2 * 0.026 * stomp, 0);
-    rot(0, 0.04 * stomp, -s * 0.11 * stride, s * 0.028 * stomp);
-    rot(1, 0.03, s * 0.10 * stride, -s * 0.024);
-    rot(2, 0.02 + s2 * 0.018, s * 0.09 * stride, 0);
-    rot(3, -0.02, -s * 0.028, 0);
-    rot(4, -0.04, -s * 0.055, 0);
-    rot(13, -s * 0.52 * stride, 0, 0);
-    rot(14, (Math.max(0, c) * 0.78 + Math.max(0, -s) * 0.16 + Math.max(0, -c) * 0.08) * stride, 0, 0);
-    rot(15, -s * 0.20 * stride - Math.max(0, c) * 0.24 * stride, 0, 0);
-    rot(16, s * 0.52 * stride, 0, 0);
-    rot(17, (Math.max(0, -c) * 0.78 + Math.max(0, s) * 0.16 + Math.max(0, c) * 0.08) * stride, 0, 0);
-    rot(18, s * 0.20 * stride - Math.max(0, -c) * 0.24 * stride, 0, 0);
-    rot(6, s * 0.48 * stride, 0, -0.40);
-    rot(7, -0.34 - Math.max(0, -s) * 0.40 * stride, 0, 0);
-    rot(10, -s * 0.48 * stride, 0, 0.40);
-    rot(11, -0.34 - Math.max(0, s) * 0.40 * stride, 0, 0);
+    // Pelvis bounce, yaw torsion & subtle Trendelenburg hip list
+    trn(0, s * 0.018, c2 * 0.030 * stomp, 0);
+    rot(0, 0.045 * stomp, -s * 0.125 * stride, s * 0.042 * stomp);
+    // Counter-rotating spine & chest + slight forward athletic lean
+    rot(1, 0.04, s * 0.115 * stride, -s * 0.034);
+    rot(2, 0.03 + s2 * 0.020, s * 0.105 * stride, -s * 0.018);
+    rot(3, -0.025, -s * 0.035, 0);
+    rot(4, -0.045, -s * 0.068, 0);
+    // Left leg: hip swing, high swing-knee clearance, loading cushion, heel-strike dorsiflexion & toe-off
+    const lSwingKnee = Math.max(0, c) * 0.84;
+    const lLoadKnee = Math.max(0, -c) * 0.15;
+    const lHeel = Math.max(0, s) * -0.26;
+    const lToeOff = Math.max(0, -s) * 0.28;
+    rot(13, -s * 0.56 * stride, 0, 0);
+    rot(14, (lSwingKnee + lLoadKnee + Math.max(0, -s) * 0.18) * stride, 0, 0);
+    rot(15, (lHeel + lToeOff - Math.max(0, c) * 0.16) * stride, 0, 0);
+    // Right leg (180 deg opposite phase)
+    const rSwingKnee = Math.max(0, -c) * 0.84;
+    const rLoadKnee = Math.max(0, c) * 0.15;
+    const rHeel = Math.max(0, -s) * -0.26;
+    const rToeOff = Math.max(0, s) * 0.28;
+    rot(16, s * 0.56 * stride, 0, 0);
+    rot(17, (rSwingKnee + rLoadKnee + Math.max(0, s) * 0.18) * stride, 0, 0);
+    rot(18, (rHeel + rToeOff - Math.max(0, -c) * 0.16) * stride, 0, 0);
+    // Clavicle lead + swinging arms + forearm flexion lag + inertial wrist follow-through
+    rot(5, 0, s * 0.065 * stride, 0);
+    rot(6, s * 0.52 * stride, 0, -0.40);
+    rot(7, -0.36 - Math.max(0, -s) * 0.44 * stride, 0, 0);
+    rot(8, Math.sin(ph - 0.5) * -0.10 * stride, 0, 0);
+    rot(9, 0, -s * 0.065 * stride, 0);
+    rot(10, -s * 0.52 * stride, 0, 0.40);
+    rot(11, -0.36 - Math.max(0, s) * 0.44 * stride, 0, 0);
+    rot(12, Math.sin(ph - 0.5) * 0.10 * stride, 0, 0);
   } else if (clipName === 'combat') {
-    // True diagonal overhead -> cross-body slash to +X (front-left), strictly periodic on T = 1.25s
+    // Coiled athletic stance -> hip-led diagonal overhead-to-cross-body whip slash (T = 1.25s)
     const ph = (((t % 1.25) + 1.25) % 1.25) / 1.25;
     let rArmRx, rArmRz, rElbRx, rWristRz, twist, lunge;
     if (ph < 0.36) {
       const k = ph / 0.36;
       const e = k * k * (3 - 2 * k);
-      rArmRx = -0.36 - e * 1.74;
-      rArmRz = -0.22 - e * 0.40;
-      rElbRx = -0.45 - e * 0.45;
-      rWristRz = -e * 0.22;
-      twist = -e * 0.58;
-      lunge = e * 0.18;
+      rArmRx = -0.38 - e * 1.76;
+      rArmRz = -0.22 - e * 0.42;
+      rElbRx = -0.48 - e * 0.48;
+      rWristRz = -e * 0.28;
+      twist = -e * 0.62;
+      lunge = e * 0.20;
     } else if (ph < 0.56) {
       const k = (ph - 0.36) / 0.20;
       const e = 1 - Math.pow(1 - k, 3);
-      rArmRx = -2.10 + e * 1.78;
-      rArmRz = -0.62 + e * 1.24;
-      rElbRx = -0.90 + e * 0.62;
-      rWristRz = -0.22 + e * 0.57;
-      twist = -0.58 + e * 1.26;
-      lunge = 0.18 + e * 0.32;
+      rArmRx = -2.14 + e * 1.84;
+      rArmRz = -0.64 + e * 1.28;
+      rElbRx = -0.96 + e * 0.68;
+      rWristRz = -0.28 + e * 0.68;
+      twist = -0.62 + e * 1.32;
+      lunge = 0.20 + e * 0.34;
     } else {
       const k = (ph - 0.56) / 0.44;
       const e = k * k * (3 - 2 * k);
-      rArmRx = -0.32 * (1 - e) - 0.36 * e;
-      rArmRz = 0.62 * (1 - e) - 0.22 * e;
-      rElbRx = -0.28 * (1 - e) - 0.45 * e;
-      rWristRz = 0.35 * (1 - e);
-      twist = 0.68 * (1 - e);
-      lunge = 0.50 * (1 - e);
+      rArmRx = -0.30 * (1 - e) - 0.38 * e;
+      rArmRz = 0.64 * (1 - e) - 0.22 * e;
+      rElbRx = -0.28 * (1 - e) - 0.48 * e;
+      rWristRz = 0.40 * (1 - e);
+      twist = 0.70 * (1 - e);
+      lunge = 0.54 * (1 - e);
     }
-    trn(0, 0, -lunge * 0.08, lunge * 0.09);
-    rot(0, lunge * 0.06, twist * 0.24, 0);
-    rot(1, lunge * 0.20, twist * 0.42, 0);
-    rot(2, lunge * 0.12, twist * 0.58, 0);
-    rot(3, -lunge * 0.08, -twist * 0.26, 0);
-    rot(4, -lunge * 0.12, -twist * 0.44, 0);
-    rot(9, 0, -twist * 0.22, -0.14 + Math.max(0, rArmRz) * 0.22);
-    rot(10, rArmRx, twist * 0.25, rArmRz);
+    trn(0, 0, -0.04 - lunge * 0.09, lunge * 0.10);
+    rot(0, lunge * 0.07, twist * 0.28, 0);
+    rot(1, 0.06 + lunge * 0.20, twist * 0.44, 0);
+    rot(2, 0.04 + lunge * 0.12, twist * 0.60, 0);
+    rot(3, -0.04 - lunge * 0.08, -twist * 0.28, 0);
+    rot(4, -0.06 - lunge * 0.12, -twist * 0.46, 0);
+    rot(9, 0, -twist * 0.24, -0.14 + Math.max(0, rArmRz) * 0.22);
+    rot(10, rArmRx, twist * 0.28, rArmRz);
     rot(11, rElbRx, 0, 0);
-    rot(12, 0, 0, rWristRz);
-    rot(5, 0, twist * 0.14, 0.08);
-    rot(6, 0.20 + rArmRx * 0.20, 0, 0.24);
-    rot(7, -0.62, 0, 0);
-    rot(13, -lunge * 0.62 - 0.18, 0, 0);
-    rot(14, lunge * 0.56 + 0.18, 0, 0);
-    rot(15, lunge * 0.06, 0, 0);
-    rot(16, lunge * 0.44 + 0.14, 0, 0);
-    rot(17, 0.18, 0, 0);
+    rot(12, -0.08 * lunge, 0, rWristRz);
+    rot(5, 0, twist * 0.16, 0.08);
+    rot(6, 0.22 + rArmRx * 0.22, 0, 0.24);
+    rot(7, -0.66, 0, 0);
+    rot(13, -lunge * 0.64 - 0.22, 0, 0);
+    rot(14, lunge * 0.58 + 0.24, 0, 0);
+    rot(15, -0.08 + lunge * 0.06, 0, 0);
+    rot(16, lunge * 0.44 + 0.18, 0, 0);
+    rot(17, 0.24, 0, 0);
     rot(18, -lunge * 0.22, 0, 0);
   } else if (clipName === 'wave') {
     // Strictly periodic on T = 1.6s (k=2 crisp waves, k=1 head bob)

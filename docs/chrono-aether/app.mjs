@@ -16,6 +16,8 @@ import {
   ZONES,
   SKY_ISLANDS,
   SKY_DISCOVERIES,
+  WORLD_LIMIT,
+  sampleWorldHeight,
   MAIN_CHAPTERS,
   SIDE_QUESTS,
   CUTSCENES,
@@ -226,6 +228,8 @@ function parseParams() {
   const p = new URLSearchParams(window.location.search || '');
   return {
     era: p.get('era'),
+    zone: p.get('zone'),
+    mode: p.get('mode'),
     battle: p.get('battle'),
     hudOff: p.get('hud') === '0' || p.get('hud') === 'false',
     hasPortal: p.has('portal') || p.has('return'),
@@ -328,12 +332,13 @@ async function boot() {
 
   const bootStatusEl = $('bootStatus');
   const titleBtnsEl = $('titleActions');
-  const initialEra = params.era || (params.battle === 'boss' ? 'inf' : '1000');
+  const initialZone = params.zone && ZONES[params.zone] ? params.zone : undefined;
+  const initialEra = (initialZone && ZONES[initialZone].eraId) || params.era || (params.battle === 'boss' ? 'inf' : '1000');
   await renderer.initAssets(
     (msg) => {
       if (bootStatusEl) bootStatusEl.textContent = msg;
     },
-    { initialEra, initialBattle: params.battle }
+    { initialEra, initialZone, initialBattle: params.battle }
   );
   if (bootStatusEl) bootStatusEl.classList.add('hidden');
   if (titleBtnsEl) titleBtnsEl.classList.remove('hidden');
@@ -366,6 +371,7 @@ async function boot() {
   let ctbPreview = null;
   let lastMode = 'title';
   let lastMusicMode = '';
+  let lastWeatherSig = '';
   let victoryAudioPlayed = false;
   let prevPartsBroken = 0;
   let prevSummonActive = false;
@@ -408,6 +414,259 @@ async function boot() {
       lastMusicMode = desired;
       setMusicModeSafe(desired);
     }
+  }
+
+  function syncWeather() {
+    const st = sim.state;
+    let mode = 'pyreflies';
+    if (st.ruinPhase) mode = 'embers';
+    else if (st.mode === 'sky_map') mode = 'wind';
+    else if (st.zoneId && ZONES[st.zoneId]?.weather) mode = ZONES[st.zoneId].weather;
+    else if (st.eraId === '600') mode = 'rain';
+    else if (st.eraId === '1999') mode = 'embers';
+    else if (st.eraId === '1000') mode = 'petals';
+    const sig = `${st.mode}|${st.zoneId}|${st.ruinPhase ? 1 : 0}|${mode}`;
+    if (sig !== lastWeatherSig) {
+      lastWeatherSig = sig;
+      try { renderer.setWeatherMode?.(mode); } catch { /* ignore */ }
+    }
+  }
+
+  const elMinimap = $('zoneMinimap');
+  const minimapCtx = elMinimap ? elMinimap.getContext('2d') : null;
+  const elMinimapLabel = $('minimapLabel');
+
+  // Cached 148x148 World Map continent radar backdrop (computed once from sampleWorldHeight!)
+  let worldMapBgCanvas = null;
+  function getWorldMapBgCanvas(W, H) {
+    if (worldMapBgCanvas && worldMapBgCanvas.width === W && worldMapBgCanvas.height === H) return worldMapBgCanvas;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    const img = g.createImageData(W, H);
+    const d = img.data;
+    for (let py = 0; py < H; py++) {
+      const z = (py / (H - 1)) * 2 * WORLD_LIMIT - WORLD_LIMIT;
+      for (let px = 0; px < W; px++) {
+        const x = (px / (W - 1)) * 2 * WORLD_LIMIT - WORLD_LIMIT;
+        const h = sampleWorldHeight(x, z);
+        let r, gr, b;
+        if (h < -0.6) { r = 10; gr = 42; b = 96; }
+        else if (h < 0.05) { r = 20; gr = 92; b = 136; }
+        else if (h < 0.45) { r = 180; gr = 160; b = 110; }
+        else if (x < -10 && z < -10) { r = 56; gr = 64; b = 62; }
+        else if (x > 14 && z < -14) { r = 46; gr = 32; b = 68; }
+        else if (h > 5.4) { r = 228; gr = 236; b = 246; }
+        else if (h > 3.6) { r = 98; gr = 96; b = 94; }
+        else if (x > 12 && z > -6) { r = 40; gr = 86; b = 74; }
+        else { r = 52; gr = 122; b = 52; }
+        const idx = (py * W + px) * 4;
+        d[idx] = r; d[idx + 1] = gr; d[idx + 2] = b; d[idx + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    worldMapBgCanvas = c;
+    return c;
+  }
+
+  function renderMinimap() {
+    if (!minimapCtx) return;
+    const st = sim.state;
+    const wrap = $('minimapWrap');
+    const show = st.mode === 'explore' || st.mode === 'sky_map';
+    if (wrap) wrap.classList.toggle('hidden', !show);
+    if (!show) return;
+    const W = elMinimap.width, H = elMinimap.height;
+
+    if (st.mode === 'sky_map') {
+      const bg = getWorldMapBgCanvas(W, H);
+      minimapCtx.drawImage(bg, 0, 0);
+      const wx = (x) => ((x + WORLD_LIMIT) / (2 * WORLD_LIMIT)) * W;
+      const wz = (z) => ((z + WORLD_LIMIT) / (2 * WORLD_LIMIT)) * H;
+
+      // 4 Major Cities
+      for (const isl of SKY_ISLANDS) {
+        minimapCtx.fillStyle = isl.color;
+        minimapCtx.strokeStyle = '#0f172a';
+        minimapCtx.lineWidth = 1.2;
+        minimapCtx.beginPath();
+        minimapCtx.arc(wx(isl.x), wz(isl.z), 4.6, 0, Math.PI * 2);
+        minimapCtx.fill(); minimapCtx.stroke();
+      }
+      // 5 Discoveries
+      const found = getFoundDiscoveriesSet(st);
+      for (const d of SKY_DISCOVERIES) {
+        const dx = wx(d.x), dz = wz(d.z);
+        minimapCtx.fillStyle = found.has(d.id) ? '#67e8f9' : '#fde047';
+        minimapCtx.beginPath();
+        minimapCtx.moveTo(dx, dz - 3.6); minimapCtx.lineTo(dx + 3.6, dz);
+        minimapCtx.lineTo(dx, dz + 3.6); minimapCtx.lineTo(dx - 3.6, dz);
+        minimapCtx.closePath(); minimapCtx.fill();
+      }
+      // Live Merchant & Pirate Traffic
+      for (const tr of (st.worldTraffic || [])) {
+        minimapCtx.fillStyle = tr.kind === 'pirate' ? '#fb7185' : '#e2e8f0';
+        minimapCtx.beginPath();
+        minimapCtx.arc(wx(tr.x), wz(tr.z), tr.kind === 'pirate' ? 2.8 : 2.1, 0, Math.PI * 2);
+        minimapCtx.fill();
+      }
+      // Parked Epoch marker when exploring on foot
+      if (st.worldTravelMode === 'foot') {
+        minimapCtx.fillStyle = '#fbbf24';
+        minimapCtx.fillRect(wx(st.parkedShipX) - 2.5, wz(st.parkedShipZ) - 2.5, 5, 5);
+      }
+      // Oriented Player / Epoch Arrow
+      const px = wx(st.shipX ?? 0), pz = wz(st.shipZ ?? 0);
+      const yaw = st.shipYaw || 0;
+      minimapCtx.save();
+      minimapCtx.translate(px, pz);
+      minimapCtx.rotate(-yaw + Math.PI);
+      minimapCtx.fillStyle = '#ffffff';
+      minimapCtx.strokeStyle = '#0f172a';
+      minimapCtx.lineWidth = 1.2;
+      minimapCtx.beginPath();
+      minimapCtx.moveTo(0, -5.6); minimapCtx.lineTo(4.0, 4.2);
+      minimapCtx.lineTo(0, 2.0); minimapCtx.lineTo(-4.0, 4.2);
+      minimapCtx.closePath(); minimapCtx.fill(); minimapCtx.stroke();
+      minimapCtx.restore();
+      if (elMinimapLabel) elMinimapLabel.textContent = st.worldTravelMode === 'foot' ? 'WORLD MAP · FOOT' : 'WORLD MAP · EPOCH';
+      return;
+    }
+
+    const zone = st.zoneId ? ZONES[st.zoneId] : null;
+    if (!zone) return;
+    const wb = zone.walkBounds || { xMin: -20, xMax: 20, zMin: -20, zMax: 20 };
+    const pad = 10;
+    const spanX = Math.max(4, wb.xMax - wb.xMin);
+    const spanZ = Math.max(4, wb.zMax - wb.zMin);
+    const sc = Math.min((W - pad * 2) / spanX, (H - pad * 2) / spanZ);
+    const ox = (W - spanX * sc) * 0.5;
+    const oz = (H - spanZ * sc) * 0.5;
+    const mx = (x) => ox + (x - wb.xMin) * sc;
+    const mz = (z) => oz + (z - wb.zMin) * sc;
+
+    minimapCtx.clearRect(0, 0, W, H);
+    minimapCtx.fillStyle = 'rgba(8, 18, 48, 0.90)';
+    minimapCtx.fillRect(0, 0, W, H);
+
+    // Subtle zone surface silhouette
+    minimapCtx.fillStyle = zone.groundStyle === 'deck'
+      ? 'rgba(146, 82, 34, 0.42)'
+      : zone.groundStyle === 'mist'
+      ? 'rgba(71, 85, 105, 0.42)'
+      : zone.groundStyle === 'reactor' || zone.groundStyle === 'slums'
+      ? 'rgba(16, 185, 129, 0.16)'
+      : 'rgba(148, 163, 184, 0.18)';
+    minimapCtx.strokeStyle = 'rgba(253, 224, 71, 0.38)';
+    minimapCtx.lineWidth = 1;
+    minimapCtx.fillRect(ox, oz, spanX * sc, spanZ * sc);
+    minimapCtx.strokeRect(ox, oz, spanX * sc, spanZ * sc);
+
+    // Water / canal / reactor core features
+    if (zone.groundStyle === 'mist') {
+      minimapCtx.fillStyle = 'rgba(56, 189, 248, 0.32)';
+      minimapCtx.fillRect(ox, mz(-4.2), spanX * sc, 5.4 * sc);
+      minimapCtx.fillStyle = 'rgba(203, 213, 225, 0.45)';
+      minimapCtx.fillRect(mx(-3.8), mz(-4.4), 7.6 * sc, 5.8 * sc);
+    } else if (zone.groundStyle === 'reactor') {
+      minimapCtx.fillStyle = 'rgba(16, 185, 129, 0.45)';
+      minimapCtx.beginPath();
+      minimapCtx.arc(mx(0), mz(-1.0), 4.2 * sc, 0, Math.PI * 2);
+      minimapCtx.fill();
+    } else if (zone.groundStyle === 'zeal') {
+      minimapCtx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+      minimapCtx.fillRect(mx(-16.4), oz, 4.2 * sc, spanZ * sc);
+      minimapCtx.fillRect(mx(12.2), oz, 4.2 * sc, spanZ * sc);
+    }
+
+    // Obstacles / Building footprints
+    if (Array.isArray(zone.obstacles)) {
+      minimapCtx.fillStyle = 'rgba(203, 193, 175, 0.34)';
+      minimapCtx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+      minimapCtx.lineWidth = 1;
+      for (const o of zone.obstacles) {
+        if ((o.r || 1) >= 2.7 && !(zone.groundStyle === 'zeal' && o.x === 0 && o.z === -1)) {
+          const rs = Math.max(4, (o.r || 2) * sc * 1.65);
+          minimapCtx.fillRect(mx(o.x) - rs * 0.5, mz(o.z) - rs * 0.5, rs, rs);
+          minimapCtx.strokeRect(mx(o.x) - rs * 0.5, mz(o.z) - rs * 0.5, rs, rs);
+        } else {
+          minimapCtx.beginPath();
+          minimapCtx.arc(mx(o.x), mz(o.z), Math.max(2, (o.r || 1) * sc), 0, Math.PI * 2);
+          minimapCtx.fill();
+        }
+      }
+    }
+
+    // Exits (cyan / gold sky)
+    for (const ex of (zone.exits || [])) {
+      minimapCtx.fillStyle = ex.kind === 'sky' ? '#fbbf24' : '#38bdf8';
+      minimapCtx.beginPath();
+      minimapCtx.arc(mx(ex.x), mz(ex.z), 4.2, 0, Math.PI * 2);
+      minimapCtx.fill();
+    }
+
+    // Chests (gold squares) & Draw Points (sky diamonds)
+    minimapCtx.fillStyle = '#fde047';
+    for (const ch of (zone.chests || [])) {
+      if (st.openedChests.has(ch.id)) continue;
+      minimapCtx.fillRect(mx(ch.x) - 2.5, mz(ch.z) - 2.5, 5, 5);
+    }
+    minimapCtx.fillStyle = '#67e8f9';
+    for (const dp of (zone.drawPoints || [])) {
+      if (st.drainedPoints.has(dp.id)) continue;
+      const x = mx(dp.x), z = mz(dp.z);
+      minimapCtx.beginPath();
+      minimapCtx.moveTo(x, z - 3.5); minimapCtx.lineTo(x + 3.5, z);
+      minimapCtx.lineTo(x, z + 3.5); minimapCtx.lineTo(x - 3.5, z);
+      minimapCtx.closePath(); minimapCtx.fill();
+    }
+
+    // Landmarks (tiny soft white dots)
+    minimapCtx.fillStyle = 'rgba(224, 242, 254, 0.72)';
+    for (const lm of (zone.landmarks || [])) {
+      minimapCtx.beginPath();
+      minimapCtx.arc(mx(lm.x), mz(lm.z), 2.1, 0, Math.PI * 2);
+      minimapCtx.fill();
+    }
+
+    // Patrolling NPCs (green dots)
+    minimapCtx.fillStyle = '#4ade80';
+    for (const npc of (zone.npcs || [])) {
+      const rt = st.npcRuntime?.[npc.id];
+      minimapCtx.beginPath();
+      minimapCtx.arc(mx(rt ? rt.x : npc.x), mz(rt ? rt.z : npc.z), 2.8, 0, Math.PI * 2);
+      minimapCtx.fill();
+    }
+
+    // Patrolling field enemy (crimson dot)
+    if (zone.encounterId && zone.enemyPos && !st.defeatedEncounters.has(zone.encounterId)) {
+      const er = st.enemyRuntime;
+      minimapCtx.fillStyle = '#fb7185';
+      minimapCtx.beginPath();
+      minimapCtx.arc(mx(er ? er.x : zone.enemyPos[0]), mz(er ? er.z : zone.enemyPos[1]), 3.5, 0, Math.PI * 2);
+      minimapCtx.fill();
+    }
+
+    // Oriented Player Arrow
+    const px = mx(st.playerX), pz = mz(st.playerZ);
+    const yaw = st.playerYaw || 0;
+    minimapCtx.save();
+    minimapCtx.translate(px, pz);
+    minimapCtx.rotate(-yaw + Math.PI);
+    minimapCtx.fillStyle = '#ffffff';
+    minimapCtx.strokeStyle = '#0f172a';
+    minimapCtx.lineWidth = 1.2;
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(0, -5.2);
+    minimapCtx.lineTo(3.8, 4.0);
+    minimapCtx.lineTo(0, 1.8);
+    minimapCtx.lineTo(-3.8, 4.0);
+    minimapCtx.closePath();
+    minimapCtx.fill();
+    minimapCtx.stroke();
+    minimapCtx.restore();
+
+    if (elMinimapLabel) elMinimapLabel.textContent = zone.name.toUpperCase();
   }
 
   function resetBattleHudSigs() {
@@ -481,9 +740,12 @@ async function boot() {
       let dx = (j11 * ex - j01 * ey) / det;
       let dz = (-j10 * ex + j00 * ey) / det;
       const step = Math.hypot(dx, dz);
-      if (step > 8.0) { dx *= 8.0 / step; dz *= 8.0 / step; }
-      x = Math.max(-12.2, Math.min(12.2, x + dx));
-      z = Math.max(-11.0, Math.min(11.0, z + dz));
+      if (step > 12.0) { dx *= 12.0 / step; dz *= 12.0 / step; }
+      const wb = ZONES[sim.state.zoneId]?.walkBounds;
+      const xLo = wb ? wb.xMin : -21.0, xHi = wb ? wb.xMax : 21.0;
+      const zLo = wb ? wb.zMin : -21.0, zHi = wb ? wb.zMax : 21.0;
+      x = Math.max(xLo, Math.min(xHi, x + dx));
+      z = Math.max(zLo, Math.min(zHi, z + dz));
     }
     return { x, z };
   }
@@ -564,9 +826,26 @@ async function boot() {
     moveTarget = null;
     const r = sim.tryInteract();
     if (!r) return;
-    if (r.kind === 'gate' || r.kind === 'exit' || r.kind === 'sky') { safeSfx('era'); syncMusic(); }
+    if (r.kind === 'gate' || r.kind === 'exit' || r.kind === 'sky') { safeSfx('era'); syncMusic(); syncWeather(); }
     else if (r.kind === 'chest') { safeSfx('chest'); showToast('Relic acquired!'); }
     else if (r.kind === 'draw') { safeSfx('magic'); showToast(`Drew ${r.item?.amount || ''} ${JUNCTION_SPELLS[r.item?.spell]?.name || r.item?.spell || 'Spell'}!`); }
+    else if (r.kind === 'building_action') {
+      if (r.action === 'forge') {
+        shopTab = 'forge';
+        toggleShopMenu(true);
+        safeSfx('confirm');
+        showToast(`${r.landmark?.label || 'Forge'} opened!`);
+      } else if (r.action === 'shop') {
+        shopTab = 'shop';
+        toggleShopMenu(true);
+        safeSfx('confirm');
+        showToast(`${r.landmark?.label || 'Shop'} opened!`);
+      } else if (r.action === 'inn') {
+        safeSfx('save');
+        showToast(`${r.landmark?.label || 'Inn'} — Party fully rested!`);
+      }
+    }
+    else if (r.kind === 'landmark') { safeSfx(r.landmark?.chime ? 'save' : 'cursor'); showToast(r.landmark?.label || 'Landmark inspected'); }
     else if (r.kind === 'battle') { safeSfx('confirm'); syncMusic(); }
     else safeSfx('cursor');
     renderUI();
@@ -594,8 +873,8 @@ async function boot() {
   }
 
   function findNearestSkyIsland(st) {
-    const shipX = st.airship?.x ?? st.skyShip?.x ?? st.playerX ?? 0;
-    const shipZ = st.airship?.z ?? st.skyShip?.z ?? st.playerZ ?? 0;
+    const shipX = st.shipX ?? st.airship?.x ?? st.skyShip?.x ?? st.playerX ?? 0;
+    const shipZ = st.shipZ ?? st.airship?.z ?? st.skyShip?.z ?? st.playerZ ?? 0;
     let best = null;
     for (const isl of SKY_ISLANDS) {
       const dist = Math.hypot(shipX - isl.x, shipZ - isl.z);
@@ -700,6 +979,17 @@ async function boot() {
       e.preventDefault();
       openCampfire();
     }
+    if (e.code === 'KeyF' && sim.state.mode === 'sky_map' && !partyMenuOpen && !questMenuOpen && !shopMenuOpen) {
+      e.preventDefault();
+      if (typeof sim.toggleWorldLanding === 'function') {
+        const res = sim.toggleWorldLanding();
+        safeSfx(res?.ok ? 'era' : 'cancel');
+        if (res?.ok) showToast(res.mode === 'foot' ? 'Landed — Exploring World Map On Foot!' : 'Boarded Epoch-Invincible!');
+        else if (res?.reason === 'INVALID_TERRAIN') showToast('Fly over flat green land to land!');
+        renderUI();
+      }
+      return;
+    }
     if (e.code === 'KeyF' && sim.state.mode !== 'title' && sim.state.mode !== 'battle') {
       e.preventDefault();
       if (partyMenuOpen) togglePartyMenu(false);
@@ -781,6 +1071,17 @@ async function boot() {
     fireParry();
   });
   $('skyPrompt')?.addEventListener('click', () => { audio.unlock(); handleInteract(); });
+  $('btnWorldLand')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    audio.unlock();
+    if (typeof sim.toggleWorldLanding === 'function') {
+      const res = sim.toggleWorldLanding();
+      safeSfx(res?.ok ? 'era' : 'cancel');
+      if (res?.ok) showToast(res.mode === 'foot' ? 'Landed — Exploring World Map On Foot!' : 'Boarded Epoch-Invincible!');
+      else if (res?.reason === 'INVALID_TERRAIN') showToast('Fly over flat green land to land!');
+      renderUI();
+    }
+  });
   $('skyDockBar')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-island]');
     if (!btn) return;
@@ -2193,19 +2494,19 @@ async function boot() {
     diegeticActiveCount = 0;
 
     if (st.mode === 'sky_map') {
-      const shipX = st.airship?.x ?? st.skyShip?.x ?? st.playerX ?? 0;
-      const shipZ = st.airship?.z ?? st.skyShip?.z ?? st.playerZ ?? 0;
+      const shipX = st.shipX ?? st.airship?.x ?? st.skyShip?.x ?? st.playerX ?? 0;
+      const shipZ = st.shipZ ?? st.airship?.z ?? st.skyShip?.z ?? st.playerZ ?? 0;
       const shipState = { playerX: shipX, playerZ: shipZ };
       for (let i = 0; i < SKY_ISLANDS.length; i++) {
         const isl = SKY_ISLANDS[i];
-        updateDiegeticNode(`sky_isl:${isl.id}`, isl.x, 4.2, isl.z, `${isl.name} · ${isl.year}`, '⚓', 'sky-island', isl.radius + 4.5, w, h, shipState);
+        updateDiegeticNode(`sky_isl:${isl.id}`, isl.x, 8.2, isl.z, `${isl.name} · ${isl.year}`, '⚓', 'sky-island', isl.radius + 6.5, w, h, shipState);
       }
       const found = getFoundDiscoveriesSet(st);
       for (let i = 0; i < SKY_DISCOVERIES.length; i++) {
         const d = SKY_DISCOVERIES[i];
         const isFound = found.has(d.id);
         const dist = Math.hypot(shipX - d.x, shipZ - d.z);
-        if (isFound || dist < 26) {
+        if (isFound || dist < 68) {
           updateDiegeticNode(
             `sky_disc:${d.id}`,
             d.x,
@@ -2241,14 +2542,15 @@ async function boot() {
       }
       if (zone.encounterId && !st.defeatedEncounters.has(zone.encounterId)) {
         const enc = ENCOUNTERS[zone.encounterId];
-        const exPos = zone.enemyPos || ERAS[st.eraId]?.encounterPos || [3.6, -2.2];
-        updateDiegeticNode('enemy', exPos[0], 2.85, exPos[1], enc?.name || zone.enemyActor || 'Enemy', '⚔', 'enemy', 3.8, w, h, st);
+        const eRt = st.enemyRuntime;
+        const exPos = eRt ? [eRt.x, eRt.z] : (zone.enemyPos || ERAS[st.eraId]?.encounterPos || [3.6, -2.2]);
+        updateDiegeticNode('enemy', exPos[0], 2.85, exPos[1], enc?.name || zone.enemyActor || 'Enemy', '⚔', 'enemy', 4.6, w, h, st);
       }
       if (Array.isArray(zone.chests)) {
         for (let i = 0; i < zone.chests.length; i++) {
           const ch = zone.chests[i];
           if (!st.openedChests.has(ch.id)) {
-            updateDiegeticNode(`chest:${ch.id}`, ch.x, 1.45, ch.z, ch.label, '◆', 'chest', 2.8, w, h, st);
+            updateDiegeticNode(`chest:${ch.id}`, ch.x, 1.45, ch.z, ch.label, '◆', 'chest', 3.4, w, h, st);
           }
         }
       }
@@ -2257,14 +2559,23 @@ async function boot() {
           const dp = zone.drawPoints[i];
           if (!st.drainedPoints.has(dp.id)) {
             const spName = JUNCTION_SPELLS[dp.spell]?.name || dp.spell;
-            updateDiegeticNode(`draw:${dp.id}`, dp.x, 1.8, dp.z, dp.label || `Draw: ${spName}`, '◈', 'draw', 2.8, w, h, st);
+            updateDiegeticNode(`draw:${dp.id}`, dp.x, 1.8, dp.z, dp.label || `Draw: ${spName}`, '◈', 'draw', 3.4, w, h, st);
+          }
+        }
+      }
+      if (Array.isArray(zone.landmarks)) {
+        for (let i = 0; i < zone.landmarks.length; i++) {
+          const lm = zone.landmarks[i];
+          if (Math.hypot(st.playerX - lm.x, st.playerZ - lm.z) < 8.5) {
+            updateDiegeticNode(`lm:${lm.id}`, lm.x, 2.15, lm.z, lm.label, '✦', 'draw', 3.2, w, h, st);
           }
         }
       }
       if (Array.isArray(zone.npcs)) {
         for (let i = 0; i < zone.npcs.length; i++) {
           const npc = zone.npcs[i];
-          updateDiegeticNode(`npc:${npc.id || i}`, npc.x, 2.35, npc.z, npc.name, '●', 'npc', 3.0, w, h, st);
+          const rt = st.npcRuntime?.[npc.id];
+          updateDiegeticNode(`npc:${npc.id || i}`, rt ? rt.x : npc.x, 2.35, rt ? rt.z : npc.z, npc.name, '●', 'npc', 3.4, w, h, st);
         }
       }
       diegeticPool.forEach((rec) => {
@@ -2488,17 +2799,20 @@ async function boot() {
       return;
     }
 
-    const yaw = st.airship?.yaw ?? st.skyShip?.yaw ?? st.playerYaw ?? 0;
-    const spd = Math.round((st.airship?.speed ?? st.skyShip?.speed ?? 0) * 12);
+    const yaw = st.shipYaw ?? st.airship?.yaw ?? st.skyShip?.yaw ?? st.playerYaw ?? 0;
+    const spd = Math.round((st.shipSpeed ?? st.airship?.speed ?? st.skyShip?.speed ?? 0) * 6);
     const near = findNearestSkyIsland(st);
     const found = getFoundDiscoveriesSet(st);
+    const modeStr = st.worldTravelMode === 'foot' ? 'ON FOOT' : 'AIRSHIP';
     const hdgStr = formatCompassHeading(yaw);
     const spdStr = `${spd} kt`;
     const nearStr = near ? `${near.island.name} (${Math.round(near.dist)}m)` : '—';
     const foundStr = `${found.size} / ${SKY_DISCOVERIES.length}`;
-    const skySig = `${hdgStr}|${spdStr}|${nearStr}|${foundStr}`;
+    const skySig = `${modeStr}|${hdgStr}|${spdStr}|${nearStr}|${foundStr}`;
     if (skySig !== lastSkyHudSig) {
       lastSkyHudSig = skySig;
+      const mEl = $('skyModeBadge');
+      if (mEl) mEl.textContent = modeStr;
       const hEl = $('skyHeading');
       if (hEl) hEl.textContent = hdgStr;
       const sEl = $('skySpeed');
@@ -2507,6 +2821,8 @@ async function boot() {
       if (nEl) nEl.textContent = nearStr;
       const fEl = $('skyFoundCount');
       if (fEl) fEl.textContent = foundStr;
+      const lb = $('btnWorldLand');
+      if (lb) lb.innerHTML = st.worldTravelMode === 'foot' ? '[F] Board<small>Epoch Airship</small>' : '[F] Land<small>Explore Foot</small>';
     }
 
     const pEl = $('skyPrompt');
@@ -2515,10 +2831,10 @@ async function boot() {
       if (typeof sim.getSkyPrompt === 'function') promptTxt = sim.getSkyPrompt() || '';
       else if (typeof sim.getNearbyPrompt === 'function') promptTxt = sim.getNearbyPrompt() || '';
       if (!promptTxt && near && near.dist < near.island.radius + 5.5) {
-        promptTxt = `[E] Dock at ${near.island.name} (${near.island.year})`;
+        promptTxt = `[E] Enter ${near.island.name} (${near.island.year})`;
       } else if (!promptTxt) {
-        const shipX = st.airship?.x ?? st.skyShip?.x ?? st.playerX ?? 0;
-        const shipZ = st.airship?.z ?? st.skyShip?.z ?? st.playerZ ?? 0;
+        const shipX = st.shipX ?? st.airship?.x ?? st.skyShip?.x ?? st.playerX ?? 0;
+        const shipZ = st.shipZ ?? st.airship?.z ?? st.skyShip?.z ?? st.playerZ ?? 0;
         const nearDisc = SKY_DISCOVERIES.find((d) => !found.has(d.id) && Math.hypot(shipX - d.x, shipZ - d.z) < d.discoverRadius + 3);
         if (nearDisc) promptTxt = '[E] Scan Uncharted Sky-Signal!';
       }
@@ -2579,8 +2895,10 @@ async function boot() {
     let eraTitleTxt = '';
     let eraSubTxt = '';
     if (isSky) {
-      eraTitleTxt = 'SKY-SEA · Epoch-Invincible';
-      eraSubTxt = 'Above the Four Eras · Sail & Discover Landmarks';
+      eraTitleTxt = 'WORLD MAP · Sevenfold Sea';
+      eraSubTxt = st.worldTravelMode === 'foot'
+        ? 'On Foot · [F] Board Epoch · [Shift] Sprint'
+        : 'Epoch-Invincible · [Shift] Turbo · [F] Land';
     } else if (zone) {
       eraTitleTxt = `${era.year} · ${zone.name}`;
       eraSubTxt = st.ruinPhase ? 'WORLD OF RUIN · Angelic Apotheosis' : (zone.subtitle || era.subtitle);
@@ -2613,8 +2931,8 @@ async function boot() {
       const skyBtn = $('btnSky');
       if (skyBtn) {
         skyBtn.innerHTML = isSky
-          ? '↓ LAND<span class="hide-sm"> [M]</span>'
-          : '✈ SKY<span class="hide-sm"> [M]</span>';
+          ? '↓ TOWN<span class="hide-sm"> [M]</span>'
+          : '🌍 WORLD<span class="hide-sm"> [M]</span>';
         skyBtn.classList.toggle('active', isSky);
       }
 
@@ -2733,15 +3051,28 @@ async function boot() {
     syncReplayUi();
     syncCameraModeUi();
 
-    // Synchronize Studio-Mastered OST for EVERY mode/zone cleanly!
+    // Synchronize Studio-Mastered OST & living zone weather for EVERY mode/zone cleanly!
     if (st.mode !== lastMode) lastMode = st.mode;
     syncMusic();
+    syncWeather();
   }
 
   // Handle query params for quick inspection
   if (params.battle === 'boss') {
     $('titleOverlay').classList.add('hidden');
     sim.startBossShowcase();
+  } else if (params.mode === 'sky_map') {
+    $('titleOverlay').classList.add('hidden');
+    sim.startNewChronicle();
+    sim.state.activeCutscene = null;
+    sim.state.pendingAte = null;
+    sim.enterSkyMap('zeal_plaza');
+  } else if (params.zone && ZONES[params.zone]) {
+    $('titleOverlay').classList.add('hidden');
+    sim.startNewChronicle();
+    sim.enterZone(params.zone);
+    sim.state.activeCutscene = null;
+    sim.state.pendingAte = null;
   } else if (params.era && ERAS[params.era]) {
     $('titleOverlay').classList.add('hidden');
     sim.startNewChronicle();
@@ -2776,7 +3107,8 @@ async function boot() {
       }
     }
 
-    lastSwarm = sim.step(dt, { moveX, moveZ });
+    const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    lastSwarm = sim.step(dt, { moveX, moveZ, sprint });
     renderer.render(sim, lastSwarm);
 
     // FFVIII Gunblade Trigger Ring + Multi-Step Renzokuken Counter animation
@@ -2851,8 +3183,9 @@ async function boot() {
     renderDiegeticLabels();
 
     uiAccum += dt;
-    if (uiAccum >= 0.14) {
+    if (uiAccum >= 0.085) {
       uiAccum = 0;
+      renderMinimap();
       const cs = renderer.getCullStats();
       const ps = typeof renderer.getPerfStats === 'function' ? renderer.getPerfStats() : null;
       const swarmCnt = (sim.swarmCount || SWARM_BUDGET[currentQuality]).toLocaleString();

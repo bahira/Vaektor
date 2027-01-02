@@ -2710,6 +2710,7 @@ const PBR_TEX_FS = `#version 300 es
   in vec3 vNormal;
   in vec4 vTangent;
   in vec2 vUv;
+  in float vFrontness;
 
   uniform sampler2D uAlbedoMap;
   uniform sampler2D uNormalMap;
@@ -2734,6 +2735,8 @@ const PBR_TEX_FS = `#version 300 es
   uniform float uSss;
   uniform vec3 uSssCol;
   uniform float uSssDistort;
+  uniform float uWrapDiffuse;
+  uniform float uAlbedoPreserve;
   uniform int uCapCount;
   uniform vec4 uCapA[16];
   uniform vec4 uCapB[16];
@@ -2755,6 +2758,9 @@ const PBR_TEX_FS = `#version 300 es
   vec3 fresnel(float cosT, vec3 F0) {
     return F0 + (1.0 - F0) * pow(clamp(1.0 - cosT, 0.0, 1.0), 5.0);
   }
+  vec3 fresnelRough(float cosT, vec3 F0, float rough) {
+    return F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(clamp(1.0 - cosT, 0.0, 1.0), 5.0);
+  }
   vec3 evalLight(vec3 Lpos, vec3 Lcol, vec3 N, vec3 V, vec3 albedo, float rough, float metal, vec3 F0) {
     vec3 L = Lpos - vWorldPos;
     float d2 = max(dot(L, L), 1.0);
@@ -2762,6 +2768,10 @@ const PBR_TEX_FS = `#version 300 es
     vec3 H = normalize(V + L);
     float rawNdl = dot(N, L);
     float NdotL = max(rawNdl, 0.0);
+    float diffNdl = uWrapDiffuse > 0.001
+      ? clamp((rawNdl + uWrapDiffuse) / (1.0 + uWrapDiffuse), 0.0, 1.0)
+      : NdotL;
+    float diffEnergy = diffNdl / (1.0 + uWrapDiffuse * 0.45);
     float NdotV = max(dot(N, V), 0.0);
     float NdotH = max(dot(N, H), 0.0);
     float D = distGGX(NdotH, rough);
@@ -2770,9 +2780,9 @@ const PBR_TEX_FS = `#version 300 es
     vec3 spec = (D * G * F) / max(4.0 * NdotV * NdotL, 1e-4);
     vec3 kD = (1.0 - F) * (1.0 - metal);
     vec3 radiance = Lcol * (18.0 / d2);
-    // Velvet/cloth grazing sheen
-    vec3 sheenTerm = uSheen > 0.01 ? (albedo * 1.45 + vec3(0.25)) * pow(1.0 - NdotV, 3.0) * uSheen * (0.25 + 0.75 * NdotL) : vec3(0.0);
-    vec3 direct = (kD * albedo / PI + spec + sheenTerm) * radiance * NdotL;
+    // Velvet/cloth grazing sheen (softened exponent so outlines never stack into a chalk halo)
+    vec3 sheenTerm = uSheen > 0.01 ? (albedo * 1.15 + vec3(0.18)) * pow(1.0 - NdotV, 4.0) * 0.55 * uSheen * (0.25 + 0.75 * diffNdl) : vec3(0.0);
+    vec3 direct = (kD * albedo / PI * diffEnergy + (spec + sheenTerm) * NdotL) * radiance;
     // Physically inspired Subsurface Scattering: wrapped terminator band + backlit view translucency
     if (uSss > 0.001) {
       float wrapNdl = clamp((rawNdl + 0.45) / 1.45, 0.0, 1.0);
@@ -2797,7 +2807,7 @@ const PBR_TEX_FS = `#version 300 es
     vec3 T = normalize(vTangent.xyz - Ng * dot(Ng, vTangent.xyz));
     vec3 B = cross(Ng, T) * vTangent.w;
     vec3 nm = texture(uNormalMap, uv).xyz * 2.0 - 1.0;
-    nm.xy *= uNormalScale;
+    nm.xy *= uNormalScale * smoothstep(0.08, 0.55, vFrontness);
     vec3 N = normalize(mat3(T, B, Ng) * nm);
     vec3 V = normalize(uCamPos - vWorldPos);
     float NdotV = max(dot(N, V), 0.0);
@@ -2806,13 +2816,14 @@ const PBR_TEX_FS = `#version 300 es
     vec3 Lo = evalLight(uKeyPos, uKeyCol, N, V, albedo, rough, metal, F0)
             + evalLight(uFillPos, uFillCol, N, V, albedo, rough, metal, F0);
 
-    // Configurable studio/daylight hemisphere IBL reflection bounce
+    // Configurable studio/daylight hemisphere IBL reflection bounce (roughness-clamped Lagarde Fresnel)
     vec3 R = reflect(-V, N);
     float skyF = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 iblDiff = mix(uAmbientGround, uAmbientSky, clamp(N.y * 0.5 + 0.5, 0.0, 1.0)) * uAmbientStrength;
+    vec3 iblDiff = mix(uAmbientGround, uAmbientSky, clamp(N.y * 0.5 + 0.5, 0.0, 1.0)) * uAmbientStrength * (1.0 - uAlbedoPreserve * 0.65);
     vec3 iblSpec = mix(uAmbientGround, uAmbientSky, skyF) * (1.0 - rough * 0.72) * (0.45 + 0.55 * uAmbientStrength);
-    vec3 F_ibl = fresnel(NdotV, F0);
-    vec3 ambient = ((1.0 - F_ibl) * (1.0 - metal) * albedo * iblDiff + F_ibl * iblSpec) * ao;
+    vec3 F_ibl = fresnelRough(NdotV, F0, rough);
+    vec3 preserved = albedo * uAlbedoPreserve * ao;
+    vec3 ambient = ((1.0 - F_ibl) * (1.0 - metal) * albedo * iblDiff + F_ibl * iblSpec) * ao + preserved;
 
     // Optional analytical Capsule Body Shade (0 cost when uCapCount == 0)
     float capVis = 1.0;
@@ -2840,9 +2851,10 @@ const PBR_TEX_FS = `#version 300 es
       }
       capVis = clamp(1.0 - occ * uCapShadeStrength, 0.0, 1.0);
     }
-    // Texture emissive map (glowing eyes, materia runes, reactor wings) + dramatic rim highlight
+    // Texture emissive map (glowing eyes, materia runes, reactor wings) + subtle directional rim highlight
     vec3 texEm = texture(uEmissiveMap, uv).rgb * uEmissiveScale;
-    vec3 rim = uRimCol * pow(1.0 - NdotV, 3.6) * (0.28 + 0.55 * (1.0 - rough));
+    float keyRim = smoothstep(-0.25, 0.50, dot(N, normalize(uKeyPos - vWorldPos)));
+    vec3 rim = uRimCol * pow(1.0 - NdotV, 4.4) * (0.05 + 0.32 * (1.0 - rough)) * mix(0.20, 1.0, keyRim);
     fragColor = vec4(ambient * mix(0.68, 1.0, capVis) + Lo * capVis + rim + uEmissive + texEm, 1.0);
   }
 `;
@@ -2862,6 +2874,7 @@ export function createTexturedMesh(gl, mesh, opts = {}) {
     out vec3 vNormal;
     out vec4 vTangent;
     out vec2 vUv;
+    out float vFrontness;
     vec3 qrot(vec4 q, vec3 v) {
       vec3 t = 2.0 * cross(q.yzw, v);
       return v + q.x * t + cross(q.yzw, t);
@@ -2873,6 +2886,7 @@ export function createTexturedMesh(gl, mesh, opts = {}) {
       vNormal = normalize(qrot(uPoseQ, aNorm / max(uScale, vec3(1e-4))));
       vTangent = vec4(normalize(qrot(uPoseQ, aTan.xyz)), aTan.w);
       vUv = aUv;
+      vFrontness = 1.0;
       gl_Position = uViewProj * vec4(wp, 1.0);
     }
   `, PBR_TEX_FS);
@@ -2945,6 +2959,7 @@ export function createTexturedMesh(gl, mesh, opts = {}) {
   const uFPos = U('uFillPos'), uFCol = U('uFillCol'), uRim = U('uRimCol');
   const uUvS = U('uUvScale'), uNrmS = U('uNormalScale'), uSheen = U('uSheen'), uDS = U('uDoubleSided'), uEm = U('uEmissive');
   const uSss = U('uSss'), uSssCol = U('uSssCol'), uSssDist = U('uSssDistort');
+  const uWrapDiff = U('uWrapDiffuse'), uAlbPres = U('uAlbedoPreserve');
   const uCapCount = U('uCapCount'), uCapA = U('uCapA[0]'), uCapB = U('uCapB[0]');
   const uCapLDir = U('uCapLightDir'), uCapStr = U('uCapShadeStrength');
   const fallbackEm = uploadTextureRGBA(gl, 1, 1, BLACK_1X1, { srgb: true, clamp: true });
@@ -3004,6 +3019,8 @@ export function createTexturedMesh(gl, mesh, opts = {}) {
       gl.uniform1f(uSss, state.sss ?? 0.0);
       gl.uniform3fv(uSssCol, state.sssCol ?? DEF_SSS_COL);
       gl.uniform1f(uSssDist, state.sssDistort ?? 0.45);
+      gl.uniform1f(uWrapDiff, state.wrapDiffuse ?? 0.0);
+      gl.uniform1f(uAlbPres, state.albedoPreserve ?? 0.0);
       const caps = state.capsules;
       if (caps && caps.count > 0) {
         gl.uniform1i(uCapCount, caps.count);
@@ -3057,6 +3074,7 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
     out vec3 vNormal;
     out vec4 vTangent;
     out vec2 vUv;
+    out float vFrontness;
 
     vec3 qrot(vec4 q, vec3 v) {
       vec3 t = 2.0 * cross(q.yzw, v);
@@ -3106,6 +3124,7 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
       vNormal = normalize(qrot(uRootQuat, qrot(br, aNorm)));
       vTangent = vec4(normalize(qrot(uRootQuat, qrot(br, aTan.xyz))), aTan.w);
       vUv = aUv;
+      vFrontness = clamp(abs(aNorm.z), 0.0, 1.0);
       gl_Position = uViewProj * vec4(wp, 1.0);
     }
   `, PBR_TEX_FS);
@@ -3171,6 +3190,7 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
   const uFPos = U('uFillPos'), uFCol = U('uFillCol'), uRim = U('uRimCol');
   const uUvS = U('uUvScale'), uNrmS = U('uNormalScale'), uSheen = U('uSheen'), uDS = U('uDoubleSided'), uEm = U('uEmissive');
   const uSss = U('uSss'), uSssCol = U('uSssCol'), uSssDist = U('uSssDistort');
+  const uWrapDiff = U('uWrapDiffuse'), uAlbPres = U('uAlbedoPreserve');
   const uCapCount = U('uCapCount'), uCapA = U('uCapA[0]'), uCapB = U('uCapB[0]');
   const uCapLDir = U('uCapLightDir'), uCapStr = U('uCapShadeStrength');
   const fallbackEm = uploadTextureRGBA(gl, 1, 1, BLACK_1X1, { srgb: true, clamp: true });
@@ -3235,6 +3255,8 @@ export function createSkinnedRenderer(gl, mesh, maxBones = 32) {
       gl.uniform1f(uSss, state.sss ?? 0.0);
       gl.uniform3fv(uSssCol, state.sssCol ?? DEF_SSS_COL);
       gl.uniform1f(uSssDist, state.sssDistort ?? 0.45);
+      gl.uniform1f(uWrapDiff, state.wrapDiffuse ?? 0.0);
+      gl.uniform1f(uAlbPres, state.albedoPreserve ?? 0.0);
       const caps = state.capsules;
       if (caps && caps.count > 0) {
         gl.uniform1i(uCapCount, caps.count);

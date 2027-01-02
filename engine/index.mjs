@@ -297,6 +297,8 @@ export {
   buildArticulatedRigMesh,
   createHumanoidAnimationClips,
   sampleArticulatedPose,
+  solveTwoBoneArmIK,
+  groundRigStanceFoot,
   bakeClipKeyframes,
   parseMinimalGLB,
   autoRigMesh3D,

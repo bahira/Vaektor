@@ -173,6 +173,140 @@ test('chrono-aether: interconnected 8 zones, Skies of Arcadia sky-map, 6 chapter
   assert.ok(sim.state.lastVoiceEvent && sim.state.lastVoiceEvent.voiceId === 'story_ch6_farplane_camp');
 });
 
+test('chrono-aether: living 3D zones have vast bounds, BVH-culled animated props, patrols, sprint, obstacle collision & landmarks', async () => {
+  const vaektorWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor.wasm'));
+  const xlWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor-xl-simd.wasm'));
+  const sim = await createChronoSim({ vaektorWasmBytes: vaektorWasm, xlWasmBytes: xlWasm });
+
+  // 1. Every zone has null fixedCamera, expanded bounds, groundStyle, weather & rich BVH-cullable props
+  const idViewProj = new Float32Array([
+    0.06, 0, 0, 0,
+    0, 0.06, 0, 0,
+    0, 0, 0.04, 0,
+    0, 0, 0, 1,
+  ]);
+  for (const z of Object.values(data.ZONES)) {
+    assert.equal(z.fixedCamera, null, `${z.id}: must use live 3D follow camera`);
+    assert.ok(z.walkBounds.xMax - z.walkBounds.xMin >= 12, `${z.id}: walkBounds X too narrow`);
+    assert.ok(z.walkBounds.zMax - z.walkBounds.zMin >= 33, `${z.id}: walkBounds Z should be >= 33m`);
+    assert.ok(z.groundStyle && z.weather && z.skyMode, `${z.id}: missing living zone metadata`);
+    assert.ok(Array.isArray(z.landmarks) && z.landmarks.length >= 2, `${z.id}: expected >= 2 landmarks`);
+    const zProps = data.getZoneProps(z.id);
+    assert.ok(zProps.length >= 25, `${z.id}: expected >= 25 rich props, got ${zProps.length}`);
+    const aabbs = zProps.map((p) => {
+      const r = (p.radius || 1.5) * (p.scale || 1.0);
+      const h = (p.height || 4.0) * (p.scale || 1.0);
+      return { min: [p.x - r, p.y - 0.5, p.z - r], max: [p.x + r, p.y + h, p.z + r] };
+    });
+    const bvh = buildQuantizedBVH(aabbs, { leafSize: 4 });
+    const culled = cullBVHFrustum(bvh, idViewProj);
+    assert.equal(culled.totalItems, zProps.length);
+    assert.ok(culled.visibleIndices.length > 0, `${z.id}: BVH cull returned zero visible props`);
+  }
+
+  // 2. Sprint moves significantly faster than walking
+  sim.startNewChronicle();
+  sim.state.activeCutscene = null;
+  sim.state.pendingAte = null;
+  sim.enterZone('zeal_plaza', [0, 15.5]);
+  sim.state.activeCutscene = null;
+  const xWalk0 = sim.state.playerX;
+  for (let i = 0; i < 20; i++) sim.step(0.05, { moveX: 1, moveZ: 0, sprint: false });
+  const walkDist = sim.state.playerX - xWalk0;
+
+  sim.enterZone('zeal_plaza', [0, 15.5]);
+  sim.state.activeCutscene = null;
+  const xSprint0 = sim.state.playerX;
+  for (let i = 0; i < 20; i++) sim.step(0.05, { moveX: 1, moveZ: 0, sprint: true });
+  const sprintDist = sim.state.playerX - xSprint0;
+  assert.ok(sprintDist > walkDist * 1.35, `sprint (${sprintDist.toFixed(2)}) must exceed walk (${walkDist.toFixed(2)}) by >1.35x`);
+
+  // 3. Central fountain obstacle pushes player smoothly outside collision radius
+  sim.enterZone('zeal_plaza', [0, 0.2]);
+  sim.state.activeCutscene = null;
+  assert.ok(Math.hypot(sim.state.playerX - 0.0, sim.state.playerZ - (-1.0)) >= 2.9 + 0.6, 'obstacle push-out failed');
+
+  // 4. Live NPC and field enemy patrols advance over time
+  sim.enterZone('zeal_plaza', [0, 16.0]);
+  sim.state.activeCutscene = null;
+  const mel0 = { x: sim.state.npcRuntime.melchior.x, z: sim.state.npcRuntime.melchior.z };
+  const en0 = { x: sim.state.enemyRuntime.x, z: sim.state.enemyRuntime.z };
+  for (let i = 0; i < 120; i++) sim.step(0.05, {});
+  const melMoved = Math.hypot(sim.state.npcRuntime.melchior.x - mel0.x, sim.state.npcRuntime.melchior.z - mel0.z);
+  const enMoved = Math.hypot(sim.state.enemyRuntime.x - en0.x, sim.state.enemyRuntime.z - en0.z);
+  assert.ok(melMoved > 1.0, `Melchior should patrol (>1m), moved ${melMoved.toFixed(2)}m`);
+  assert.ok(enMoved > 1.5, `Patrolling enemy should move (>1.5m), moved ${enMoved.toFixed(2)}m`);
+
+  // 5. Landmark inspection heals & triggers dialogue
+  sim.enterZone('zeal_plaza', [0.0, 2.4]);
+  sim.state.activeCutscene = null;
+  const cael = sim.getHeroById('cael');
+  cael.hp = 100;
+  const prompt = sim.getNearbyPrompt();
+  assert.ok(prompt && prompt.includes('Sevenfold Bell Fountain'), `unexpected landmark prompt: ${prompt}`);
+  const inter = sim.tryInteract();
+  assert.equal(inter.kind, 'landmark');
+  assert.ok(cael.hp > 100, 'fountain landmark should heal HP');
+  assert.equal(sim.state.inspectedLandmarks.has('lm_zp_fountain'), true);
+});
+
+test('chrono-aether: true 3D world map heightfield, BVH props, airship/on-foot landing, traffic & functional building doors', async () => {
+  // 1. Heightfield produces deep ocean, fertile plains, and alpine peaks
+  const oceanH = data.sampleWorldHeight(0, 90);
+  const zealH = data.sampleWorldHeight(-46, 38);
+  const peakH = data.sampleWorldHeight(-72, -62);
+  assert.ok(oceanH < 0, `expected ocean < 0, got ${oceanH}`);
+  assert.ok(zealH >= 1.0 && zealH <= 3.0, `expected flat Zeal pad, got ${zealH}`);
+  assert.ok(peakH > 4.0, `expected alpine peak > 4, got ${peakH}`);
+
+  // 2. World map props build valid INT8 BVH
+  const wmProps = data.getWorldMapProps();
+  assert.ok(wmProps.length >= 60, `expected >= 60 world props, got ${wmProps.length}`);
+  const bvh = buildQuantizedBVH(
+    wmProps.map((p) => {
+      const r = (p.radius || 2.0) * (p.scale || 1.0);
+      const h = (p.height || 4.0) * (p.scale || 1.0);
+      return { min: [p.x - r, p.y - 1, p.z - r], max: [p.x + r, p.y + h, p.z + r] };
+    }),
+    { leafSize: 6 }
+  );
+  const culled = cullBVHFrustum(bvh, new Float32Array([0.02, 0, 0, 0, 0, 0.02, 0, 0, 0, 0, 0.01, 0, 0, 0, 0, 1]));
+  assert.ok(culled.visibleIndices.length > 0, 'world BVH returned zero visible props');
+
+  // 3. Dual airship/on-foot traversal + live overworld traffic + building door actions
+  const vaektorWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor.wasm'));
+  const xlWasm = await fs.readFile(path.join(REPO_ROOT, 'docs', 'vaektor-xl-simd.wasm'));
+  const sim = await createChronoSim({ vaektorWasmBytes: vaektorWasm, xlWasmBytes: xlWasm });
+  sim.startNewChronicle();
+  sim.state.activeCutscene = null;
+  sim.state.pendingAte = null;
+
+  assert.equal(sim.enterSkyMap('zeal_plaza'), true);
+  assert.equal(sim.state.worldTravelMode, 'airship');
+  assert.equal(sim.state.worldTraffic.length, 5, 'expected 3 merchant + 2 pirate ships');
+  const tr0 = { x: sim.state.worldTraffic[0].x, z: sim.state.worldTraffic[0].z };
+  sim.state.shipX = -46; sim.state.shipZ = 38;
+  for (let i = 0; i < 40; i++) sim.step(0.05, {});
+  assert.ok(Math.hypot(sim.state.worldTraffic[0].x - tr0.x, sim.state.worldTraffic[0].z - tr0.z) > 1.0, 'world traffic should move');
+
+  const landed = sim.toggleWorldLanding();
+  assert.equal(landed.ok, true, 'should land smoothly on Zeal plains');
+  assert.equal(sim.state.worldTravelMode, 'foot');
+  const fx0 = sim.state.shipX;
+  for (let i = 0; i < 10; i++) sim.step(0.05, { moveX: 1, moveZ: 0 });
+  assert.ok(sim.state.shipX > fx0 + 1.0, 'party should walk on foot across 3D world map');
+  const reboard = sim.toggleWorldLanding();
+  assert.equal(reboard.ok, true);
+  assert.equal(reboard.mode, 'airship');
+
+  // 4. Functional Forge door inside Zeal Plaza
+  sim.enterZone('zeal_plaza', [-14.2, -5.8]);
+  sim.state.activeCutscene = null;
+  const forgeRes = sim.tryInteract();
+  assert.equal(forgeRes.kind, 'building_action');
+  assert.equal(forgeRes.action, 'forge');
+});
+
 test('chrono-aether: procedural PBR texture library generates valid RGBA8 sets', () => {
   const lib = createGameTextureLibrary();
   for (const [name, set] of Object.entries(lib)) {

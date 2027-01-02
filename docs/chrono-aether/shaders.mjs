@@ -107,9 +107,12 @@ uniform float uFogDensity;
 uniform float uTime;
 uniform float uRuinMix;
 uniform float uWetness;
+uniform int uGroundStyle;      // 0=zeal, 1=deck, 2=mist, 3=cathedral, 4=slums, 5=reactor, 6=farplane, 7=altar
+uniform float uZoneRadius;     // 12.85 classic sanctuary, 23.5 expanded living zones
+uniform vec4 uWalkBounds;      // (xMin, xMax, zMin, zMax)
 uniform vec3 uLightPos[4];
 uniform vec3 uLightCol[4];
-uniform vec4 uShadows[16];     // (x, z, radius, alpha)
+uniform vec4 uShadows[20];     // (x, z, radius, alpha)
 uniform vec4 uScorches[4];     // (x, z, radius, heat)
 uniform vec3 uScorchColor;     // active elemental scorch tint
 uniform float uCircleBoost;    // intensifies subtly during summons / spell vortices
@@ -120,8 +123,8 @@ uniform float uBgExposure;
 uniform float uBgParallaxX;
 uniform float uBgParallaxY;
 uniform vec2 uScreenSize;
-uniform vec3 uBrazierPos[6];   // 6 terrace braziers (warm 2700K golden pools)
-uniform vec3 uBrazierCol[6];   // flickering 2700K linear RGB intensities
+uniform vec3 uBrazierPos[12];  // up to 12 terrace/street braziers & lamps
+uniform vec3 uBrazierCol[12];  // flickering 2700K linear RGB intensities
 
 out vec4 fragColor;
 
@@ -166,96 +169,253 @@ vec3 fresnelSchlick(float cosTh, vec3 F0) {
 
 void main() {
   vec2 xz = vPosW.xz;
-  vec2 mc = xz - vec2(0.0, -0.8);
+  vec2 mc = xz - vec2(0.0, uGroundStyle == 0 ? 0.0 : -0.8);
   float r = length(mc);
+  float zRad = max(12.0, uZoneRadius);
 
-  // Softly extended outer terrace disc + atmospheric horizon mist apron
-  float outerDiscard = smoothstep(14.8, 13.6, r);
-  if (outerDiscard <= 0.004) discard;
-
-  float terraceMask = smoothstep(12.85, 12.22, r);
+  // Per-zone silhouette & deck hull cutout
+  float outerDiscard = 1.0;
+  float terraceMask = 1.0;
+  if (uGroundStyle == 1) {
+    // Epoch-Invincible curved ship deck hull (cloud sea visible beneath rails!)
+    float bowT = clamp((xz.y + 18.5) / 7.5, 0.0, 1.0);
+    float sternT = clamp((17.8 - xz.y) / 4.2, 0.0, 1.0);
+    float halfBeam = 7.45 * pow(bowT, 0.56) * mix(0.76, 1.0, sternT);
+    if (xz.y < -18.5 || xz.y > 17.8 || abs(xz.x) > halfBeam) discard;
+    terraceMask = smoothstep(halfBeam, halfBeam - 0.32, abs(xz.x));
+  } else {
+    outerDiscard = smoothstep(zRad + 2.8, zRad + 0.6, r);
+    if (outerDiscard <= 0.004) discard;
+    terraceMask = smoothstep(zRad + 0.35, zRad - 0.65, r);
+  }
   float angRaw = atan(mc.y, mc.x);
 
-  // Carved radial ashlar travertine / obsidian masonry blocks
-  float ringIdx = floor(r * 0.62);
-  float ringFrac = fract(r * 0.62);
-  float segCount = max(10.0, floor(6.0 + ringIdx * 6.0));
-  float segAngle = (angRaw + 3.14159265) / 6.2831853 * segCount + mod(ringIdx, 2.0) * 0.5;
-  float segId = floor(segAngle);
-  float segFrac = fract(segAngle);
-  float radialMortar = smoothstep(0.018, 0.062, min(ringFrac, 1.0 - ringFrac));
-  float arcWidth = 0.025 / max(0.35, r * 0.14);
-  float arcMortar = smoothstep(arcWidth, arcWidth * 3.0, min(segFrac, 1.0 - segFrac));
-  float mortar = min(radialMortar, arcMortar);
-  float blockVar = 0.86 + 0.24 * hash21(vec2(ringIdx * 3.7, segId * 1.9));
-
-  // Beveled dark-bronze / aged-brass outer terrace trim & recessed shadow channel
-  float trimInnerGroove = exp(-pow((r - 11.78) * 18.0, 2.0));
-  float trimBand = smoothstep(11.86, 11.96, r) * smoothstep(12.56, 12.42, r);
-  float trimBevelLip = exp(-pow((r - 12.42) * 16.0, 2.0));
-  float outerStepAO = smoothstep(11.70, 11.88, r) * smoothstep(12.10, 11.90, r);
-
-  // Organic mineral veining + subtle stone surface pitting
+  // Common procedural noise fields
   float warp = fbm(xz * 0.42);
   float veinField = fbm(xz * 0.72 + vec2(warp * 1.85, -warp * 1.25));
   float fineVein = smoothstep(0.47, 0.535, veinField) * 0.28 + smoothstep(0.68, 0.76, veinField) * 0.18;
   float microGrain = fbm(xz * 5.2);
 
-  // Wet puddle distribution with gentle concentric rain-ripple perturbation
+  // Base material synthesis per living zone style
+  vec3 albedo = uBaseColor;
+  float metallic = 0.0;
+  float rough = 0.46;
   float puddle = smoothstep(0.40, 0.70, fbm(xz * 0.22 + vec2(2.7, -1.3))) * uWetness * terraceMask;
+  float waterMask = 0.0;
+  float goldLeaf = 0.0;
+  float trimBand = 0.0;
+  vec3 emissiveAdd = vec3(0.0);
+  vec2 rippleGrad = vec2(0.0);
+  float stoneMortar = 1.0;
+
+  // Ripple helper
   float rippleA = sin(r * 4.4 - uTime * 1.85 + warp * 5.0);
   float rippleB = sin(dot(xz, vec2(3.1, -2.6)) + uTime * 2.3);
   float rippleC = cos(dot(xz, vec2(-2.2, 3.7)) - uTime * 1.6);
-  vec2 rippleGrad = vec2(rippleA * 0.45 + rippleB * 0.35, rippleC * 0.45 - rippleB * 0.25) * (0.012 + 0.020 * puddle);
+  rippleGrad = vec2(rippleA * 0.45 + rippleB * 0.35, rippleC * 0.45 - rippleB * 0.25) * (0.012 + 0.020 * puddle);
 
-  // Perturbed stone surface normal (honed stone -> glassy calm water in puddles)
+  if (uGroundStyle == 1) {
+    // 1: Epoch-Invincible warm mahogany/teak planking with brass rivets & helm compass
+    float plankCoord = xz.x * 2.4;
+    float plankId = floor(plankCoord);
+    float plankFrac = fract(plankCoord);
+    float plankSeam = smoothstep(0.025, 0.08, min(plankFrac, 1.0 - plankFrac));
+    float jointOffset = mod(plankId, 2.0) * 0.5;
+    float boardFrac = fract(xz.y * 0.26 + jointOffset);
+    float boardSeam = smoothstep(0.012, 0.036, min(boardFrac, 1.0 - boardFrac));
+    stoneMortar = min(plankSeam, boardSeam);
+    float woodGrain = fbm(vec2(xz.x * 9.0, xz.y * 0.9 + plankId * 1.7));
+    float plankVar = 0.84 + 0.26 * hash21(vec2(plankId * 3.1, floor(xz.y * 0.26 + jointOffset) * 2.3));
+    albedo = mix(vec3(0.28, 0.14, 0.06), vec3(0.48, 0.26, 0.12), woodGrain * 0.7 + 0.3 * plankVar) * (0.48 + 0.52 * stoneMortar);
+    // Brass rail curb & inlaid helm compass at z = -12.6
+    float edgeDist = 7.45 * pow(clamp((xz.y + 18.5) / 7.5, 0.0, 1.0), 0.56) - abs(xz.x);
+    trimBand = smoothstep(0.42, 0.12, edgeDist);
+    albedo = mix(albedo, vec3(0.62, 0.46, 0.20), trimBand * 0.85);
+    float helmD = length(xz - vec2(0.0, -12.6));
+    float compass = exp(-pow((helmD - 2.1) * 28.0, 2.0)) + exp(-pow((helmD - 1.1) * 32.0, 2.0)) +
+                    exp(-pow(abs(sin(atan(xz.y + 12.6, xz.x) * 4.0)) * 32.0, 2.0)) * smoothstep(2.15, 1.9, helmD);
+    goldLeaf = clamp(compass, 0.0, 1.0);
+    albedo = mix(albedo, vec3(0.92, 0.72, 0.30), goldLeaf * 0.9);
+    metallic = clamp(trimBand * 0.75 + goldLeaf * 0.9, 0.0, 0.92);
+    rough = mix(0.62, 0.24, max(trimBand, goldLeaf));
+    puddle *= 0.15;
+  } else if (uGroundStyle == 2) {
+    // 2: Mist Village wet cobblestones, raindrop ripples & central reflecting canal
+    vec2 cobUv = xz * 1.35 + vec2(floor(xz.y * 1.35) * 0.5, 0.0);
+    vec2 cf = fract(cobUv);
+    vec2 ci = floor(cobUv);
+    float m = smoothstep(0.04, 0.13, min(cf.x, 1.0 - cf.x)) * smoothstep(0.04, 0.13, min(cf.y, 1.0 - cf.y));
+    stoneMortar = m;
+    float cVar = 0.74 + 0.38 * hash21(ci * 1.9);
+    float moss = smoothstep(0.45, 0.75, fbm(xz * 0.55)) * (1.0 - m * 0.7);
+    vec3 cobCol = mix(vec3(0.11, 0.14, 0.21), vec3(0.20, 0.24, 0.33), cVar) * (0.48 + 0.52 * m);
+    albedo = mix(cobCol, vec3(0.09, 0.20, 0.15), moss * 0.55);
+    // Raindrop expanding concentric rings
+    vec2 rc = floor(xz * 0.95);
+    vec2 rf = fract(xz * 0.95) - 0.5;
+    float rpPhase = fract(uTime * 1.3 + hash21(rc) * 7.0);
+    float rpDist = length(rf - (vec2(hash21(rc + 3.1), hash21(rc + 8.7)) - 0.5) * 0.45);
+    float rainRing = exp(-pow((rpDist - rpPhase * 0.48) * 26.0, 2.0)) * (1.0 - rpPhase);
+    rippleGrad += (rf / max(rpDist, 0.05)) * rainRing * 0.08;
+    // Central reflecting canal outside stone bridge (|x| > 4.2 around z = -1.5)
+    float canalBand = smoothstep(3.15, 2.55, abs(xz.y + 1.5)) * smoothstep(3.65, 4.45, abs(xz.x));
+    waterMask = canalBand;
+    float bridgeTrim = smoothstep(3.4, 3.0, abs(xz.y + 1.5)) * smoothstep(2.6, 3.1, abs(xz.y + 1.5)) * smoothstep(3.8, 4.4, abs(xz.x));
+    float bridgeDeck = smoothstep(4.5, 3.8, abs(xz.x)) * smoothstep(3.6, 2.8, abs(xz.y + 1.5));
+    albedo = mix(albedo, vec3(0.32, 0.34, 0.38), bridgeDeck * 0.45);
+    albedo = mix(albedo, vec3(0.18, 0.20, 0.22), bridgeTrim * 0.8);
+    if (waterMask > 0.01) {
+      float caustic = fbm(xz * 0.9 + vec2(uTime * 0.22, -uTime * 0.14));
+      vec3 canalCol = mix(vec3(0.03, 0.10, 0.16), vec3(0.10, 0.24, 0.32), caustic);
+      albedo = mix(albedo, canalCol, waterMask);
+      rippleGrad *= mix(1.0, 3.4, waterMask);
+    }
+    puddle = clamp(max(puddle * 0.95, waterMask), 0.0, 1.0);
+    rough = mix(0.42, 0.04, puddle);
+    metallic = 0.04;
+  } else if (uGroundStyle == 3) {
+    // 3: Esper Sanctuary flooded shallow crystal cathedral + stained-glass pools
+    vec2 tileUv = xz * 0.55;
+    vec2 tf = fract(tileUv);
+    stoneMortar = smoothstep(0.02, 0.06, min(tf.x, 1.0 - tf.x)) * smoothstep(0.02, 0.06, min(tf.y, 1.0 - tf.y));
+    float daisMask = smoothstep(4.8, 3.6, length(xz - vec2(0.0, -4.0)));
+    float aisleMask = smoothstep(3.4, 2.4, abs(xz.x)) * smoothstep(-19.0, -16.0, xz.y);
+    float dryMask = clamp(max(daisMask, aisleMask), 0.0, 1.0);
+    waterMask = (1.0 - dryMask) * terraceMask;
+    albedo = mix(uBaseColor * (0.68 + 0.32 * stoneMortar), uBaseColor * 1.25 + uAccentColor * 0.12, fineVein);
+    float caustic = pow(max(0.0, fbm(xz * 0.78 + vec2(uTime * 0.18, uTime * 0.12)) - 0.32) * 1.65, 2.0);
+    // Colorful stained-glass projections (rose / azure / amber)
+    float sgA = exp(-dot(xz - vec2(-5.5, 4.0), xz - vec2(-5.5, 4.0)) * 0.045);
+    float sgB = exp(-dot(xz - vec2(5.5, -1.5), xz - vec2(5.5, -1.5)) * 0.045);
+    float sgC = exp(-dot(xz - vec2(-4.5, -10.0), xz - vec2(-4.5, -10.0)) * 0.05);
+    emissiveAdd += vec3(0.95, 0.28, 0.58) * sgA * 0.24 + vec3(0.22, 0.72, 1.0) * sgB * 0.26 + vec3(1.0, 0.76, 0.26) * sgC * 0.22;
+    emissiveAdd += vec3(0.20, 0.58, 0.88) * caustic * waterMask * 0.26;
+    puddle = clamp(max(puddle * 0.65, waterMask * 0.92), 0.0, 1.0);
+    rough = mix(0.32, 0.04, puddle);
+    float hRing = exp(-pow((length(xz - vec2(0.0, -4.0)) - 3.6) * 28.0, 2.0)) + exp(-pow((length(xz - vec2(0.0, -4.0)) - 6.2) * 26.0, 2.0));
+    goldLeaf = clamp(hRing, 0.0, 1.0);
+    albedo = mix(albedo, vec3(0.84, 0.72, 0.98), goldLeaf * 0.85);
+    metallic = goldLeaf * 0.78;
+  } else if (uGroundStyle == 4) {
+    // 4: Midgar-Balamb Slums oil-slick concrete, steel grating & emerald Mako drainage trenches
+    vec2 plateUv = xz * 0.52;
+    vec2 pf = fract(plateUv);
+    stoneMortar = smoothstep(0.02, 0.05, min(pf.x, 1.0 - pf.x)) * smoothstep(0.02, 0.05, min(pf.y, 1.0 - pf.y));
+    float pVar = 0.80 + 0.28 * hash21(floor(plateUv) * 2.7);
+    albedo = uBaseColor * pVar * (0.56 + 0.44 * stoneMortar) * (0.86 + 0.22 * microGrain);
+    // Glowing emerald Mako trenches along |x| = 10.0 and z = -9.0
+    float trenchX = smoothstep(1.15, 0.55, abs(abs(xz.x) - 10.0));
+    float trenchZ = smoothstep(1.05, 0.48, abs(xz.y + 9.0));
+    float trench = clamp(max(trenchX, trenchZ), 0.0, 1.0) * terraceMask;
+    float hazardBand = smoothstep(1.55, 1.18, abs(abs(xz.x) - 10.0)) * smoothstep(1.05, 1.22, abs(abs(xz.x) - 10.0));
+    float stripes = step(0.5, fract((xz.y + xz.x) * 1.15));
+    albedo = mix(albedo, mix(vec3(0.10, 0.10, 0.10), vec3(0.88, 0.62, 0.12), stripes), hazardBand * 0.75);
+    float makoFlow = 0.68 + 0.32 * sin(xz.y * 0.9 - uTime * 2.2 + fbm(xz * 0.8) * 4.0);
+    albedo = mix(albedo, vec3(0.02, 0.28, 0.18), trench * 0.9);
+    emissiveAdd += vec3(0.10, 0.96, 0.60) * trench * makoFlow * 0.92;
+    puddle = clamp(max(puddle * 0.72, trench * 0.85), 0.0, 1.0);
+    rough = mix(0.52, 0.08, puddle);
+    metallic = 0.22;
+  } else if (uGroundStyle == 5) {
+    // 5: Mako Reactor Core 0 concentric steel catwalk + swirling central Lifestream pit
+    float pitMask = smoothstep(4.65, 3.85, r);
+    float ringIdx = floor(r * 0.55);
+    float ringFrac = fract(r * 0.55);
+    float segCount = max(12.0, floor(8.0 + ringIdx * 6.0));
+    float segFrac = fract((angRaw + 3.14159265) / 6.2831853 * segCount);
+    stoneMortar = min(smoothstep(0.03, 0.08, min(ringFrac, 1.0 - ringFrac)), smoothstep(0.03, 0.08, min(segFrac, 1.0 - segFrac)));
+    albedo = mix(vec3(0.14, 0.17, 0.20), vec3(0.28, 0.32, 0.36), microGrain * 0.6) * (0.55 + 0.45 * stoneMortar);
+    float spokes = step(0.86, abs(sin(angRaw * 6.0 + uTime * 0.7)));
+    float swirl = fbm(vec2(r * 0.55 - uTime * 0.45, angRaw * 1.6 + uTime * 0.35));
+    vec3 coreCol = mix(vec3(0.04, 0.58, 0.38), vec3(0.32, 1.0, 0.72), swirl);
+    albedo = mix(albedo, coreCol * 0.4, pitMask);
+    emissiveAdd += coreCol * pitMask * (1.25 - spokes * 0.45) * 1.15;
+    float edgeGlow = exp(-pow((r - 4.75) * 9.0, 2.0));
+    emissiveAdd += vec3(0.14, 0.96, 0.68) * edgeGlow * 0.85;
+    metallic = mix(0.68, 0.0, pitMask);
+    rough = mix(0.32, 0.08, pitMask);
+    puddle = pitMask * 0.9 + puddle * 0.25;
+  } else {
+    // 0 (zeal), 6 (farplane), 7 (altar): Radial ashlar travertine / mirror obsidian + Sevenfold gold leaf
+    float ringIdx = floor(r * 0.52);
+    float ringFrac = fract(r * 0.52);
+    float segCount = max(10.0, floor(6.0 + ringIdx * 6.0));
+    float segAngle = (angRaw + 3.14159265) / 6.2831853 * segCount + mod(ringIdx, 2.0) * 0.5;
+    float segId = floor(segAngle);
+    float segFrac = fract(segAngle);
+    float radialMortar = smoothstep(0.018, 0.062, min(ringFrac, 1.0 - ringFrac));
+    float arcWidth = 0.025 / max(0.35, r * 0.14);
+    float arcMortar = smoothstep(arcWidth, arcWidth * 3.0, min(segFrac, 1.0 - segFrac));
+    stoneMortar = min(radialMortar, arcMortar);
+    float blockVar = 0.86 + 0.24 * hash21(vec2(ringIdx * 3.7, segId * 1.9));
+
+    float trimInner = zRad - 1.07;
+    float trimOuter = zRad - 0.29;
+    float trimInnerGroove = exp(-pow((r - trimInner) * 14.0, 2.0));
+    trimBand = smoothstep(trimInner + 0.08, trimInner + 0.22, r) * smoothstep(trimOuter, trimOuter - 0.20, r);
+    float outerStepAO = smoothstep(trimInner - 0.12, trimInner + 0.06, r) * smoothstep(trimInner + 0.30, trimInner + 0.08, r);
+
+    vec3 stoneAlbedo = uBaseColor * blockVar * (0.58 + 0.42 * stoneMortar) * (0.90 + 0.18 * microGrain);
+    stoneAlbedo = mix(stoneAlbedo, uBaseColor * 1.24 + uAccentColor * 0.10, fineVein * (1.0 - puddle * 0.35));
+    stoneAlbedo *= (1.0 - trimInnerGroove * 0.62 - outerStepAO * 0.32);
+    stoneAlbedo *= (1.0 - puddle * 0.32);
+
+    // Style 0 (Zeal): turquoise flowing aqueduct channels on East & West flanks outside bridges
+    if (uGroundStyle == 0 && zRad > 18.0) {
+      float aqX = smoothstep(12.2, 12.8, abs(xz.x)) * smoothstep(16.4, 15.8, abs(xz.x));
+      float brMid = smoothstep(2.9, 3.6, abs(xz.y));
+      float brEnd = smoothstep(2.4, 3.1, abs(abs(xz.y) - 13.0));
+      float aqMask = aqX * brMid * brEnd * terraceMask;
+      waterMask = aqMask;
+      if (aqMask > 0.01) {
+        float flow = fbm(vec2(xz.x * 0.8, xz.y * 0.45 - uTime * 0.72));
+        float flow2 = fbm(vec2(xz.x * 1.3 + 2.1, xz.y * 0.7 - uTime * 1.05));
+        vec3 aquaCol = mix(vec3(0.04, 0.38, 0.56), vec3(0.18, 0.82, 0.90), smoothstep(0.28, 0.78, flow * 0.6 + flow2 * 0.4));
+        stoneAlbedo = mix(stoneAlbedo, aquaCol, aqMask);
+        emissiveAdd += vec3(0.12, 0.55, 0.68) * aqMask * smoothstep(0.62, 0.88, flow2) * 0.32;
+        rippleGrad *= mix(1.0, 2.8, aqMask);
+        puddle = clamp(max(puddle, aqMask * 0.95), 0.0, 1.0);
+      }
+    }
+
+    vec3 bronzeAlbedo = mix(vec3(0.24, 0.18, 0.11), vec3(0.46, 0.34, 0.18), 0.35 + 0.15 * microGrain);
+    float ang = angRaw + uTime * 0.022;
+    float angRev = angRaw - uTime * 0.036;
+    float sF = zRad / 12.85;
+    float hRing1 = exp(-pow((r - 3.25 * sF) * 32.0, 2.0));
+    float hRing2 = exp(-pow((r - 5.20 * sF) * 28.0, 2.0));
+    float hRing3 = exp(-pow((r - 7.80 * sF) * 28.0, 2.0));
+    float hRing4 = exp(-pow((r - 11.42 * sF) * 24.0, 2.0));
+    float starLine = exp(-pow(abs(sin(ang * 3.5)) * 36.0, 2.0)) * smoothstep(3.2 * sF, 3.4 * sF, r) * smoothstep(7.85 * sF, 7.65 * sF, r);
+    float starOuter = exp(-pow(abs(sin(angRev * 3.5 + 0.45)) * 42.0, 2.0)) * smoothstep(5.2 * sF, 5.4 * sF, r) * smoothstep(7.85 * sF, 7.65 * sF, r) * 0.55;
+    float ticks = step(0.93, fract((ang / 6.2831853) * 24.0)) * exp(-pow((r - 6.50 * sF) * 16.0, 2.0));
+    float minorTicks = step(0.96, fract((angRev / 6.2831853) * 48.0)) * exp(-pow((r - 10.75 * sF) * 20.0, 2.0)) * 0.65;
+    goldLeaf = clamp(hRing1 * 0.85 + hRing2 * 0.95 + hRing3 * 0.85 + hRing4 * 0.75 + starLine * 0.70 + starOuter + ticks * 0.65 + minorTicks, 0.0, 1.0) * terraceMask * (1.0 - waterMask);
+
+    vec3 goldAlbedo = mix(vec3(0.84, 0.64, 0.28), vec3(0.96, 0.42, 0.16), uRuinMix * 0.55);
+    albedo = mix(stoneAlbedo, bronzeAlbedo, trimBand);
+    albedo = mix(albedo, goldAlbedo, goldLeaf * 0.92);
+    metallic = clamp(trimBand * 0.82 + goldLeaf * 0.92, 0.0, 0.95);
+    rough = mix(0.46, 0.045, puddle);
+    rough = mix(rough, 0.30, trimBand);
+    rough = mix(rough, 0.22, goldLeaf);
+    if (uGroundStyle == 6 || uGroundStyle == 7) {
+      // Farplane / Altar: luminous memory ripples on mirror obsidian
+      float memWave = exp(-pow(sin(r * 0.85 - uTime * 1.15) * 6.0, 2.0)) * 0.14;
+      emissiveAdd += mix(vec3(0.42, 0.72, 1.0), vec3(1.0, 0.78, 0.30), 0.5 + 0.5 * sin(ang * 2.0)) * memWave;
+      rough = min(rough, 0.18);
+    }
+  }
+
+  // Perturbed stone/water surface normal
   float h0 = fbm(xz * 2.15) * 0.6 + microGrain * 0.4;
   float hx = fbm(xz * 2.15 + vec2(0.045, 0.0)) * 0.6 + fbm((xz + vec2(0.045, 0.0)) * 5.2) * 0.4;
   float hz = fbm(xz * 2.15 + vec2(0.0, 0.045)) * 0.6 + fbm((xz + vec2(0.0, 0.045)) * 5.2) * 0.4;
-  vec3 stoneN = normalize(vec3((h0 - hx) * 0.72 + (1.0 - mortar) * 0.12, 1.0, (h0 - hz) * 0.72 + (1.0 - mortar) * 0.12));
+  vec3 stoneN = normalize(vec3((h0 - hx) * 0.72 + (1.0 - stoneMortar) * 0.12, 1.0, (h0 - hz) * 0.72 + (1.0 - stoneMortar) * 0.12));
   vec3 puddleN = normalize(vec3(rippleGrad.x, 1.0, rippleGrad.y));
-  vec3 bevelN = normalize(vec3(mc.x / max(r, 0.1) * trimBevelLip * 0.42, 1.0, mc.y / max(r, 0.1) * trimBevelLip * 0.42));
-  vec3 N = normalize(mix(mix(stoneN, puddleN, puddle * 0.88), bevelN, trimBand * 0.65));
+  vec3 N = normalize(mix(stoneN, puddleN, puddle * 0.88));
   vec3 V = normalize(uCamPos - vPosW);
   float ndv = max(dot(N, V), 0.001);
-
-  // Base travertine / obsidian albedo
-  vec3 stoneAlbedo = uBaseColor * blockVar * (0.58 + 0.42 * mortar) * (0.90 + 0.18 * microGrain);
-  stoneAlbedo = mix(stoneAlbedo, uBaseColor * 1.24 + uAccentColor * 0.10, fineVein * (1.0 - puddle * 0.35));
-  // Subtle recessed dark-bronze groove around outer terrace edge
-  stoneAlbedo *= (1.0 - trimInnerGroove * 0.62 - outerStepAO * 0.32);
-  // Wet darkening (water films lower diffuse albedo realistically)
-  stoneAlbedo *= (1.0 - puddle * 0.38);
-
-  // Aged dark-bronze / brushed brass rim material
-  vec3 bronzeAlbedo = mix(vec3(0.24, 0.18, 0.11), vec3(0.46, 0.34, 0.18), trimBevelLip * 0.65 + 0.15 * microGrain);
-
-  // Subtle hairline metallic-gold leaf Sevenfold Chrono-Crystal inlay (regal, NEVER garish neon!)
-  float ang = angRaw + uTime * 0.022;
-  float angRev = angRaw - uTime * 0.036;
-  float hRing1 = exp(-pow((r - 3.25) * 44.0, 2.0));
-  float hRing2 = exp(-pow((r - 5.20) * 38.0, 2.0));
-  float hRing3 = exp(-pow((r - 7.80) * 40.0, 2.0));
-  float hRing4 = exp(-pow((r - 11.42) * 34.0, 2.0));
-  float hRingTrim = exp(-pow((r - 11.98) * 36.0, 2.0));
-  float starLine = exp(-pow(abs(sin(ang * 3.5)) * 42.0, 2.0)) * smoothstep(3.2, 3.4, r) * smoothstep(7.85, 7.65, r);
-  float starOuter = exp(-pow(abs(sin(angRev * 3.5 + 0.45)) * 48.0, 2.0)) * smoothstep(5.2, 5.4, r) * smoothstep(7.85, 7.65, r) * 0.55;
-  float ticks = step(0.93, fract((ang / 6.2831853) * 24.0)) * exp(-pow((r - 6.50) * 20.0, 2.0));
-  float minorTicks = step(0.96, fract((angRev / 6.2831853) * 48.0)) * exp(-pow((r - 10.75) * 26.0, 2.0)) * 0.65;
-  float goldLeaf = clamp(
-    hRing1 * 0.85 + hRing2 * 0.95 + hRing3 * 0.85 + hRing4 * 0.75 + hRingTrim * 0.72 +
-    starLine * 0.70 + starOuter + ticks * 0.65 + minorTicks,
-    0.0, 1.0
-  ) * terraceMask;
-
-  vec3 goldAlbedo = mix(vec3(0.84, 0.64, 0.28), vec3(0.96, 0.42, 0.16), uRuinMix * 0.55);
-  vec3 albedo = mix(stoneAlbedo, bronzeAlbedo, trimBand);
-  albedo = mix(albedo, goldAlbedo, goldLeaf * 0.92);
-
-  float metallic = clamp(trimBand * 0.82 + goldLeaf * 0.92, 0.0, 0.95);
-  float rough = mix(0.46, 0.055, puddle);
-  rough = mix(rough, 0.30, trimBand);
-  rough = mix(rough, 0.22, goldLeaf);
 
   vec3 F0 = mix(vec3(0.04), albedo, metallic);
   vec3 fres = fresnelSchlick(ndv, F0);
@@ -271,24 +431,43 @@ void main() {
   vec3 panoA = pow(max(texture(uBgTexA, pUv).rgb, vec3(0.0)), vec3(2.2));
   vec3 panoB = pow(max(texture(uBgTexB, pUv).rgb, vec3(0.0)), vec3(2.2));
   vec3 envRefl = mix(panoA, panoB, clamp(uBgMix, 0.0, 1.0)) * uBgExposure;
-  // Slightly soften reflection on rough dry stone while keeping puddle reflections mirror-crisp
   envRefl = mix(mix(envRefl, uFogColor * 0.92, rough * 0.65), envRefl, puddle * 0.85);
 
   // Base diffuse + hemisphere ambient sky bounce
   float hemi = 0.52 + 0.48 * N.y;
   vec3 diffColor = albedo * (1.0 - metallic);
-  vec3 color = diffColor * mix(uFogColor * 0.68, vec3(0.32, 0.36, 0.42), hemi) * (0.48 + 0.14 * uRuinMix);
 
-  // Blend real planar reflection driven by Fresnel, puddle wetness, bronze rim & gold leaf
+  // Landscaped emerald town lawns / courtyard planters around Zeal & Mist outer terraces
+  if (uGroundStyle == 0 && zRad > 20.0) {
+    float cornerX = smoothstep(8.2, 10.6, abs(xz.x)) * smoothstep(23.0, 20.8, abs(xz.x));
+    float cornerZ = smoothstep(6.2, 8.6, abs(xz.y)) * smoothstep(21.5, 19.2, abs(xz.y));
+    float avenueX = smoothstep(4.2, 5.4, abs(xz.x));
+    float lawn = cornerX * cornerZ * avenueX * (1.0 - waterMask) * (1.0 - goldLeaf);
+    if (lawn > 0.01) {
+      vec3 grassCol = mix(vec3(0.14, 0.34, 0.12), vec3(0.28, 0.52, 0.18), fbm(xz * 1.1));
+      diffColor = mix(diffColor, grassCol, lawn * 0.88);
+      rough = mix(rough, 0.88, lawn);
+    }
+  } else if (uGroundStyle == 2 && zRad > 20.0) {
+    float mLawn = smoothstep(10.5, 13.0, abs(xz.x)) * smoothstep(5.5, 7.8, abs(xz.y + 1.5)) * smoothstep(24.0, 21.5, r);
+    if (mLawn > 0.01) {
+      vec3 mossGrass = mix(vec3(0.08, 0.20, 0.14), vec3(0.16, 0.30, 0.20), fbm(xz * 0.95));
+      diffColor = mix(diffColor, mossGrass, mLawn * 0.72 * (1.0 - waterMask));
+    }
+  }
+
+  vec3 color = diffColor * mix(uFogColor * 0.68, vec3(0.32, 0.36, 0.42), hemi) * (0.50 + 0.14 * uRuinMix) + emissiveAdd;
+
+  // Blend real planar reflection
   float reflStrength = clamp(0.14 + puddle * 0.82 + trimBand * 0.28 + goldLeaf * 0.55, 0.0, 0.96);
   color += envRefl * fres * reflStrength * (0.58 + 0.52 * puddle + 0.65 * goldLeaf);
 
-  // Dynamic 4-light GGX response (hero blade, spell vortex, Chrono-Gate, rim)
+  // Dynamic 4-light GGX response
   for (int i = 0; i < 4; i++) {
     vec3 lVec = uLightPos[i] - vPosW;
     float d2 = dot(lVec, lVec);
     vec3 L = lVec * inversesqrt(max(d2, 1e-4));
-    float att = 1.0 / (1.0 + d2 * 0.11);
+    float att = 1.0 / (1.0 + d2 * 0.085);
     float ndl = max(dot(N, L), 0.0);
     vec3 H = normalize(L + V);
     float D = ggxDist(max(dot(N, H), 0.0), max(rough, 0.05));
@@ -297,12 +476,13 @@ void main() {
     color += (diffColor * ndl * 0.82 + min(spec, vec3(6.0)) * ndl) * uLightCol[i] * att;
   }
 
-  // Flickering 2700K warm brazier pools onto wet marble, bronze trim & gold leaf
-  for (int i = 0; i < 6; i++) {
+  // Flickering 2700K warm brazier/lamp pools (up to 12)
+  for (int i = 0; i < 12; i++) {
     vec3 bVec = uBrazierPos[i] - vPosW;
     float d2 = dot(bVec, bVec);
+    if (d2 > 140.0) continue;
     vec3 L = bVec * inversesqrt(max(d2, 1e-4));
-    float att = 1.0 / (1.0 + d2 * 0.095);
+    float att = 1.0 / (1.0 + d2 * 0.11);
     float ndl = max(dot(N, L), 0.0);
     vec3 H = normalize(L + V);
     float D = ggxDist(max(dot(N, H), 0.0), max(rough, 0.06));
@@ -311,9 +491,9 @@ void main() {
     color += (diffColor * ndl * 0.90 + spec * (0.8 + 0.8 * puddle)) * uBrazierCol[i] * att;
   }
 
-  // Crisp multi-lobe contact shadows beneath every grounded character, NPC, chest & enemy
+  // Crisp multi-lobe contact shadows beneath every grounded character, NPC, chest & enemy (up to 20)
   float shadowMul = 1.0;
-  for (int i = 0; i < 16; i++) {
+  for (int i = 0; i < 20; i++) {
     vec4 s = uShadows[i];
     if (s.w <= 0.01) continue;
     vec2 dd = (xz - s.xy) / max(s.z, 0.1);
@@ -325,7 +505,7 @@ void main() {
   }
   color *= shadowMul;
 
-  // Hairline metallic-gold leaf subtle shimmer (only blooms gently during summons / spells!)
+  // Hairline metallic-gold leaf subtle shimmer
   vec3 inlayGlowCol = mix(vec3(0.98, 0.78, 0.36), uScorchColor, clamp(uCircleBoost * 0.55, 0.0, 0.85));
   float subtlePulse = 0.84 + 0.16 * sin(uTime * 1.65 - r * 0.45);
   color += inlayGlowCol * goldLeaf * subtlePulse * (0.09 + uRuinMix * 0.16 + uCircleBoost * 0.72);
@@ -341,8 +521,8 @@ void main() {
     color += uScorchColor * rim * 1.25;
   }
 
-  // Soft drifting low-lying atmospheric horizon mist blending the terrace edge into the panorama
-  float edgeMistBand = smoothstep(9.2, 13.4, r);
+  // Soft drifting low-lying atmospheric horizon mist past outer perimeter (skipped on ship deck)
+  float edgeMistBand = uGroundStyle == 1 ? 0.0 : smoothstep(zRad - 3.6, zRad + 0.8, r);
   float mistWisp = fbm(xz * 0.19 + vec2(uTime * 0.06, -uTime * 0.04));
   float mistAlpha = edgeMistBand * (0.35 + 0.55 * mistWisp);
   color = mix(color, uFogColor * 0.92, clamp(mistAlpha, 0.0, 0.92));
@@ -350,9 +530,11 @@ void main() {
   // Distance fog
   float dist = length(uCamPos - vPosW);
   float fog = 1.0 - exp(-pow(dist * uFogDensity, 1.32));
-  color = mix(color, uFogColor * 0.90, clamp(fog, 0.0, 0.86));
+  color = mix(color, uFogColor * 0.90, clamp(fog, 0.0, 0.84));
 
-  float outAlpha = clamp(terraceMask + edgeMistBand * mistWisp * 0.48, 0.0, 1.0) * outerDiscard;
+  float outAlpha = uGroundStyle == 1
+    ? terraceMask
+    : clamp(terraceMask + edgeMistBand * mistWisp * 0.48, 0.0, 1.0) * outerDiscard;
   fragColor = vec4(max(color, vec3(0.0)), outAlpha);
 }
 `;
@@ -897,10 +1079,10 @@ void main() {
   float s2 = hash11(fi * 3.71 + 4.3);
   float s3 = hash11(fi * 5.09 + 7.1);
 
-  vec3 anchor = uCamPos + vec3(0.0, 0.0, -5.0);
-  float spanX = 24.0;
-  float spanY = 14.0;
-  float spanZ = 22.0;
+  vec3 anchor = uCamPos + vec3(0.0, 0.0, -6.0);
+  float spanX = 38.0;
+  float spanY = 15.0;
+  float spanZ = 34.0;
 
   vec3 pos = anchor;
   vec2 size = vec2(0.04, 0.04);
@@ -917,27 +1099,51 @@ void main() {
     pos = anchor + vec3(x, y + 3.0, z);
     axisX = normalize(uCamRight + vec3(0.0, 0.14, 0.0));
     axisY = normalize(vec3(0.14, 1.0, 0.0));
-    size = vec2(0.016, 0.42 + s3 * 0.24);
-    alpha = 0.26 + s3 * 0.32;
+    size = vec2(0.016, 0.44 + s3 * 0.24);
+    alpha = 0.28 + s3 * 0.32;
   } else if (uMode == 2) {
-    // Rising turbulent volcanic embers
+    // Rising turbulent volcanic / Mako embers
     float speed = 1.4 + s3 * 2.2;
     float y = mod((s1 * spanY) + uTime * speed, spanY) - 2.0;
-    float swirlX = sin(uTime * (1.2 + s3) + s0 * 18.0) * 1.1;
-    float swirlZ = cos(uTime * (0.9 + s2) + s1 * 15.0) * 1.1;
+    float swirlX = sin(uTime * (1.2 + s3) + s0 * 18.0) * 1.4;
+    float swirlZ = cos(uTime * (0.9 + s2) + s1 * 15.0) * 1.4;
     pos = anchor + vec3((s0 - 0.5) * spanX + swirlX, y, (s2 - 0.5) * spanZ + swirlZ);
     size = vec2(0.055 + s3 * 0.06, 0.055 + s3 * 0.06);
     alpha = (0.45 + 0.55 * sin(uTime * 5.0 + s0 * 24.0)) * smoothstep(0.0, 1.8, y + 2.0) * smoothstep(spanY, spanY - 3.0, y + 2.0);
+  } else if (uMode == 4) {
+    // Sunlit drifting petals & golden pollen motes across Zeal Plaza
+    float speed = 0.9 + s3 * 0.9;
+    float y = mod((s1 * spanY) - uTime * speed, spanY) - 1.5;
+    float x = mod((s0 * spanX) + uTime * (1.1 + s2 * 1.0) + sin(uTime * 1.3 + s1 * 18.0) * 1.6, spanX) - spanX * 0.5;
+    float z = (s2 - 0.5) * spanZ + cos(uTime * 0.9 + s0 * 16.0) * 1.2;
+    pos = anchor + vec3(x, y, z);
+    float tilt = uTime * (1.4 + s3 * 1.6) + s0 * 6.28;
+    float ct = cos(tilt), st = sin(tilt);
+    axisX = uCamRight * ct + uCamUp * st;
+    axisY = -uCamRight * st + uCamUp * ct;
+    size = vec2(0.095 + s3 * 0.055, 0.055 + s3 * 0.035);
+    alpha = (0.55 + 0.35 * sin(uTime * 2.5 + s0 * 20.0)) * smoothstep(-1.5, 0.6, y) * smoothstep(spanY - 1.5, spanY - 4.0, y);
+  } else if (uMode == 5) {
+    // Sweeping high-altitude sky-wind streaks rushing past Epoch Deck & Sky-Sea
+    float speed = 9.5 + s3 * 6.5;
+    float z = mod((s2 * spanZ) + uTime * speed, spanZ) - spanZ * 0.5;
+    float x = (s0 - 0.5) * spanX + sin(uTime * 0.7 + s1 * 12.0) * 0.8;
+    float y = (s1 - 0.3) * 11.0;
+    pos = anchor + vec3(x, y, z);
+    axisX = vec3(1.0, 0.0, 0.0);
+    axisY = vec3(0.0, 0.0, 1.0);
+    size = vec2(0.035 + s3 * 0.03, 1.15 + s3 * 1.35);
+    alpha = (0.14 + s3 * 0.16) * smoothstep(spanZ * 0.5, spanZ * 0.25, abs(z));
   } else {
     // Serene drifting golden-cyan pyreflies
     float speed = 0.45 + s3 * 0.65;
-    float y = mod((s1 * 9.5) + uTime * speed, 9.5) - 0.5;
-    float swirlX = sin(uTime * 0.65 + s0 * 21.0) * 1.4;
-    float swirlZ = cos(uTime * 0.55 + s2 * 19.0) * 1.4;
+    float y = mod((s1 * 10.5) + uTime * speed, 10.5) - 0.5;
+    float swirlX = sin(uTime * 0.65 + s0 * 21.0) * 1.8;
+    float swirlZ = cos(uTime * 0.55 + s2 * 19.0) * 1.8;
     pos = anchor + vec3((s0 - 0.5) * spanX + swirlX, y, (s2 - 0.5) * spanZ + swirlZ);
-    float sz = 0.075 + s3 * 0.085;
+    float sz = 0.08 + s3 * 0.09;
     size = vec2(sz, sz);
-    alpha = (0.38 + 0.46 * sin(uTime * 2.1 + s0 * 31.0)) * smoothstep(-0.5, 1.5, y) * smoothstep(9.0, 6.2, y);
+    alpha = (0.40 + 0.46 * sin(uTime * 2.1 + s0 * 31.0)) * smoothstep(-0.5, 1.5, y) * smoothstep(10.0, 7.0, y);
   }
 
   float camDist = length(pos - uCamPos);
@@ -968,6 +1174,13 @@ void main() {
     fragColor = vec4(col * xFade * yFade * vAlpha, 1.0);
     return;
   }
+  if (uMode == 5) {
+    float xFade = 1.0 - abs(vLocal.x);
+    float yFade = smoothstep(1.0, 0.15, abs(vLocal.y));
+    vec3 col = vec3(0.92, 0.96, 1.0);
+    fragColor = vec4(col * xFade * yFade * vAlpha, 1.0);
+    return;
+  }
   float r2 = dot(vLocal, vLocal);
   if (r2 >= 1.0) discard;
   float glow = exp(-r2 * 4.5);
@@ -975,9 +1188,194 @@ void main() {
   if (uMode == 2) {
     vec3 emberCol = mix(vec3(1.0, 0.28, 0.04), vec3(1.0, 0.86, 0.28), vSeed);
     fragColor = vec4((emberCol * glow + vec3(1.0, 0.94, 0.72) * core * 1.4) * vAlpha, 1.0);
+  } else if (uMode == 4) {
+    vec3 petalCol = mix(vec3(1.0, 0.76, 0.82), vec3(1.0, 0.90, 0.48), vSeed);
+    fragColor = vec4((petalCol * smoothstep(1.0, 0.2, r2) + vec3(1.0, 0.98, 0.90) * core * 0.45) * vAlpha, 1.0);
   } else {
     vec3 pyreCol = mix(vec3(0.24, 0.88, 1.0), vec3(1.0, 0.84, 0.34), vSeed);
     fragColor = vec4((pyreCol * glow * 0.9 + vec3(1.0, 0.97, 0.88) * core * 1.2) * vAlpha, 1.0);
   }
+}
+`;
+
+// ---------------------------------------------------------------------------
+// True 3D World Map Continent Heightfield & Animated Ocean Shaders
+// ---------------------------------------------------------------------------
+
+export const WORLD_TERRAIN_VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNorm;
+layout(location = 2) in vec2 aUv;
+uniform mat4 uViewProj;
+out vec3 vPosW;
+out vec3 vNormW;
+out vec2 vUv;
+void main() {
+  vPosW = aPos;
+  vNormW = normalize(aNorm);
+  vUv = aUv;
+  gl_Position = uViewProj * vec4(aPos, 1.0);
+}
+`;
+
+export const WORLD_TERRAIN_FRAG = `#version 300 es
+precision highp float;
+in vec3 vPosW;
+in vec3 vNormW;
+in vec2 vUv;
+uniform vec3 uCamPos;
+uniform float uTime;
+out vec4 fragColor;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.56);
+  return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { v += a * vnoise(p); p *= 2.05; a *= 0.5; }
+  return v;
+}
+
+void main() {
+  float h = vPosW.y;
+  if (h < -2.6) discard;
+  vec2 xz = vPosW.xz;
+  vec3 N = normalize(vNormW);
+  vec3 V = normalize(uCamPos - vPosW);
+  float slope = 1.0 - clamp(N.y, 0.0, 1.0);
+  float n1 = fbm(xz * 0.08);
+  float n2 = fbm(xz * 0.34);
+
+  // Biome blend masks across the 4 world quadrants
+  float nwAsh = smoothstep(-5.0, -34.0, xz.x) * smoothstep(-5.0, -34.0, xz.y);
+  float neFarp = smoothstep(8.0, 34.0, xz.x) * smoothstep(-5.0, -34.0, xz.y);
+  float seMist = smoothstep(6.0, 32.0, xz.x) * smoothstep(-4.0, 26.0, xz.y);
+
+  // Base terrain albedo by elevation & biome (rich classic JRPG contrast!)
+  vec3 beach = vec3(0.72, 0.58, 0.34);
+  vec3 meadow = mix(vec3(0.08, 0.28, 0.08), vec3(0.20, 0.42, 0.11), n1 * 0.72 + n2 * 0.28);
+  vec3 wheat = vec3(0.48, 0.38, 0.12);
+  vec3 zealLand = mix(meadow, wheat, smoothstep(0.56, 0.76, fbm(xz * 0.06 + vec2(3.1, -1.7))) * 0.45);
+  vec3 mistLand = mix(vec3(0.07, 0.20, 0.16), vec3(0.16, 0.28, 0.24), n1);
+  vec3 ashLand = mix(vec3(0.11, 0.11, 0.13), vec3(0.22, 0.17, 0.15), n2);
+  vec3 farpLand = mix(vec3(0.07, 0.05, 0.14), vec3(0.18, 0.11, 0.28), n1);
+
+  vec3 land = mix(zealLand, mistLand, seMist * 0.85);
+  land = mix(land, ashLand, nwAsh * 0.9);
+  land = mix(land, farpLand, neFarp * 0.9);
+
+  // Cobblestone royal trade road looping around Zeal heartland
+  float roadD = abs(length(xz - vec2(-46.0, 38.0)) - 17.5);
+  float roadMask = smoothstep(2.2, 1.0, roadD) * smoothstep(0.35, 0.8, h) * smoothstep(4.2, 2.2, h);
+  land = mix(land, vec3(0.46, 0.38, 0.28) * (0.85 + 0.3 * n2), roadMask * 0.82);
+
+  // Elevation strata: underwater sand -> beach -> lush land -> granite cliff -> snow cap (peaks only!)
+  vec3 col = mix(vec3(0.04, 0.24, 0.36), beach, smoothstep(-0.8, 0.12, h));
+  col = mix(col, land, smoothstep(0.22, 0.65, h));
+  vec3 cliffCol = mix(vec3(0.20, 0.18, 0.16), vec3(0.36, 0.32, 0.28), n2);
+  col = mix(col, cliffCol, smoothstep(0.14, 0.38, slope) * smoothstep(0.2, 1.2, h));
+  vec3 snowCol = vec3(0.88, 0.92, 0.97);
+  col = mix(col, snowCol, smoothstep(6.8, 9.4, h) * (1.0 - slope * 0.65));
+
+  // Faint luminous veins on NW Mako canyon & NE Farplane obsidian atoll
+  vec3 em = vec3(0.0);
+  if (nwAsh > 0.15) {
+    float vein = exp(-pow(abs(sin(xz.x * 0.22 + xz.y * 0.16 + n1 * 4.0)) * 12.0, 2.0));
+    em += vec3(0.08, 0.85, 0.55) * vein * nwAsh * smoothstep(0.2, 1.6, h) * 0.48;
+  }
+  if (neFarp > 0.15) {
+    float fVein = exp(-pow(abs(sin(xz.x * 0.18 - xz.y * 0.20 + n2 * 3.0)) * 12.0, 2.0));
+    em += vec3(0.95, 0.74, 0.26) * fVein * neFarp * smoothstep(0.2, 1.6, h) * 0.44;
+  }
+
+  // Animated golden-hour sun key + sky hemisphere + drifting cloud shadows
+  vec3 sunDir = normalize(vec3(0.46, 0.52, -0.72));
+  float ndl = max(dot(N, sunDir), 0.0);
+  float cloudSh = 0.74 + 0.26 * smoothstep(0.28, 0.72, fbm(xz * 0.028 + vec2(uTime * 0.024, uTime * 0.014)));
+  vec3 skyAmb = mix(vec3(0.14, 0.20, 0.34), vec3(0.38, 0.52, 0.72), N.y * 0.5 + 0.5);
+  vec3 lit = col * (skyAmb * 0.58 + vec3(1.42, 1.24, 0.94) * ndl * cloudSh * 0.92) + em;
+
+  // Crisp atmospheric horizon distance haze uniting terrain with cloud-sea horizon
+  float dist = length(uCamPos - vPosW);
+  float fog = 1.0 - exp(-pow(dist * 0.0031, 1.45));
+  vec3 haze = vec3(0.66, 0.76, 0.88);
+  lit = mix(lit, haze, clamp(fog, 0.0, 0.62));
+
+  fragColor = vec4(max(lit, vec3(0.0)), 1.0);
+}
+`;
+
+export const WORLD_OCEAN_VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+uniform mat4 uViewProj;
+out vec3 vPosW;
+void main() {
+  vPosW = aPos;
+  gl_Position = uViewProj * vec4(aPos, 1.0);
+}
+`;
+
+export const WORLD_OCEAN_FRAG = `#version 300 es
+precision highp float;
+in vec3 vPosW;
+uniform vec3 uCamPos;
+uniform float uTime;
+out vec4 fragColor;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.56);
+  return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+
+void main() {
+  vec2 xz = vPosW.xz;
+  float r = length(xz);
+  float outerFade = smoothstep(148.0, 108.0, r);
+  if (outerFade <= 0.004) discard;
+
+  float w1 = vnoise(xz * 0.18 + vec2(uTime * 0.35, uTime * 0.18));
+  float w2 = vnoise(xz * 0.42 - vec2(uTime * 0.28, -uTime * 0.32));
+  vec3 N = normalize(vec3((w1 - w2) * 0.14, 1.0, (w2 - 0.5) * 0.14));
+  vec3 V = normalize(uCamPos - vPosW);
+  float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+
+  vec3 sunDir = normalize(vec3(0.46, 0.52, -0.72));
+  vec3 H = normalize(sunDir + V);
+  float spec = pow(max(dot(N, H), 0.0), 96.0) * 1.9;
+
+  vec3 deepSea = vec3(0.015, 0.13, 0.38);
+  vec3 midSea = vec3(0.04, 0.34, 0.56);
+  vec3 skyRefl = vec3(0.60, 0.76, 0.94);
+  vec3 col = mix(deepSea, midSea, w1 * 0.55 + w2 * 0.35);
+  col = mix(col, skyRefl, fres * 0.48);
+  col += vec3(1.4, 1.16, 0.74) * spec;
+
+  float dist = length(uCamPos - vPosW);
+  float fog = 1.0 - exp(-pow(dist * 0.0033, 1.45));
+  col = mix(col, vec3(0.66, 0.76, 0.88), clamp(fog, 0.0, 0.64));
+  fragColor = vec4(col, 0.92 * outerFade);
 }
 `;

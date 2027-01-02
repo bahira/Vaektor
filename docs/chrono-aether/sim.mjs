@@ -41,6 +41,9 @@ import {
   ZONES,
   SKY_ISLANDS,
   SKY_DISCOVERIES,
+  WORLD_LIMIT,
+  WORLD_ROUTES,
+  sampleWorldHeight,
   MAIN_CHAPTERS,
   SIDE_QUESTS,
   CUTSCENES,
@@ -68,13 +71,16 @@ const ERA_PRIMARY_ZONE = Object.freeze({
 const CHAPTER_NUMBER_BY_ID = Object.freeze(
   Object.fromEntries(MAIN_CHAPTERS.map((c) => [c.id, c.number]))
 );
-const SKY_LIMIT = 40;
-const SKY_MAX_SPEED = 14.5;
-const SKY_ACCEL = 22.0;
-const SKY_DRAG = 3.6;
-const SKY_DOCK_RADIUS = 6.2;
-const ZONE_EXIT_RADIUS = 2.4;
-const ZONE_INTERACT_RADIUS = 2.6;
+const SKY_LIMIT = WORLD_LIMIT;
+const SKY_MAX_SPEED = 24.0;
+const SKY_TURBO_SPEED = 36.0;
+const SKY_FOOT_SPEED = 8.4;
+const SKY_FOOT_SPRINT = 13.0;
+const SKY_ACCEL = 32.0;
+const SKY_DRAG = 3.2;
+const SKY_DOCK_RADIUS = 11.5;
+const ZONE_EXIT_RADIUS = 2.8;
+const ZONE_INTERACT_RADIUS = 2.9;
 const ZONE_CHEST_TOTAL = 14;
 const HURT_VOICE_COOLDOWN = 2.5;
 
@@ -567,12 +573,29 @@ export async function createChronoSim(opts = {}) {
     time: 0,
     eraId: '1000',
     zoneId: 'zeal_plaza',
-    shipX: 0,
-    shipZ: 0,
-    shipYaw: 0,
+    shipX: -28,
+    shipZ: 32,
+    shipYaw: 0.72,
     shipSpeed: 0,
+    shipAlt: 5.2,
+    worldTravelMode: 'airship', // 'airship' | 'foot'
+    parkedShipX: -28,
+    parkedShipZ: 32,
+    skyTarget: null,
+    skyGraceTimer: 0,
+    worldTraffic: WORLD_ROUTES.map((r) => ({
+      ...r,
+      x: r.cx + Math.cos(r.phase) * r.rx,
+      z: r.cz + Math.sin(r.phase) * r.rz,
+      y: r.alt,
+      yaw: 0,
+    })),
     discoveredLandmarks: new Set(),
     revealedLandmarks: new Set(),
+    inspectedLandmarks: new Set(),
+    npcRuntime: {},
+    enemyRuntime: null,
+    sprinting: false,
     seenCutscenes: new Set(),
     activeCutscene: null, // { id, beats, index, onComplete }
     chapter: 1,
@@ -796,12 +819,72 @@ export async function createChronoSim(opts = {}) {
     return ZONES[state.zoneId] || ZONES.zeal_plaza;
   }
 
+  function initZoneRuntime(zone) {
+    const npcRt = {};
+    if (zone && Array.isArray(zone.npcs)) {
+      zone.npcs.forEach((npc, idx) => {
+        npcRt[npc.id] = {
+          x: npc.x,
+          z: npc.z,
+          yaw: Math.atan2(state.playerX - npc.x, state.playerZ - npc.z),
+          moving: false,
+          wpIdx: 0,
+          waitTimer: 1.2 + idx * 0.5,
+        };
+      });
+    }
+    state.npcRuntime = npcRt;
+    if (zone && zone.encounterId && Array.isArray(zone.enemyPos)) {
+      state.enemyRuntime = {
+        x: zone.enemyPos[0],
+        z: zone.enemyPos[1],
+        yaw: Math.atan2(state.playerX - zone.enemyPos[0], state.playerZ - zone.enemyPos[1]),
+        moving: false,
+        wpIdx: 0,
+        waitTimer: 0.8,
+      };
+    } else {
+      state.enemyRuntime = null;
+    }
+  }
+
   function clampToZone(zone, x, z) {
     const b = zone?.walkBounds;
+    let cx, cz;
     if (b) {
-      return [clamp(x, b.xMin, b.xMax), clamp(z, b.zMin, b.zMax)];
+      cx = clamp(x, b.xMin, b.xMax);
+      cz = clamp(z, b.zMin, b.zMax);
+    } else {
+      const w = clampToWalkable(world, x, z, WALK_CLAMP_OPTS);
+      cx = w[0]; cz = w[1];
     }
-    return clampToWalkable(world, x, z, WALK_CLAMP_OPTS);
+    const obs = zone?.obstacles;
+    if (Array.isArray(obs) && obs.length > 0) {
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < obs.length; i++) {
+          const o = obs[i];
+          const minDist = (o.r || 1.0) + 0.65;
+          const dx = cx - o.x;
+          const dz = cz - o.z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < minDist * minDist) {
+            const d = Math.sqrt(d2);
+            if (d > 1e-4) {
+              cx = o.x + (dx / d) * minDist;
+              cz = o.z + (dz / d) * minDist;
+            } else {
+              cx = o.x;
+              cz = o.z + minDist;
+            }
+          }
+        }
+        if (b) {
+          cx = clamp(cx, b.xMin, b.xMax);
+          cz = clamp(cz, b.zMin, b.zMax);
+        }
+      }
+    }
+    return [cx, cz];
   }
 
   function findNearbyExit(zone) {
@@ -847,12 +930,70 @@ export async function createChronoSim(opts = {}) {
     return best;
   }
 
+  function findNearbyPirate(maxDist = 7.2) {
+    if (state.skyGraceTimer > 0) return null;
+    let best = null;
+    let bestDist = maxDist;
+    for (const tr of (state.worldTraffic || [])) {
+      if (tr.kind !== 'pirate') continue;
+      const d = Math.hypot(state.shipX - tr.x, state.shipZ - tr.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = tr;
+      }
+    }
+    return best;
+  }
+
+  function toggleWorldLanding() {
+    if (state.mode !== 'sky_map') return { ok: false, reason: 'NOT_ON_WORLD_MAP' };
+    if (state.worldTravelMode === 'airship') {
+      const h = sampleWorldHeight(state.shipX, state.shipZ);
+      if (h < 0.25 || h > 6.4) {
+        addPopup('Find flat land to land!', state.shipX, Math.max(1.5, state.shipAlt), state.shipZ, '#fca5a5', 'md');
+        return { ok: false, reason: 'INVALID_TERRAIN', height: h };
+      }
+      state.worldTravelMode = 'foot';
+      state.parkedShipX = state.shipX;
+      state.parkedShipZ = state.shipZ;
+      state.shipAlt = h;
+      state.shipSpeed = 0;
+      state.skyTarget = null;
+      addPopup('DISMOUNTED · ON FOOT', state.shipX, h + 2.4, state.shipZ, '#bae6fd', 'md');
+      emitEvent('world_land', { x: state.shipX, z: state.shipZ, h });
+      return { ok: true, mode: 'foot', height: h };
+    }
+    // Re-board parked Epoch-Invincible (or summon it if far)
+    const dist = Math.hypot(state.shipX - state.parkedShipX, state.shipZ - state.parkedShipZ);
+    if (dist > 14.0) {
+      state.parkedShipX = state.shipX;
+      state.parkedShipZ = state.shipZ;
+    }
+    state.worldTravelMode = 'airship';
+    state.shipAlt = Math.max(4.6, sampleWorldHeight(state.shipX, state.shipZ) + 3.2);
+    state.skyTarget = null;
+    addPopup('BOARDED EPOCH', state.shipX, state.shipAlt + 2.2, state.shipZ, '#fde047', 'md');
+    emitEvent('world_board', { x: state.shipX, z: state.shipZ });
+    return { ok: true, mode: 'airship' };
+  }
+
+  function setSkyTarget(x, z) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) { state.skyTarget = null; return false; }
+    state.skyTarget = { x: clamp(x, -SKY_LIMIT, SKY_LIMIT), z: clamp(z, -SKY_LIMIT, SKY_LIMIT) };
+    return true;
+  }
+
   function getSkyState() {
     return {
       shipX: state.shipX,
       shipZ: state.shipZ,
       shipYaw: state.shipYaw,
       shipSpeed: state.shipSpeed,
+      shipAlt: state.shipAlt,
+      worldTravelMode: state.worldTravelMode,
+      parkedShipX: state.parkedShipX,
+      parkedShipZ: state.parkedShipZ,
+      traffic: state.worldTraffic,
       islands: SKY_ISLANDS,
       discoveries: SKY_DISCOVERIES.map((d) => ({
         ...d,
@@ -861,6 +1002,7 @@ export async function createChronoSim(opts = {}) {
       })),
       nearbyIsland: findNearbySkyIsland(),
       nearbyDiscovery: findNearbySkyDiscovery(),
+      nearbyPirate: findNearbyPirate(),
       discoveredCount: state.discoveredLandmarks.size,
       totalDiscoveries: SKY_DISCOVERIES.length,
     };
@@ -968,6 +1110,7 @@ export async function createChronoSim(opts = {}) {
     state.mode = 'explore';
     state.moveTarget = null;
     state.dialogue = null;
+    initZoneRuntime(zone);
     state.nearbyExit = findNearbyExit(zone);
     state.flash = 0.45;
     state.flashColor = [0.76, 0.90, 1.0];
@@ -994,6 +1137,9 @@ export async function createChronoSim(opts = {}) {
     state.activeCutscene = null;
     state.nearbyExit = null;
     state.shipSpeed = 0;
+    state.worldTravelMode = 'airship';
+    state.skyTarget = null;
+    state.skyGraceTimer = Math.max(state.skyGraceTimer, 6.0);
 
     if (fromZoneId) {
       const fromZone = ZONES[fromZoneId];
@@ -1001,11 +1147,14 @@ export async function createChronoSim(opts = {}) {
         || (fromZone ? SKY_ISLANDS.find((isl) => ZONES[isl.zoneId]?.eraId === fromZone.eraId) : null);
       if (matchIsland) {
         const len = Math.hypot(matchIsland.x, matchIsland.z) || 1;
-        state.shipX = clamp(matchIsland.x - (matchIsland.x / len) * 6.5, -SKY_LIMIT, SKY_LIMIT);
-        state.shipZ = clamp(matchIsland.z - (matchIsland.z / len) * 6.5, -SKY_LIMIT, SKY_LIMIT);
+        state.shipX = clamp(matchIsland.x - (matchIsland.x / len) * 14.5, -SKY_LIMIT, SKY_LIMIT);
+        state.shipZ = clamp(matchIsland.z - (matchIsland.z / len) * 14.5, -SKY_LIMIT, SKY_LIMIT);
         state.shipYaw = Math.atan2(-state.shipX, -state.shipZ);
       }
     }
+    state.parkedShipX = state.shipX;
+    state.parkedShipZ = state.shipZ;
+    state.shipAlt = Math.max(5.0, sampleWorldHeight(state.shipX, state.shipZ) + 3.4);
 
     if (!state.seenCutscenes.has('sky_launch_voice')) {
       state.seenCutscenes.add('sky_launch_voice');
@@ -1277,9 +1426,17 @@ export async function createChronoSim(opts = {}) {
     state.bonds = { cael: 1, lyra: 1, vivi: 1, garnet: 1 };
     state.nearbyExit = null;
     state.moveTarget = null;
-    state.playerX = ERAS['1000'].spawn[0];
-    state.playerZ = ERAS['1000'].spawn[1];
+    const startZone = ZONES.zeal_plaza;
+    const startSp = startZone ? clampToZone(startZone, startZone.spawn[0], startZone.spawn[1]) : ERAS['1000'].spawn;
+    state.playerX = startSp[0];
+    state.playerZ = startSp[1];
     state.playerYaw = Math.PI;
+    state.trail = [
+      { x: state.playerX, z: state.playerZ, yaw: Math.PI },
+      { x: state.playerX, z: state.playerZ + 1.0, yaw: Math.PI },
+      { x: state.playerX, z: state.playerZ + 2.0, yaw: Math.PI },
+    ];
+    initZoneRuntime(startZone);
     state.battle = null;
     state.ruinPhase = false;
     state.ruinMix = 0;
@@ -1307,16 +1464,19 @@ export async function createChronoSim(opts = {}) {
     if (!ERAS[nextEraId]) return false;
     state.eraId = nextEraId;
     state.zoneId = ERA_PRIMARY_ZONE[nextEraId] || 'zeal_plaza';
+    const nextZone = ZONES[state.zoneId];
     state.moveTarget = null;
     state.nearbyExit = null;
-    state.playerX = ERAS[nextEraId].spawn[0];
-    state.playerZ = ERAS[nextEraId].spawn[1];
+    const sp = nextZone ? clampToZone(nextZone, nextZone.spawn[0], nextZone.spawn[1]) : ERAS[nextEraId].spawn;
+    state.playerX = sp[0];
+    state.playerZ = sp[1];
     state.playerYaw = Math.PI;
     state.trail = [
       { x: state.playerX, z: state.playerZ, yaw: Math.PI },
       { x: state.playerX, z: state.playerZ + 1.2, yaw: Math.PI },
       { x: state.playerX, z: state.playerZ + 2.4, yaw: Math.PI },
     ];
+    initZoneRuntime(nextZone);
     state.flash = 0.72;
     state.flashColor = [0.68, 0.90, 1.0];
     state.ruinPhase = false;
@@ -1480,6 +1640,12 @@ export async function createChronoSim(opts = {}) {
 
   function tryInteract() {
     if (state.mode === 'sky_map') {
+      const nearPirate = findNearbyPirate(8.0);
+      if (nearPirate && state.worldTravelMode === 'airship') {
+        state.skyGraceTimer = 14.0;
+        startBattle('sky_pirate_ambush');
+        return { kind: 'battle', encounterId: 'sky_pirate_ambush', pirate: nearPirate };
+      }
       const nearDisc = findNearbySkyDiscovery();
       if (nearDisc) {
         const res = claimSkyDiscovery(nearDisc.id);
@@ -1526,9 +1692,42 @@ export async function createChronoSim(opts = {}) {
           return drainDrawItem(it);
         }
       }
-      // 3. Zone NPCs (prefer voiced cutscenes & side quests)
+      // 2b. Interactive Zone Landmarks & Functional Building Doors (Shop / Forge / Inn)
+      for (const lm of (zone.landmarks || [])) {
+        if (Math.hypot(state.playerX - lm.x, state.playerZ - lm.z) < 3.4) {
+          state.inspectedLandmarks.add(lm.id);
+          if (lm.healPct) {
+            for (const h of state.heroes) {
+              const st = computeHeroStats(h);
+              h.hp = Math.min(st.maxHp, h.hp + Math.round(st.maxHp * lm.healPct));
+              h.mp = Math.min(st.maxMp, h.mp + Math.round(st.maxMp * lm.healPct));
+            }
+            addPopup(`+${Math.round(lm.healPct * 100)}% HP/MP`, lm.x, 2.2, lm.z, '#4ade80', 'lg');
+          } else {
+            addPopup(lm.label, lm.x, 2.2, lm.z, '#bae6fd', 'md');
+          }
+          state.flash = 0.22;
+          state.flashColor = [0.68, 0.90, 1.0];
+          if (lm.action) {
+            emitEvent('building_action', { action: lm.action, label: lm.label, zoneId: zone.id, landmark: lm });
+            return { kind: 'building_action', action: lm.action, landmark: lm };
+          }
+          state.dialogue = {
+            speaker: lm.label,
+            role: zone.name,
+            lines: [lm.lore],
+            idx: 0,
+          };
+          emitEvent('landmark', { id: lm.id, zoneId: zone.id });
+          return { kind: 'landmark', landmark: lm };
+        }
+      }
+      // 3. Zone NPCs (prefer voiced cutscenes & side quests, using live patrol positions)
       for (const npc of (zone.npcs || [])) {
-        if (Math.hypot(state.playerX - npc.x, state.playerZ - npc.z) < ZONE_INTERACT_RADIUS) {
+        const nRt = state.npcRuntime?.[npc.id];
+        const nx = nRt ? nRt.x : npc.x;
+        const nz = nRt ? nRt.z : npc.z;
+        if (Math.hypot(state.playerX - nx, state.playerZ - nz) < ZONE_INTERACT_RADIUS) {
           const linkedSq = SIDE_QUESTS.find((q) => q.startCutscene === npc.cutsceneId);
           if (linkedSq && state.sideQuests[linkedSq.id] === 'active' && isSideQuestReady(linkedSq.id) && CUTSCENES[linkedSq.endCutscene]) {
             startCutscene(linkedSq.endCutscene);
@@ -1542,9 +1741,12 @@ export async function createChronoSim(opts = {}) {
           return { kind: 'npc', npc };
         }
       }
-      // 4. Zone encounter trigger
+      // 4. Zone encounter trigger (live patrol position)
       if (zone.encounterId && zone.enemyPos && !state.defeatedEncounters.has(zone.encounterId)) {
-        if (Math.hypot(state.playerX - zone.enemyPos[0], state.playerZ - zone.enemyPos[1]) < ZONE_INTERACT_RADIUS + 0.4) {
+        const eRt = state.enemyRuntime;
+        const ex = eRt ? eRt.x : zone.enemyPos[0];
+        const ez = eRt ? eRt.z : zone.enemyPos[1];
+        if (Math.hypot(state.playerX - ex, state.playerZ - ez) < ZONE_INTERACT_RADIUS + 0.4) {
           startBattle(zone.encounterId);
           return { kind: 'battle', encounterId: zone.encounterId };
         }
@@ -2769,9 +2971,17 @@ export async function createChronoSim(opts = {}) {
     state.bonds = { cael: 1, lyra: 1, vivi: 1, garnet: 1 };
     state.nearbyExit = null;
     state.moveTarget = null;
-    state.playerX = ERAS['1000'].spawn[0];
-    state.playerZ = ERAS['1000'].spawn[1];
+    const startZone = ZONES.zeal_plaza;
+    const startSp = startZone ? clampToZone(startZone, startZone.spawn[0], startZone.spawn[1]) : ERAS['1000'].spawn;
+    state.playerX = startSp[0];
+    state.playerZ = startSp[1];
     state.playerYaw = Math.PI;
+    state.trail = [
+      { x: state.playerX, z: state.playerZ, yaw: Math.PI },
+      { x: state.playerX, z: state.playerZ + 1.0, yaw: Math.PI },
+      { x: state.playerX, z: state.playerZ + 2.0, yaw: Math.PI },
+    ];
+    initZoneRuntime(startZone);
     state.battle = null;
     state.parryWindow = null;
     pendingEnemyAttack = null;
@@ -3142,6 +3352,7 @@ export async function createChronoSim(opts = {}) {
       { x: state.playerX, z: state.playerZ + 1.2, yaw: state.playerYaw },
       { x: state.playerX, z: state.playerZ + 2.4, yaw: state.playerYaw },
     ];
+    initZoneRuntime(ZONES[state.zoneId]);
     emitEvent('chronicle_loaded', { sha256: envelope.sha256, eraId: state.eraId });
     return { ok: true, sha256: envelope.sha256, eraId: state.eraId, savedAt: p.savedAt };
   }
@@ -3189,9 +3400,10 @@ export async function createChronoSim(opts = {}) {
       const mz = input.moveZ || 0;
       const mag = Math.hypot(mx, mz);
       state.moving = mag > 0.08;
+      state.sprinting = Boolean(input.sprint && state.moving);
       const zone = ZONES[state.zoneId];
       if (state.moving) {
-        const speed = 6.2;
+        const speed = state.sprinting ? 9.4 : 6.2;
         const nx = state.playerX + (mx / Math.max(1, mag)) * speed * dt;
         const nz = state.playerZ + (mz / Math.max(1, mag)) * speed * dt;
         const clamped = clampToZone(zone, nx, nz);
@@ -3204,50 +3416,191 @@ export async function createChronoSim(opts = {}) {
           if (state.trail.length > 24) state.trail.pop();
         }
       }
-      state.nearbyExit = zone ? findNearbyExit(zone) : null;
-      // Subtle auto-engage if player walks directly into an undefeated encounter
+
+      // Live NPC patrol loops (pause & smoothly turn toward player within 4.0m)
+      if (zone && Array.isArray(zone.npcs)) {
+        for (let i = 0; i < zone.npcs.length; i++) {
+          const npc = zone.npcs[i];
+          let rt = state.npcRuntime[npc.id];
+          if (!rt) {
+            rt = { x: npc.x, z: npc.z, yaw: 0, moving: false, wpIdx: 0, waitTimer: 1.0 };
+            state.npcRuntime[npc.id] = rt;
+          }
+          const dPlayer = Math.hypot(state.playerX - rt.x, state.playerZ - rt.z);
+          if (dPlayer < 4.0 || !Array.isArray(npc.patrol) || npc.patrol.length < 2) {
+            rt.moving = false;
+            const targetYaw = Math.atan2(state.playerX - rt.x, state.playerZ - rt.z);
+            let dyaw = targetYaw - rt.yaw;
+            while (dyaw > Math.PI) dyaw -= TWO_PI;
+            while (dyaw < -Math.PI) dyaw += TWO_PI;
+            rt.yaw += dyaw * Math.min(1, dt * 6.0);
+          } else if (rt.waitTimer > 0) {
+            rt.waitTimer = Math.max(0, rt.waitTimer - dt);
+            rt.moving = false;
+          } else {
+            const wp = npc.patrol[rt.wpIdx % npc.patrol.length];
+            const dx = wp[0] - rt.x;
+            const dz = wp[1] - rt.z;
+            const d = Math.hypot(dx, dz);
+            if (d < 0.45) {
+              rt.wpIdx = (rt.wpIdx + 1) % npc.patrol.length;
+              rt.waitTimer = 1.6 + (i % 3) * 0.7;
+              rt.moving = false;
+            } else {
+              const spd = npc.speed || 1.85;
+              const stepD = Math.min(d, spd * dt);
+              const next = clampToZone(zone, rt.x + (dx / d) * stepD, rt.z + (dz / d) * stepD);
+              rt.x = next[0];
+              rt.z = next[1];
+              rt.yaw = Math.atan2(dx, dz);
+              rt.moving = true;
+            }
+          }
+        }
+      }
+
+      // Live patrolling field enemy
       if (zone && zone.encounterId && zone.enemyPos && !state.defeatedEncounters.has(zone.encounterId)) {
-        if (Math.hypot(state.playerX - zone.enemyPos[0], state.playerZ - zone.enemyPos[1]) < 1.65) {
+        if (!state.enemyRuntime) {
+          state.enemyRuntime = { x: zone.enemyPos[0], z: zone.enemyPos[1], yaw: 0, moving: false, wpIdx: 0, waitTimer: 0.6 };
+        }
+        const eRt = state.enemyRuntime;
+        if (Array.isArray(zone.enemyPatrol) && zone.enemyPatrol.length >= 2) {
+          if (eRt.waitTimer > 0) {
+            eRt.waitTimer = Math.max(0, eRt.waitTimer - dt);
+            eRt.moving = false;
+          } else {
+            const wp = zone.enemyPatrol[eRt.wpIdx % zone.enemyPatrol.length];
+            const dx = wp[0] - eRt.x;
+            const dz = wp[1] - eRt.z;
+            const d = Math.hypot(dx, dz);
+            if (d < 0.5) {
+              eRt.wpIdx = (eRt.wpIdx + 1) % zone.enemyPatrol.length;
+              eRt.waitTimer = 0.85;
+              eRt.moving = false;
+            } else {
+              const eSpd = 2.4;
+              const stepD = Math.min(d, eSpd * dt);
+              eRt.x += (dx / d) * stepD;
+              eRt.z += (dz / d) * stepD;
+              eRt.yaw = Math.atan2(dx, dz);
+              eRt.moving = true;
+            }
+          }
+        }
+        if (Math.hypot(state.playerX - eRt.x, state.playerZ - eRt.z) < 1.75) {
           startBattle(zone.encounterId);
         }
       } else {
+        state.enemyRuntime = null;
         const era = ERAS[state.eraId];
-        if (era.encounterId && !state.defeatedEncounters.has(era.encounterId)) {
+        if (!zone && era.encounterId && !state.defeatedEncounters.has(era.encounterId)) {
           if (Math.hypot(state.playerX - era.encounterPos[0], state.playerZ - era.encounterPos[1]) < 2.2) {
             startBattle(era.encounterId);
           }
         }
       }
+      state.nearbyExit = zone ? findNearbyExit(zone) : null;
+    } else {
+      state.sprinting = false;
     }
 
     if (state.mode === 'sky_map') {
-      const mx = input.moveX || 0;
-      const mz = input.moveZ || 0;
+      if (state.skyGraceTimer > 0) state.skyGraceTimer = Math.max(0, state.skyGraceTimer - dt);
+      // Advance live Merchant Airships & Sky-Pirate Corsairs along world trade routes
+      for (let i = 0; i < (state.worldTraffic || []).length; i++) {
+        const tr = state.worldTraffic[i];
+        const ang = state.time * tr.speed + tr.phase;
+        const nx = tr.cx + Math.cos(ang) * tr.rx;
+        const nz = tr.cz + Math.sin(ang) * tr.rz;
+        const dx = -Math.sin(ang) * tr.rx;
+        const dz = Math.cos(ang) * tr.rz;
+        tr.x = nx;
+        tr.z = nz;
+        tr.y = tr.alt + Math.sin(state.time * 1.4 + tr.phase) * 0.35;
+        tr.yaw = Math.atan2(dx, dz);
+      }
+
+      let mx = input.moveX || 0;
+      let mz = input.moveZ || 0;
+      if (mx === 0 && mz === 0 && state.skyTarget) {
+        const dx = state.skyTarget.x - state.shipX;
+        const dz = state.skyTarget.z - state.shipZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 1.8) state.skyTarget = null;
+        else { mx = dx / dist; mz = dz / dist; }
+      } else if (mx !== 0 || mz !== 0) {
+        state.skyTarget = null;
+      }
+
       const mag = Math.hypot(mx, mz);
       state.moving = mag > 0.08;
-      if (state.moving) {
-        const dirX = mx / Math.max(1, mag);
-        const dirZ = mz / Math.max(1, mag);
-        const targetYaw = Math.atan2(dirX, dirZ);
-        let diff = targetYaw - state.shipYaw;
-        while (diff > Math.PI) diff -= TWO_PI;
-        while (diff < -Math.PI) diff += TWO_PI;
-        state.shipYaw += diff * Math.min(1, dt * 6.5);
-        state.shipSpeed = Math.min(SKY_MAX_SPEED, state.shipSpeed + SKY_ACCEL * dt);
-        state.shipX = clamp(state.shipX + Math.sin(state.shipYaw) * state.shipSpeed * dt, -SKY_LIMIT, SKY_LIMIT);
-        state.shipZ = clamp(state.shipZ + Math.cos(state.shipYaw) * state.shipSpeed * dt, -SKY_LIMIT, SKY_LIMIT);
+      state.sprinting = Boolean(input.sprint && state.moving);
+      const isFoot = state.worldTravelMode === 'foot';
+
+      if (isFoot) {
+        const spd = state.sprinting ? SKY_FOOT_SPRINT : SKY_FOOT_SPEED;
+        if (state.moving) {
+          const dirX = mx / Math.max(1, mag);
+          const dirZ = mz / Math.max(1, mag);
+          const targetYaw = Math.atan2(dirX, dirZ);
+          let diff = targetYaw - state.shipYaw;
+          while (diff > Math.PI) diff -= TWO_PI;
+          while (diff < -Math.PI) diff += TWO_PI;
+          state.shipYaw += diff * Math.min(1, dt * 10.0);
+          const candX = clamp(state.shipX + dirX * spd * dt, -SKY_LIMIT, SKY_LIMIT);
+          const candZ = clamp(state.shipZ + dirZ * spd * dt, -SKY_LIMIT, SKY_LIMIT);
+          const ch = sampleWorldHeight(candX, candZ);
+          if (ch >= 0.18 && ch <= 6.2) {
+            state.shipX = candX;
+            state.shipZ = candZ;
+            state.shipAlt = ch;
+            state.shipSpeed = spd;
+          } else {
+            state.shipSpeed = 0;
+          }
+        } else {
+          state.shipSpeed = 0;
+          state.shipAlt = Math.max(0.18, sampleWorldHeight(state.shipX, state.shipZ));
+        }
       } else {
-        state.shipSpeed = Math.max(0, state.shipSpeed - SKY_DRAG * SKY_MAX_SPEED * 0.25 * dt);
-        if (state.shipSpeed > 0.05) {
+        const topSpd = state.sprinting ? SKY_TURBO_SPEED : SKY_MAX_SPEED;
+        if (state.moving) {
+          const dirX = mx / Math.max(1, mag);
+          const dirZ = mz / Math.max(1, mag);
+          const targetYaw = Math.atan2(dirX, dirZ);
+          let diff = targetYaw - state.shipYaw;
+          while (diff > Math.PI) diff -= TWO_PI;
+          while (diff < -Math.PI) diff += TWO_PI;
+          state.shipYaw += diff * Math.min(1, dt * 6.5);
+          state.shipSpeed = Math.min(topSpd, state.shipSpeed + SKY_ACCEL * (state.sprinting ? 1.5 : 1.0) * dt);
           state.shipX = clamp(state.shipX + Math.sin(state.shipYaw) * state.shipSpeed * dt, -SKY_LIMIT, SKY_LIMIT);
           state.shipZ = clamp(state.shipZ + Math.cos(state.shipYaw) * state.shipSpeed * dt, -SKY_LIMIT, SKY_LIMIT);
+        } else {
+          state.shipSpeed = Math.max(0, state.shipSpeed - SKY_DRAG * SKY_MAX_SPEED * 0.25 * dt);
+          if (state.shipSpeed > 0.05) {
+            state.shipX = clamp(state.shipX + Math.sin(state.shipYaw) * state.shipSpeed * dt, -SKY_LIMIT, SKY_LIMIT);
+            state.shipZ = clamp(state.shipZ + Math.cos(state.shipYaw) * state.shipSpeed * dt, -SKY_LIMIT, SKY_LIMIT);
+          }
+        }
+        const terrainH = sampleWorldHeight(state.shipX, state.shipZ);
+        const targetAlt = Math.max(4.6, terrainH + 3.2);
+        state.shipAlt += (targetAlt - state.shipAlt) * Math.min(1, dt * 4.0);
+        // Ambush when flying directly through a hostile Sky-Pirate Corsair
+        if (state.skyGraceTimer <= 0) {
+          const closePirate = findNearbyPirate(4.2);
+          if (closePirate) {
+            state.skyGraceTimer = 14.0;
+            startBattle('sky_pirate_ambush');
+          }
         }
       }
+
       // Auto-reveal sparkle when passing near undiscovered Sky-Sea landmarks
       for (const disc of SKY_DISCOVERIES) {
         if (!state.discoveredLandmarks.has(disc.id)) {
           const d = Math.hypot(state.shipX - disc.x, state.shipZ - disc.z);
-          if (d < (disc.discoverRadius || 5.5) * 1.5 && !state.revealedLandmarks.has(disc.id)) {
+          if (d < (disc.discoverRadius || 9.0) * 1.8 && !state.revealedLandmarks.has(disc.id)) {
             state.revealedLandmarks.add(disc.id);
             emitEvent('sky_reveal', { id: disc.id, name: disc.name });
           }
@@ -3392,13 +3745,16 @@ export async function createChronoSim(opts = {}) {
       }
     }
 
+    const swarmCx = state.mode === 'explore' ? state.playerX : 0;
+    const swarmCz = state.mode === 'explore' ? state.playerZ : 0;
+    const swarmRadMul = state.mode === 'explore' ? 1.65 : 1.0;
     for (; i < count; i++) {
       const ang = swarmBaseAng[i] + t * swarmAmbAngSpd[i];
-      const rad = swarmAmbRad[i];
-      const tx = fastSin(ang + HALF_PI) * rad;
+      const rad = swarmAmbRad[i] * swarmRadMul;
+      const tx = swarmCx + fastSin(ang + HALF_PI) * rad;
       const yr = swarmAmbYOff[i] + t * swarmAmbYSpd[i];
       const ty = (yr - Math.floor(yr * INV_9_5) * 9.5) + 0.4;
-      const tz = fastSin(ang) * rad;
+      const tz = swarmCz + fastSin(ang) * rad;
       const rot = t * swarmRotSpd[i] + swarmRotOff[i];
       const px = rot * 0.35, py = rot, pz = 0.2;
       const th2 = rot * rot * 1.1225 + 0.04;
@@ -3486,10 +3842,15 @@ export async function createChronoSim(opts = {}) {
 
   function getNearbyPrompt() {
     if (state.mode === 'sky_map') {
+      const nearPirate = state.worldTravelMode === 'airship' ? findNearbyPirate(8.0) : null;
+      if (nearPirate) return `[E] Intercept ${nearPirate.name}!`;
       const nearDisc = findNearbySkyDiscovery();
       if (nearDisc) return `[E] Chart Discovery: ${nearDisc.name}`;
       const nearIsl = findNearbySkyIsland();
-      if (nearIsl) return `[E] Dock at ${nearIsl.name} (${nearIsl.year})`;
+      if (nearIsl) return `[E] Enter ${nearIsl.name} (${nearIsl.year})`;
+      if (state.worldTravelMode === 'foot') return '[F] Board Epoch-Invincible';
+      const h = sampleWorldHeight(state.shipX, state.shipZ);
+      if (h >= 0.25 && h <= 6.4) return '[F] Land & Explore On Foot';
       return null;
     }
     if (state.mode !== 'explore' || state.dialogue || state.activeCutscene) return null;
@@ -3507,13 +3868,27 @@ export async function createChronoSim(opts = {}) {
           return `[E] Draw from ${it.label}`;
         }
       }
+      for (const lm of (zone.landmarks || [])) {
+        if (Math.hypot(state.playerX - lm.x, state.playerZ - lm.z) < 3.4) {
+          if (lm.action === 'forge') return `[E] Enter ${lm.label} (Forge)`;
+          if (lm.action === 'shop') return `[E] Enter ${lm.label} (Shop)`;
+          if (lm.action === 'inn') return `[E] Rest at ${lm.label} (Inn)`;
+          return `[E] Inspect ${lm.label}`;
+        }
+      }
       for (const npc of (zone.npcs || [])) {
-        if (Math.hypot(state.playerX - npc.x, state.playerZ - npc.z) < ZONE_INTERACT_RADIUS) {
+        const nRt = state.npcRuntime?.[npc.id];
+        const nx = nRt ? nRt.x : npc.x;
+        const nz = nRt ? nRt.z : npc.z;
+        if (Math.hypot(state.playerX - nx, state.playerZ - nz) < ZONE_INTERACT_RADIUS) {
           return `[E] Speak with ${npc.name}`;
         }
       }
       if (zone.encounterId && zone.enemyPos && !state.defeatedEncounters.has(zone.encounterId)) {
-        if (Math.hypot(state.playerX - zone.enemyPos[0], state.playerZ - zone.enemyPos[1]) < ZONE_INTERACT_RADIUS + 0.4) {
+        const eRt = state.enemyRuntime;
+        const ex = eRt ? eRt.x : zone.enemyPos[0];
+        const ez = eRt ? eRt.z : zone.enemyPos[1];
+        if (Math.hypot(state.playerX - ex, state.playerZ - ez) < ZONE_INTERACT_RADIUS + 0.4) {
           return `[E] Engage ${ENCOUNTERS[zone.encounterId]?.name || zone.encounterId}`;
         }
       }
@@ -3540,7 +3915,8 @@ export async function createChronoSim(opts = {}) {
     return null;
   }
 
-  // Initial swarm tick
+  // Initialize zone runtime & initial swarm tick
+  initZoneRuntime(ZONES[state.zoneId]);
   const initialSwarm = step(0.016, {});
 
   return {
@@ -3556,6 +3932,9 @@ export async function createChronoSim(opts = {}) {
     shiftEra,
     enterZone,
     enterSkyMap,
+    toggleWorldLanding,
+    setSkyTarget,
+    sampleWorldHeight,
     dockAtIsland,
     claimSkyDiscovery,
     startCutscene,

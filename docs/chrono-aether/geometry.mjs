@@ -563,3 +563,221 @@ export function buildPyreflyShardMesh() {
   mb.addOcta(0, 0, 0, 0.14, 0.28, 0.14);
   return mb.build();
 }
+
+// ---------------------------------------------------------------------------
+// World Map 3D Heightfield Terrain + Real Multi-Story Architectural Meshes
+// ---------------------------------------------------------------------------
+
+function defaultTerrainHeight(x, z) {
+  const r = Math.hypot(x, z);
+  const island = Math.exp(-r * r * 0.0005) * 4.5 - 1.2;
+  const ridge = Math.sin(x * 0.09) * Math.cos(z * 0.09) * 1.6;
+  return island + ridge;
+}
+
+export function buildWorldTerrainMesh(sampleHeightFn = defaultTerrainHeight, halfSize = 120, segs = 96) {
+  const fn = typeof sampleHeightFn === 'function' ? sampleHeightFn : defaultTerrainHeight;
+  const n = Math.max(16, Math.min(128, Math.floor(segs)));
+  const stride = n + 1;
+  const vCount = stride * stride;
+  const positions = new Float32Array(vCount * 3);
+  const normals = new Float32Array(vCount * 3);
+  const uvs = new Float32Array(vCount * 2);
+  const step = (halfSize * 2) / n;
+  const eps = Math.max(0.8, step * 0.65);
+
+  for (let iz = 0; iz <= n; iz++) {
+    const z = -halfSize + iz * step;
+    const v = iz / n;
+    for (let ix = 0; ix <= n; ix++) {
+      const x = -halfSize + ix * step;
+      const u = ix / n;
+      const y = fn(x, z);
+      const vi = iz * stride + ix;
+      positions[vi * 3] = x;
+      positions[vi * 3 + 1] = y;
+      positions[vi * 3 + 2] = z;
+      uvs[vi * 2] = u;
+      uvs[vi * 2 + 1] = v;
+
+      const hxL = fn(x - eps, z);
+      const hxR = fn(x + eps, z);
+      const hzD = fn(x, z - eps);
+      const hzU = fn(x, z + eps);
+      let nx = hxL - hxR;
+      let ny = 2.0 * eps;
+      let nz = hzD - hzU;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      normals[vi * 3] = nx / len;
+      normals[vi * 3 + 1] = ny / len;
+      normals[vi * 3 + 2] = nz / len;
+    }
+  }
+
+  const triCount = n * n * 2;
+  const indices = vCount > 65535 ? new Uint32Array(triCount * 3) : new Uint16Array(triCount * 3);
+  let ptr = 0;
+  for (let iz = 0; iz < n; iz++) {
+    for (let ix = 0; ix < n; ix++) {
+      const a = iz * stride + ix;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      indices[ptr++] = a; indices[ptr++] = c; indices[ptr++] = b;
+      indices[ptr++] = b; indices[ptr++] = c; indices[ptr++] = d;
+    }
+  }
+  return { positions, normals, uvs, indices };
+}
+
+export function buildGableRoofMesh(w = 4.6, h = 1.9, d = 4.4) {
+  const mb = new MeshBuilder();
+  const hw = w * 0.5, hd = d * 0.5;
+  // Front & back triangular gables
+  mb.addFlatTri([-hw, 0, hd], [hw, 0, hd], [0, h, hd]);
+  mb.addFlatTri([hw, 0, -hd], [-hw, 0, -hd], [0, h, -hd]);
+  // Left & right pitched roof slopes (with clean outward face normals)
+  const addSlope = (p0, p1, p2, p3) => {
+    const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+    const vx = p3[0] - p0[0], vy = p3[1] - p0[1], vz = p3[2] - p0[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const base = mb.pos.length / 3;
+    mb.pushVert(p0[0], p0[1], p0[2], nx, ny, nz, 0, 0);
+    mb.pushVert(p1[0], p1[1], p1[2], nx, ny, nz, 1, 0);
+    mb.pushVert(p2[0], p2[1], p2[2], nx, ny, nz, 1, 1);
+    mb.pushVert(p3[0], p3[1], p3[2], nx, ny, nz, 0, 1);
+    mb.addQuad(base, base + 1, base + 2, base + 3);
+  };
+  addSlope([hw, 0, hd], [hw, 0, -hd], [0, h, -hd], [0, h, hd]);
+  addSlope([-hw, 0, -hd], [-hw, 0, hd], [0, h, hd], [0, h, -hd]);
+  // Flat ridge beam + eaves fascia trim
+  mb.addBox(0, h, 0, 0.22, 0.16, d + 0.16);
+  mb.addBox(0, 0.04, 0, w, 0.08, d);
+  return mb.build();
+}
+
+export function buildPedimentMesh(w = 6.8, h = 1.5, d = 1.4) {
+  const mb = new MeshBuilder();
+  const hw = w * 0.5, hd = d * 0.5;
+  mb.addFlatTri([-hw, 0, hd], [hw, 0, hd], [0, h, hd]);
+  mb.addFlatTri([hw, 0, -hd], [-hw, 0, -hd], [0, h, -hd]);
+  mb.addBox(0, 0.08, 0, w + 0.24, 0.18, d + 0.18);
+  const slopeLen = Math.hypot(hw, h);
+  const ang = Math.atan2(h, hw);
+  mb.addBox(-hw * 0.5, h * 0.5, 0, slopeLen + 0.2, 0.16, d + 0.16, 0, 0, ang);
+  mb.addBox(hw * 0.5, h * 0.5, 0, slopeLen + 0.2, 0.16, d + 0.16, 0, 0, -ang);
+  return mb.build();
+}
+
+export function buildRibbedDomeMesh(r = 3.2, h = 2.6, segs = 18) {
+  const mb = new MeshBuilder();
+  const rings = 8;
+  const base = mb.pos.length / 3;
+  for (let iy = 0; iy <= rings; iy++) {
+    const v = iy / rings;
+    const phi = v * Math.PI * 0.5;
+    const cp = Math.cos(phi), sp = Math.sin(phi);
+    for (let ix = 0; ix <= segs; ix++) {
+      const u = ix / segs;
+      const th = u * Math.PI * 2;
+      const rib = 1.0 + 0.035 * Math.cos(th * 12.0);
+      const px = Math.cos(th) * cp * r * rib;
+      const py = sp * h;
+      const pz = Math.sin(th) * cp * r * rib;
+      mb.pushVert(px, py, pz, Math.cos(th) * cp, sp * (r / Math.max(h, 0.5)), Math.sin(th) * cp, u, v);
+    }
+  }
+  const stride = segs + 1;
+  for (let iy = 0; iy < rings; iy++) {
+    for (let ix = 0; ix < segs; ix++) {
+      const a = base + iy * stride + ix;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      mb.addQuad(a, c, d, b);
+    }
+  }
+  // Base drum ring & golden lantern cupola spire
+  mb.addCylinder(0, -0.15, 0, r * 1.04, r * 1.06, 0.35, segs, true);
+  mb.addCylinder(0, h + 0.35, 0, r * 0.18, r * 0.24, 0.72, 12, true);
+  mb.addCylinder(0, h + 1.05, 0, 0.02, r * 0.14, 0.82, 10, true);
+  return mb.build();
+}
+
+export function buildStaircaseMesh(w = 4.8, h = 1.2, d = 2.6, steps = 6) {
+  const mb = new MeshBuilder();
+  const sH = h / steps;
+  const sD = d / steps;
+  for (let i = 0; i < steps; i++) {
+    const ch = sH * (i + 1);
+    const cz = -d * 0.5 + sD * (i + 0.5);
+    mb.addBox(0, ch * 0.5, cz, w, ch, sD + 0.02);
+  }
+  // Flanking low stone cheek walls
+  mb.addBox(-w * 0.5 - 0.18, h * 0.5, 0, 0.36, h + 0.18, d + 0.12);
+  mb.addBox(w * 0.5 + 0.18, h * 0.5, 0, 0.36, h + 0.18, d + 0.12);
+  return mb.build();
+}
+
+export function buildAwningMesh(w = 2.6, h = 0.65, d = 1.4) {
+  const mb = new MeshBuilder();
+  const ang = Math.atan2(h, d);
+  const len = Math.hypot(h, d);
+  mb.addBox(0, h * 0.5, 0, w, 0.08, len, ang, 0, 0);
+  // Front scalloped valance lip
+  mb.addBox(0, 0.0, d * 0.5, w, 0.20, 0.06);
+  // Side support brackets
+  mb.addBox(-w * 0.46, 0.08, 0, 0.06, 0.06, d);
+  mb.addBox(w * 0.46, 0.08, 0, 0.06, 0.06, d);
+  return mb.build();
+}
+
+export function buildWindmillBladeMesh(len = 3.2) {
+  const mb = new MeshBuilder();
+  mb.addCylinder(0, 0, 0, 0.24, 0.28, 0.42, 10, true, 'z');
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    mb.addBox(ca * len * 0.5, sa * len * 0.5, 0, len, 0.12, 0.08, 0, 0, a);
+    mb.addBox(ca * len * 0.62 - sa * 0.28, sa * len * 0.62 + ca * 0.28, 0.04, len * 0.68, 0.48, 0.03, 0.18, 0, a);
+  }
+  return mb.build();
+}
+
+export function buildStoneBridgeMesh(len = 7.6, w = 4.8, archH = 0.9) {
+  const mb = new MeshBuilder();
+  const segs = 10;
+  const sLen = len / segs;
+  for (let i = 0; i < segs; i++) {
+    const u = (i + 0.5) / segs - 0.5;
+    const z = u * len;
+    const y = Math.cos(u * Math.PI) * archH;
+    const slope = -Math.sin(u * Math.PI) * (Math.PI * archH / len);
+    mb.addBox(0, y, z, w, 0.34, sLen + 0.12, -slope, 0, 0);
+    // Low carved stone side parapets
+    mb.addBox(-w * 0.5 + 0.18, y + 0.48, z, 0.32, 0.66, sLen + 0.08, -slope, 0, 0);
+    mb.addBox(w * 0.5 - 0.18, y + 0.48, z, 0.32, 0.66, sLen + 0.08, -slope, 0, 0);
+  }
+  return mb.build();
+}
+
+export function buildSkyWhaleMesh() {
+  const mb = new MeshBuilder();
+  // Streamlined ancient cloud-whale body
+  mb.addSphere(0, 0, 0.2, 1.35, 1.15, 3.6, 12, 16);
+  mb.addSphere(0, -0.1, -3.2, 0.72, 0.58, 2.2, 10, 12);
+  mb.addBox(0, -0.1, -5.0, 3.4, 0.14, 1.15, 0.06, 0, 0); // tail fluke
+  mb.addBox(-2.1, -0.25, 0.6, 2.3, 0.14, 0.95, 0.1, 0.35, -0.18); // left pectoral fin
+  mb.addBox(2.1, -0.25, 0.6, 2.3, 0.14, 0.95, 0.1, -0.35, 0.18); // right pectoral fin
+  mb.addBox(0, 1.08, -1.0, 0.16, 0.62, 1.1, -0.35, 0, 0); // dorsal ridge fin
+  return mb.build();
+}
+
+export function buildBellMesh() {
+  const mb = new MeshBuilder();
+  mb.addCylinder(0, 1.4, 0, 0.45, 0.78, 1.1, 16, true);
+  mb.addCylinder(0, 0.55, 0, 0.78, 1.28, 0.75, 16, true);
+  mb.addTorus(0, 2.1, 0, 0.34, 0.10, 16, 8, 'xy'); // crown ring
+  mb.addSphere(0, 0.1, 0, 0.26, 0.26, 0.26, 8, 10); // bronze clapper
+  return mb.build();
+}

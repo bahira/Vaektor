@@ -34,6 +34,8 @@ import {
   imgToVaektor,
   imageSourceToRGBA,
   sampleArticulatedPose,
+  solveTwoBoneArmIK,
+  groundRigStanceFoot,
   loadHoloStackXl,
 } from '../engine/img-to-vaektor.mjs';
 import { evaluateRig } from '../engine/skeletal-rig.mjs';
@@ -50,17 +52,36 @@ import {
   SKY_SEA_VERT, SKY_SEA_FRAG,
   TRANSITION_VERT, TRANSITION_FRAG,
   WEATHER_VERT, WEATHER_FRAG,
+  WORLD_TERRAIN_VERT, WORLD_TERRAIN_FRAG,
+  WORLD_OCEAN_VERT, WORLD_OCEAN_FRAG,
 } from './shaders.mjs';
 import {
   ERAS,
   ZONES,
   SKY_ISLANDS,
   SKY_DISCOVERIES,
+  sampleWorldHeight,
+  getWorldMapProps,
   ENCOUNTERS,
   NPCS_BY_ERA,
   INTERACTABLES_BY_ERA,
   getEraProps,
+  getZoneProps,
 } from './story-data.mjs';
+import {
+  buildClockGearMesh,
+  buildMakoPipeMesh,
+  buildWorldTerrainMesh,
+  buildGableRoofMesh,
+  buildPedimentMesh,
+  buildRibbedDomeMesh,
+  buildStaircaseMesh,
+  buildAwningMesh,
+  buildWindmillBladeMesh,
+  buildStoneBridgeMesh,
+  buildSkyWhaleMesh,
+  buildBellMesh,
+} from './geometry.mjs';
 
 function qWXYZFromYawInto(yaw, out) {
   const h = yaw * 0.5;
@@ -365,6 +386,41 @@ function geoBrazierBowl(rRim = 0.42, rBase = 0.18, h = 0.28, segs = 18) {
   return g;
 }
 
+// Compact swept V-wing silhouette for soaring gulls, lantern-moths & spirit wisps
+function geoBirdWing(span = 0.52, chord = 0.20) {
+  const pos = [];
+  const norm = [];
+  const uv = [];
+  const idx = [];
+  const addTri = (a, b, c) => {
+    const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+    const acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2];
+    let nx = aby * acz - abz * acy;
+    let ny = abz * acx - abx * acz;
+    let nz = abx * acy - aby * acx;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl; ny /= nl; nz /= nl;
+    const base = pos.length / 3;
+    pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    norm.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    uv.push(0, 0, 1, 0, 0.5, 1);
+    idx.push(base, base + 1, base + 2);
+  };
+  const nose = [0, 0.02, chord * 0.65];
+  const tail = [0, 0, -chord * 0.7];
+  const lw = [-span, 0.14, -chord * 0.18];
+  const rw = [span, 0.14, -chord * 0.18];
+  // Double-sided wings so birds never vanish from any viewing angle
+  addTri(nose, lw, tail); addTri(nose, tail, lw);
+  addTri(nose, tail, rw); addTri(nose, rw, tail);
+  return {
+    positions: new Float32Array(pos),
+    normals: new Float32Array(norm),
+    uvs: new Float32Array(uv),
+    indices: new Uint16Array(idx),
+  };
+}
+
 // Sculpted FFVIII-style beveled Gunblade blade (+Z from guard at z=0 to clipped tip at z=length).
 // Edge width lies along Y (spine at -Y, razor edge at +Y); cross-section thickness along X.
 function geoGunbladeBlade(length = 1.24, width = 0.115, thick = 0.026) {
@@ -512,75 +568,75 @@ function uploadImageTex(gl, imgEl) {
 }
 
 // Physically calibrated PBR character definitions:
-//   - Skin/cloth: roughness 0.70–0.78, metallic 0.04–0.07, natural skin SSS 0.12
-//   - Brushed boss/magitek metal: roughness 0.36–0.40, metallic 0.60–0.64
+//   - Skin/cloth: roughness 0.78–0.84, metallic 0.02–0.04, soft normalStrength 0.32–0.38, muted rim
+//   - Brushed boss/magitek metal: roughness 0.36–0.44, metallic 0.56–0.68
 const CHAR_DEFS = [
   {
     id: 'cael', name: 'Cael', url: './assets/ca-cael-front.png', backUrl: './assets/ca-cael-back.png',
-    skeletonType: 'humanoid', targetH: 1.92, res: 96,
-    roughness: 0.72, metallic: 0.06, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.36, thickness: 0.14, normalStrength: 0.65,
-    rimCol: [0.22, 0.36, 0.56], sss: 0.0, sssCol: [0.95, 0.44, 0.30], sheen: 0.08,
+    skeletonType: 'humanoid', targetH: 1.92, res: 98, atlasH: 640,
+    roughness: 0.78, metallic: 0.03, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.36, thickness: 0.14, normalStrength: 0.34,
+    rimCol: [0.11, 0.18, 0.28], sss: 0.0, sssCol: [0.95, 0.44, 0.30], sheen: 0.04,
   },
   {
     id: 'lyra', name: 'Lyra', url: './assets/ca-lyra-front.png', backUrl: './assets/ca-lyra-back.png',
-    skeletonType: 'humanoid', targetH: 1.82, res: 92,
-    roughness: 0.74, metallic: 0.04, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.34, thickness: 0.14, normalStrength: 0.65,
-    rimCol: [0.26, 0.48, 0.52], sss: 0.0, sssCol: [0.96, 0.46, 0.34], sheen: 0.12,
+    skeletonType: 'humanoid', targetH: 1.82, res: 96, atlasH: 640,
+    roughness: 0.80, metallic: 0.02, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.34, thickness: 0.14, normalStrength: 0.32,
+    rimCol: [0.13, 0.24, 0.26], sss: 0.0, sssCol: [0.96, 0.46, 0.34], sheen: 0.04,
   },
   {
     id: 'vivi', name: 'Vivi-Lucca', url: './assets/ca-vivi-front.png', backUrl: './assets/ca-vivi-back.png',
-    skeletonType: 'humanoid', targetH: 1.62, res: 92,
-    roughness: 0.78, metallic: 0.05, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.38, thickness: 0.15, normalStrength: 0.65,
-    rimCol: [0.54, 0.38, 0.16], sss: 0.0, sssCol: [0.90, 0.58, 0.24], sheen: 0.12,
+    skeletonType: 'humanoid', targetH: 1.62, res: 96, atlasH: 640,
+    roughness: 0.82, metallic: 0.03, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.38, thickness: 0.15, normalStrength: 0.36,
+    rimCol: [0.27, 0.19, 0.08], sss: 0.0, sssCol: [0.90, 0.58, 0.24], sheen: 0.04,
   },
   {
     id: 'garnet', name: 'Garnet-Locke', url: './assets/ca-garnet-front.png', backUrl: './assets/ca-garnet-back.png',
-    skeletonType: 'humanoid', targetH: 1.86, res: 86,
-    roughness: 0.70, metallic: 0.07, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.35, thickness: 0.14, normalStrength: 0.65,
-    rimCol: [0.22, 0.44, 0.36], sss: 0.0, sssCol: [0.94, 0.44, 0.30], sheen: 0.08,
+    skeletonType: 'humanoid', targetH: 1.86, res: 96, atlasH: 640,
+    roughness: 0.78, metallic: 0.04, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.35, thickness: 0.14, normalStrength: 0.34,
+    rimCol: [0.11, 0.22, 0.18], sss: 0.0, sssCol: [0.94, 0.44, 0.30], sheen: 0.04,
   },
   {
     id: 'magitek', name: 'Magitek Vanguard', url: './assets/ca-magitek-front.png', backUrl: './assets/ca-magitek-back.png',
-    skeletonType: 'humanoid', targetH: 2.38, res: 88,
-    roughness: 0.40, metallic: 0.62, depthRatio: 0.76, maxChordRatio: 0.24, depthScale: 0.42, thickness: 0.16, normalStrength: 1.05,
-    rimCol: [0.16, 0.52, 0.42], sss: 0.0, sssCol: [0.2, 0.8, 0.5], sheen: 0.08,
+    skeletonType: 'humanoid', targetH: 2.38, res: 94, atlasH: 640,
+    roughness: 0.42, metallic: 0.58, depthRatio: 0.76, maxChordRatio: 0.24, depthScale: 0.42, thickness: 0.16, normalStrength: 0.72,
+    rimCol: [0.08, 0.26, 0.21], sss: 0.0, sssCol: [0.2, 0.8, 0.5], sheen: 0.04,
   },
   {
     id: 'lavos', name: 'Lavos-Sin', url: './assets/ca-lavos-front.png', backUrl: './assets/ca-lavos-back.png',
-    skeletonType: 'winged', targetH: 3.45, res: 100,
-    roughness: 0.38, metallic: 0.60, depthRatio: 0.76, maxChordRatio: 0.22, depthScale: 0.44, thickness: 0.16, normalStrength: 1.05,
-    rimCol: [0.68, 0.42, 0.18], sss: 0.0, sssCol: [0.9, 0.3, 0.2], sheen: 0.12,
+    skeletonType: 'winged', targetH: 3.45, res: 104, atlasH: 768,
+    roughness: 0.38, metallic: 0.56, depthRatio: 0.76, maxChordRatio: 0.22, depthScale: 0.44, thickness: 0.16, normalStrength: 0.74,
+    rimCol: [0.34, 0.21, 0.09], sss: 0.0, sssCol: [0.9, 0.3, 0.2], sheen: 0.05,
   },
   {
     id: 'bahamut', name: 'Bahamut-Chronos', url: './assets/ca-bahamut-front.png', backUrl: './assets/ca-bahamut-back.png',
     optional: true,
-    skeletonType: 'winged', targetH: 4.85, res: 100,
-    roughness: 0.36, metallic: 0.64, depthRatio: 0.76, maxChordRatio: 0.22, depthScale: 0.44, thickness: 0.16, normalStrength: 1.05,
-    rimCol: [0.28, 0.86, 1.0], sss: 0.0, sssCol: [0.3, 0.78, 1.0], sheen: 0.14,
+    skeletonType: 'winged', targetH: 4.85, res: 104, atlasH: 768,
+    roughness: 0.36, metallic: 0.60, depthRatio: 0.76, maxChordRatio: 0.22, depthScale: 0.44, thickness: 0.16, normalStrength: 0.74,
+    rimCol: [0.14, 0.43, 0.50], sss: 0.0, sssCol: [0.3, 0.78, 1.0], sheen: 0.06,
   },
   {
     id: 'melchior', name: 'Melchior-Cid', url: './assets/ca-melchior-front.png', backUrl: './assets/ca-melchior-back.png',
-    skeletonType: 'humanoid', targetH: 1.94, res: 88,
-    roughness: 0.76, metallic: 0.06, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.36, thickness: 0.14, normalStrength: 0.65,
-    rimCol: [0.64, 0.44, 0.18], sss: 0.0, sssCol: [0.94, 0.46, 0.30], sheen: 0.10,
+    skeletonType: 'humanoid', targetH: 1.94, res: 96, atlasH: 640,
+    roughness: 0.80, metallic: 0.03, depthRatio: 0.72, maxChordRatio: 0.22, depthScale: 0.36, thickness: 0.14, normalStrength: 0.34,
+    rimCol: [0.32, 0.22, 0.09], sss: 0.0, sssCol: [0.94, 0.46, 0.30], sheen: 0.04,
   },
   {
     id: 'mog', name: 'MOG-IX', url: './assets/ca-mog-front.png', backUrl: './assets/ca-mog-back.png',
-    skeletonType: 'humanoid', targetH: 1.18, res: 84,
-    roughness: 0.84, metallic: 0.04, depthRatio: 0.74, maxChordRatio: 0.22, depthScale: 0.38, thickness: 0.16, normalStrength: 0.62,
-    rimCol: [0.76, 0.38, 0.62], sss: 0.0, sssCol: [0.98, 0.64, 0.74], sheen: 0.16,
+    skeletonType: 'humanoid', targetH: 1.18, res: 96, atlasH: 640,
+    roughness: 0.84, metallic: 0.02, depthRatio: 0.74, maxChordRatio: 0.22, depthScale: 0.38, thickness: 0.16, normalStrength: 0.32,
+    rimCol: [0.38, 0.19, 0.31], sss: 0.0, sssCol: [0.98, 0.64, 0.74], sheen: 0.04,
   },
   {
     id: 'sentinel', name: 'Clockwork Sentinel', url: './assets/ca-sentinel-front.png', backUrl: './assets/ca-sentinel-back.png',
-    skeletonType: 'humanoid', targetH: 2.28, res: 92,
-    roughness: 0.36, metallic: 0.72, depthRatio: 0.76, maxChordRatio: 0.24, depthScale: 0.42, thickness: 0.16, normalStrength: 1.05,
-    rimCol: [0.78, 0.56, 0.22], sss: 0.0, sssCol: [0.9, 0.6, 0.2], sheen: 0.08,
+    skeletonType: 'humanoid', targetH: 2.28, res: 96, atlasH: 640,
+    roughness: 0.38, metallic: 0.66, depthRatio: 0.76, maxChordRatio: 0.24, depthScale: 0.42, thickness: 0.16, normalStrength: 0.72,
+    rimCol: [0.39, 0.28, 0.11], sss: 0.0, sssCol: [0.9, 0.6, 0.2], sheen: 0.04,
   },
   {
     id: 'wraith', name: 'Mist Wraith', url: './assets/ca-wraith-front.png', backUrl: './assets/ca-wraith-back.png',
-    skeletonType: 'humanoid', targetH: 2.18, res: 90,
-    roughness: 0.68, metallic: 0.24, depthRatio: 0.74, maxChordRatio: 0.23, depthScale: 0.38, thickness: 0.15, normalStrength: 0.85,
-    rimCol: [0.50, 0.34, 0.90], sss: 0.0, sssCol: [0.6, 0.4, 0.9], sheen: 0.14,
+    skeletonType: 'humanoid', targetH: 2.18, res: 96, atlasH: 640,
+    roughness: 0.76, metallic: 0.18, depthRatio: 0.74, maxChordRatio: 0.23, depthScale: 0.38, thickness: 0.15, normalStrength: 0.42,
+    rimCol: [0.25, 0.17, 0.45], sss: 0.0, sssCol: [0.6, 0.4, 0.9], sheen: 0.04,
   },
 ];
 
@@ -689,6 +745,48 @@ export function createChronoRenderer(canvas) {
 
   const pPano = compileProg(gl, PANO_VERT, PANO_FRAG, 'pano');
   const pFloor = compileProg(gl, SANCTUARY_FLOOR_VERT, SANCTUARY_FLOOR_FRAG, 'floor');
+
+  // 3D World Map Continent Heightfield VAO (240m x 240m, 88x88 grid)
+  const wmMesh = buildWorldTerrainMesh(sampleWorldHeight, 120, 88);
+  const wmInter = new Float32Array((wmMesh.positions.length / 3) * 8);
+  for (let i = 0; i < wmMesh.positions.length / 3; i++) {
+    wmInter[i * 8] = wmMesh.positions[i * 3];
+    wmInter[i * 8 + 1] = wmMesh.positions[i * 3 + 1];
+    wmInter[i * 8 + 2] = wmMesh.positions[i * 3 + 2];
+    wmInter[i * 8 + 3] = wmMesh.normals[i * 3];
+    wmInter[i * 8 + 4] = wmMesh.normals[i * 3 + 1];
+    wmInter[i * 8 + 5] = wmMesh.normals[i * 3 + 2];
+    wmInter[i * 8 + 6] = wmMesh.uvs[i * 2];
+    wmInter[i * 8 + 7] = wmMesh.uvs[i * 2 + 1];
+  }
+  const worldTerrainVao = gl.createVertexArray();
+  gl.bindVertexArray(worldTerrainVao);
+  const wmVbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, wmVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, wmInter, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+  const wmEbo = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wmEbo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, wmMesh.indices, gl.STATIC_DRAW);
+  const worldTerrainIdxCount = wmMesh.indices.length;
+  const worldTerrainIdxType = wmMesh.indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+  gl.bindVertexArray(null);
+
+  // World Map Animated Ocean plane at y = 0.0
+  const worldOceanVao = gl.createVertexArray();
+  gl.bindVertexArray(worldOceanVao);
+  const woVbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, woVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+    -155, 0, -155,  155, 0, -155,  155, 0, 155,  -155, 0, 155,
+  ]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
+  const woEbo = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, woEbo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 2, 1, 0, 3, 2]), gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
   const pCone = compileProg(gl, CONE_VERT, CONE_FRAG, 'cone');
   const pSaber = compileProg(gl, SABER_VERT, SABER_FRAG, 'saber');
   const pFlare = compileProg(gl, FLARE_VERT, FLARE_FRAG, 'flare');
@@ -696,16 +794,18 @@ export function createChronoRenderer(canvas) {
   const pSwarm = compileProg(gl, SWARM_VERT, SWARM_FRAG, 'swarm');
   const pShadowCatch = compileProg(gl, SHADOW_CATCHER_VERT, SHADOW_CATCHER_FRAG, 'shadowCatch');
   const pSkySea = compileProg(gl, SKY_SEA_VERT, SKY_SEA_FRAG, 'skySea');
+  const pWorldTerrain = compileProg(gl, WORLD_TERRAIN_VERT, WORLD_TERRAIN_FRAG, 'worldTerrain');
+  const pWorldOcean = compileProg(gl, WORLD_OCEAN_VERT, WORLD_OCEAN_FRAG, 'worldOcean');
   const pTransition = compileProg(gl, TRANSITION_VERT, TRANSITION_FRAG, 'transition');
   const pWeather = compileProg(gl, WEATHER_VERT, WEATHER_FRAG, 'weather');
   const emptyVao = gl.createVertexArray();
 
-  // Floor quad VAO spanning flush circular travertine terrace + mist apron
+  // Floor quad VAO spanning vast ±42m living town zones + classic sanctuary terrace
   const floorGeo = new Float32Array([
-    -15.6, 0, -16.4, 0, 1, 0, 0, 0,
-     15.6, 0, -16.4, 0, 1, 0, 1, 0,
-     15.6, 0,  14.8, 0, 1, 0, 1, 1,
-    -15.6, 0,  14.8, 0, 1, 0, 0, 1,
+    -42.0, 0, -42.0, 0, 1, 0, 0, 0,
+     42.0, 0, -42.0, 0, 1, 0, 1, 0,
+     42.0, 0,  42.0, 0, 1, 0, 1, 1,
+    -42.0, 0,  42.0, 0, 1, 0, 0, 1,
   ]);
   const floorVao = gl.createVertexArray();
   gl.bindVertexArray(floorVao);
@@ -819,34 +919,62 @@ export function createChronoRenderer(canvas) {
     fillCol: [0.62, 0.78, 1.05], fillDir: [-0.48, 0.34, -0.44],
     fogCol: [0.18, 0.20, 0.26], fogDensity: 0.016,
   };
-  const pillarMesh = createInstancedMesh(gl, geoFlutedColumn(0.31, 0.39, 4.15, 16, 4), 12, { ...ARCH_BASE, detailMode: 6, metalness: 0.06, roughness: 0.56 });
-  const basePlinthMesh = createInstancedMesh(gl, geoChamferBox(1.52, 0.28, 1.52, 0.06), 12, { ...ARCH_BASE, detailMode: 6, metalness: 0.10, roughness: 0.54 });
-  const stepBaseMesh = createInstancedMesh(gl, geoCylinderY(0.46, 0.58, 0.24, 18, true, 0), 12, { ...ARCH_BASE, detailMode: 6, metalness: 0.14, roughness: 0.50 });
-  const capitalRingMesh = createInstancedMesh(gl, geoCylinderY(0.56, 0.33, 0.32, 18, true, 0), 12, { ...ARCH_BASE, detailMode: 6, metalness: 0.18, roughness: 0.46 });
-  const plinthMesh = createInstancedMesh(gl, geoChamferBox(1.22, 0.26, 1.22, 0.05), 16, { ...ARCH_BASE, detailMode: 6, metalness: 0.20, roughness: 0.44 });
-  const brazierBowlMesh = createInstancedMesh(gl, geoBrazierBowl(0.42, 0.18, 0.28, 18), 10, { ...ARCH_BASE, detailMode: 0, metalness: 0.80, roughness: 0.28 });
-  const brazierGemMesh = createInstancedMesh(gl, geoSphere(0.18, 10, 14), 24, { ...ARCH_BASE, detailMode: 5, metalness: 0.0, roughness: 0.1 });
-  const haloRingMesh = createInstancedMesh(gl, geoTorusRing(1.85, 0.048, 48, 10), 28, { ...ARCH_BASE, detailMode: 5, metalness: 0.35, roughness: 0.18 });
+  const pillarMesh = createInstancedMesh(gl, geoFlutedColumn(0.31, 0.39, 4.15, 16, 4), 96, { ...ARCH_BASE, detailMode: 6, metalness: 0.06, roughness: 0.56 });
+  const basePlinthMesh = createInstancedMesh(gl, geoChamferBox(1.52, 0.28, 1.52, 0.06), 96, { ...ARCH_BASE, detailMode: 6, metalness: 0.10, roughness: 0.54 });
+  const stepBaseMesh = createInstancedMesh(gl, geoCylinderY(0.46, 0.58, 0.24, 18, true, 0), 96, { ...ARCH_BASE, detailMode: 6, metalness: 0.14, roughness: 0.50 });
+  const capitalRingMesh = createInstancedMesh(gl, geoCylinderY(0.56, 0.33, 0.32, 18, true, 0), 96, { ...ARCH_BASE, detailMode: 6, metalness: 0.18, roughness: 0.46 });
+  const plinthMesh = createInstancedMesh(gl, geoChamferBox(1.22, 0.26, 1.22, 0.05), 96, { ...ARCH_BASE, detailMode: 6, metalness: 0.20, roughness: 0.44 });
+  const brazierBowlMesh = createInstancedMesh(gl, geoBrazierBowl(0.42, 0.18, 0.28, 18), 48, { ...ARCH_BASE, detailMode: 0, metalness: 0.80, roughness: 0.28 });
+  const brazierGemMesh = createInstancedMesh(gl, geoSphere(0.18, 10, 14), 64, { ...ARCH_BASE, detailMode: 5, metalness: 0.0, roughness: 0.1 });
+  const haloRingMesh = createInstancedMesh(gl, geoTorusRing(1.85, 0.048, 48, 10), 48, { ...ARCH_BASE, detailMode: 5, metalness: 0.35, roughness: 0.18 });
+  // Living Zone World Architecture, Multi-Story Townhouses, Cathedral, Clocktower, Refineries & Wildlife
+  const archLintelMesh = createInstancedMesh(gl, geoChamferBox(5.6, 0.62, 1.28, 0.08), 24, { ...ARCH_BASE, detailMode: 6, metalness: 0.12, roughness: 0.48 });
+  const treeTrunkMesh = createInstancedMesh(gl, geoCylinderY(0.18, 0.34, 2.8, 10, true, 0), 256, { ...ARCH_BASE, detailMode: 0, metalness: 0.02, roughness: 0.86 });
+  const treeCanopyMesh = createInstancedMesh(gl, geoSphere(1.25, 8, 10), 640, { ...ARCH_BASE, detailMode: 0, metalness: 0.0, roughness: 0.84 });
+  const houseBodyMesh = createInstancedMesh(gl, geoChamferBox(3.6, 3.0, 3.4, 0.08), 96, { ...ARCH_BASE, detailMode: 1, metalness: 0.04, roughness: 0.72 });
+  const houseRoofMesh = createInstancedMesh(gl, geoCylinderY(0.22, 2.95, 2.15, 4, true, 0), 64, { ...ARCH_BASE, detailMode: 0, metalness: 0.08, roughness: 0.62 });
+  const houseWinMesh = createInstancedMesh(gl, geoChamferBox(0.56, 0.68, 0.10, 0.02), 180, { ...ARCH_BASE, detailMode: 5, metalness: 0.06, roughness: 0.12 });
+  const gableRoofMesh = createInstancedMesh(gl, buildGableRoofMesh(4.6, 1.9, 4.4), 48, { ...ARCH_BASE, detailMode: 0, metalness: 0.06, roughness: 0.64 });
+  const pedimentMesh = createInstancedMesh(gl, buildPedimentMesh(6.8, 1.5, 1.4), 12, { ...ARCH_BASE, detailMode: 6, metalness: 0.08, roughness: 0.50 });
+  const ribbedDomeMesh = createInstancedMesh(gl, buildRibbedDomeMesh(3.2, 2.6, 18), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.72, roughness: 0.24 });
+  const staircaseMesh = createInstancedMesh(gl, buildStaircaseMesh(4.8, 1.2, 2.6, 6), 12, { ...ARCH_BASE, detailMode: 6, metalness: 0.06, roughness: 0.60 });
+  const awningMesh = createInstancedMesh(gl, buildAwningMesh(2.6, 0.65, 1.4), 24, { ...ARCH_BASE, detailMode: 0, metalness: 0.04, roughness: 0.78 });
+  const windmillBladeMesh = createInstancedMesh(gl, buildWindmillBladeMesh(3.2), 16, { ...ARCH_BASE, detailMode: 0, metalness: 0.08, roughness: 0.74 });
+  const stoneBridgeMesh = createInstancedMesh(gl, buildStoneBridgeMesh(7.6, 4.8, 0.9), 8, { ...ARCH_BASE, detailMode: 6, metalness: 0.06, roughness: 0.64 });
+  const skyWhaleMesh = createInstancedMesh(gl, buildSkyWhaleMesh(), 4, { ...ARCH_BASE, detailMode: 0, metalness: 0.08, roughness: 0.62 });
+  const bellMesh = createInstancedMesh(gl, buildBellMesh(), 6, { ...ARCH_BASE, detailMode: 0, metalness: 0.86, roughness: 0.26 });
+  const citizenBodyMesh = createInstancedMesh(gl, geoCylinderY(0.24, 0.34, 0.98, 10, true, 0), 32, { ...ARCH_BASE, detailMode: 0, metalness: 0.04, roughness: 0.78 });
+  const citizenHeadMesh = createInstancedMesh(gl, geoSphere(0.19, 8, 10), 32, { ...ARCH_BASE, detailMode: 0, metalness: 0.02, roughness: 0.62 });
+  const citizenLegMesh = createInstancedMesh(gl, geoCylinderY(0.08, 0.07, 0.52, 8, true, 0), 64, { ...ARCH_BASE, detailMode: 0, metalness: 0.04, roughness: 0.76 });
+  const bannerPoleMesh = createInstancedMesh(gl, geoCylinderY(0.055, 0.075, 4.4, 8, true, 0), 32, { ...ARCH_BASE, detailMode: 0, metalness: 0.68, roughness: 0.32 });
+  const bannerClothMesh = createInstancedMesh(gl, geoChamferBox(0.86, 2.15, 0.05, 0.01), 32, { ...ARCH_BASE, detailMode: 0, metalness: 0.04, roughness: 0.78 });
+  const gearMesh = createInstancedMesh(gl, buildClockGearMesh(2.4, 16), 24, { ...ARCH_BASE, detailMode: 0, metalness: 0.82, roughness: 0.28 });
+  const pipeMesh = createInstancedMesh(gl, buildMakoPipeMesh(), 64, { ...ARCH_BASE, detailMode: 0, metalness: 0.76, roughness: 0.32 });
+  const postMesh = createInstancedMesh(gl, geoCylinderY(0.09, 0.12, 1.15, 8, true, 0), 160, { ...ARCH_BASE, detailMode: 0, metalness: 0.34, roughness: 0.48 });
+  const railBeamMesh = createInstancedMesh(gl, geoChamferBox(3.4, 0.11, 0.14, 0.02), 160, { ...ARCH_BASE, detailMode: 0, metalness: 0.42, roughness: 0.42 });
+  const fountainBasinMesh = createInstancedMesh(gl, geoCylinderY(2.65, 2.25, 0.58, 24, true, 0), 12, { ...ARCH_BASE, detailMode: 6, metalness: 0.14, roughness: 0.40 });
+  const monolithMesh = createInstancedMesh(gl, geoChamferBox(1.35, 3.6, 0.82, 0.08), 80, { ...ARCH_BASE, detailMode: 6, metalness: 0.28, roughness: 0.34 });
+  const birdMesh = createInstancedMesh(gl, geoBirdWing(0.55, 0.22), 64, { ...ARCH_BASE, detailMode: 5, metalness: 0.05, roughness: 0.55 });
   const hiltMesh = createInstancedMesh(gl, geoCylinder(0.022, 0.028, 0.28, 12, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.80, roughness: 0.34 });
   const gunbladeCylMesh = createInstancedMesh(gl, geoCylinder(0.044, 0.044, 0.11, 12, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.90, roughness: 0.22 });
-  const gunbladeGuardMesh = createInstancedMesh(gl, geoChamferBox(0.068, 0.145, 0.17, 0.012), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.88, roughness: 0.22 });
-  const gunbladeBladeMesh = createInstancedMesh(gl, geoGunbladeBlade(1.24, 0.115, 0.026), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.94, roughness: 0.15 });
+  const gunbladeGuardMesh = createInstancedMesh(gl, geoChamferBox(0.064, 0.132, 0.155, 0.012), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.88, roughness: 0.24 });
+  const gunbladeBladeMesh = createInstancedMesh(gl, geoGunbladeBlade(1.08, 0.088, 0.024), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.92, roughness: 0.22 });
   const gunbladeCoreMesh = createInstancedMesh(gl, geoOctaCore(0.028), 2, { ...ARCH_BASE, detailMode: 5, metalness: 0.15, roughness: 0.10 });
-  // Lyra: Ivory-Gold Crystal Summoner Staff
-  const lyraStaffMesh = createInstancedMesh(gl, geoCylinder(0.018, 0.022, 1.66, 10, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.18, roughness: 0.42 });
-  const lyraCollarMesh = createInstancedMesh(gl, geoTorusRing(0.125, 0.022, 22, 8), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.90, roughness: 0.22 });
-  const lyraOrbMesh = createInstancedMesh(gl, geoOctaCore(0.072), 2, { ...ARCH_BASE, detailMode: 5, metalness: 0.12, roughness: 0.08 });
-  // Vivi: Brass-Tipped Arcane Clockwork Rod
-  const viviRodMesh = createInstancedMesh(gl, geoCylinder(0.020, 0.026, 1.44, 10, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.24, roughness: 0.46 });
-  const viviGearMesh = createInstancedMesh(gl, geoTorusRing(0.105, 0.022, 14, 6), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.92, roughness: 0.24 });
-  const viviGemMesh = createInstancedMesh(gl, geoOctaCore(0.068), 2, { ...ARCH_BASE, detailMode: 5, metalness: 0.10, roughness: 0.10 });
+  // Lyra: Ivory-Gold Armillary Crystal Summoner Staff
+  const lyraStaffMesh = createInstancedMesh(gl, geoCylinder(0.013, 0.018, 1.68, 12, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.22, roughness: 0.38 });
+  const lyraCollarMesh = createInstancedMesh(gl, geoTorusRing(0.095, 0.010, 28, 10), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.90, roughness: 0.24 });
+  const lyraOrbMesh = createInstancedMesh(gl, geoOctaCore(0.044), 2, { ...ARCH_BASE, detailMode: 5, metalness: 0.14, roughness: 0.08 });
+  // Vivi: Antique-Bronze Arcane Clockwork Rod
+  const viviRodMesh = createInstancedMesh(gl, geoCylinder(0.015, 0.020, 1.46, 12, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.26, roughness: 0.44 });
+  const viviGearMesh = createInstancedMesh(gl, geoTorusRing(0.088, 0.010, 24, 8), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.92, roughness: 0.26 });
+  const viviGemMesh = createInstancedMesh(gl, geoOctaCore(0.044), 2, { ...ARCH_BASE, detailMode: 5, metalness: 0.12, roughness: 0.10 });
   // Garnet: Twin Curved Sky-Pirate Daggers
   const daggerHiltMesh = createInstancedMesh(gl, geoCylinder(0.016, 0.020, 0.16, 10, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.72, roughness: 0.36 });
   const daggerGuardMesh = createInstancedMesh(gl, geoChamferBox(0.044, 0.095, 0.036, 0.008), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.88, roughness: 0.24 });
   const daggerBladeMesh = createInstancedMesh(gl, geoDaggerBlade(0.58, 0.082, 0.085, 0.018), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.95, roughness: 0.14 });
   const chestBaseMesh = createInstancedMesh(gl, geoChamferBox(0.92, 0.48, 0.62, 0.05), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.44, roughness: 0.38 });
   const chestLidMesh = createInstancedMesh(gl, geoChamferBox(0.96, 0.22, 0.66, 0.06), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.70, roughness: 0.26 });
-  const crystalMesh = createInstancedMesh(gl, geoOctaCore(0.32), 48, { ...ARCH_BASE, detailMode: 0, metalness: 0.24, roughness: 0.12 });
+  const crystalMesh = createInstancedMesh(gl, geoOctaCore(0.32), 64, { ...ARCH_BASE, detailMode: 0, metalness: 0.24, roughness: 0.12 });
 
   // Procedural Skies-of-Arcadia Ornate Multi-Deck Epoch-Invincible & 4 Architectural Floating Islands
   const SHIP_BASE = {
@@ -855,30 +983,36 @@ export function createChronoRenderer(canvas) {
     fillCol: [0.60, 0.82, 1.18], fillDir: [-0.46, 0.36, 0.62],
     fogCol: [0.84, 0.88, 0.96], fogDensity: 0.0038,
   };
-  const shipHullMesh = createInstancedMesh(gl, geoAirshipHull(6.6, 2.25, 1.18, 12, 10), 2, { ...SHIP_BASE, detailMode: 1, metalness: 0.10, roughness: 0.54 });
-  const shipKeelMesh = createInstancedMesh(gl, geoChamferBox(0.92, 0.42, 6.8, 0.14), 4, { ...SHIP_BASE, detailMode: 1, metalness: 0.14, roughness: 0.60 });
-  const shipDeckMesh = createInstancedMesh(gl, geoChamferBox(1.86, 0.14, 5.1, 0.04), 4, { ...SHIP_BASE, detailMode: 1, metalness: 0.06, roughness: 0.64 });
-  const shipCabinMesh = createInstancedMesh(gl, geoChamferBox(1.56, 0.92, 1.92, 0.10), 4, { ...SHIP_BASE, detailMode: 1, metalness: 0.12, roughness: 0.50 });
-  const shipMastMesh = createInstancedMesh(gl, geoCylinderY(0.065, 0.115, 4.35, 10, true, 0), 6, { ...SHIP_BASE, detailMode: 0, metalness: 0.22, roughness: 0.52 });
-  const shipYardMesh = createInstancedMesh(gl, geoCylinder(0.045, 0.045, 3.85, 8, true, 0), 6, { ...SHIP_BASE, detailMode: 0, metalness: 0.26, roughness: 0.48 });
-  const shipNestMesh = createInstancedMesh(gl, geoCylinderY(0.32, 0.22, 0.28, 12, true, 0), 4, { ...SHIP_BASE, detailMode: 0, metalness: 0.34, roughness: 0.46 });
-  const shipSailMesh = createInstancedMesh(gl, geoBillowSail(3.65, 2.18, 0.58, 10, 8), 2, { ...SHIP_BASE, detailMode: 0, metalness: 0.02, roughness: 0.84 });
-  const shipSailSmallMesh = createInstancedMesh(gl, geoBillowSail(2.55, 1.48, 0.42, 8, 6), 2, { ...SHIP_BASE, detailMode: 0, metalness: 0.02, roughness: 0.84 });
-  const shipWingMesh = createInstancedMesh(gl, geoChamferBox(2.55, 0.14, 1.18, 0.04), 4, { ...SHIP_BASE, detailMode: 0, metalness: 0.58, roughness: 0.32 });
-  const shipTurbineMesh = createInstancedMesh(gl, geoCylinder(0.38, 0.46, 1.92, 14, true, 0), 4, { ...SHIP_BASE, detailMode: 0, metalness: 0.86, roughness: 0.24 });
-  const shipPropMesh = createInstancedMesh(gl, geoChamferBox(1.56, 0.15, 0.06, 0.02), 4, { ...SHIP_BASE, detailMode: 0, metalness: 0.88, roughness: 0.20 });
-  const shipCrystalMesh = createInstancedMesh(gl, geoOctaCore(0.56), 6, { ...SHIP_BASE, detailMode: 5, metalness: 0.18, roughness: 0.08 });
-  const shipStackMesh = createInstancedMesh(gl, geoCylinderY(0.28, 0.36, 1.85, 12, true, 0), 8, { ...SHIP_BASE, detailMode: 0, metalness: 0.72, roughness: 0.34 });
-  const shipDomeMesh = createInstancedMesh(gl, geoSphere(1.0, 14, 16), 8, { ...SHIP_BASE, detailMode: 1, metalness: 0.68, roughness: 0.26 });
-  const shipRingMesh = createInstancedMesh(gl, geoTorusRing(1.0, 0.085, 32, 8), 16, { ...SHIP_BASE, detailMode: 5, metalness: 0.62, roughness: 0.22 });
-  const shipWindowMesh = createInstancedMesh(gl, geoChamferBox(0.30, 0.28, 0.08, 0.02), 8, { ...SHIP_BASE, detailMode: 5, metalness: 0.10, roughness: 0.10 });
-  const islandRockMesh = createInstancedMesh(gl, geoOctaCore(3.8), 14, { ...SHIP_BASE, detailMode: 0, metalness: 0.06, roughness: 0.84 });
-  const islandTopMesh = createInstancedMesh(gl, geoCylinderY(4.4, 3.5, 1.15, 12, true, 0), 6, { ...SHIP_BASE, detailMode: 0, metalness: 0.04, roughness: 0.78 });
-  const islandSpireMesh = createInstancedMesh(gl, geoCylinderY(0.28, 1.05, 3.6, 10, true, 0), 10, { ...SHIP_BASE, detailMode: 0, metalness: 0.24, roughness: 0.48 });
-  const islandTowerMesh = createInstancedMesh(gl, geoChamferBox(1.42, 4.4, 1.42, 0.08), 8, { ...SHIP_BASE, detailMode: 0, metalness: 0.10, roughness: 0.72 });
+  const shipHullMesh = createInstancedMesh(gl, geoAirshipHull(6.6, 2.25, 1.18, 12, 10), 10, { ...SHIP_BASE, detailMode: 1, metalness: 0.10, roughness: 0.54 });
+  const shipKeelMesh = createInstancedMesh(gl, geoChamferBox(0.92, 0.42, 6.8, 0.14), 16, { ...SHIP_BASE, detailMode: 1, metalness: 0.14, roughness: 0.60 });
+  const shipDeckMesh = createInstancedMesh(gl, geoChamferBox(1.86, 0.14, 5.1, 0.04), 16, { ...SHIP_BASE, detailMode: 1, metalness: 0.06, roughness: 0.64 });
+  const shipCabinMesh = createInstancedMesh(gl, geoChamferBox(1.56, 0.92, 1.92, 0.10), 16, { ...SHIP_BASE, detailMode: 1, metalness: 0.12, roughness: 0.50 });
+  const shipMastMesh = createInstancedMesh(gl, geoCylinderY(0.065, 0.115, 4.35, 10, true, 0), 24, { ...SHIP_BASE, detailMode: 0, metalness: 0.22, roughness: 0.52 });
+  const shipYardMesh = createInstancedMesh(gl, geoCylinder(0.045, 0.045, 3.85, 8, true, 0), 24, { ...SHIP_BASE, detailMode: 0, metalness: 0.26, roughness: 0.48 });
+  const shipNestMesh = createInstancedMesh(gl, geoCylinderY(0.32, 0.22, 0.28, 12, true, 0), 16, { ...SHIP_BASE, detailMode: 0, metalness: 0.34, roughness: 0.46 });
+  const shipSailMesh = createInstancedMesh(gl, geoBillowSail(3.65, 2.18, 0.58, 10, 8), 16, { ...SHIP_BASE, detailMode: 0, metalness: 0.02, roughness: 0.84 });
+  const shipSailSmallMesh = createInstancedMesh(gl, geoBillowSail(2.55, 1.48, 0.42, 8, 6), 12, { ...SHIP_BASE, detailMode: 0, metalness: 0.02, roughness: 0.84 });
+  const shipWingMesh = createInstancedMesh(gl, geoChamferBox(2.55, 0.14, 1.18, 0.04), 16, { ...SHIP_BASE, detailMode: 0, metalness: 0.58, roughness: 0.32 });
+  const shipTurbineMesh = createInstancedMesh(gl, geoCylinder(0.38, 0.46, 1.92, 14, true, 0), 16, { ...SHIP_BASE, detailMode: 0, metalness: 0.86, roughness: 0.24 });
+  const shipPropMesh = createInstancedMesh(gl, geoChamferBox(1.56, 0.15, 0.06, 0.02), 24, { ...SHIP_BASE, detailMode: 0, metalness: 0.88, roughness: 0.20 });
+  const shipCrystalMesh = createInstancedMesh(gl, geoOctaCore(0.56), 16, { ...SHIP_BASE, detailMode: 5, metalness: 0.18, roughness: 0.08 });
+  const shipStackMesh = createInstancedMesh(gl, geoCylinderY(0.28, 0.36, 1.85, 12, true, 0), 16, { ...SHIP_BASE, detailMode: 0, metalness: 0.72, roughness: 0.34 });
+  const shipDomeMesh = createInstancedMesh(gl, geoSphere(1.0, 14, 16), 16, { ...SHIP_BASE, detailMode: 1, metalness: 0.68, roughness: 0.26 });
+  const shipRingMesh = createInstancedMesh(gl, geoTorusRing(1.0, 0.085, 32, 8), 24, { ...SHIP_BASE, detailMode: 5, metalness: 0.62, roughness: 0.22 });
+  const shipWindowMesh = createInstancedMesh(gl, geoChamferBox(0.30, 0.28, 0.08, 0.02), 16, { ...SHIP_BASE, detailMode: 5, metalness: 0.10, roughness: 0.10 });
+  const islandRockMesh = createInstancedMesh(gl, geoOctaCore(3.8), 16, { ...SHIP_BASE, detailMode: 0, metalness: 0.06, roughness: 0.84 });
+  const islandTopMesh = createInstancedMesh(gl, geoCylinderY(4.4, 3.5, 1.15, 12, true, 0), 12, { ...SHIP_BASE, detailMode: 0, metalness: 0.04, roughness: 0.78 });
+  const islandSpireMesh = createInstancedMesh(gl, geoCylinderY(0.28, 1.05, 3.6, 10, true, 0), 16, { ...SHIP_BASE, detailMode: 0, metalness: 0.24, roughness: 0.48 });
+  const islandTowerMesh = createInstancedMesh(gl, geoChamferBox(1.42, 4.4, 1.42, 0.08), 16, { ...SHIP_BASE, detailMode: 0, metalness: 0.10, roughness: 0.72 });
 
   const staticArchMeshes = [pillarMesh, basePlinthMesh, stepBaseMesh, capitalRingMesh, plinthMesh, brazierBowlMesh];
-  const allInstMeshes = [...staticArchMeshes, brazierGemMesh, haloRingMesh, chestBaseMesh, chestLidMesh, crystalMesh];
+  const zonePropMeshes = [
+    archLintelMesh, treeTrunkMesh, treeCanopyMesh, houseBodyMesh, houseRoofMesh, houseWinMesh,
+    gableRoofMesh, pedimentMesh, ribbedDomeMesh, staircaseMesh, awningMesh, windmillBladeMesh,
+    stoneBridgeMesh, skyWhaleMesh, bellMesh, citizenBodyMesh, citizenHeadMesh, citizenLegMesh,
+    bannerPoleMesh, bannerClothMesh, gearMesh, pipeMesh, postMesh, railBeamMesh, fountainBasinMesh, monolithMesh, birdMesh,
+  ];
+  const allInstMeshes = [...staticArchMeshes, ...zonePropMeshes, brazierGemMesh, haloRingMesh, chestBaseMesh, chestLidMesh, crystalMesh];
   const heroWeaponMeshes = [
     hiltMesh, gunbladeCylMesh, gunbladeGuardMesh, gunbladeBladeMesh, gunbladeCoreMesh,
     lyraStaffMesh, lyraCollarMesh, lyraOrbMesh,
@@ -892,7 +1026,7 @@ export function createChronoRenderer(canvas) {
     islandRockMesh, islandTopMesh, islandSpireMesh, islandTowerMesh,
   ];
 
-  // Pre-build INT8 Quantized BVH per Era
+  // Pre-build INT8 Quantized BVH per Era and per Living Zone
   const eraBvhCache = {};
   for (const eraId of Object.keys(ERAS)) {
     const props = getEraProps(eraId);
@@ -903,6 +1037,30 @@ export function createChronoRenderer(canvas) {
     });
     eraBvhCache[eraId] = { props, bvh: buildQuantizedBVH(aabbs, { leafSize: 3 }) };
   }
+  const zoneBvhCache = {};
+  for (const zId of Object.keys(ZONES)) {
+    const props = getZoneProps(zId);
+    const aabbs = props.map((p) => {
+      const r = (p.radius || 1.5) * (p.scale || 1.0);
+      const h = (p.height || 4.0) * (p.scale || 1.0);
+      return { min: [p.x - r, p.y - 0.5, p.z - r], max: [p.x + r, p.y + h, p.z + r] };
+    });
+    zoneBvhCache[zId] = { props, bvh: buildQuantizedBVH(aabbs, { leafSize: 4 }) };
+  }
+  const worldMapProps = getWorldMapProps();
+  const worldMapBvhCache = {
+    props: worldMapProps,
+    bvh: buildQuantizedBVH(
+      worldMapProps.map((p) => {
+        const r = (p.radius || 2.0) * (p.scale || 1.0);
+        const h = (p.height || 4.5) * (p.scale || 1.0);
+        return { min: [p.x - r, p.y - 1.0, p.z - r], max: [p.x + r, p.y + h, p.z + r] };
+      }),
+      { leafSize: 6 }
+    ),
+  };
+  const GROUND_STYLE_MAP = Object.freeze({ zeal: 0, deck: 1, mist: 2, cathedral: 3, slums: 4, reactor: 5, farplane: 6, altar: 7 });
+  let camFollowX = 0, camFollowZ = 9.5, camFollowZoneId = '';
 
   // Camera state
   const cam = {
@@ -968,13 +1126,14 @@ export function createChronoRenderer(canvas) {
   // =========================================================================
   // HOISTED ZERO-ALLOCATION PER-FRAME SCRATCH BUFFERS
   // =========================================================================
-  const shadowsBuf = new Float32Array(64);
+  const shadowsBuf = new Float32Array(80);
   const poolsBuf = new Float32Array(32);
   const poolColsBuf = new Float32Array(24);
   const pLightPosBuf = new Float32Array(12);
   const pLightColBuf = new Float32Array(12);
-  const brazierPosBuf = new Float32Array(18);
-  const brazierColBuf = new Float32Array(18);
+  const brazierPosBuf = new Float32Array(36);
+  const brazierColBuf = new Float32Array(36);
+  const walkBoundsBuf = new Float32Array([-20.5, 20.5, -20.5, 20.5]);
   const scorchesBuf = new Float32Array(16);
   const flareMatBuf = new Float32Array(16);
   const portalMatBuf = new Float32Array(16);
@@ -1009,8 +1168,16 @@ export function createChronoRenderer(canvas) {
   const tmpIslandCol = new Float32Array(3);
   const tmpDir = new Float32Array(3);
   const tmpDirL = new Float32Array(3);
+  const tmpDir2H = new Float32Array(3);
   const tmpHand = new Float32Array(3);
   const tmpHandL = new Float32Array(3);
+  const tmpFore = new Float32Array(3);
+  const tmpForeL = new Float32Array(3);
+  const ikTargetR = new Float64Array(3);
+  const ikTargetL = new Float64Array(3);
+  const ikPoleR = new Float64Array([-0.62, -0.68, -0.38]);
+  const ikPoleL = new Float64Array([0.62, -0.68, -0.38]);
+  const actorAnimStates = new Map();
   const tmpNpcCol = new Float32Array(3);
   const tmpArcA = new Float32Array(3);
   const tmpArcB = new Float32Array(3);
@@ -1051,9 +1218,10 @@ export function createChronoRenderer(canvas) {
   const drawStateOpts = {
     pose: poseBuf7, scale: 1, keyPos: keyPosBuf, keyCol: keyColBuf,
     fillPos: fillPosBuf, fillCol: fillColBuf, rimCol: rimColBuf,
-    normalScale: 0.42, sss: 0, sssCol: [0.95, 0.44, 0.30], sheen: 0.1,
-    emissiveScale: 1.35, ambientSky: new Float32Array([0.62, 0.70, 0.84]),
-    ambientGround: new Float32Array([0.36, 0.30, 0.24]), ambientStrength: 0.85,
+    normalScale: 0.18, sss: 0, sssCol: [0.95, 0.44, 0.30], sheen: 0.04,
+    wrapDiffuse: 0.44, albedoPreserve: 0.24,
+    emissiveScale: 1.25, ambientSky: new Float32Array([0.62, 0.70, 0.84]),
+    ambientGround: new Float32Array([0.36, 0.30, 0.24]), ambientStrength: 0.82,
   };
 
   // Constant static colors (warm sunlit classical travertine / marble!)
@@ -1063,9 +1231,9 @@ export function createChronoRenderer(canvas) {
   const COL_BRONZE_BOWL = [0.64, 0.48, 0.24];
   const COL_GATE_PILLAR = [0.84, 0.80, 0.72];
   const COL_HILT = [0.18, 0.16, 0.16];
-  const COL_GB_CYL = [0.56, 0.58, 0.64];
-  const COL_GB_GUARD = [0.74, 0.58, 0.30];
-  const COL_GB_BLADE = [0.88, 0.92, 0.96];
+  const COL_GB_CYL = [0.36, 0.38, 0.42];
+  const COL_GB_GUARD = [0.56, 0.44, 0.22];
+  const COL_GB_BLADE = [0.56, 0.60, 0.66];
   const COL_CHEST_OPEN = [0.16, 0.12, 0.09];
   const COL_CHEST_SHUT = [0.22, 0.11, 0.05];
   const COL_LID_OPEN = [0.26, 0.24, 0.20];
@@ -1101,12 +1269,12 @@ export function createChronoRenderer(canvas) {
   const COL_BREAK_R = [0.80, 0.36, 1.0];
   const COL_BREAK_H = [1.0, 0.84, 0.28];
   const COL_SPARK_HOT = [1.0, 0.96, 0.78];
-  const COL_LYRA_IVORY = [0.92, 0.88, 0.78];
-  const COL_LYRA_GOLD = [0.94, 0.76, 0.30];
-  const COL_LYRA_ORB = [0.34, 0.94, 1.0];
-  const COL_VIVI_WOOD = [0.30, 0.16, 0.08];
-  const COL_VIVI_BRASS = [0.84, 0.62, 0.22];
-  const COL_VIVI_GEM = [0.98, 0.68, 0.20];
+  const COL_LYRA_IVORY = [0.88, 0.84, 0.74];
+  const COL_LYRA_GOLD = [0.74, 0.58, 0.22];
+  const COL_LYRA_ORB = [0.30, 0.88, 0.96];
+  const COL_VIVI_WOOD = [0.24, 0.13, 0.07];
+  const COL_VIVI_BRASS = [0.64, 0.44, 0.16];
+  const COL_VIVI_GEM = [0.94, 0.62, 0.18];
   const COL_DAGGER_STEEL = [0.86, 0.94, 0.96];
   const COL_DAGGER_GRIP = [0.22, 0.15, 0.10];
   const COL_DAGGER_EMERALD = [0.20, 0.92, 0.64];
@@ -1126,7 +1294,7 @@ export function createChronoRenderer(canvas) {
   const COL_TRANS_B = [1.0, 0.76, 0.26];
 
   // Weather & Battle Transition state
-  const WEATHER_MODES = { clear: 0, rain: 1, embers: 2, pyreflies: 3 };
+  const WEATHER_MODES = { clear: 0, rain: 1, embers: 2, pyreflies: 3, petals: 4, wind: 5 };
   let weatherMode = 'clear';
   let battleTransitionTimer = 0;
   const BATTLE_TRANSITION_DUR = 0.72;
@@ -1374,6 +1542,8 @@ export function createChronoRenderer(canvas) {
           mode: 'articulated',
           skeletonType: def.skeletonType,
           resolution: def.res,
+          atlasTileHeight: def.atlasH || 640,
+          maxTexSize: 896,
           splitOrmChannels: false,
           roughness: def.roughness,
           metallic: def.metallic,
@@ -1391,8 +1561,8 @@ export function createChronoRenderer(canvas) {
 
         if (!rigPoolBroken && typeof Worker !== 'undefined') {
           try {
-            const frontRgba = imageSourceToRGBA(frontEl, 512);
-            const backRgba = backEl ? imageSourceToRGBA(backEl, 512) : null;
+            const frontRgba = imageSourceToRGBA(frontEl, 896);
+            const backRgba = backEl ? imageSourceToRGBA(backEl, 896) : null;
             const res = await runRigInWorker(frontRgba, backRgba, rigOpts);
             if (disposed) return null;
             asset = hydrateWorkerAsset(res);
@@ -1405,8 +1575,8 @@ export function createChronoRenderer(canvas) {
 
         if (!asset) {
           const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-          const rgba = imageSourceToRGBA(frontEl, 512);
-          const backRgba = backEl ? imageSourceToRGBA(backEl, 512) : null;
+          const rgba = imageSourceToRGBA(frontEl, 896);
+          const backRgba = backEl ? imageSourceToRGBA(backEl, 896) : null;
           asset = imgToVaektor(rgba, {
             ...rigOpts,
             backImage: backRgba,
@@ -1571,162 +1741,196 @@ export function createChronoRenderer(canvas) {
     };
   }
 
-  // Natural heroic character poses & live 26-bone celestial wing flapping (ZERO allocations!)
-  function sampleHeroicPose(entry, actorId, clip, t) {
+  function getAnimState(slotKey, nBones) {
+    let st = actorAnimStates.get(slotKey);
+    if (!st || st.blendTwists.length !== nBones * 6) {
+      st = {
+        blendTwists: new Float64Array(nBones * 6),
+        tmpIdleTwists: new Float64Array(nBones * 6),
+        tmpWalkTwists: new Float64Array(nBones * 6),
+        tmpIdleScratch: { twists: new Float64Array(nBones * 6), bonePositions: new Float32Array(nBones * 3) },
+        tmpWalkScratch: { twists: new Float64Array(nBones * 6), bonePositions: new Float32Array(nBones * 3) },
+        initialized: false,
+        walkPhase: 0,
+        moveWeight: 0,
+        sprintWeight: 0,
+        twoHandWeight: 0,
+        turnBank: 0,
+        prevX: 0,
+        prevZ: 0,
+        prevYaw: 0,
+        lastT: 0,
+      };
+      actorAnimStates.set(slotKey, st);
+    }
+    return st;
+  }
+
+  // Hyper-realistic per-instance pose evaluator:
+  //   - Smooth SE(3) crossfade blending (idle <-> walk <-> sprint <-> combat)
+  //   - Ground-velocity-coupled walk cadence (zero foot-sliding)
+  //   - Analytical 2-bone Arm IK for coherent 2-Handed (2H) & 1-Handed (1H) weapon grips
+  //   - Stance-foot floor grounding (zero floating/sinking mid-stride)
+  function sampleHeroicPose(entry, actorId, clip, t, animCtx = null) {
     const ov = entry.poseOv;
     const n = entry.rig.boneCount;
+    const slotKey = animCtx?.slotKey || actorId;
+    const st = getAnimState(slotKey, n);
     const sway = Math.sin(t * 1.45 + actorId.charCodeAt(0) * 0.7);
     const breath = Math.sin(t * 2.2 + actorId.charCodeAt(0));
+    const isBattleMode = Boolean(animCtx?.isBattle);
+    const isTitleMode = Boolean(animCtx?.isTitle);
+    const isSprinting = Boolean(animCtx?.isSprinting);
+    const atkAnim = animCtx?.atkAnim || 0;
+    const wx = animCtx?.x ?? 0;
+    const wz = animCtx?.z ?? 0;
+    const wyaw = animCtx?.yaw ?? 0;
 
-    if (clip === 'idle') {
-      if (actorId === 'cael') {
-        // Relaxed heroic swordsman Gunblade guard (sampleArticulatedPose already lowers arms!)
-        ov.headYaw = -0.05 + sway * 0.03;
-        ov.torsoTwist = 0.12;
-        ov.rArmRaise = 0.0;
-        ov.lArmRaise = 0.0;
-        ov.legStride = 0.10;
-      } else if (actorId === 'lyra') {
-        ov.headYaw = 0.08 + sway * 0.04;
-        ov.torsoTwist = -0.08;
-        ov.rArmRaise = 0.0;
-        ov.lArmRaise = 0.0;
-        ov.legStride = -0.06;
-      } else if (actorId === 'vivi') {
-        ov.headYaw = -0.10 + Math.sin(t * 1.9) * 0.08;
-        ov.torsoTwist = 0.06;
-        ov.rArmRaise = 0.0;
-        ov.lArmRaise = 0.0;
-        ov.legStride = 0.08;
-      } else if (actorId === 'garnet') {
-        ov.headYaw = 0.06 + sway * 0.04;
-        ov.torsoTwist = -0.10;
-        ov.rArmRaise = 0.0;
-        ov.lArmRaise = 0.0;
-        ov.legStride = 0.14;
-      } else if (actorId === 'magitek') {
-        ov.headYaw = Math.sin(t * 0.8) * 0.08;
-        ov.torsoTwist = -0.05;
-        ov.rArmRaise = 0.0;
-        ov.lArmRaise = 0.0;
-        ov.legStride = 0.06;
-      } else if (actorId === 'melchior') {
-        ov.headYaw = Math.sin(t * 1.1) * 0.07;
-        ov.torsoTwist = 0.04;
-        ov.rArmRaise = 0.0;
-        ov.lArmRaise = 0.0;
-        ov.legStride = 0.04;
-      } else if (actorId === 'mog') {
-        ov.headYaw = Math.sin(t * 2.4) * 0.14;
-        ov.torsoTwist = Math.sin(t * 2.0) * 0.08;
-        ov.rArmRaise = 0.0;
-        ov.lArmRaise = 0.0;
-        ov.legStride = 0.04;
-      } else if (actorId === 'sentinel') {
-        ov.headYaw = Math.sin(t * 0.9) * 0.10;
-        ov.torsoTwist = -0.06;
-        ov.rArmRaise = 0.0;
-        ov.lArmRaise = 0.0;
-        ov.legStride = 0.08;
-      } else if (actorId === 'wraith') {
-        ov.headYaw = Math.sin(t * 1.2) * 0.12;
-        ov.torsoTwist = Math.sin(t * 0.9) * 0.08;
-        ov.rArmRaise = 0.0;
-        ov.lArmRaise = 0.0;
-        ov.legStride = 0.0;
-      } else {
-        ov.headYaw = Math.sin(t * 0.75) * 0.08;
-        ov.torsoTwist = Math.sin(t * 0.55) * 0.05;
-        ov.rArmRaise = 0.0;
-        ov.lArmRaise = 0.0;
-        ov.legStride = 0.0;
-      }
+    let dt = 0.016;
+    let ds = 0;
+    let dYaw = 0;
+    if (!st.initialized) {
+      st.initialized = true;
+      st.prevX = wx; st.prevZ = wz; st.prevYaw = wyaw; st.lastT = t;
+      st.moveWeight = clip === 'walk' ? 1.0 : 0.0;
+      st.sprintWeight = isSprinting ? 1.0 : 0.0;
+      if (actorId === 'cael' || actorId === 'vivi') st.twoHandWeight = isBattleMode ? 1.0 : 0.0;
+      else if (actorId === 'lyra') st.twoHandWeight = (isBattleMode || isTitleMode || clip !== 'walk') ? 1.0 : 0.0;
     } else {
-      ov.headYaw = 0; ov.torsoTwist = 0;
-      ov.rArmRaise = 0; ov.lArmRaise = 0; ov.legStride = 0;
+      dt = clamp(t - st.lastT, 0.001, 0.06);
+      ds = Math.hypot(wx - st.prevX, wz - st.prevZ);
+      if (ds > 3.0) {
+        ds = 0;
+        dYaw = 0;
+      } else {
+        dYaw = wyaw - st.prevYaw;
+        while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+        while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      }
+      st.prevX = wx; st.prevZ = wz; st.prevYaw = wyaw; st.lastT = t;
     }
 
-    const basePose = sampleArticulatedPose(entry.rig, clip, t, ov, entry.scratch);
-    const tw = entry.scratch.twists;
+    // Velocity-coupled walk cycle cadence (matches stride length 1:1 to eliminate foot-sliding)
+    const strideLen = Math.max(0.65, entry.def.targetH * 0.88);
+    if (clip === 'walk') {
+      const speedMul = ds > 0.0005 ? clamp((ds / strideLen) * 1.05, 0.02, 0.25) : (dt * (isSprinting ? 1.38 : 1.0));
+      st.walkPhase += speedMul;
+    } else {
+      st.walkPhase += dt * 0.25;
+    }
 
-    // Fine anatomical joint polish (complementing relaxed base arms — ZERO torso clipping!)
-    if (clip === 'idle') {
+    // Smooth state weight ramps
+    const rampMove = 1 - Math.exp(-dt * 11.0);
+    st.moveWeight += ((clip === 'walk' ? 1.0 : 0.0) - st.moveWeight) * rampMove;
+    st.sprintWeight += ((isSprinting && clip === 'walk' ? 1.0 : 0.0) - st.sprintWeight) * (1 - Math.exp(-dt * 9.0));
+    const targetBank = clamp(-(dYaw / Math.max(0.008, dt)) * 0.032, -0.18, 0.18) * st.moveWeight;
+    st.turnBank += (targetBank - st.turnBank) * (1 - Math.exp(-dt * 10.0));
+
+    let target2H = 0.0;
+    if (actorId === 'cael' || actorId === 'vivi') target2H = isBattleMode ? 1.0 : 0.0;
+    else if (actorId === 'lyra') target2H = (isBattleMode || isTitleMode || st.moveWeight < 0.35) ? 1.0 : 0.0;
+    st.twoHandWeight += (target2H - st.twoHandWeight) * (1 - Math.exp(-dt * (isBattleMode ? 14.0 : 9.0)));
+
+    // Build target twists smoothly by blending idle & walk (or combat during active strike)
+    const isAttacking = clip === 'combat' || atkAnim > 0.02;
+    const tw = entry.scratch.twists;
+    if (isAttacking && actorId !== 'cael' && actorId !== 'lyra' && actorId !== 'vivi') {
+      ov.headYaw = 0; ov.torsoTwist = 0; ov.rArmRaise = 0; ov.lArmRaise = 0; ov.legStride = 0;
+      sampleArticulatedPose(entry.rig, 'combat', t, ov, entry.scratch);
+    } else if (st.moveWeight > 0.01 && st.moveWeight < 0.99 && entry.def.skeletonType === 'humanoid') {
+      ov.headYaw = actorId === 'cael' ? -0.05 + sway * 0.03 : sway * 0.04;
+      ov.torsoTwist = actorId === 'cael' ? 0.10 : (actorId === 'lyra' ? -0.06 : 0.04);
+      ov.rArmRaise = 0; ov.lArmRaise = 0; ov.legStride = 0;
+      sampleArticulatedPose(entry.rig, 'idle', t, ov, st.tmpIdleScratch);
+      ov.headYaw = 0; ov.torsoTwist = 0;
+      sampleArticulatedPose(entry.rig, 'walk', st.walkPhase, ov, st.tmpWalkScratch);
+      const iw = 1.0 - st.moveWeight;
+      const itw = st.tmpIdleScratch.twists;
+      const wtw = st.tmpWalkScratch.twists;
+      for (let i = 0; i < n * 6; i++) tw[i] = itw[i] * iw + wtw[i] * st.moveWeight;
+    } else if (st.moveWeight >= 0.5) {
+      ov.headYaw = 0; ov.torsoTwist = 0; ov.rArmRaise = 0; ov.lArmRaise = 0; ov.legStride = 0;
+      sampleArticulatedPose(entry.rig, 'walk', st.walkPhase, ov, entry.scratch);
+    } else {
+      if (actorId === 'cael') { ov.headYaw = -0.05 + sway * 0.03; ov.torsoTwist = 0.10; ov.legStride = 0.08; }
+      else if (actorId === 'lyra') { ov.headYaw = 0.06 + sway * 0.04; ov.torsoTwist = -0.06; ov.legStride = -0.04; }
+      else if (actorId === 'vivi') { ov.headYaw = -0.08 + Math.sin(t * 1.9) * 0.06; ov.torsoTwist = 0.05; ov.legStride = 0.06; }
+      else if (actorId === 'garnet') { ov.headYaw = 0.05 + sway * 0.04; ov.torsoTwist = -0.08; ov.legStride = 0.12; }
+      else { ov.headYaw = Math.sin(t * 1.1) * 0.08; ov.torsoTwist = 0; ov.legStride = 0.04; }
+      ov.rArmRaise = 0; ov.lArmRaise = 0;
+      sampleArticulatedPose(entry.rig, 'idle', t, ov, entry.scratch);
+    }
+
+    // Subtle per-actor idle & locomotion nuance
+    if (st.moveWeight < 0.5 && !isAttacking) {
       if (actorId === 'cael') {
-        addBoneTrans(tw, 0, 0, -0.014, 0, n);
-        addBoneRot(tw, 0, 0.02, 0, -0.02, n);
-        addBoneRot(tw, 1, 0.04, 0.04, 0.015, n);
-        addBoneRot(tw, 6, -0.12 + breath * 0.02, 0, -0.04, n);
+        addBoneRot(tw, 6, -0.10 + breath * 0.02, 0, -0.04, n);
         addBoneRot(tw, 7, -0.26 - breath * 0.02, 0, 0, n);
-        addBoneRot(tw, 10, -0.22, -0.05, -0.10, n);
-        addBoneRot(tw, 11, -0.32 + breath * 0.02, 0, 0, n);
-        addBoneRot(tw, 14, 0.08, 0, 0, n);
-        addBoneRot(tw, 17, 0.10, 0, 0, n);
-      } else if (actorId === 'lyra') {
-        addBoneRot(tw, 4, -0.02, 0, -0.025 + sway * 0.018, n);
-        addBoneRot(tw, 6, -0.18, 0, -0.04, n);
-        addBoneRot(tw, 7, -0.34 + breath * 0.03, 0, 0, n);
-        addBoneRot(tw, 10, -0.16, 0, 0.04, n);
-        addBoneRot(tw, 11, -0.28 - breath * 0.02, 0, 0, n);
-      } else if (actorId === 'vivi') {
-        addBoneRot(tw, 1, 0.04, 0, 0, n);
-        addBoneRot(tw, 2, 0.03, 0, sway * 0.025, n);
-        addBoneRot(tw, 6, -0.16 + breath * 0.03, 0, -0.02, n);
-        addBoneRot(tw, 7, -0.36, 0, 0, n);
-        addBoneRot(tw, 10, -0.22 - breath * 0.03, 0, 0.02, n);
-        addBoneRot(tw, 11, -0.40, 0, 0, n);
+        addBoneRot(tw, 10, -0.20, -0.04, -0.08, n);
+        addBoneRot(tw, 11, -0.34 + breath * 0.02, 0, 0, n);
       } else if (actorId === 'garnet') {
-        addBoneTrans(tw, 0, 0, -0.02, 0, n);
+        addBoneTrans(tw, 0, 0, -0.018, 0, n);
         addBoneRot(tw, 1, 0.05, 0, 0, n);
-        addBoneRot(tw, 6, -0.22, 0, -0.04, n);
-        addBoneRot(tw, 7, -0.42, 0, 0, n);
-        addBoneRot(tw, 10, -0.20, 0, 0.04, n);
-        addBoneRot(tw, 11, -0.38, 0, 0, n);
-        addBoneRot(tw, 14, 0.14, 0, 0, n);
-        addBoneRot(tw, 17, 0.12, 0, 0, n);
-      } else if (actorId === 'magitek') {
-        addBoneRot(tw, 6, -0.10, 0, -0.04, n);
-        addBoneRot(tw, 7, -0.24, 0, 0, n);
-        addBoneRot(tw, 10, -0.10, 0, 0.04, n);
-        addBoneRot(tw, 11, -0.24, 0, 0, n);
-      } else if (actorId === 'melchior') {
-        addBoneRot(tw, 1, 0.04, 0, 0, n);
-        addBoneRot(tw, 6, -0.14 + breath * 0.02, 0, -0.04, n);
-        addBoneRot(tw, 7, -0.28, 0, 0, n);
-        addBoneRot(tw, 10, -0.14 - breath * 0.02, 0, 0.04, n);
-        addBoneRot(tw, 11, -0.28, 0, 0, n);
+        addBoneRot(tw, 6, -0.24, 0, -0.04, n);
+        addBoneRot(tw, 7, -0.46, 0, 0, n);
+        addBoneRot(tw, 10, -0.22, 0, 0.04, n);
+        addBoneRot(tw, 11, -0.42, 0, 0, n);
+        addBoneRot(tw, 14, 0.12, 0, 0, n);
+        addBoneRot(tw, 17, 0.10, 0, 0, n);
       } else if (actorId === 'mog') {
         addBoneTrans(tw, 0, 0, Math.abs(Math.sin(t * 3.1)) * 0.032, 0, n);
         addBoneRot(tw, 6, -0.20, 0, -0.10 + Math.sin(t * 3.1) * 0.08, n);
         addBoneRot(tw, 10, -0.20, 0, 0.10 - Math.sin(t * 3.1) * 0.08, n);
-      } else if (actorId === 'sentinel') {
-        addBoneRot(tw, 6, -0.12, 0, -0.04, n);
-        addBoneRot(tw, 7, -0.28, 0, 0, n);
-        addBoneRot(tw, 10, -0.12, 0, 0.04, n);
-        addBoneRot(tw, 11, -0.28, 0, 0, n);
       } else if (actorId === 'wraith') {
         addBoneTrans(tw, 0, 0, Math.sin(t * 1.9) * 0.055, 0, n);
         addBoneRot(tw, 1, 0.05, 0, Math.sin(t * 1.3) * 0.04, n);
-        addBoneRot(tw, 6, -0.18 + breath * 0.04, 0, -0.06, n);
-        addBoneRot(tw, 10, -0.18 - breath * 0.04, 0, 0.06, n);
       }
-    } else if (clip === 'walk' && (actorId === 'lyra' || actorId === 'vivi')) {
-      // Moderate hip swing for skirt/robe wearers so fabric glides smoothly
-      tw[13 * 6 + 3] *= 0.58;
-      tw[16 * 6 + 3] *= 0.58;
-      tw[14 * 6 + 3] *= 0.72;
-      tw[17 * 6 + 3] *= 0.72;
     }
 
-    // Majestic undulating wing-flap enhancement for 26-bone winged bosses/summons
+    // Moderate skirt/robe stride + sprint athletic lean + turn-banking
+    if (st.moveWeight > 0.05) {
+      if (actorId === 'lyra' || actorId === 'vivi') {
+        const dScale = 1.0 - st.moveWeight * 0.36;
+        tw[13 * 6 + 3] *= dScale;
+        tw[16 * 6 + 3] *= dScale;
+        tw[14 * 6 + 3] *= (1.0 - st.moveWeight * 0.24);
+        tw[17 * 6 + 3] *= (1.0 - st.moveWeight * 0.24);
+      }
+      if (st.sprintWeight > 0.02) {
+        const sw = st.sprintWeight;
+        addBoneRot(tw, 1, 0.16 * sw, 0, 0, n);
+        addBoneRot(tw, 2, 0.12 * sw, 0, 0, n);
+        addBoneRot(tw, 3, -0.10 * sw, 0, 0, n);
+        addBoneRot(tw, 4, -0.14 * sw, 0, 0, n);
+        addBoneRot(tw, 7, -0.34 * sw, 0, 0, n);
+        addBoneRot(tw, 11, -0.34 * sw, 0, 0, n);
+        addBoneRot(tw, 14, 0.18 * sw, 0, 0, n);
+        addBoneRot(tw, 17, 0.18 * sw, 0, 0, n);
+      }
+      if (Math.abs(st.turnBank) > 0.002) {
+        addBoneRot(tw, 0, 0, 0, st.turnBank, n);
+        addBoneRot(tw, 1, 0, 0, st.turnBank * 0.65, n);
+      }
+    }
+
+    // Garnet agile dual-dagger cross-slash in battle
+    if (actorId === 'garnet' && atkAnim > 0.02) {
+      const p = 1.0 - clamp(atkAnim / 0.68, 0, 1);
+      const sw = Math.sin(p * Math.PI);
+      addBoneRot(tw, 1, 0.14 * sw, Math.sin(p * Math.PI * 2) * 0.35, 0, n);
+      addBoneRot(tw, 10, -1.25 * sw, -0.25 * sw, 0.45 * sw, n);
+      addBoneRot(tw, 11, -0.35 * sw, 0, 0, n);
+      addBoneRot(tw, 6, -0.95 * sw, 0.25 * sw, -0.42 * sw, n);
+      addBoneRot(tw, 7, -0.40 * sw, 0, 0, n);
+    }
+
+    // Winged bosses/summons undulating 26-bone flap
     if (entry.def.skeletonType === 'winged' && n >= 26) {
       const speed = actorId === 'bahamut' ? 2.4 : 1.55;
       const amp = actorId === 'bahamut' ? 0.28 : 0.20;
       const wPh = t * speed;
-      const w0 = Math.sin(wPh);
-      const w1 = Math.sin(wPh - 0.65);
-      const w2 = Math.sin(wPh - 1.25);
+      const w0 = Math.sin(wPh), w1 = Math.sin(wPh - 0.65), w2 = Math.sin(wPh - 1.25);
       const sweep = Math.cos(wPh) * 0.11;
-      // Left wing (+X): +rz lifts up; Right wing (-X): -rz lifts up
       addBoneRot(tw, 20, 0, -0.06 + sweep, 0.08 + w0 * amp, n);
       addBoneRot(tw, 21, 0, sweep * 0.7, w1 * amp * 0.85, n);
       addBoneRot(tw, 22, 0, sweep * 0.45, w2 * amp * 1.05, n);
@@ -1735,7 +1939,79 @@ export function createChronoRenderer(canvas) {
       addBoneRot(tw, 25, 0, -sweep * 0.45, -w2 * amp * 1.05, n);
     }
 
-    const ev = evaluateRig(entry.rig.skeleton, tw, entry.evalScratch);
+    // Temporal SE(3) twist damping for buttery transitions
+    const dampRate = isAttacking ? 22.0 : 12.0;
+    const alpha = 1 - Math.exp(-dt * dampRate);
+    const bt = st.blendTwists;
+    for (let i = 0; i < n * 6; i++) bt[i] += (tw[i] - bt[i]) * alpha;
+
+    // Analytical 2-Bone Arm IK for coherent 2-Handed (2H) weapon grips!
+    if (st.twoHandWeight > 0.02 && n >= 13 && entry.rig.skeleton) {
+      const bwp = entry.rig.skeleton.bindWorldPoses;
+      const chestY = bwp[2 * 7 + 5];
+      const shW = Math.max(0.14, Math.abs(bwp[6 * 7 + 4] - bwp[10 * 7 + 4]) * 0.5);
+      const L1 = Math.hypot(
+        entry.rig.skeleton.restPoses[7 * 7 + 4],
+        entry.rig.skeleton.restPoses[7 * 7 + 5],
+        entry.rig.skeleton.restPoses[7 * 7 + 6],
+      );
+      const L2 = Math.hypot(
+        entry.rig.skeleton.restPoses[8 * 7 + 4],
+        entry.rig.skeleton.restPoses[8 * 7 + 5],
+        entry.rig.skeleton.restPoses[8 * 7 + 6],
+      );
+      const reach = Math.max(0.28, (L1 + L2) * 0.86);
+      const bob = breath * 0.014;
+      if (actorId === 'cael') {
+        if (atkAnim > 0.02) {
+          // Full 3-phase 2H Gunblade overhead -> diagonal Renzokuken slash!
+          const p = 1.0 - clamp(atkAnim / 0.72, 0, 1);
+          let rx, ry, rz, lx, ly, lz;
+          if (p < 0.34) {
+            const k = p / 0.34, e = k * k * (3 - 2 * k);
+            rx = -shW * 0.55 - e * 0.10; ry = chestY + 0.04 + e * 0.34; rz = reach * (0.48 - e * 0.14);
+            lx = -shW * 0.18 - e * 0.24; ly = chestY - 0.06 + e * 0.30; lz = reach * (0.36 - e * 0.12);
+          } else if (p < 0.62) {
+            const k = (p - 0.34) / 0.28, e = 1 - Math.pow(1 - k, 3);
+            rx = -shW * 0.65 + e * shW * 1.45; ry = chestY + 0.38 - e * 0.48; rz = reach * (0.34 + e * 0.38);
+            lx = -shW * 0.42 + e * shW * 1.02; ly = chestY + 0.24 - e * 0.46; lz = reach * (0.24 + e * 0.36);
+          } else {
+            const k = (p - 0.62) / 0.38, e = k * k * (3 - 2 * k);
+            rx = shW * 0.80 * (1 - e) - shW * 0.55 * e; ry = (chestY - 0.10) * (1 - e) + (chestY + 0.04) * e; rz = reach * (0.72 * (1 - e) + 0.52 * e);
+            lx = shW * 0.60 * (1 - e) + shW * 0.08 * e; ly = (chestY - 0.22) * (1 - e) + (chestY - 0.08) * e; lz = reach * (0.60 * (1 - e) + 0.38 * e);
+          }
+          ikTargetR[0] = rx; ikTargetR[1] = ry; ikTargetR[2] = rz;
+          ikTargetL[0] = lx; ikTargetL[1] = ly; ikTargetL[2] = lz;
+        } else {
+          // Iconic 2H diagonal Gunblade guard across torso
+          ikTargetR[0] = -shW * 0.52; ikTargetR[1] = chestY + 0.04 + bob; ikTargetR[2] = reach * 0.52;
+          ikTargetL[0] = shW * 0.08; ikTargetL[1] = chestY - 0.09 + bob; ikTargetL[2] = reach * 0.38;
+        }
+        solveTwoBoneArmIK(entry.rig, bt, entry.evalScratch, 'right', ikTargetR, ikPoleR, st.twoHandWeight);
+        solveTwoBoneArmIK(entry.rig, bt, entry.evalScratch, 'left', ikTargetL, ikPoleL, st.twoHandWeight);
+      } else if (actorId === 'lyra') {
+        const inv = atkAnim > 0.02 ? Math.sin((1.0 - clamp(atkAnim / 0.72, 0, 1)) * Math.PI) : 0.0;
+        // Graceful 2H diagonal Summoner Staff hold (lifts overhead during invocation!)
+        ikTargetR[0] = -shW * 0.30; ikTargetR[1] = chestY + 0.08 + inv * 0.28 + bob; ikTargetR[2] = reach * (0.46 + inv * 0.14);
+        ikTargetL[0] = shW * 0.34; ikTargetL[1] = chestY - 0.20 + inv * 0.22 + bob; ikTargetL[2] = reach * (0.40 + inv * 0.10);
+        solveTwoBoneArmIK(entry.rig, bt, entry.evalScratch, 'right', ikTargetR, ikPoleR, st.twoHandWeight);
+        solveTwoBoneArmIK(entry.rig, bt, entry.evalScratch, 'left', ikTargetL, ikPoleL, st.twoHandWeight);
+      } else if (actorId === 'vivi') {
+        const cast = atkAnim > 0.02 ? Math.sin((1.0 - clamp(atkAnim / 0.72, 0, 1)) * Math.PI) : 0.0;
+        // 2H arcane channeling rod clasped forward
+        ikTargetR[0] = -shW * 0.22; ikTargetR[1] = chestY + 0.04 + cast * 0.16 + bob; ikTargetR[2] = reach * (0.50 + cast * 0.28);
+        ikTargetL[0] = shW * 0.24; ikTargetL[1] = chestY - 0.16 + cast * 0.12 + bob; ikTargetL[2] = reach * (0.44 + cast * 0.22);
+        solveTwoBoneArmIK(entry.rig, bt, entry.evalScratch, 'right', ikTargetR, ikPoleR, st.twoHandWeight);
+        solveTwoBoneArmIK(entry.rig, bt, entry.evalScratch, 'left', ikTargetL, ikPoleL, st.twoHandWeight);
+      }
+    }
+
+    // Stance-foot grounding keeps the lowest planted foot firmly on the floor across every stride!
+    if (entry.def.skeletonType === 'humanoid' && actorId !== 'wraith') {
+      groundRigStanceFoot(entry.rig, bt, entry.evalScratch);
+    }
+
+    const ev = evaluateRig(entry.rig.skeleton, bt, entry.evalScratch);
     const bp = entry.scratch.bonePositions;
     const wp = ev.worldPoses;
     for (let i = 0; i < n; i++) {
@@ -1743,7 +2019,7 @@ export function createChronoRenderer(canvas) {
       bp[i * 3 + 1] = wp[i * 7 + 5];
       bp[i * 3 + 2] = wp[i * 7 + 6];
     }
-    return { skinDualQuats: ev.skinDualQuats, bonePositions: bp };
+    return { skinDualQuats: ev.skinDualQuats, bonePositions: bp, twoHandWeight: st.twoHandWeight };
   }
 
   function boneWorldPosInto(bonePositions, boneIdx, wx, wy, wz, yaw, scale, out) {
@@ -1808,14 +2084,18 @@ export function createChronoRenderer(canvas) {
       const shipX = Number.isFinite(sim.state.shipX) ? sim.state.shipX : 0;
       const shipZ = Number.isFinite(sim.state.shipZ) ? sim.state.shipZ : 0;
       const shipYaw = Number.isFinite(sim.state.shipYaw) ? sim.state.shipYaw : 0;
+      const isFoot = sim.state.worldTravelMode === 'foot';
+      const alt = Number.isFinite(sim.state.shipAlt) ? sim.state.shipAlt : (isFoot ? sampleWorldHeight(shipX, shipZ) : 5.2);
       const fx = Math.sin(shipYaw), fz = Math.cos(shipYaw);
-      tmpEye[0] = shipX - fx * 16.0;
-      tmpEye[1] = 9.0;
-      tmpEye[2] = shipZ - fz * 16.0;
-      tmpTarget[0] = shipX + fx * 3.8;
-      tmpTarget[1] = 0.9;
-      tmpTarget[2] = shipZ + fz * 3.8;
-      fovDeg = 48;
+      const chaseD = isFoot ? 11.5 : (sim.state.sprinting ? 23.0 : 19.5);
+      const chaseH = isFoot ? 6.2 : 12.2;
+      tmpEye[0] = shipX - fx * chaseD;
+      tmpEye[1] = Math.max(alt + chaseH, sampleWorldHeight(tmpEye[0], tmpEye[2]) + 3.0);
+      tmpEye[2] = shipZ - fz * chaseD;
+      tmpTarget[0] = shipX + fx * (isFoot ? 2.5 : 8.5);
+      tmpTarget[1] = alt + (isFoot ? 1.4 : 0.8);
+      tmpTarget[2] = shipZ + fz * (isFoot ? 2.5 : 8.5);
+      fovDeg = isFoot ? 46 : (sim.state.sprinting ? 56 : 50);
     } else if (sim.state.replaying && sim.state.cameraPose && sim.state.cameraPose.length >= 7) {
       const cp = sim.state.cameraPose;
       const qw = cp[0], qx = cp[1], qy = cp[2], qz = cp[3];
@@ -1843,8 +2123,24 @@ export function createChronoRenderer(canvas) {
       tmpTarget[0] = fixedCam.target[0]; tmpTarget[1] = fixedCam.target[1]; tmpTarget[2] = fixedCam.target[2];
       fovDeg = fixedCam.fov || 44;
     } else {
-      tmpEye[0] = sim.state.playerX * 0.42; tmpEye[1] = 3.25; tmpEye[2] = sim.state.playerZ + 6.95;
-      tmpTarget[0] = sim.state.playerX * 0.72; tmpTarget[1] = 1.30; tmpTarget[2] = sim.state.playerZ - 1.6;
+      // Smooth 3rd-person follow camera across all 8 vast living 3D zones
+      const zid = zone ? zone.id : '';
+      if (zid !== camFollowZoneId) {
+        camFollowZoneId = zid;
+        camFollowX = sim.state.playerX;
+        camFollowZ = sim.state.playerZ;
+      } else {
+        camFollowX += (sim.state.playerX - camFollowX) * 0.14;
+        camFollowZ += (sim.state.playerZ - camFollowZ) * 0.14;
+      }
+      const isDeck = zid === 'epoch_deck';
+      tmpEye[0] = camFollowX * (isDeck ? 0.80 : 0.96);
+      tmpEye[1] = isDeck ? 4.2 : 4.8;
+      tmpEye[2] = camFollowZ + 9.4;
+      tmpTarget[0] = camFollowX;
+      tmpTarget[1] = 1.45;
+      tmpTarget[2] = camFollowZ - 2.6;
+      fovDeg = isDeck ? 48 : 45;
     }
 
     cam.eye[0] = tmpEye[0] + sx; cam.eye[1] = tmpEye[1] + sy; cam.eye[2] = tmpEye[2];
@@ -1852,7 +2148,7 @@ export function createChronoRenderer(canvas) {
 
     const asp = width / Math.max(1, height);
     mat4LookAt(cam.eye, cam.target, [0, 1, 0], cam.view);
-    mat4Perspective((fovDeg * Math.PI) / 180, asp, cam.near, cam.far, cam.proj);
+    mat4Perspective((fovDeg * Math.PI) / 180, asp, cam.near, isSkyMap ? 360.0 : cam.far, cam.proj);
     mat4Mul(cam.proj, cam.view, cam.viewProj);
     mat4Invert(cam.proj, cam.invProj);
     mat4Invert(cam.viewProj, cam.invViewProj);
@@ -1942,8 +2238,10 @@ export function createChronoRenderer(canvas) {
     const modeIdx = WEATHER_MODES[weatherMode] || 0;
     if (modeIdx === 0) return;
     const count = modeIdx === 1
-      ? (qualityKey === 'ultra' ? 360 : qualityKey === 'high' ? 240 : 140)
-      : (qualityKey === 'ultra' ? 180 : qualityKey === 'high' ? 120 : 70);
+      ? (qualityKey === 'ultra' ? 420 : qualityKey === 'high' ? 280 : 160)
+      : modeIdx === 5
+      ? (qualityKey === 'ultra' ? 220 : qualityKey === 'high' ? 150 : 90)
+      : (qualityKey === 'ultra' ? 220 : qualityKey === 'high' ? 150 : 85);
     gl.useProgram(pWeather.prog);
     gl.bindVertexArray(emptyVao);
     if (pWeather.u.uViewProj) gl.uniformMatrix4fv(pWeather.u.uViewProj, false, cam.viewProj);
@@ -2041,9 +2339,9 @@ export function createChronoRenderer(canvas) {
   }
 
   // Helper to draw any articulated GPU-DQS RigMesh-3D actor with calibrated warm-key / cool-sky PBR
-  function drawActorEntry(entry, actorId, clip, animTime, wx, wy, wz, yaw, scaleMul, eraId, theme, summonOn, ruinTint = 0.0, isEnemy = false) {
+  function drawActorEntry(entry, actorId, clip, animTime, wx, wy, wz, yaw, scaleMul, eraId, theme, summonOn, ruinTint = 0.0, isEnemy = false, animCtx = null) {
     if (!entry) return;
-    const pose = sampleHeroicPose(entry, actorId, clip, animTime);
+    const pose = sampleHeroicPose(entry, actorId, clip, animTime, animCtx);
     qWXYZFromYawInto(yaw, tmpQ);
     poseBuf7[0] = tmpQ[0]; poseBuf7[1] = tmpQ[1]; poseBuf7[2] = tmpQ[2]; poseBuf7[3] = tmpQ[3];
     poseBuf7[4] = wx; poseBuf7[5] = wy + entry.groundY * scaleMul; poseBuf7[6] = wz;
@@ -2053,41 +2351,45 @@ export function createChronoRenderer(canvas) {
     keyPosBuf[2] = wz + 3.2;
 
     if (isEnemy) {
-      keyColBuf[0] = 2.60 + ruinTint * 0.85;
-      keyColBuf[1] = 2.22 - ruinTint * 0.55;
-      keyColBuf[2] = 1.90 - ruinTint * 0.65;
+      keyColBuf[0] = 2.15 + ruinTint * 0.72;
+      keyColBuf[1] = 1.92 - ruinTint * 0.45;
+      keyColBuf[2] = 1.68 - ruinTint * 0.55;
       fillPosBuf[0] = wx - 2.6; fillPosBuf[1] = 2.8; fillPosBuf[2] = wz + 1.4;
-      fillColBuf[0] = 0.82 + ruinTint * 0.60;
-      fillColBuf[1] = 1.05 - ruinTint * 0.30;
-      fillColBuf[2] = 1.42 - ruinTint * 0.55;
-      drawStateOpts.ambientSky[0] = 0.56; drawStateOpts.ambientSky[1] = 0.56; drawStateOpts.ambientSky[2] = 0.82;
-      drawStateOpts.ambientGround[0] = 0.30; drawStateOpts.ambientGround[1] = 0.24; drawStateOpts.ambientGround[2] = 0.38;
-      drawStateOpts.ambientStrength = 0.82;
-      drawStateOpts.normalScale = 0.72;
-      drawStateOpts.emissiveScale = 1.50;
+      fillColBuf[0] = 0.72 + ruinTint * 0.50;
+      fillColBuf[1] = 0.90 - ruinTint * 0.25;
+      fillColBuf[2] = 1.18 - ruinTint * 0.45;
+      drawStateOpts.ambientSky[0] = 0.54; drawStateOpts.ambientSky[1] = 0.56; drawStateOpts.ambientSky[2] = 0.78;
+      drawStateOpts.ambientGround[0] = 0.28; drawStateOpts.ambientGround[1] = 0.24; drawStateOpts.ambientGround[2] = 0.34;
+      drawStateOpts.ambientStrength = 0.78;
+      drawStateOpts.normalScale = 0.42;
+      drawStateOpts.wrapDiffuse = 0.28;
+      drawStateOpts.albedoPreserve = 0.14;
+      drawStateOpts.emissiveScale = 1.40;
     } else {
       if (eraId === '1000') {
-        keyColBuf[0] = 2.40; keyColBuf[1] = 2.15; keyColBuf[2] = 1.85;
-        drawStateOpts.ambientSky[0] = 0.62; drawStateOpts.ambientSky[1] = 0.70; drawStateOpts.ambientSky[2] = 0.84;
-        drawStateOpts.ambientGround[0] = 0.36; drawStateOpts.ambientGround[1] = 0.30; drawStateOpts.ambientGround[2] = 0.24;
-        drawStateOpts.ambientStrength = 0.85;
+        keyColBuf[0] = 2.02; keyColBuf[1] = 1.88; keyColBuf[2] = 1.66;
+        drawStateOpts.ambientSky[0] = 0.60; drawStateOpts.ambientSky[1] = 0.68; drawStateOpts.ambientSky[2] = 0.80;
+        drawStateOpts.ambientGround[0] = 0.36; drawStateOpts.ambientGround[1] = 0.31; drawStateOpts.ambientGround[2] = 0.25;
+        drawStateOpts.ambientStrength = 0.82;
       } else if (eraId === 'inf') {
-        keyColBuf[0] = 2.25; keyColBuf[1] = 1.98; keyColBuf[2] = 1.78;
-        drawStateOpts.ambientSky[0] = 0.46; drawStateOpts.ambientSky[1] = 0.48; drawStateOpts.ambientSky[2] = 0.72;
-        drawStateOpts.ambientGround[0] = 0.28; drawStateOpts.ambientGround[1] = 0.22; drawStateOpts.ambientGround[2] = 0.36;
-        drawStateOpts.ambientStrength = 0.75;
+        keyColBuf[0] = 1.92; keyColBuf[1] = 1.76; keyColBuf[2] = 1.62;
+        drawStateOpts.ambientSky[0] = 0.48; drawStateOpts.ambientSky[1] = 0.50; drawStateOpts.ambientSky[2] = 0.72;
+        drawStateOpts.ambientGround[0] = 0.28; drawStateOpts.ambientGround[1] = 0.24; drawStateOpts.ambientGround[2] = 0.34;
+        drawStateOpts.ambientStrength = 0.74;
       } else {
-        keyColBuf[0] = 2.15; keyColBuf[1] = 2.02; keyColBuf[2] = 1.88;
-        drawStateOpts.ambientSky[0] = 0.48; drawStateOpts.ambientSky[1] = 0.56; drawStateOpts.ambientSky[2] = 0.68;
-        drawStateOpts.ambientGround[0] = 0.26; drawStateOpts.ambientGround[1] = 0.24; drawStateOpts.ambientGround[2] = 0.26;
-        drawStateOpts.ambientStrength = 0.70;
+        keyColBuf[0] = 1.86; keyColBuf[1] = 1.78; keyColBuf[2] = 1.68;
+        drawStateOpts.ambientSky[0] = 0.50; drawStateOpts.ambientSky[1] = 0.56; drawStateOpts.ambientSky[2] = 0.68;
+        drawStateOpts.ambientGround[0] = 0.28; drawStateOpts.ambientGround[1] = 0.26; drawStateOpts.ambientGround[2] = 0.28;
+        drawStateOpts.ambientStrength = 0.72;
       }
       fillPosBuf[0] = wx + 2.4; fillPosBuf[1] = 2.6; fillPosBuf[2] = wz - 1.8;
-      fillColBuf[0] = 0.85 + theme.accent[0] * 0.22;
-      fillColBuf[1] = 1.02 + theme.accent[1] * 0.22;
-      fillColBuf[2] = 1.28 + theme.accent[2] * 0.22;
-      drawStateOpts.normalScale = 0.42;
-      drawStateOpts.emissiveScale = 1.35;
+      fillColBuf[0] = 0.74 + theme.accent[0] * 0.16;
+      fillColBuf[1] = 0.88 + theme.accent[1] * 0.16;
+      fillColBuf[2] = 1.08 + theme.accent[2] * 0.16;
+      drawStateOpts.normalScale = 0.18;
+      drawStateOpts.wrapDiffuse = 0.44;
+      drawStateOpts.albedoPreserve = 0.24;
+      drawStateOpts.emissiveScale = 1.25;
     }
 
     if (ruinTint > 0.2) { rimColBuf[0] = 1.0; rimColBuf[1] = 0.28; rimColBuf[2] = 0.14; }
@@ -2121,8 +2423,14 @@ export function createChronoRenderer(canvas) {
     const targetBank = clamp(-yawDelta * 14.0, -0.34, 0.34);
     shipBankSmooth += (targetBank - shipBankSmooth) * 0.12;
 
-    const shipY = 0.25 + Math.sin(t * 1.45) * 0.24;
-    const shipPitch = Math.sin(t * 0.92) * 0.035;
+    const isFootMode = sim.state.worldTravelMode === 'foot';
+    const shipAlt = Number.isFinite(sim.state.shipAlt) ? sim.state.shipAlt : 5.0;
+    const shipY = isFootMode
+      ? (sampleWorldHeight(sim.state.parkedShipX ?? shipX, sim.state.parkedShipZ ?? shipZ) + 0.72)
+      : (shipAlt + Math.sin(t * 1.45) * 0.24);
+    const renderShipX = isFootMode ? (sim.state.parkedShipX ?? shipX) : shipX;
+    const renderShipZ = isFootMode ? (sim.state.parkedShipZ ?? shipZ) : shipZ;
+    const shipPitch = isFootMode ? 0.0 : Math.sin(t * 0.92) * 0.035;
 
     // 1. Endless golden-azure cloud ocean sky dome
     gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE);
@@ -2141,18 +2449,39 @@ export function createChronoRenderer(canvas) {
 
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.enable(gl.CULL_FACE);
 
+    // 1b. REAL 3D World Map Continents Heightfield Terrain (240m x 240m)
+    gl.useProgram(pWorldTerrain.prog);
+    if (pWorldTerrain.u.uViewProj) gl.uniformMatrix4fv(pWorldTerrain.u.uViewProj, false, cam.viewProj);
+    if (pWorldTerrain.u.uCamPos) gl.uniform3fv(pWorldTerrain.u.uCamPos, cam.eye);
+    if (pWorldTerrain.u.uTime) gl.uniform1f(pWorldTerrain.u.uTime, t);
+    gl.bindVertexArray(worldTerrainVao);
+    gl.drawElements(gl.TRIANGLES, worldTerrainIdxCount, worldTerrainIdxType, 0);
+    frameDrawCalls++; frameTris += Math.floor(worldTerrainIdxCount / 3);
+
+    // 1c. Animated Translucent World Ocean at y = 0.0
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false); gl.disable(gl.CULL_FACE);
+    gl.useProgram(pWorldOcean.prog);
+    if (pWorldOcean.u.uViewProj) gl.uniformMatrix4fv(pWorldOcean.u.uViewProj, false, cam.viewProj);
+    if (pWorldOcean.u.uCamPos) gl.uniform3fv(pWorldOcean.u.uCamPos, cam.eye);
+    if (pWorldOcean.u.uTime) gl.uniform1f(pWorldOcean.u.uTime, t);
+    gl.bindVertexArray(worldOceanVao);
+    gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
+    frameDrawCalls++; frameTris += 2;
+    gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.disable(gl.BLEND);
+
     // 2. Build ship orientation quaternion & local-to-world packer
     qAxisAngleXYZWInto(0, 1, 0, shipYaw, tmpQYaw);
     qAxisAngleXYZWInto(1, 0, 0, shipPitch, tmpQPitch);
-    qAxisAngleXYZWInto(0, 0, 1, shipBankSmooth, tmpQRoll);
+    qAxisAngleXYZWInto(0, 0, 1, isFootMode ? 0 : shipBankSmooth, tmpQRoll);
     qMulXYZWInto(tmpQYaw, tmpQPitch, tmpQ);
     qMulXYZWInto(tmpQ, tmpQRoll, tmpQShip);
 
     const packShipPart = (mesh, idx, lx, ly, lz, qLocal, s, col, emissive = 0.0) => {
       qRotateVecXYZWInto(lx, ly, lz, tmpQShip, tmpShipOff);
-      const px = shipX + tmpShipOff[0];
+      const px = renderShipX + tmpShipOff[0];
       const py = shipY + tmpShipOff[1];
-      const pz = shipZ + tmpShipOff[2];
+      const pz = renderShipZ + tmpShipOff[2];
       if (qLocal) qMulXYZWInto(tmpQShip, qLocal, tmpQPart);
       else { tmpQPart[0] = tmpQShip[0]; tmpQPart[1] = tmpQShip[1]; tmpQPart[2] = tmpQShip[2]; tmpQPart[3] = tmpQShip[3]; }
       packInst(mesh, idx, tmpQPart[0], tmpQPart[1], tmpQPart[2], tmpQPart[3], px, py, pz, s, col[0], col[1], col[2], emissive);
@@ -2224,70 +2553,151 @@ export function createChronoRenderer(canvas) {
     packShipPart(shipCrystalMesh, sCrysN++, -3.05, 0.16, -1.62, null, 0.44, COL_SHIP_PROW, pulse * 0.9);
     packShipPart(shipCrystalMesh, sCrysN++,  3.05, 0.16, -1.62, null, 0.44, COL_SHIP_PROW, pulse * 0.9);
 
-    // 3. 4 Distinct Architectural Floating Sky-Islands + 5 Shimmering Discoveries
+    // 3. BVH-Culled World Map Forests, Hamlets, Windmills & Ruins + 4 Grounded Miniature 3D Cities + 5 Unique Discoveries + Live Ships!
     let rockN = 0, topN = 0, spireN = 0, towerN = 0, haloN = 0, crysN = 0;
+    let wmTrunkN = 0, wmCanopyN = 0, wmHouseN = 0, wmRoofN = 0, wmPipeN = 0, wmMonoN = 0, wmMillN = 0, wmBirdN = 0;
+    let wmDomeN = 0, wmWhaleN = 0, wmBellN = 0, wmWinN = 0;
     qXYZWFromEulerInto(-Math.PI * 0.5, 0, 0, tmpQ2);
 
-    for (let i = 0; i < SKY_ISLANDS.length; i++) {
-      const isl = SKY_ISLANDS[i];
-      const iy = -0.8 + Math.sin(t * 0.72 + i * 1.7) * 0.25;
-      hexToLinearRgbInto(isl.color, tmpIslandCol);
-
-      // Multi-tiered sculpted floating rock underbelly
-      qXYZWFromEulerInto(Math.PI, i * 0.9, 0.08, tmpQ);
-      packInst(islandRockMesh, rockN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], isl.x, iy - 2.35, isl.z, 1.08, COL_ISLAND_ROCK[0], COL_ISLAND_ROCK[1], COL_ISLAND_ROCK[2], 0.0);
-      qXYZWFromEulerInto(Math.PI, i * 1.7 + 0.5, -0.05, tmpQ);
-      packInst(islandRockMesh, rockN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], isl.x + 1.8, iy - 3.6, isl.z - 1.1, 0.52, COL_ISLAND_ROCK[0] * 0.9, COL_ISLAND_ROCK[1] * 0.9, COL_ISLAND_ROCK[2] * 0.95, 0.0);
-      packInst(haloRingMesh, haloN++, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3], isl.x, iy + 0.62, isl.z, 2.75 + Math.sin(t * 1.8 + i) * 0.14, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 1.10);
-
-      if (isl.id === 'zeal_lindblum') {
-        // Zeal: lush sunlit terrace + golden domed observatory + brass telescope ring + waterfall mist cone
-        qXYZWFromEulerInto(0, i * 0.65, 0, tmpQ);
-        packInst(islandTopMesh, topN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], isl.x, iy, isl.z, 1.04, COL_ISLAND_MOSS[0], COL_ISLAND_MOSS[1], COL_ISLAND_MOSS[2], 0.02);
-        packInst(islandSpireMesh, spireN++, 0, 0, 0, 1, isl.x, iy + 1.8, isl.z, 0.85, COL_ZEAL_STONE[0], COL_ZEAL_STONE[1], COL_ZEAL_STONE[2], 0.04);
-        packInst(shipDomeMesh, domeN++, 0, 0, 0, 1, isl.x, iy + 3.25, isl.z, 1.85, COL_ZEAL_GOLD[0], COL_ZEAL_GOLD[1], COL_ZEAL_GOLD[2], 0.18);
-        qXYZWFromEulerInto(0.45, t * 0.35, 0.25, tmpQ3);
-        packInst(shipRingMesh, ringN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], isl.x, iy + 3.45, isl.z, 2.65, COL_ZEAL_GOLD[0], COL_ZEAL_GOLD[1], COL_ZEAL_GOLD[2], 0.65);
-        packInst(islandSpireMesh, spireN++, 0, 0, 0, 1, isl.x + 2.1, iy + 1.4, isl.z + 1.2, 0.50, COL_ZEAL_STONE[0], COL_ZEAL_STONE[1], COL_ZEAL_STONE[2], 0.05);
-      } else if (isl.id === 'mist_archipelago') {
-        // Mist: gothic ruined clocktower + glowing amber clock face + tall belfry spire
-        qXYZWFromEulerInto(0, 0.4, 0, tmpQ);
-        packInst(islandTopMesh, topN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], isl.x, iy, isl.z, 0.98, 0.22, 0.28, 0.30, 0.01);
-        packInst(islandTowerMesh, towerN++, 0, 0, 0, 1, isl.x, iy + 2.55, isl.z, 1.08, COL_MIST_SLATE[0], COL_MIST_SLATE[1], COL_MIST_SLATE[2], 0.02);
-        packInst(islandSpireMesh, spireN++, 0, 0, 0, 1, isl.x, iy + 5.75, isl.z, 0.88, COL_MIST_SLATE[0] * 1.1, COL_MIST_SLATE[1] * 1.1, COL_MIST_SLATE[2] * 1.2, 0.06);
-        packInst(shipWindowMesh, winN++, 0, 0, 0, 1, isl.x, iy + 3.85, isl.z + 0.82, 2.4, COL_MIST_GLOW[0], COL_MIST_GLOW[1], COL_MIST_GLOW[2], 1.75);
-        packInst(shipWindowMesh, winN++, 0, 0, 0, 1, isl.x, iy + 3.85, isl.z - 0.82, 2.4, COL_MIST_GLOW[0], COL_MIST_GLOW[1], COL_MIST_GLOW[2], 1.75);
-        packInst(islandTowerMesh, towerN++, 0, 0, 0, 1, isl.x - 2.1, iy + 1.5, isl.z + 1.0, 0.56, COL_MIST_SLATE[0], COL_MIST_SLATE[1], COL_MIST_SLATE[2], 0.02);
-      } else if (isl.id === 'spire_of_ash') {
-        // Spire: industrial Mako iron plate + twin smokestacks + glowing teal reactor ring
-        qXYZWFromEulerInto(0, 0.15, 0, tmpQ);
-        packInst(islandTopMesh, topN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], isl.x, iy, isl.z, 1.02, COL_SPIRE_IRON[0], COL_SPIRE_IRON[1], COL_SPIRE_IRON[2], 0.02);
-        packInst(shipStackMesh, stackN++, 0, 0, 0, 1, isl.x - 1.45, iy + 2.65, isl.z - 0.6, 1.85, COL_SPIRE_IRON[0] * 1.2, COL_SPIRE_IRON[1] * 1.2, COL_SPIRE_IRON[2] * 1.3, 0.04);
-        packInst(shipStackMesh, stackN++, 0, 0, 0, 1, isl.x + 1.55, iy + 2.15, isl.z - 0.9, 1.45, COL_SPIRE_IRON[0] * 1.2, COL_SPIRE_IRON[1] * 1.2, COL_SPIRE_IRON[2] * 1.3, 0.04);
-        packInst(shipRingMesh, ringN++, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3], isl.x, iy + 1.95, isl.z + 0.35, 2.35 + Math.sin(t * 2.5) * 0.12, COL_SPIRE_TEAL[0], COL_SPIRE_TEAL[1], COL_SPIRE_TEAL[2], 1.65);
-        packInst(shipCrystalMesh, sCrysN++, 0, 0, 0, 1, isl.x, iy + 1.95, isl.z + 0.35, 1.15, COL_SPIRE_TEAL[0], COL_SPIRE_TEAL[1], COL_SPIRE_TEAL[2], 1.75);
-      } else {
-        // Farplane: twilight obsidian sanctum + celestial counter-rotating golden astrolabe rings
-        qXYZWFromEulerInto(0, 0.8, 0, tmpQ);
-        packInst(islandTopMesh, topN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], isl.x, iy, isl.z, 1.05, COL_FARP_OBSIDIAN[0], COL_FARP_OBSIDIAN[1], COL_FARP_OBSIDIAN[2], 0.04);
-        packInst(islandSpireMesh, spireN++, 0, 0, 0, 1, isl.x, iy + 2.15, isl.z, 0.72, COL_FARP_OBSIDIAN[0] * 1.4, COL_FARP_OBSIDIAN[1] * 1.3, COL_FARP_OBSIDIAN[2] * 1.6, 0.14);
-        qXYZWFromEulerInto(0.32, t * 0.42, -t * 0.35, tmpQ3);
-        packInst(shipRingMesh, ringN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], isl.x, iy + 4.35, isl.z, 3.05, COL_FARP_GOLD[0], COL_FARP_GOLD[1], COL_FARP_GOLD[2], 1.45);
-        qXYZWFromEulerInto(-0.48, -t * 0.56, t * 0.44, tmpQ4);
-        packInst(shipRingMesh, ringN++, tmpQ4[0], tmpQ4[1], tmpQ4[2], tmpQ4[3], isl.x, iy + 4.35, isl.z, 2.25, COL_WAKE_CYAN[0], COL_WAKE_CYAN[1], COL_WAKE_CYAN[2], 1.25);
-        packInst(shipCrystalMesh, sCrysN++, 0, 0, 0, 1, isl.x, iy + 4.35, isl.z, 1.20, COL_FARP_GOLD[0], COL_FARP_GOLD[1], COL_FARP_GOLD[2], 1.85);
+    // 3a. Live Merchant Airships & Hostile Sky-Pirate Corsairs cruising the World Map!
+    const traffic = sim.state.worldTraffic || [];
+    for (let i = 0; i < traffic.length; i++) {
+      const tr = traffic[i];
+      if (hullN >= 9) break;
+      const isPirate = tr.kind === 'pirate';
+      const sailCol = isPirate ? [0.76, 0.14, 0.18] : [0.96, 0.92, 0.80];
+      const hullCol = isPirate ? [0.16, 0.10, 0.14] : COL_SHIP_MAHOGANY;
+      const ts = isPirate ? 0.68 : 0.72;
+      qAxisAngleXYZWInto(0, 1, 0, tr.yaw || 0, tmpQYaw);
+      const pTr = (mesh, arrIdx, lx, ly, lz, scMul, col, em = 0.0) => {
+        qRotateVecXYZWInto(lx * ts, ly * ts, lz * ts, tmpQYaw, tmpShipOff);
+        packInst(mesh, arrIdx, tmpQYaw[0], tmpQYaw[1], tmpQYaw[2], tmpQYaw[3], tr.x + tmpShipOff[0], tr.y + tmpShipOff[1], tr.z + tmpShipOff[2], ts * scMul, col[0], col[1], col[2], em);
+      };
+      pTr(shipHullMesh, hullN++, 0, 0, 0, 1.0, hullCol);
+      pTr(shipDeckMesh, deckN++, 0, 0.42, 0, 1.0, COL_SHIP_TEAK);
+      pTr(shipMastMesh, mastN++, 0, 2.35, 0.25, 1.0, COL_SHIP_MAST);
+      pTr(shipSailMesh, sailN++, 0, 2.45, 0.40, 1.0, sailCol, isPirate ? 0.22 : 0.04);
+      if (isPirate && haloN < 44) {
+        packInst(haloRingMesh, haloN++, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3], tr.x, tr.y + 0.1, tr.z, 2.1, 1.0, 0.22, 0.18, 0.95);
       }
     }
 
+    // 3b. BVH Frustum-Culled Overworld Biome Props (forests, cottages, windmills, pipes, monoliths, birds)
+    const wmCulled = cullBVHFrustum(worldMapBvhCache.bvh, cam.viewProj);
+    cullStats.totalProps = wmCulled.totalItems;
+    cullStats.visibleProps = wmCulled.visibleIndices.length;
+    cullStats.culledNodes = wmCulled.culledNodes;
+    cullStats.testedNodes = wmCulled.testedNodes;
+    const wmProps = worldMapBvhCache.props;
+    for (let k = 0; k < wmCulled.visibleIndices.length; k++) {
+      const p = wmProps[wmCulled.visibleIndices[k]];
+      if (!p) continue;
+      const sc = p.scale || 1.0;
+      if (p.kind === 'tree' && wmTrunkN < 240 && wmCanopyN + 2 <= 620) {
+        hexToLinearRgbInto(p.color || '#3c7a35', tmpIslandCol);
+        packInst(treeTrunkMesh, wmTrunkN++, 0, 0, 0, 1, p.x, p.y + 1.2 * sc, p.z, sc * 0.9, 0.36, 0.22, 0.12, 0.06);
+        packInst(treeCanopyMesh, wmCanopyN++, 0, 0, 0, 1, p.x, p.y + 2.8 * sc, p.z, sc * 1.15, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 0.14);
+        packInst(treeCanopyMesh, wmCanopyN++, 0, 0, 0, 1, p.x + 0.4 * sc, p.y + 3.65 * sc, p.z, sc * 0.78, tmpIslandCol[0] * 1.18, tmpIslandCol[1] * 1.18, tmpIslandCol[2] * 1.04, 0.18);
+      } else if (p.kind === 'house' && wmHouseN < 90 && wmRoofN < 44) {
+        hexToLinearRgbInto(p.color || '#efe6d5', tmpIslandCol);
+        qAxisAngleXYZWInto(0, 1, 0, p.yaw || 0, tmpQ);
+        packInst(houseBodyMesh, wmHouseN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, p.y + 1.3 * sc, p.z, sc * 0.9, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2]);
+        packInst(gableRoofMesh, wmRoofN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, p.y + 2.6 * sc, p.z, sc * 0.78, 0.56, 0.30, 0.16);
+      } else if (p.kind === 'windmill' && towerN < 16 && wmMillN < 16) {
+        packInst(islandTowerMesh, towerN++, 0, 0, 0, 1, p.x, p.y + 1.8 * sc, p.z, sc * 0.85, 0.88, 0.84, 0.74);
+        qXYZWFromEulerInto(0, p.yaw || 0, t * 1.4 + (p.phase || 0), tmpQ);
+        packInst(windmillBladeMesh, wmMillN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, p.y + 3.0 * sc, p.z + 0.85 * sc, sc * 0.85, 0.94, 0.90, 0.78);
+      } else if (p.kind === 'pipe' && wmPipeN < 60) {
+        qAxisAngleXYZWInto(0, 1, 0, p.yaw || 0, tmpQ);
+        packInst(pipeMesh, wmPipeN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, p.y, p.z, sc, 0.28, 0.38, 0.36);
+      } else if (p.kind === 'monolith' && wmMonoN < 76) {
+        hexToLinearRgbInto(p.color || '#334155', tmpIslandCol);
+        const bob = p.anim === 'float' ? Math.sin(t * 1.5 + (p.phase || 0)) * 0.35 : 0;
+        packInst(monolithMesh, wmMonoN++, 0, 0, 0, 1, p.x, p.y + bob, p.z, sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], p.anim === 'float' ? 0.18 : 0.04);
+      } else if (p.kind === 'crystal' && crysN < 60) {
+        hexToLinearRgbInto(p.color || '#fde047', tmpIslandCol);
+        qXYZWFromEulerInto(0.2, t * 1.2 + (p.phase || 0), 0.1, tmpQ);
+        packInst(crystalMesh, crysN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, p.y + 1.2, p.z, sc * 1.6, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 0.95);
+      } else if (p.kind === 'bird' && wmBirdN < 60) {
+        const ang = t * 0.28 + (p.phase || 0);
+        const bx = Math.cos(ang) * (p.radius || 38);
+        const bz = Math.sin(ang) * (p.radius || 38);
+        qXYZWFromEulerInto(Math.sin(t * 8.0 + (p.phase || 0)) * 0.22, -ang, 0.2, tmpQ);
+        packInst(birdMesh, wmBirdN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], bx, p.y + Math.sin(t * 1.8 + k) * 0.6, bz, sc, 0.96, 0.98, 1.0, 0.42);
+      }
+    }
+
+    // 3c. 4 Grounded Architectural Miniature Cities sitting flush on their continent harbor pads!
+    for (let i = 0; i < SKY_ISLANDS.length; i++) {
+      const isl = SKY_ISLANDS[i];
+      const iy = Math.max(1.2, sampleWorldHeight(isl.x, isl.z));
+      hexToLinearRgbInto(isl.color, tmpIslandCol);
+      packInst(haloRingMesh, haloN++, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3], isl.x, iy + 0.35, isl.z, 5.2 + Math.sin(t * 1.6 + i) * 0.2, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 1.15);
+
+      if (isl.id === 'zeal_lindblum') {
+        // Real miniature Zeal citadel: white marble cathedral, ribbed golden dome, flanking townhouses!
+        packInst(houseBodyMesh, wmHouseN++, 0, 0, 0, 1, isl.x, iy + 2.0, isl.z, 1.8, COL_ZEAL_STONE[0], COL_ZEAL_STONE[1], COL_ZEAL_STONE[2]);
+        packInst(ribbedDomeMesh, wmDomeN++, 0, 0, 0, 1, isl.x, iy + 4.4, isl.z, 1.25, COL_ZEAL_GOLD[0], COL_ZEAL_GOLD[1], COL_ZEAL_GOLD[2], 0.20);
+        packInst(islandSpireMesh, spireN++, 0, 0, 0, 1, isl.x - 4.4, iy + 2.8, isl.z + 1.8, 0.95, COL_ZEAL_STONE[0], COL_ZEAL_STONE[1], COL_ZEAL_STONE[2]);
+        packInst(islandSpireMesh, spireN++, 0, 0, 0, 1, isl.x + 4.4, iy + 2.8, isl.z + 1.8, 0.95, COL_ZEAL_STONE[0], COL_ZEAL_STONE[1], COL_ZEAL_STONE[2]);
+        for (let hi = 0; hi < 4 && wmHouseN < 94; hi++) {
+          const a = (hi / 4) * Math.PI * 2 + 0.78;
+          packInst(houseBodyMesh, wmHouseN++, 0, 0, 0, 1, isl.x + Math.cos(a) * 5.8, iy + 1.1, isl.z + Math.sin(a) * 5.4, 0.78, 0.94, 0.90, 0.80);
+          packInst(gableRoofMesh, wmRoofN++, 0, 0, 0, 1, isl.x + Math.cos(a) * 5.8, iy + 2.2, isl.z + Math.sin(a) * 5.4, 0.65, 0.62, 0.34, 0.18);
+        }
+      } else if (isl.id === 'mist_archipelago') {
+        packInst(islandTowerMesh, towerN++, 0, 0, 0, 1, isl.x, iy + 3.8, isl.z, 1.45, COL_MIST_SLATE[0], COL_MIST_SLATE[1], COL_MIST_SLATE[2]);
+        packInst(islandSpireMesh, spireN++, 0, 0, 0, 1, isl.x, iy + 7.6, isl.z, 1.1, COL_MIST_SLATE[0] * 1.1, COL_MIST_SLATE[1] * 1.1, COL_MIST_SLATE[2] * 1.25);
+        packInst(shipWindowMesh, winN++, 0, 0, 0, 1, isl.x, iy + 5.2, isl.z + 1.15, 3.0, COL_MIST_GLOW[0], COL_MIST_GLOW[1], COL_MIST_GLOW[2], 1.85);
+        for (let hi = 0; hi < 4 && wmHouseN < 94; hi++) {
+          const a = (hi / 4) * Math.PI * 2 + 0.4;
+          packInst(houseBodyMesh, wmHouseN++, 0, 0, 0, 1, isl.x + Math.cos(a) * 5.2, iy + 1.1, isl.z + Math.sin(a) * 4.8, 0.76, 0.36, 0.42, 0.50);
+          packInst(gableRoofMesh, wmRoofN++, 0, 0, 0, 1, isl.x + Math.cos(a) * 5.2, iy + 2.2, isl.z + Math.sin(a) * 4.8, 0.64, 0.16, 0.20, 0.28);
+        }
+      } else if (isl.id === 'spire_of_ash') {
+        packInst(islandTopMesh, topN++, 0, 0, 0, 1, isl.x, iy + 0.8, isl.z, 1.8, COL_SPIRE_IRON[0], COL_SPIRE_IRON[1], COL_SPIRE_IRON[2]);
+        packInst(shipStackMesh, stackN++, 0, 0, 0, 1, isl.x - 2.6, iy + 4.2, isl.z - 1.2, 2.8, COL_SPIRE_IRON[0] * 1.2, COL_SPIRE_IRON[1] * 1.2, COL_SPIRE_IRON[2] * 1.3);
+        packInst(shipStackMesh, stackN++, 0, 0, 0, 1, isl.x + 2.6, iy + 3.6, isl.z - 1.5, 2.2, COL_SPIRE_IRON[0] * 1.2, COL_SPIRE_IRON[1] * 1.2, COL_SPIRE_IRON[2] * 1.3);
+        packInst(shipRingMesh, ringN++, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3], isl.x, iy + 3.2, isl.z + 0.5, 3.6 + Math.sin(t * 2.5) * 0.15, COL_SPIRE_TEAL[0], COL_SPIRE_TEAL[1], COL_SPIRE_TEAL[2], 1.75);
+        packInst(shipCrystalMesh, sCrysN++, 0, 0, 0, 1, isl.x, iy + 3.2, isl.z + 0.5, 1.8, COL_SPIRE_TEAL[0], COL_SPIRE_TEAL[1], COL_SPIRE_TEAL[2], 1.85);
+      } else {
+        packInst(islandTopMesh, topN++, 0, 0, 0, 1, isl.x, iy + 0.8, isl.z, 1.75, COL_FARP_OBSIDIAN[0], COL_FARP_OBSIDIAN[1], COL_FARP_OBSIDIAN[2]);
+        packInst(islandSpireMesh, spireN++, 0, 0, 0, 1, isl.x, iy + 3.2, isl.z, 1.15, COL_FARP_OBSIDIAN[0] * 1.4, COL_FARP_OBSIDIAN[1] * 1.3, COL_FARP_OBSIDIAN[2] * 1.6, 0.18);
+        qXYZWFromEulerInto(0.32, t * 0.42, -t * 0.35, tmpQ3);
+        packInst(shipRingMesh, ringN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], isl.x, iy + 6.4, isl.z, 4.8, COL_FARP_GOLD[0], COL_FARP_GOLD[1], COL_FARP_GOLD[2], 1.55);
+        qXYZWFromEulerInto(-0.48, -t * 0.56, t * 0.44, tmpQ4);
+        packInst(shipRingMesh, ringN++, tmpQ4[0], tmpQ4[1], tmpQ4[2], tmpQ4[3], isl.x, iy + 6.4, isl.z, 3.6, COL_WAKE_CYAN[0], COL_WAKE_CYAN[1], COL_WAKE_CYAN[2], 1.35);
+      }
+    }
+
+    // 3d. 5 Unique Sculpted 3D Overworld Discoveries!
     for (let i = 0; i < SKY_DISCOVERIES.length; i++) {
       const d = SKY_DISCOVERIES[i];
       const found = isSkyDiscovered(sim, d.id);
-      const bob = Math.sin(t * 2.4 + i * 1.3) * 0.35;
+      const bob = Math.sin(t * 1.8 + i * 1.3) * 0.45;
       const col = found ? COL_HALO_CYAN : COL_SUMMON_GOLD;
-      qXYZWFromEulerInto(0.35, t * 1.9 + i, 0.2, tmpQ);
-      packInst(crystalMesh, crysN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], d.x, 1.15 + bob, d.z, found ? 1.15 : 1.95, col[0], col[1], col[2], found ? 0.65 : 1.95);
+      const baseH = Math.max(0.2, sampleWorldHeight(d.x, d.z));
+
+      if (d.landmarkKind === 'whale' && wmWhaleN < 4) {
+        const swimAng = t * 0.45;
+        qXYZWFromEulerInto(Math.sin(t * 1.1) * 0.08, swimAng + Math.PI * 0.5, 0.12, tmpQ);
+        packInst(skyWhaleMesh, wmWhaleN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], d.x + Math.cos(swimAng) * 3.8, 3.8 + bob * 1.4, d.z + Math.sin(swimAng) * 2.4, 1.35, 0.62, 0.78, 0.94, 0.22);
+      } else if (d.landmarkKind === 'bell' && wmBellN < 6) {
+        qXYZWFromEulerInto(Math.sin(t * 1.9) * 0.18, 0, 0, tmpQ);
+        packInst(bellMesh, wmBellN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], d.x, 2.2, d.z, 1.75, 0.88, 0.66, 0.26, 0.18);
+      } else if (d.landmarkKind === 'wreck' && hullN < 10) {
+        qXYZWFromEulerInto(0.28, 0.8, 0.22, tmpQ);
+        packInst(shipHullMesh, hullN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], d.x, 0.2, d.z, 1.55, 0.24, 0.22, 0.24, 0.02);
+      } else if (d.landmarkKind === 'waterfall' && rockN < 16) {
+        qXYZWFromEulerInto(Math.PI, t * 0.18, 0.1, tmpQ);
+        packInst(islandRockMesh, rockN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], d.x, 5.2 + bob, d.z, 1.25, 0.36, 0.44, 0.54);
+      } else if (d.landmarkKind === 'lighthouse' && towerN < 16 && wmDomeN < 8) {
+        packInst(islandTowerMesh, towerN++, 0, 0, 0, 1, d.x, baseH + 3.4, d.z, 1.45, COL_ZEAL_STONE[0], COL_ZEAL_STONE[1], COL_ZEAL_STONE[2]);
+        packInst(ribbedDomeMesh, wmDomeN++, 0, 0, 0, 1, d.x, baseH + 6.4, d.z, 0.68, COL_ZEAL_GOLD[0], COL_ZEAL_GOLD[1], COL_ZEAL_GOLD[2], 0.45);
+        packInst(shipCrystalMesh, sCrysN++, 0, 0, 0, 1, d.x, baseH + 7.2, d.z, 1.1, COL_SUMMON_GOLD[0], COL_SUMMON_GOLD[1], COL_SUMMON_GOLD[2], 2.2);
+      }
       qXYZWFromEulerInto(-Math.PI * 0.5, 0, t * 0.8 + i, tmpQ3);
-      packInst(haloRingMesh, haloN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], d.x, 0.6 + bob * 0.3, d.z, found ? 0.72 : (1.18 + Math.sin(t * 3.0 + i) * 0.16), col[0], col[1], col[2], found ? 0.45 : 1.35);
+      packInst(haloRingMesh, haloN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], d.x, Math.max(0.8, baseH + 0.5), d.z, found ? 1.1 : (2.2 + Math.sin(t * 2.6 + i) * 0.25), col[0], col[1], col[2], found ? 0.45 : 1.35);
     }
 
     // Upload & draw ornate airship + landmark floating islands
@@ -2315,11 +2725,26 @@ export function createChronoRenderer(canvas) {
     if (gemN > 0) brazierGemMesh.upload(gemN);
     if (haloN > 0) haloRingMesh.upload(haloN);
     if (crysN > 0) crystalMesh.upload(crysN);
+    if (wmTrunkN > 0) treeTrunkMesh.upload(wmTrunkN);
+    if (wmCanopyN > 0) treeCanopyMesh.upload(wmCanopyN);
+    if (wmHouseN > 0) houseBodyMesh.upload(wmHouseN);
+    if (wmRoofN > 0) gableRoofMesh.upload(wmRoofN);
+    if (wmPipeN > 0) pipeMesh.upload(wmPipeN);
+    if (wmMonoN > 0) monolithMesh.upload(wmMonoN);
+    if (wmMillN > 0) windmillBladeMesh.upload(wmMillN);
+    if (wmBirdN > 0) birdMesh.upload(wmBirdN);
+    if (wmDomeN > 0) ribbedDomeMesh.upload(wmDomeN);
+    if (wmWhaleN > 0) skyWhaleMesh.upload(wmWhaleN);
+    if (wmBellN > 0) bellMesh.upload(wmBellN);
+    if (wmWinN > 0) houseWinMesh.upload(wmWinN);
 
-    tmpPl1Pos[0] = shipX; tmpPl1Pos[1] = shipY + 1.5; tmpPl1Pos[2] = shipZ;
+    tmpPl1Pos[0] = renderShipX; tmpPl1Pos[1] = shipY + 1.5; tmpPl1Pos[2] = renderShipZ;
     tmpPl1Col[0] = 1.6; tmpPl1Col[1] = 2.1; tmpPl1Col[2] = 2.6;
     for (let i = 0; i < skyInstMeshes.length; i++) {
       skyInstMeshes[i].setPointLight(tmpPl1Pos, tmpPl1Col);
+    }
+    for (let i = 0; i < zonePropMeshes.length; i++) {
+      zonePropMeshes[i].setPointLight(tmpPl1Pos, tmpPl1Col);
     }
 
     if (hullN > 0) { shipHullMesh.draw(hullN, cam, t); frameDrawCalls++; frameTris += hullN * 240; }
@@ -2346,41 +2771,83 @@ export function createChronoRenderer(canvas) {
     if (haloN > 0) { haloRingMesh.draw(haloN, cam, t); frameDrawCalls++; frameTris += haloN * 960; }
     if (gemN > 0) { brazierGemMesh.draw(gemN, cam, t); frameDrawCalls++; frameTris += gemN * 280; }
     if (crysN > 0) { crystalMesh.draw(crysN, cam, t); frameDrawCalls++; frameTris += crysN * 8; }
+    if (wmTrunkN > 0) { treeTrunkMesh.draw(wmTrunkN, cam, t); frameDrawCalls++; frameTris += wmTrunkN * 40; }
+    if (wmCanopyN > 0) { treeCanopyMesh.draw(wmCanopyN, cam, t); frameDrawCalls++; frameTris += wmCanopyN * 160; }
+    if (wmHouseN > 0) { houseBodyMesh.draw(wmHouseN, cam, t); frameDrawCalls++; frameTris += wmHouseN * 44; }
+    if (wmRoofN > 0) { gableRoofMesh.draw(wmRoofN, cam, t); frameDrawCalls++; frameTris += wmRoofN * 36; }
+    if (wmPipeN > 0) { pipeMesh.draw(wmPipeN, cam, t); frameDrawCalls++; frameTris += wmPipeN * 160; }
+    if (wmMonoN > 0) { monolithMesh.draw(wmMonoN, cam, t); frameDrawCalls++; frameTris += wmMonoN * 44; }
+    if (wmMillN > 0) { windmillBladeMesh.draw(wmMillN, cam, t); frameDrawCalls++; frameTris += wmMillN * 96; }
+    if (wmBirdN > 0) { birdMesh.draw(wmBirdN, cam, t); frameDrawCalls++; frameTris += wmBirdN * 4; }
+    if (wmDomeN > 0) { ribbedDomeMesh.draw(wmDomeN, cam, t); frameDrawCalls++; frameTris += wmDomeN * 340; }
+    if (wmWhaleN > 0) { skyWhaleMesh.draw(wmWhaleN, cam, t); frameDrawCalls++; frameTris += wmWhaleN * 420; }
+    if (wmBellN > 0) { bellMesh.draw(wmBellN, cam, t); frameDrawCalls++; frameTris += wmBellN * 140; }
+    if (wmWinN > 0) { houseWinMesh.draw(wmWinN, cam, t); frameDrawCalls++; frameTris += wmWinN * 44; }
 
-    // 4. Streaming glowing cyan-gold airship wake ribbons behind twin nacelles & stern keel
-    const wakeSway = Math.sin(t * 3.8) * 0.16;
-    const drawWake = (lx, ly, lz, w, len, col, inten) => {
-      qRotateVecXYZWInto(lx - w, ly, lz, tmpQShip, tmpWakeA);
-      qRotateVecXYZWInto(lx + w, ly, lz, tmpQShip, tmpWakeB);
-      qRotateVecXYZWInto(lx + w * 0.18 + wakeSway, ly - 0.18, lz - len, tmpQShip, tmpWakeC);
-      qRotateVecXYZWInto(lx - w * 0.18 + wakeSway, ly - 0.18, lz - len, tmpQShip, tmpWakeD);
-      drawSaberQuad(
-        shipX + tmpWakeA[0], shipY + tmpWakeA[1], shipZ + tmpWakeA[2],
-        shipX + tmpWakeB[0], shipY + tmpWakeB[1], shipZ + tmpWakeB[2],
-        shipX + tmpWakeC[0], shipY + tmpWakeC[1], shipZ + tmpWakeC[2],
-        shipX + tmpWakeD[0], shipY + tmpWakeD[1], shipZ + tmpWakeD[2],
-        col, COL_WHITE, inten, true, t,
-      );
-    };
-    drawWake(-3.05, 0.16, -1.68, 0.34, 8.2, COL_WAKE_CYAN, 0.92);
-    drawWake( 3.05, 0.16, -1.68, 0.34, 8.2, COL_WAKE_CYAN, 0.92);
-    drawWake( 0.00, -0.32, -2.95, 0.56, 6.4, COL_WAKE_GOLD, 0.54);
+    // 3e. When landed ON FOOT on the 3D World Map, render the 3-hero party walking on terrain!
+    if (isFootMode) {
+      const actIds = sim.state.activeIds || ['cael', 'lyra', 'vivi'];
+      const walkClip = sim.state.moving ? 'walk' : 'idle';
+      const footTheme = FLOOR_THEME['1000'];
+      for (let hi = actIds.length - 1; hi >= 0; hi--) {
+        const hid = actIds[hi];
+        const entry = actors[hid];
+        if (!entry) continue;
+        const off = hi * 1.25;
+        const px = shipX - Math.sin(shipYaw) * off + (hi === 1 ? Math.cos(shipYaw) * 0.72 : hi === 2 ? -Math.cos(shipYaw) * 0.72 : 0);
+        const pz = shipZ - Math.cos(shipYaw) * off + (hi === 1 ? -Math.sin(shipYaw) * 0.72 : hi === 2 ? Math.sin(shipYaw) * 0.72 : 0);
+        const py = Math.max(0.18, sampleWorldHeight(px, pz));
+        drawActorEntry(entry, hid, walkClip, t + hi * 0.4, px, py, pz, shipYaw, 1.0, '1000', footTheme, false, 0.0, false, {
+          stateKey: `wm_${hid}`,
+          worldX: px,
+          worldZ: pz,
+          yaw: shipYaw,
+          isBattle: false,
+          isTitle: false,
+          sprinting: Boolean(sim.state.sprinting),
+          moving: Boolean(sim.state.moving),
+        });
+      }
+    }
 
-    // 5. Towering light beacons above islands + Zeal waterfall mist cone + Spire teal plume
+    // 4. Streaming glowing cyan-gold airship wake ribbons (only while airborne!)
+    if (!isFootMode) {
+      const wakeSway = Math.sin(t * 3.8) * 0.16;
+      const drawWake = (lx, ly, lz, w, len, col, inten) => {
+        qRotateVecXYZWInto(lx - w, ly, lz, tmpQShip, tmpWakeA);
+        qRotateVecXYZWInto(lx + w, ly, lz, tmpQShip, tmpWakeB);
+        qRotateVecXYZWInto(lx + w * 0.18 + wakeSway, ly - 0.18, lz - len, tmpQShip, tmpWakeC);
+        qRotateVecXYZWInto(lx - w * 0.18 + wakeSway, ly - 0.18, lz - len, tmpQShip, tmpWakeD);
+        drawSaberQuad(
+          renderShipX + tmpWakeA[0], shipY + tmpWakeA[1], renderShipZ + tmpWakeA[2],
+          renderShipX + tmpWakeB[0], shipY + tmpWakeB[1], renderShipZ + tmpWakeB[2],
+          renderShipX + tmpWakeC[0], shipY + tmpWakeC[1], renderShipZ + tmpWakeC[2],
+          renderShipX + tmpWakeD[0], shipY + tmpWakeD[1], renderShipZ + tmpWakeD[2],
+          col, COL_WHITE, inten, true, t,
+        );
+      };
+      drawWake(-3.05, 0.16, -1.68, 0.34, 8.2, COL_WAKE_CYAN, 0.92);
+      drawWake( 3.05, 0.16, -1.68, 0.34, 8.2, COL_WAKE_CYAN, 0.92);
+      drawWake( 0.00, -0.32, -2.95, 0.56, 6.4, COL_WAKE_GOLD, 0.54);
+    }
+
+    // 5. Towering light beacons above cities + Inverted Waterfall + Astral Lighthouse searchlight!
     for (let i = 0; i < SKY_ISLANDS.length; i++) {
       const isl = SKY_ISLANDS[i];
       hexToLinearRgbInto(isl.color, tmpIslandCol);
-      drawLightCone(isl.x, 22.0, isl.z, 0.45, 2.8, 23.0, tmpIslandCol, 0.34, t);
-      if (isl.id === 'zeal_lindblum') {
-        drawLightCone(isl.x + 2.8, -0.8, isl.z + 2.2, 0.55, 2.6, 10.5, COL_ZEAL_MIST, 0.24, t);
-      } else if (isl.id === 'spire_of_ash') {
-        drawLightCone(isl.x, 12.2, isl.z + 0.35, 1.35, 0.65, 10.2, COL_SPIRE_TEAL, 0.22, t);
+      drawLightCone(isl.x, 26.0, isl.z, 0.55, 3.6, 26.0, tmpIslandCol, 0.28, t);
+      if (isl.id === 'spire_of_ash') {
+        drawLightCone(isl.x, 16.0, isl.z + 0.5, 1.5, 0.7, 13.0, COL_SPIRE_TEAL, 0.22, t);
       }
     }
     for (let i = 0; i < SKY_DISCOVERIES.length; i++) {
       const d = SKY_DISCOVERIES[i];
-      if (!isSkyDiscovered(sim, d.id)) {
-        drawLightCone(d.x, 12.5, d.z, 0.14, 1.35, 12.5, COL_SUMMON_GOLD, 0.28, t);
+      if (d.landmarkKind === 'waterfall') {
+        drawLightCone(d.x, 5.8, d.z, 0.8, 3.2, 6.4, COL_ZEAL_MIST, 0.42, t);
+      } else if (d.landmarkKind === 'lighthouse') {
+        drawLightCone(d.x, 24.0, d.z, 0.35, 2.8, 16.0, COL_SUMMON_GOLD, 0.34, t);
+      } else if (!isSkyDiscovered(sim, d.id)) {
+        drawLightCone(d.x, 16.0, d.z, 0.2, 1.6, 16.0, COL_SUMMON_GOLD, 0.26, t);
       }
     }
 
@@ -2445,8 +2912,8 @@ export function createChronoRenderer(canvas) {
     if (!bgTex[eraId]) ensureEraBg(eraId);
     if (eraId === 'inf' && ruin > 0.02 && !bgTex.ruin) ensureEraBg('ruin');
 
-    const panoParallaxX = isFixedZone ? 0.0 : cam.eye[0] * 0.012;
-    const panoParallaxY = isFixedZone ? 0.0 : (cam.eye[1] - 2.35) * 0.010;
+    const panoParallaxX = isFixedZone ? 0.0 : clamp(cam.eye[0] * 0.0045, -0.09, 0.09);
+    const panoParallaxY = isFixedZone ? 0.0 : clamp((cam.eye[1] - 3.6) * 0.008, -0.06, 0.06);
     const panoExposure = isFixedZone ? 1.0 : (eraId === '1000' ? 0.94 : 1.04);
     const activeBgA = (isFixedZone && zoneBgTex[zone.id])
       ? zoneBgTex[zone.id]
@@ -2454,8 +2921,22 @@ export function createChronoRenderer(canvas) {
     const activeBgB = bgTex.ruin || bgTex.inf || activeBgA;
     const bgMix = (!isFixedZone && eraId === 'inf' && bgTex.ruin) ? ruin : 0.0;
 
-    // 1. Panoramic Painted Era Cyclorama (OR 100% razor-sharp distortion-free pre-rendered zone!)
-    if (activeBgA) {
+    // 1. Live Sky-Sea Ocean (on epoch_deck) OR Panoramic Painted Era Cyclorama
+    if (isExplore && zone && zone.skyMode === 'sky_sea') {
+      gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+      gl.useProgram(pSkySea.prog);
+      if (pSkySea.u.uTime) gl.uniform1f(pSkySea.u.uTime, t);
+      if (pSkySea.u.uShipYaw) gl.uniform1f(pSkySea.u.uShipYaw, 0.0);
+      if (pSkySea.u.uShipPos) {
+        skyShipPosBuf[0] = 0.0; skyShipPosBuf[1] = t * 2.6;
+        gl.uniform2fv(pSkySea.u.uShipPos, skyShipPosBuf);
+      }
+      if (pSkySea.u.uCamPos) gl.uniform3fv(pSkySea.u.uCamPos, cam.eye);
+      if (pSkySea.u.uInvViewProj) gl.uniformMatrix4fv(pSkySea.u.uInvViewProj, false, cam.invViewProj);
+      gl.bindVertexArray(emptyVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      frameDrawCalls++; frameTris += 1;
+    } else if (activeBgA) {
       gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE);
       gl.useProgram(pPano.prog);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, activeBgA);
@@ -2565,21 +3046,18 @@ export function createChronoRenderer(canvas) {
     const activeEncId = zone ? zone.encounterId : era.encounterId;
     const activeEncPos = zone ? zone.enemyPos : era.encounterPos;
     if (isExplore && activeEncId && activeEncPos && !sim.state.defeatedEncounters?.has(activeEncId)) {
-      const [ex, ez] = activeEncPos;
+      const eRt = sim.state.enemyRuntime;
+      const fx = eRt ? eRt.x : activeEncPos[0];
+      const fz = eRt ? eRt.z : activeEncPos[1];
       const isBossEra = eraId === 'inf' && (!zone || zone.enemyActor === 'lavos');
       const eActor = resolveEnemyActorId(null, zone?.enemyActor || (isBossEra ? 'lavos' : 'magitek'));
-      const patAng = t * (isBossEra ? 0.42 : 0.65);
-      const radX = isFixedZone ? 0.52 : (isBossEra ? 1.15 : 1.35);
-      const radZ = isFixedZone ? 0.34 : (isBossEra ? 0.55 : 0.95);
-      const fx = ex + Math.sin(patAng) * radX;
-      const fz = ez + Math.sin(patAng * 2.0) * radZ * 0.5;
       fieldEnemyBuf.active = true;
       fieldEnemyBuf.actorId = eActor;
       fieldEnemyBuf.x = fx; fieldEnemyBuf.z = fz;
       fieldEnemyBuf.y = eActor === 'lavos' ? 0.34 + Math.sin(t * 1.55) * 0.15 : (eActor === 'wraith' ? 0.12 + Math.sin(t * 1.9) * 0.08 : 0.0);
-      fieldEnemyBuf.yaw = Math.atan2(sim.state.playerX - fx, sim.state.playerZ - fz) * (eActor === 'lavos' ? 0.35 : 0.72);
-      fieldEnemyBuf.scaleMul = eActor === 'lavos' ? 0.92 : 0.94;
-      fieldEnemyBuf.clip = eActor === 'lavos' ? 'idle' : 'idle';
+      fieldEnemyBuf.yaw = eRt ? eRt.yaw : Math.atan2(sim.state.playerX - fx, sim.state.playerZ - fz);
+      fieldEnemyBuf.scaleMul = eActor === 'lavos' ? 0.92 : 0.96;
+      fieldEnemyBuf.clip = (eRt?.moving && eActor !== 'lavos' && eActor !== 'wraith') ? 'walk' : 'idle';
       fieldEnemyBuf.isBossEra = eActor === 'lavos';
     }
 
@@ -2595,7 +3073,7 @@ export function createChronoRenderer(canvas) {
     poolColsBuf.fill(0);
     let si = 0, pi = 0;
     const pushShadow = (x, z, r, a) => {
-      if (si >= 16) return;
+      if (si >= 20) return;
       const o = si * 4;
       shadowsBuf[o] = x; shadowsBuf[o + 1] = z; shadowsBuf[o + 2] = r; shadowsBuf[o + 3] = a;
       si++;
@@ -2620,11 +3098,10 @@ export function createChronoRenderer(canvas) {
     if (exploreNpcs) {
       for (let i = 0; i < exploreNpcs.length; i++) {
         const npc = exploreNpcs[i];
-        pushShadow(npc.x, npc.z, npc.id === 'mog' ? 0.56 : 0.74, 0.85);
-        if (isFixedZone) {
-          hexToLinearRgbInto(npc.color, tmpNpcCol);
-          pushPool(npc.x, npc.z, 0.64, 0.34, tmpNpcCol[0], tmpNpcCol[1], tmpNpcCol[2]);
-        }
+        const nRt = sim.state.npcRuntime?.[npc.id];
+        const nx = nRt ? nRt.x : npc.x;
+        const nz = nRt ? nRt.z : npc.z;
+        pushShadow(nx, nz, npc.id === 'mog' ? 0.56 : 0.74, 0.85);
       }
     }
     if (exploreChests) {
@@ -2700,14 +3177,34 @@ export function createChronoRenderer(canvas) {
     pLightColBuf[8] = isExplore ? 2.20 : palette.pyreflyColor[2] * 0.85;
     pLightColBuf[9] = palette.pyreflyAlt[0] * 0.72; pLightColBuf[10] = palette.pyreflyAlt[1] * 0.72; pLightColBuf[11] = palette.pyreflyAlt[2] * 0.72;
 
-    for (let i = 0; i < RING_COORDS.length; i++) {
-      const [px, pz] = RING_COORDS[i];
-      const flk = 0.84 + 0.11 * Math.sin(t * 13.7 + px * 3.1) + 0.05 * Math.sin(t * 29.3 + pz * 2.3);
-      const o = i * 3;
-      brazierPosBuf[o] = px; brazierPosBuf[o + 1] = 4.95; brazierPosBuf[o + 2] = pz;
-      brazierColBuf[o] = 3.85 * flk;
-      brazierColBuf[o + 1] = 1.65 * flk;
-      brazierColBuf[o + 2] = 0.44 * flk;
+    brazierPosBuf.fill(0);
+    brazierColBuf.fill(0);
+    let activeBrazierCount = 0;
+    const isZoneWorld = isExplore && Boolean(zone && zoneBvhCache[zone.id]);
+    if (!isZoneWorld) {
+      for (let i = 0; i < RING_COORDS.length; i++) {
+        const [px, pz] = RING_COORDS[i];
+        const flk = 0.84 + 0.11 * Math.sin(t * 13.7 + px * 3.1) + 0.05 * Math.sin(t * 29.3 + pz * 2.3);
+        const o = activeBrazierCount * 3;
+        brazierPosBuf[o] = px; brazierPosBuf[o + 1] = 4.95; brazierPosBuf[o + 2] = pz;
+        brazierColBuf[o] = 3.85 * flk;
+        brazierColBuf[o + 1] = 1.65 * flk;
+        brazierColBuf[o + 2] = 0.44 * flk;
+        activeBrazierCount++;
+      }
+    } else {
+      const zProps = zoneBvhCache[zone.id].props;
+      for (let i = 0; i < zProps.length && activeBrazierCount < 12; i++) {
+        const p = zProps[i];
+        if (p.kind !== 'brazier') continue;
+        const flk = 0.82 + 0.12 * Math.sin(t * 12.1 + p.x * 2.3) + 0.06 * Math.sin(t * 26.5 + p.z * 1.9);
+        const o = activeBrazierCount * 3;
+        brazierPosBuf[o] = p.x; brazierPosBuf[o + 1] = 2.6; brazierPosBuf[o + 2] = p.z;
+        brazierColBuf[o] = (eraId === '1999' ? 2.2 : 3.6) * flk;
+        brazierColBuf[o + 1] = (eraId === '1999' ? 2.4 : 1.75) * flk;
+        brazierColBuf[o + 2] = (eraId === '1999' ? 1.4 : 0.48) * flk;
+        activeBrazierCount++;
+      }
     }
 
     scorchesBuf.fill(0);
@@ -2739,6 +3236,14 @@ export function createChronoRenderer(canvas) {
       frameDrawCalls++; frameTris += 2;
       gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.disable(gl.BLEND);
     } else {
+      const gStyle = isExplore && zone ? (GROUND_STYLE_MAP[zone.groundStyle] ?? 0) : (eraId === 'inf' ? 7 : 0);
+      const wb = zone?.walkBounds;
+      const maxAbsW = wb ? Math.max(Math.abs(wb.xMin), Math.abs(wb.xMax), Math.abs(wb.zMin), Math.abs(wb.zMax)) : 12;
+      const zRad = isExplore ? Math.max(23.5, maxAbsW + 6.0) : 12.85;
+      walkBoundsBuf[0] = wb ? wb.xMin : -12;
+      walkBoundsBuf[1] = wb ? wb.xMax : 12;
+      walkBoundsBuf[2] = wb ? wb.zMin : -12;
+      walkBoundsBuf[3] = wb ? wb.zMax : 12;
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(pFloor.prog);
       if (pFloor.u.uViewProj) gl.uniformMatrix4fv(pFloor.u.uViewProj, false, cam.viewProj);
@@ -2746,10 +3251,13 @@ export function createChronoRenderer(canvas) {
       if (pFloor.u.uBaseColor) gl.uniform3fv(pFloor.u.uBaseColor, theme.base);
       if (pFloor.u.uAccentColor) gl.uniform3fv(pFloor.u.uAccentColor, theme.accent);
       if (pFloor.u.uFogColor) gl.uniform3fv(pFloor.u.uFogColor, palette.fogColor);
-      if (pFloor.u.uFogDensity) gl.uniform1f(pFloor.u.uFogDensity, palette.fogDensity * 1.35);
+      if (pFloor.u.uFogDensity) gl.uniform1f(pFloor.u.uFogDensity, palette.fogDensity * (isExplore ? 0.92 : 1.35));
       if (pFloor.u.uTime) gl.uniform1f(pFloor.u.uTime, t);
       if (pFloor.u.uRuinMix) gl.uniform1f(pFloor.u.uRuinMix, ruin);
       if (pFloor.u.uWetness) gl.uniform1f(pFloor.u.uWetness, theme.wet);
+      if (pFloor.u.uGroundStyle) gl.uniform1i(pFloor.u.uGroundStyle, gStyle);
+      if (pFloor.u.uZoneRadius) gl.uniform1f(pFloor.u.uZoneRadius, zRad);
+      if (pFloor.u.uWalkBounds) gl.uniform4fv(pFloor.u.uWalkBounds, walkBoundsBuf);
       if (pFloor.u.uLightPos) gl.uniform3fv(pFloor.u.uLightPos, pLightPosBuf);
       if (pFloor.u.uLightCol) gl.uniform3fv(pFloor.u.uLightCol, pLightColBuf);
       if (pFloor.u.uBrazierPos) gl.uniform3fv(pFloor.u.uBrazierPos, brazierPosBuf);
@@ -2775,39 +3283,362 @@ export function createChronoRenderer(canvas) {
       gl.disable(gl.BLEND);
     }
 
-    // 3. INT8 Quantized BVH Frustum Culling + Static Architecture (SKIPPED on fixed-camera pre-rendered zones!)
-    const cache = eraBvhCache[eraId];
+    // 3. INT8 Quantized BVH Frustum Culling + Living Zone World OR Classic Sanctuary
+    const cache = isZoneWorld ? zoneBvhCache[zone.id] : eraBvhCache[eraId];
     const culled = cullBVHFrustum(cache.bvh, cam.viewProj);
     cullStats.totalProps = culled.totalItems;
     cullStats.visibleProps = culled.visibleIndices.length;
     cullStats.culledNodes = culled.culledNodes;
     cullStats.testedNodes = culled.testedNodes;
 
-    if (!isFixedZone) {
+    let zPilN = 0, zBaseN = 0, zStepN = 0, zCapN = 0, zPlinN = 0, zBowlN = 0;
+    let zArchN = 0, zTrunkN = 0, zCanopyN = 0, zHouseN = 0, zRoofN = 0, zWinN = 0;
+    let zGableN = 0, zPedN = 0, zDomeN = 0, zStairN = 0, zAwnN = 0, zMillN = 0, zBridgeN = 0;
+    let zCitBodyN = 0, zCitHeadN = 0, zCitLegN = 0;
+    let zBanPoleN = 0, zBanClothN = 0, zGearN = 0, zPipeN = 0, zPostN = 0, zRailN = 0;
+    let zFntN = 0, zMonoN = 0, zBirdN = 0;
+    let zShipHullN = 0, zShipKeelN = 0, zShipDeckN = 0, zShipCabN = 0;
+    let zShipMastN = 0, zShipYardN = 0, zShipNestN = 0, zShipSailN = 0, zShipSailSmN = 0;
+    let zShipWingN = 0, zShipTurbN = 0, zShipPropN = 0, zShipCrysN = 0;
+    let gemN = 0, haloN = 0, chBaseN = 0, chLidN = 0, crysN = 0;
+    const fountainCones = [];
+
+    if (!isZoneWorld) {
       const archKey = `${eraId}:${isExplore ? 1 : 0}`;
       if (archKey !== uploadedArchKey) {
         uploadStaticArchitecture(eraId, isExplore, gx, gz, theme);
       }
-    }
-
-    let gemN = 0, haloN = 0, chBaseN = 0, chLidN = 0, crysN = 0;
-
-    if (!isFixedZone) {
       for (let i = 0; i < RING_COORDS.length; i++) {
         const [px, pz] = RING_COORDS[i];
         const flk = 0.84 + 0.11 * Math.sin(t * 13.7 + px * 3.1) + 0.05 * Math.sin(t * 29.3 + pz * 2.3);
         const bob = Math.sin(t * 7.2 + px) * 0.035;
         packInst(brazierGemMesh, gemN++, 0, 0, 0, 1, px, 5.48 + bob, pz, 0.86 + flk * 0.22, 1.0, 0.44 * flk, 0.08, 1.75 * flk);
       }
-      if (!isBattle) {
-        for (let k = 0; k < culled.visibleIndices.length; k++) {
-          const prop = cache.props[culled.visibleIndices[k]];
-          if (!prop || prop.kind !== 'lantern') continue;
-          if (gemN < 24) {
-            packInst(brazierGemMesh, gemN++, 0, 0, 0, 1, prop.x, 2.15 + Math.sin(t * 2.8 + k) * 0.09, prop.z, 0.52, 1.0, 0.55, 0.18, 1.05);
+    } else {
+      uploadedArchKey = '';
+      const stoneRgb = eraId === 'inf' ? COL_COL_INF : eraId === '1999' ? COL_COL_1999 : COL_COL_LIGHT;
+      const winCol = eraId === '1999' ? [0.22, 0.96, 0.64] : COL_AMBER_WIN;
+      const roofCol = zone.id === 'mist_village' ? [0.16, 0.20, 0.28] : eraId === '1999' ? [0.20, 0.24, 0.26] : [0.58, 0.34, 0.18];
+      const vis = culled.visibleIndices;
+      const zProps = cache.props;
+
+      for (let k = 0; k < vis.length; k++) {
+        const p = zProps[vis[k]];
+        if (!p) continue;
+        const sc = p.scale || 1.0;
+        const ph = p.phase || 0;
+        if (p.kind === 'pillar' && zPilN < 48) {
+          packInst(basePlinthMesh, zBaseN++, 0, 0, 0, 1, p.x, 0.14 * sc, p.z, sc, stoneRgb[0] * 0.94, stoneRgb[1] * 0.94, stoneRgb[2] * 0.94);
+          packInst(stepBaseMesh, zStepN++, 0, 0, 0, 1, p.x, 0.39 * sc, p.z, sc, stoneRgb[0] * 1.02, stoneRgb[1] * 1.02, stoneRgb[2] * 1.02);
+          packInst(pillarMesh, zPilN++, 0, 0, 0, 1, p.x, 2.58 * sc, p.z, sc, stoneRgb[0], stoneRgb[1], stoneRgb[2]);
+          packInst(capitalRingMesh, zCapN++, 0, 0, 0, 1, p.x, 4.78 * sc, p.z, sc, stoneRgb[0] * 1.04, stoneRgb[1] * 1.04, stoneRgb[2] * 1.04);
+          packInst(plinthMesh, zPlinN++, 0, 0, 0, 1, p.x, 5.04 * sc, p.z, sc, stoneRgb[0] * 0.96, stoneRgb[1] * 0.96, stoneRgb[2] * 0.96);
+        } else if (p.kind === 'arch' && zArchN < 16 && zPilN + 2 <= 48) {
+          qAxisAngleXYZWInto(0, 1, 0, p.yaw || 0, tmpQ);
+          rotYVecInto(-2.25 * sc, 0, 0, p.yaw || 0, tmpArcA);
+          rotYVecInto(2.25 * sc, 0, 0, p.yaw || 0, tmpArcB);
+          packInst(pillarMesh, zPilN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x + tmpArcA[0], 2.15 * sc, p.z + tmpArcA[2], sc * 1.04, stoneRgb[0], stoneRgb[1], stoneRgb[2]);
+          packInst(pillarMesh, zPilN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x + tmpArcB[0], 2.15 * sc, p.z + tmpArcB[2], sc * 1.04, stoneRgb[0], stoneRgb[1], stoneRgb[2]);
+          packInst(archLintelMesh, zArchN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 4.45 * sc, p.z, sc, stoneRgb[0] * 1.04, stoneRgb[1] * 1.04, stoneRgb[2] * 1.02);
+        } else if (p.kind === 'brazier' && zBowlN < 32 && gemN < 48 && zPostN < 96) {
+          const flk = 0.84 + 0.11 * Math.sin(t * 13.7 + ph * 3.1) + 0.05 * Math.sin(t * 29.3 + ph * 1.7);
+          const bob = Math.sin(t * 7.2 + ph) * 0.035;
+          packInst(postMesh, zPostN++, 0, 0, 0, 1, p.x, 0.95 * sc, p.z, sc * 1.65, COL_BRONZE_BOWL[0] * 0.65, COL_BRONZE_BOWL[1] * 0.65, COL_BRONZE_BOWL[2] * 0.65);
+          packInst(brazierBowlMesh, zBowlN++, 0, 0, 0, 1, p.x, 1.98 * sc, p.z, sc, COL_BRONZE_BOWL[0], COL_BRONZE_BOWL[1], COL_BRONZE_BOWL[2]);
+          packInst(brazierGemMesh, gemN++, 0, 0, 0, 1, p.x, 2.22 * sc + bob, p.z, (0.76 + flk * 0.24) * sc, eraId === '1999' ? 0.55 : 1.0, eraId === '1999' ? 0.96 : 0.48 * flk, eraId === '1999' ? 0.42 : 0.10, 1.75 * flk);
+        } else if (p.kind === 'tree' && zTrunkN < 48 && zCanopyN + 4 <= 128) {
+          hexToLinearRgbInto(p.color || '#48823c', tmpIslandCol);
+          const sway = Math.sin(t * 1.4 + ph) * 0.045;
+          qXYZWFromEulerInto(sway * 0.6, p.yaw || 0, sway, tmpQ);
+          packInst(treeTrunkMesh, zTrunkN++, 0, 0, 0, 1, p.x, 1.38 * sc, p.z, sc, 0.28, 0.17, 0.09);
+          packInst(treeCanopyMesh, zCanopyN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 3.05 * sc, p.z, 1.02 * sc, tmpIslandCol[0] * 0.94, tmpIslandCol[1] * 0.96, tmpIslandCol[2] * 0.88);
+          packInst(treeCanopyMesh, zCanopyN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x + 0.58 * sc, 3.92 * sc, p.z + 0.30 * sc, 0.78 * sc, tmpIslandCol[0] * 1.18, tmpIslandCol[1] * 1.18, tmpIslandCol[2] * 1.02);
+          packInst(treeCanopyMesh, zCanopyN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x - 0.54 * sc, 3.68 * sc, p.z - 0.36 * sc, 0.70 * sc, tmpIslandCol[0] * 0.84, tmpIslandCol[1] * 0.90, tmpIslandCol[2] * 0.84);
+          packInst(treeCanopyMesh, zCanopyN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x + 0.08 * sc, 4.78 * sc, p.z - 0.08 * sc, 0.54 * sc, tmpIslandCol[0] * 1.24, tmpIslandCol[1] * 1.22, tmpIslandCol[2] * 0.96);
+        } else if (p.kind === 'cathedral' && zHouseN + 4 <= 96 && zDomeN < 8 && zPedN < 12 && zStairN < 12 && zPilN + 6 <= 96) {
+          // Monumental REAL 3D Classical Cathedral (stepped podium + grand stair + 6-col portico + pediment + dome + twin bell towers!)
+          const yaw = p.yaw || 0;
+          qAxisAngleXYZWInto(0, 1, 0, yaw, tmpQ);
+          packInst(houseBodyMesh, zHouseN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 0.5 * sc, p.z, 3.6 * sc, stoneRgb[0] * 0.88, stoneRgb[1] * 0.86, stoneRgb[2] * 0.80);
+          packInst(houseBodyMesh, zHouseN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 4.4 * sc, p.z - 2.2 * sc, 2.5 * sc, stoneRgb[0], stoneRgb[1], stoneRgb[2]);
+          // Twin flanking bell towers
+          packInst(houseBodyMesh, zHouseN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x - 7.8 * sc, 5.2 * sc, p.z + 2.5 * sc, 1.08 * sc, stoneRgb[0] * 0.96, stoneRgb[1] * 0.95, stoneRgb[2] * 0.90);
+          packInst(houseBodyMesh, zHouseN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x + 7.8 * sc, 5.2 * sc, p.z + 2.5 * sc, 1.08 * sc, stoneRgb[0] * 0.96, stoneRgb[1] * 0.95, stoneRgb[2] * 0.90);
+          if (zRoofN + 2 <= 64) {
+            qXYZWFromEulerInto(0, yaw + Math.PI * 0.25, 0, tmpQ3);
+            packInst(houseRoofMesh, zRoofN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], p.x - 7.8 * sc, 7.6 * sc, p.z + 2.5 * sc, 0.95 * sc, COL_ZEAL_GOLD[0], COL_ZEAL_GOLD[1], COL_ZEAL_GOLD[2]);
+            packInst(houseRoofMesh, zRoofN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], p.x + 7.8 * sc, 7.6 * sc, p.z + 2.5 * sc, 0.95 * sc, COL_ZEAL_GOLD[0], COL_ZEAL_GOLD[1], COL_ZEAL_GOLD[2]);
           }
+          // 6 fluted portico columns + classical triangular pediment + ribbed golden dome + grand staircase!
+          for (let ci = -2.5; ci <= 2.5; ci += 1.0) {
+            packInst(pillarMesh, zPilN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x + ci * 1.45 * sc, 3.3 * sc, p.z + 3.4 * sc, sc * 1.25, stoneRgb[0] * 1.04, stoneRgb[1] * 1.02, stoneRgb[2] * 0.96);
+          }
+          packInst(pedimentMesh, zPedN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 6.0 * sc, p.z + 3.4 * sc, sc * 1.28, stoneRgb[0] * 1.02, stoneRgb[1] * 1.00, stoneRgb[2] * 0.94);
+          packInst(ribbedDomeMesh, zDomeN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 8.2 * sc, p.z - 2.0 * sc, sc * 1.35, COL_ZEAL_GOLD[0], COL_ZEAL_GOLD[1], COL_ZEAL_GOLD[2], 0.16);
+          packInst(staircaseMesh, zStairN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 0.0, p.z + 5.6 * sc, sc * 1.25, stoneRgb[0] * 0.92, stoneRgb[1] * 0.90, stoneRgb[2] * 0.84);
+          // Warm cathedral stained-glass lancet windows
+          for (let wi = -1; wi <= 1; wi++) {
+            if (zWinN < 176) packInst(houseWinMesh, zWinN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x + wi * 2.2 * sc, 3.4 * sc, p.z + 2.15 * sc, sc * 1.45, 0.96, 0.78, 0.34, 0.92);
+          }
+        } else if ((p.kind === 'townhouse' || p.kind === 'shop_building') && zHouseN + 2 <= 96 && zGableN < 48) {
+          // Real 2-story JRPG townhouse / Forge / Inn / Apothecary with overhanging timber upper story, balcony, windows, door, pitched gable roof & awning!
+          hexToLinearRgbInto(p.color || '#e8decb', tmpIslandCol);
+          hexToLinearRgbInto(p.roofColor || '#6d3b20', tmpWakeA);
+          const yaw = p.yaw || 0;
+          qAxisAngleXYZWInto(0, 1, 0, yaw, tmpQ);
+          // Ground stone floor & slightly overhanging cantilevered 2nd story
+          packInst(houseBodyMesh, zHouseN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 1.50 * sc, p.z, sc, tmpIslandCol[0] * 0.84, tmpIslandCol[1] * 0.82, tmpIslandCol[2] * 0.80);
+          packInst(houseBodyMesh, zHouseN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 4.15 * sc, p.z, sc * 1.08, tmpIslandCol[0] * 1.05, tmpIslandCol[1] * 1.04, tmpIslandCol[2] * 1.02);
+          packInst(gableRoofMesh, zGableN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 5.72 * sc, p.z, sc * 1.02, tmpWakeA[0], tmpWakeA[1], tmpWakeA[2]);
+          // Front door + glowing multi-pane ground & upper windows
+          if (zWinN < 176) {
+            rotYVecInto(0, 0.82 * sc, 1.82 * sc, yaw, tmpArcA);
+            packInst(houseWinMesh, zWinN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x + tmpArcA[0], tmpArcA[1], p.z + tmpArcA[2], sc * 1.38, 0.20, 0.11, 0.06, 0.0);
+          }
+          for (let fl = 0; fl < 2; fl++) {
+            const wy = (fl === 0 ? 1.85 : 4.25) * sc;
+            const wz = (fl === 0 ? 1.82 : 1.98) * sc;
+            for (let wi = -1; wi <= 1; wi += 2) {
+              if (zWinN < 176) {
+                rotYVecInto(wi * 1.02 * sc, wy, wz, yaw, tmpArcA);
+                packInst(houseWinMesh, zWinN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x + tmpArcA[0], tmpArcA[1], p.z + tmpArcA[2], sc * 0.92, winCol[0], winCol[1], winCol[2], 0.88);
+              }
+            }
+          }
+          // Striped awning & wooden porch rail for functional Forge / Inn / Shop doors!
+          if (p.kind === 'shop_building' && zAwnN < 24) {
+            hexToLinearRgbInto(p.awningColor || '#b91c1c', tmpWakeB);
+            rotYVecInto(0, 2.25 * sc, 2.38 * sc, yaw, tmpArcA);
+            packInst(awningMesh, zAwnN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x + tmpArcA[0], tmpArcA[1], p.z + tmpArcA[2], sc * 1.05, tmpWakeB[0], tmpWakeB[1], tmpWakeB[2], 0.04);
+          }
+        } else if (p.kind === 'clocktower' && zHouseN + 3 <= 96 && zGearN < 24) {
+          // Real 4-story Gothic Clocktower — solidly overlapped masonry tiers, glowing amber dial & rotating clock gear!
+          hexToLinearRgbInto(p.color || '#475569', tmpIslandCol);
+          packInst(houseBodyMesh, zHouseN++, 0, 0, 0, 1, p.x, 1.95 * sc, p.z, 1.32 * sc, tmpIslandCol[0] * 0.9, tmpIslandCol[1] * 0.9, tmpIslandCol[2]);
+          packInst(houseBodyMesh, zHouseN++, 0, 0, 0, 1, p.x, 5.25 * sc, p.z, 1.10 * sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2] * 1.05);
+          packInst(houseBodyMesh, zHouseN++, 0, 0, 0, 1, p.x, 8.05 * sc, p.z, 0.90 * sc, tmpIslandCol[0] * 1.05, tmpIslandCol[1] * 1.05, tmpIslandCol[2] * 1.1);
+          if (zRoofN < 64) {
+            qXYZWFromEulerInto(0, Math.PI * 0.25, 0, tmpQ3);
+            packInst(houseRoofMesh, zRoofN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], p.x, 10.45 * sc, p.z, 1.18 * sc, 0.14, 0.18, 0.28);
+          }
+          qXYZWFromEulerInto(0, 0, t * 0.18, tmpQ);
+          packInst(gearMesh, zGearN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 7.65 * sc, p.z + 1.88 * sc, 0.58 * sc, 0.92, 0.72, 0.24, 0.45);
+          if (zWinN < 176) packInst(houseWinMesh, zWinN++, 0, 0, 0, 1, p.x, 7.65 * sc, p.z + 1.72 * sc, 2.0 * sc, 1.0, 0.78, 0.34, 1.15);
+        } else if (p.kind === 'refinery' && zHouseN + 2 <= 96 && zPipeN + 2 <= 64) {
+          // Multi-tier industrial steel refinery tower with glowing emerald Mako silos!
+          hexToLinearRgbInto(p.color || '#334155', tmpIslandCol);
+          packInst(houseBodyMesh, zHouseN++, 0, 0, 0, 1, p.x, 2.6 * sc, p.z, 1.38 * sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2]);
+          packInst(houseBodyMesh, zHouseN++, 0, 0, 0, 1, p.x, 6.2 * sc, p.z, 1.08 * sc, tmpIslandCol[0] * 0.9, tmpIslandCol[1] * 0.95, tmpIslandCol[2]);
+          packInst(pipeMesh, zPipeN++, 0, 0, 0, 1, p.x - 2.6 * sc, 0.0, p.z + 1.2 * sc, sc * 1.4, 0.22, 0.32, 0.30);
+          packInst(pipeMesh, zPipeN++, 0, 0, 0, 1, p.x + 2.6 * sc, 0.0, p.z - 0.8 * sc, sc * 1.6, 0.22, 0.32, 0.30);
+          if (gemN < 60) packInst(brazierGemMesh, gemN++, 0, 0, 0, 1, p.x, 8.6 * sc, p.z, 1.8 * sc, 0.14, 0.96, 0.62, 1.45);
+        } else if (p.kind === 'market_stall' && zAwnN < 24 && zPostN + 2 <= 160 && zHouseN < 96) {
+          const yaw = p.yaw || 0;
+          qAxisAngleXYZWInto(0, 1, 0, yaw, tmpQ);
+          hexToLinearRgbInto(p.awningColor || '#0284c7', tmpIslandCol);
+          packInst(houseBodyMesh, zHouseN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 0.45 * sc, p.z, 0.56 * sc, 0.34, 0.20, 0.10);
+          rotYVecInto(-1.15 * sc, 0, 0, yaw, tmpArcA);
+          rotYVecInto(1.15 * sc, 0, 0, yaw, tmpArcB);
+          packInst(postMesh, zPostN++, 0, 0, 0, 1, p.x + tmpArcA[0], 1.15 * sc, p.z + tmpArcA[2], sc * 1.7, 0.28, 0.17, 0.09);
+          packInst(postMesh, zPostN++, 0, 0, 0, 1, p.x + tmpArcB[0], 1.15 * sc, p.z + tmpArcB[2], sc * 1.7, 0.28, 0.17, 0.09);
+          packInst(awningMesh, zAwnN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 2.25 * sc, p.z, sc * 1.15, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 0.06);
+        } else if (p.kind === 'windmill' && zHouseN < 96 && zMillN < 16) {
+          hexToLinearRgbInto(p.color || '#ebe2d0', tmpIslandCol);
+          const yaw = p.yaw || 0;
+          qAxisAngleXYZWInto(0, 1, 0, yaw, tmpQ);
+          packInst(houseBodyMesh, zHouseN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 3.2 * sc, p.z, 0.92 * sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2]);
+          qXYZWFromEulerInto(0, yaw, t * 1.25 + ph, tmpQ3);
+          rotYVecInto(0, 4.8 * sc, 1.9 * sc, yaw, tmpArcA);
+          packInst(windmillBladeMesh, zMillN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], p.x + tmpArcA[0], tmpArcA[1], p.z + tmpArcA[2], sc * 1.15, 0.92, 0.88, 0.78);
+        } else if (p.kind === 'stone_bridge' && zBridgeN < 8) {
+          hexToLinearRgbInto(p.color || '#ddd4c4', tmpIslandCol);
+          qAxisAngleXYZWInto(0, 1, 0, p.yaw || 0, tmpQ);
+          packInst(stoneBridgeMesh, zBridgeN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, p.y - 0.24, p.z, sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2]);
+        } else if (p.kind === 'citizen' && zCitBodyN < 32 && zCitHeadN < 32 && zCitLegN + 2 <= 64) {
+          // Animated ambient townsfolk strolling naturally along town streets!
+          const tx = p.tx ?? p.x, tz = p.tz ?? p.z;
+          const dist = Math.max(0.1, Math.hypot(tx - p.x, tz - p.z));
+          const cyc = (t * (p.speed || 1.1) / dist + ph * 0.2) % 2.0;
+          const frac = cyc <= 1.0 ? cyc : 2.0 - cyc;
+          const cx = p.x + (tx - p.x) * frac;
+          const cz = p.z + (tz - p.z) * frac;
+          const cyaw = Math.atan2(tx - p.x, tz - p.z) + (cyc <= 1.0 ? 0 : Math.PI);
+          const stride = Math.sin(t * 6.2 + ph) * 0.42;
+          hexToLinearRgbInto(p.color || '#0284c7', tmpIslandCol);
+          qAxisAngleXYZWInto(0, 1, 0, cyaw, tmpQ);
+          qXYZWFromEulerInto(stride, cyaw, 0, tmpQ3);
+          qXYZWFromEulerInto(-stride, cyaw, 0, tmpQ4);
+          packInst(citizenBodyMesh, zCitBodyN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], cx, 1.02 * sc, cz, sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2]);
+          packInst(citizenHeadMesh, zCitHeadN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], cx, 1.72 * sc, cz, sc, 0.88, 0.72, 0.58);
+          rotYVecInto(-0.14 * sc, 0.28 * sc, 0, cyaw, tmpArcA);
+          rotYVecInto(0.14 * sc, 0.28 * sc, 0, cyaw, tmpArcB);
+          packInst(citizenLegMesh, zCitLegN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], cx + tmpArcA[0], tmpArcA[1], cz + tmpArcA[2], sc, 0.16, 0.14, 0.18);
+          packInst(citizenLegMesh, zCitLegN++, tmpQ4[0], tmpQ4[1], tmpQ4[2], tmpQ4[3], cx + tmpArcB[0], tmpArcB[1], cz + tmpArcB[2], sc, 0.16, 0.14, 0.18);
+        } else if (p.kind === 'house' && zHouseN < 96 && zRoofN < 64) {
+          hexToLinearRgbInto(p.color || '#64748b', tmpIslandCol);
+          qAxisAngleXYZWInto(0, 1, 0, p.yaw || 0, tmpQ);
+          qXYZWFromEulerInto(0, (p.yaw || 0) + Math.PI * 0.25, 0, tmpQ3);
+          if (zBaseN < 48) {
+            packInst(basePlinthMesh, zBaseN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 0.16 * sc, p.z, sc * 2.65, stoneRgb[0] * 0.62, stoneRgb[1] * 0.60, stoneRgb[2] * 0.56);
+          }
+          packInst(houseBodyMesh, zHouseN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 1.56 * sc, p.z, sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2]);
+          packInst(houseRoofMesh, zRoofN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], p.x, 3.82 * sc, p.z, sc * 1.16, roofCol[0], roofCol[1], roofCol[2]);
+          for (let wi = -1; wi <= 1; wi += 2) {
+            if (zWinN < 80) {
+              rotYVecInto(wi * 0.96 * sc, 1.92 * sc, 1.72 * sc, p.yaw || 0, tmpArcA);
+              packInst(houseWinMesh, zWinN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x + tmpArcA[0], tmpArcA[1], p.z + tmpArcA[2], sc * 0.88, winCol[0], winCol[1], winCol[2], 0.72);
+            }
+          }
+          if (zWinN < 80) {
+            rotYVecInto(0, 0.78 * sc, 1.72 * sc, p.yaw || 0, tmpArcA);
+            packInst(houseWinMesh, zWinN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x + tmpArcA[0], tmpArcA[1], p.z + tmpArcA[2], sc * 1.25, 0.18, 0.11, 0.06, 0.0);
+          }
+        } else if (p.kind === 'banner' && zBanPoleN < 32 && zBanClothN < 32) {
+          hexToLinearRgbInto(p.color || '#fbbf24', tmpIslandCol);
+          const wave = Math.sin(t * 3.2 + ph) * 0.14;
+          qAxisAngleXYZWInto(0, 1, 0, p.yaw || 0, tmpQ);
+          qXYZWFromEulerInto(wave, p.yaw || 0, wave * 0.4, tmpQ3);
+          packInst(bannerPoleMesh, zBanPoleN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 2.2 * sc, p.z, sc, COL_BRONZE_BOWL[0], COL_BRONZE_BOWL[1], COL_BRONZE_BOWL[2]);
+          rotYVecInto(0, 3.05 * sc, 0.35 * sc, p.yaw || 0, tmpArcA);
+          packInst(bannerClothMesh, zBanClothN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], p.x + tmpArcA[0], tmpArcA[1], p.z + tmpArcA[2], sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 0.08);
+        } else if (p.kind === 'gear' && zGearN < 16) {
+          hexToLinearRgbInto(p.color || '#d97706', tmpIslandCol);
+          qXYZWFromEulerInto(0, p.yaw || 0, t * (0.28 + (k % 3) * 0.12) * (k % 2 ? -1 : 1), tmpQ);
+          packInst(gearMesh, zGearN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, p.y, p.z, sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 0.08);
+        } else if (p.kind === 'pipe' && zPipeN < 24) {
+          hexToLinearRgbInto(p.color || '#34d399', tmpIslandCol);
+          qAxisAngleXYZWInto(0, 1, 0, p.yaw || 0, tmpQ);
+          packInst(pipeMesh, zPipeN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, p.y, p.z, sc, 0.28, 0.36, 0.38, 0.04);
+          if (gemN < 48) packInst(brazierGemMesh, gemN++, 0, 0, 0, 1, p.x, 3.9 * sc, p.z, 0.65 * sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 1.35);
+        } else if (p.kind === 'railing' && zRailN < 96 && zPostN + 2 <= 96) {
+          qAxisAngleXYZWInto(0, 1, 0, p.yaw || 0, tmpQ);
+          rotYVecInto(-1.45 * sc, 0, 0, p.yaw || 0, tmpArcA);
+          rotYVecInto(1.45 * sc, 0, 0, p.yaw || 0, tmpArcB);
+          packInst(postMesh, zPostN++, 0, 0, 0, 1, p.x + tmpArcA[0], 0.56 * sc, p.z + tmpArcA[2], sc, stoneRgb[0] * 0.85, stoneRgb[1] * 0.85, stoneRgb[2] * 0.85);
+          packInst(postMesh, zPostN++, 0, 0, 0, 1, p.x + tmpArcB[0], 0.56 * sc, p.z + tmpArcB[2], sc, stoneRgb[0] * 0.85, stoneRgb[1] * 0.85, stoneRgb[2] * 0.85);
+          packInst(railBeamMesh, zRailN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 1.04 * sc, p.z, sc, stoneRgb[0] * 0.96, stoneRgb[1] * 0.94, stoneRgb[2] * 0.88);
+        } else if (p.kind === 'fountain' && zFntN + 2 <= 12 && haloN < 40) {
+          hexToLinearRgbInto(p.color || '#38bdf8', tmpIslandCol);
+          packInst(fountainBasinMesh, zFntN++, 0, 0, 0, 1, p.x, 0.24 * sc, p.z, sc, stoneRgb[0] * 0.78, stoneRgb[1] * 0.74, stoneRgb[2] * 0.68);
+          packInst(fountainBasinMesh, zFntN++, 0, 0, 0, 1, p.x, 0.44 * sc, p.z, sc * 0.80, tmpIslandCol[0] * 0.72, tmpIslandCol[1] * 0.86, tmpIslandCol[2] * 0.94, 0.18);
+          if (zStepN < 48) {
+            packInst(stepBaseMesh, zStepN++, 0, 0, 0, 1, p.x, 0.72 * sc, p.z, sc * 1.15, COL_BRONZE_BOWL[0] * 0.82, COL_BRONZE_BOWL[1] * 0.78, COL_BRONZE_BOWL[2] * 0.72);
+          }
+          if (zPostN < 96) {
+            packInst(postMesh, zPostN++, 0, 0, 0, 1, p.x, 1.25 * sc, p.z, sc * 1.35, COL_BRONZE_BOWL[0], COL_BRONZE_BOWL[1], COL_BRONZE_BOWL[2]);
+          }
+          qXYZWFromEulerInto(0.28, t * 0.72, -t * 0.44, tmpQ);
+          packInst(haloRingMesh, haloN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 2.25 * sc, p.z, 0.64 * sc, COL_HALO_GOLD[0], COL_HALO_GOLD[1], COL_HALO_GOLD[2], 0.48);
+          if (crysN < 64) {
+            qXYZWFromEulerInto(0.2, t * 1.4, 0.1, tmpQ3);
+            packInst(crystalMesh, crysN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], p.x, 2.25 * sc + Math.sin(t * 2.2) * 0.16, p.z, 1.05 * sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 0.95);
+          }
+          fountainCones.push([p.x, 5.2 * sc, p.z, 0.24 * sc, 1.85 * sc, 5.2 * sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2]]);
+        } else if (p.kind === 'monolith' && zMonoN < 24) {
+          hexToLinearRgbInto(p.color || '#312e81', tmpIslandCol);
+          const bob = p.anim === 'float' ? Math.sin(t * 1.6 + ph) * 0.34 : 0;
+          const spin = p.anim === 'float' ? t * 0.24 : 0;
+          qAxisAngleXYZWInto(0, 1, 0, (p.yaw || 0) + spin, tmpQ);
+          packInst(monolithMesh, zMonoN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, p.y + bob, p.z, sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], p.anim === 'float' ? 0.18 : 0.04);
+        } else if (p.kind === 'crystal' && crysN < 64) {
+          hexToLinearRgbInto(p.color || '#38bdf8', tmpIslandCol);
+          const bob = Math.sin(t * 2.2 + ph) * 0.24;
+          qXYZWFromEulerInto(0.2, t * 1.1 + ph, 0.15, tmpQ);
+          packInst(crystalMesh, crysN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, p.y + 1.4 + bob, p.z, 1.55 * sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 0.95);
+        } else if (p.kind === 'airship' && zShipHullN < 4) {
+          const ay = p.y + Math.sin(t * 1.25 + ph) * 0.35;
+          qAxisAngleXYZWInto(0, 1, 0, p.yaw || 0, tmpQShip);
+          const pShip = (mesh, arrIdx, lx, ly, lz, qLoc, sMul, col, em = 0.0) => {
+            qRotateVecXYZWInto(lx * sc, ly * sc, lz * sc, tmpQShip, tmpShipOff);
+            if (qLoc) qMulXYZWInto(tmpQShip, qLoc, tmpQPart);
+            else { tmpQPart[0] = tmpQShip[0]; tmpQPart[1] = tmpQShip[1]; tmpQPart[2] = tmpQShip[2]; tmpQPart[3] = tmpQShip[3]; }
+            packInst(mesh, arrIdx, tmpQPart[0], tmpQPart[1], tmpQPart[2], tmpQPart[3], p.x + tmpShipOff[0], ay + tmpShipOff[1], p.z + tmpShipOff[2], sc * sMul, col[0], col[1], col[2], em);
+          };
+          pShip(shipHullMesh, zShipHullN++, 0, 0, 0, null, 1.0, COL_SHIP_MAHOGANY);
+          pShip(shipKeelMesh, zShipKeelN++, 0, -0.58, 0, null, 1.0, COL_SHIP_WALNUT);
+          pShip(shipDeckMesh, zShipDeckN++, 0, 0.42, 0, null, 1.0, COL_SHIP_TEAK);
+          pShip(shipCabinMesh, zShipCabN++, 0, 1.08, -1.8, null, 0.95, COL_SHIP_CABIN);
+          pShip(shipMastMesh, zShipMastN++, 0, 2.45, 0.3, null, 1.0, COL_SHIP_MAST);
+          pShip(shipSailMesh, zShipSailN++, 0, 2.6, 0.44, null, 0.98 + 0.04 * Math.sin(t * 2.0), COL_SHIP_SAIL, 0.04);
+          if (zShipWingN + 2 <= 8 && zShipTurbN + 2 <= 8 && zShipPropN + 2 <= 12) {
+            pShip(shipWingMesh, zShipWingN++, -2.0, 0.16, -0.35, null, 1.0, COL_SHIP_BRASS);
+            pShip(shipWingMesh, zShipWingN++, 2.0, 0.16, -0.35, null, 1.0, COL_SHIP_BRASS);
+            pShip(shipTurbineMesh, zShipTurbN++, -3.05, 0.16, -0.38, null, 1.0, COL_SHIP_BRASS);
+            pShip(shipTurbineMesh, zShipTurbN++, 3.05, 0.16, -0.38, null, 1.0, COL_SHIP_BRASS);
+            qAxisAngleXYZWInto(0, 0, 1, t * 11.0, tmpQ2);
+            pShip(shipPropMesh, zShipPropN++, -3.05, 0.16, -1.42, tmpQ2, 1.0, COL_SHIP_BRASS);
+            pShip(shipPropMesh, zShipPropN++, 3.05, 0.16, -1.42, tmpQ2, 1.0, COL_SHIP_BRASS);
+          }
+        } else if (p.kind === 'mast' && zShipMastN < 12 && zShipSailN < 6 && zShipYardN < 12 && zShipNestN < 8) {
+          const billow = 1.0 + 0.06 * Math.sin(t * 2.4 + ph);
+          packInst(shipMastMesh, zShipMastN++, 0, 0, 0, 1, p.x, 2.75 * sc, p.z, sc, COL_SHIP_MAST[0], COL_SHIP_MAST[1], COL_SHIP_MAST[2]);
+          packInst(shipNestMesh, zShipNestN++, 0, 0, 0, 1, p.x, 4.95 * sc, p.z, sc, COL_SHIP_WALNUT[0], COL_SHIP_WALNUT[1], COL_SHIP_WALNUT[2]);
+          qAxisAngleXYZWInto(0, 1, 0, Math.PI * 0.5, tmpQ2);
+          packInst(shipYardMesh, zShipYardN++, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3], p.x, 4.25 * sc, p.z - 0.15, sc * 1.15, COL_SHIP_MAST[0], COL_SHIP_MAST[1], COL_SHIP_MAST[2]);
+          packInst(shipSailMesh, zShipSailN++, 0, 0, 0, 1, p.x, 3.05 * sc, p.z - 0.25, sc * billow, COL_SHIP_SAIL[0], COL_SHIP_SAIL[1], COL_SHIP_SAIL[2], 0.04);
+        } else if (p.kind === 'turbine' && zShipTurbN < 8 && zShipPropN + 2 <= 12 && zShipCrysN < 6) {
+          packInst(shipTurbineMesh, zShipTurbN++, 0, 0, 0, 1, p.x, p.y, p.z, sc, COL_SHIP_BRASS[0], COL_SHIP_BRASS[1], COL_SHIP_BRASS[2], 0.12);
+          qAxisAngleXYZWInto(0, 0, 1, t * 14.0 + ph, tmpQ2);
+          qAxisAngleXYZWInto(0, 0, 1, t * 14.0 + ph + Math.PI * 0.5, tmpQ3);
+          packInst(shipPropMesh, zShipPropN++, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3], p.x, p.y, p.z + 1.25, sc, COL_SHIP_BRASS[0], COL_SHIP_BRASS[1], COL_SHIP_BRASS[2], 0.12);
+          packInst(shipPropMesh, zShipPropN++, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], p.x, p.y, p.z + 1.25, sc, COL_SHIP_BRASS[0], COL_SHIP_BRASS[1], COL_SHIP_BRASS[2], 0.12);
+          packInst(shipCrystalMesh, zShipCrysN++, 0, 0, 0, 1, p.x, p.y, p.z + 1.48, sc * 0.55, COL_SHIP_PROW[0], COL_SHIP_PROW[1], COL_SHIP_PROW[2], 1.65);
+        } else if (p.kind === 'bird' && zBirdN < 48) {
+          hexToLinearRgbInto(p.color || '#f8fafc', tmpIslandCol);
+          const ang = t * (0.42 + (k % 3) * 0.08) + ph;
+          const rad = (p.radius || 16) * (0.75 + 0.25 * Math.sin(t * 0.3 + ph));
+          const bx = Math.cos(ang) * rad;
+          const bz = Math.sin(ang) * rad;
+          const by = p.y + Math.sin(t * 1.9 + ph * 2.0) * 0.75;
+          qXYZWFromEulerInto(Math.sin(t * 9.0 + ph) * 0.22, -ang, 0.24, tmpQ);
+          packInst(birdMesh, zBirdN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], bx, by, bz, sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 0.38);
         }
       }
+
+      if (zBaseN > 0) basePlinthMesh.upload(zBaseN);
+      if (zStepN > 0) stepBaseMesh.upload(zStepN);
+      if (zPilN > 0) pillarMesh.upload(zPilN);
+      if (zCapN > 0) capitalRingMesh.upload(zCapN);
+      if (zPlinN > 0) plinthMesh.upload(zPlinN);
+      if (zBowlN > 0) brazierBowlMesh.upload(zBowlN);
+      if (zArchN > 0) archLintelMesh.upload(zArchN);
+      if (zTrunkN > 0) treeTrunkMesh.upload(zTrunkN);
+      if (zCanopyN > 0) treeCanopyMesh.upload(zCanopyN);
+      if (zHouseN > 0) houseBodyMesh.upload(zHouseN);
+      if (zRoofN > 0) houseRoofMesh.upload(zRoofN);
+      if (zWinN > 0) houseWinMesh.upload(zWinN);
+      if (zGableN > 0) gableRoofMesh.upload(zGableN);
+      if (zPedN > 0) pedimentMesh.upload(zPedN);
+      if (zDomeN > 0) ribbedDomeMesh.upload(zDomeN);
+      if (zStairN > 0) staircaseMesh.upload(zStairN);
+      if (zAwnN > 0) awningMesh.upload(zAwnN);
+      if (zMillN > 0) windmillBladeMesh.upload(zMillN);
+      if (zBridgeN > 0) stoneBridgeMesh.upload(zBridgeN);
+      if (zCitBodyN > 0) citizenBodyMesh.upload(zCitBodyN);
+      if (zCitHeadN > 0) citizenHeadMesh.upload(zCitHeadN);
+      if (zCitLegN > 0) citizenLegMesh.upload(zCitLegN);
+      if (zBanPoleN > 0) bannerPoleMesh.upload(zBanPoleN);
+      if (zBanClothN > 0) bannerClothMesh.upload(zBanClothN);
+      if (zGearN > 0) gearMesh.upload(zGearN);
+      if (zPipeN > 0) pipeMesh.upload(zPipeN);
+      if (zPostN > 0) postMesh.upload(zPostN);
+      if (zRailN > 0) railBeamMesh.upload(zRailN);
+      if (zFntN > 0) fountainBasinMesh.upload(zFntN);
+      if (zMonoN > 0) monolithMesh.upload(zMonoN);
+      if (zBirdN > 0) birdMesh.upload(zBirdN);
+      if (zShipHullN > 0) shipHullMesh.upload(zShipHullN);
+      if (zShipKeelN > 0) shipKeelMesh.upload(zShipKeelN);
+      if (zShipDeckN > 0) shipDeckMesh.upload(zShipDeckN);
+      if (zShipCabN > 0) shipCabinMesh.upload(zShipCabN);
+      if (zShipMastN > 0) shipMastMesh.upload(zShipMastN);
+      if (zShipYardN > 0) shipYardMesh.upload(zShipYardN);
+      if (zShipNestN > 0) shipNestMesh.upload(zShipNestN);
+      if (zShipSailN > 0) shipSailMesh.upload(zShipSailN);
+      if (zShipSailSmN > 0) shipSailSmallMesh.upload(zShipSailSmN);
+      if (zShipWingN > 0) shipWingMesh.upload(zShipWingN);
+      if (zShipTurbN > 0) shipTurbineMesh.upload(zShipTurbN);
+      if (zShipPropN > 0) shipPropMesh.upload(zShipPropN);
+      if (zShipCrysN > 0) shipCrystalMesh.upload(zShipCrysN);
     }
 
     qXYZWFromEulerInto(-Math.PI * 0.5, 0, 0, tmpQ2);
@@ -2829,7 +3660,7 @@ export function createChronoRenderer(canvas) {
       }
     }
 
-    if (isExplore) {
+    if (isExplore && !isZoneWorld) {
       if (!isFixedZone) {
         const gateYaw = eraId === 'inf' ? Math.PI : 0;
         qXYZWFromEulerInto(0, gateYaw, t * 0.58, tmpQ);
@@ -2838,6 +3669,24 @@ export function createChronoRenderer(canvas) {
         packInst(haloRingMesh, haloN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], gx, 2.35, gz, 0.86, 0.22, 0.92, 1.0, 1.15);
         qXYZWFromEulerInto(-0.32, gateYaw - t * 0.46, t * 0.98, tmpQ);
         packInst(haloRingMesh, haloN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], gx, 2.35, gz, 0.64, 0.78, 0.42, 1.0, 1.05);
+      }
+    }
+    if (isExplore) {
+      if (isZoneWorld && exploreExits) {
+        for (let i = 0; i < exploreExits.length; i++) {
+          const ex = exploreExits[i];
+          if (Math.hypot(ex.x - cam.eye[0], ex.z - cam.eye[2]) < 5.5) continue;
+          const isSky = ex.kind === 'sky';
+          const ey = isSky ? 2.15 : 2.35;
+          const eYaw = Math.atan2(cam.eye[0] - ex.x, cam.eye[2] - ex.z);
+          if (haloN + 2 <= 40) {
+            qXYZWFromEulerInto(0, eYaw, t * 0.75, tmpQ);
+            packInst(haloRingMesh, haloN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], ex.x, ey, ex.z, 0.92, isSky ? 1.0 : 0.22, isSky ? 0.82 : 0.92, isSky ? 0.24 : 1.0, 1.25);
+            qXYZWFromEulerInto(-Math.PI * 0.5, 0, t * 0.55, tmpQ2);
+            packInst(haloRingMesh, haloN++, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3], ex.x, 0.08, ex.z, 1.05, isSky ? 1.0 : 0.22, isSky ? 0.82 : 0.92, isSky ? 0.24 : 1.0, 0.85);
+            qXYZWFromEulerInto(-Math.PI * 0.5, 0, 0, tmpQ2);
+          }
+        }
       }
 
       // Grounded 3D Treasure Chests (both fixed-camera zones & legacy eras)
@@ -2929,7 +3778,55 @@ export function createChronoRenderer(canvas) {
       heroWeaponMeshes[i].setPointLight2(tmpPl2Pos, tmpPl2Col);
     }
 
-    if (!isFixedZone) {
+    if (isZoneWorld) {
+      if (zBaseN > 0) { basePlinthMesh.draw(zBaseN, cam, t); frameDrawCalls++; frameTris += zBaseN * 44; }
+      if (zStepN > 0) { stepBaseMesh.draw(zStepN, cam, t); frameDrawCalls++; frameTris += zStepN * 72; }
+      if (zPilN > 0) { pillarMesh.draw(zPilN, cam, t); frameDrawCalls++; frameTris += zPilN * 512; }
+      if (zCapN > 0) { capitalRingMesh.draw(zCapN, cam, t); frameDrawCalls++; frameTris += zCapN * 72; }
+      if (zPlinN > 0) { plinthMesh.draw(zPlinN, cam, t); frameDrawCalls++; frameTris += zPlinN * 44; }
+      if (zBowlN > 0) { brazierBowlMesh.draw(zBowlN, cam, t); frameDrawCalls++; frameTris += zBowlN * 72; }
+      if (zArchN > 0) { archLintelMesh.draw(zArchN, cam, t); frameDrawCalls++; frameTris += zArchN * 44; }
+      if (zTrunkN > 0) { treeTrunkMesh.draw(zTrunkN, cam, t); frameDrawCalls++; frameTris += zTrunkN * 40; }
+      if (zCanopyN > 0) { treeCanopyMesh.draw(zCanopyN, cam, t); frameDrawCalls++; frameTris += zCanopyN * 240; }
+      if (zHouseN > 0) { houseBodyMesh.draw(zHouseN, cam, t); frameDrawCalls++; frameTris += zHouseN * 44; }
+      if (zRoofN > 0) { houseRoofMesh.draw(zRoofN, cam, t); frameDrawCalls++; frameTris += zRoofN * 16; }
+      if (zWinN > 0) { houseWinMesh.draw(zWinN, cam, t); frameDrawCalls++; frameTris += zWinN * 44; }
+      if (zGableN > 0) { gableRoofMesh.draw(zGableN, cam, t); frameDrawCalls++; frameTris += zGableN * 36; }
+      if (zPedN > 0) { pedimentMesh.draw(zPedN, cam, t); frameDrawCalls++; frameTris += zPedN * 44; }
+      if (zDomeN > 0) { ribbedDomeMesh.draw(zDomeN, cam, t); frameDrawCalls++; frameTris += zDomeN * 340; }
+      if (zStairN > 0) { staircaseMesh.draw(zStairN, cam, t); frameDrawCalls++; frameTris += zStairN * 108; }
+      if (zAwnN > 0) { awningMesh.draw(zAwnN, cam, t); frameDrawCalls++; frameTris += zAwnN * 48; }
+      if (zMillN > 0) { windmillBladeMesh.draw(zMillN, cam, t); frameDrawCalls++; frameTris += zMillN * 96; }
+      if (zBridgeN > 0) { stoneBridgeMesh.draw(zBridgeN, cam, t); frameDrawCalls++; frameTris += zBridgeN * 360; }
+      if (zCitBodyN > 0) { citizenBodyMesh.draw(zCitBodyN, cam, t); frameDrawCalls++; frameTris += zCitBodyN * 40; }
+      if (zCitHeadN > 0) { citizenHeadMesh.draw(zCitHeadN, cam, t); frameDrawCalls++; frameTris += zCitHeadN * 120; }
+      if (zCitLegN > 0) { citizenLegMesh.draw(zCitLegN, cam, t); frameDrawCalls++; frameTris += zCitLegN * 32; }
+      if (zBanPoleN > 0) { bannerPoleMesh.draw(zBanPoleN, cam, t); frameDrawCalls++; frameTris += zBanPoleN * 32; }
+      if (zBanClothN > 0) { bannerClothMesh.draw(zBanClothN, cam, t); frameDrawCalls++; frameTris += zBanClothN * 44; }
+      if (zGearN > 0) { gearMesh.draw(zGearN, cam, t); frameDrawCalls++; frameTris += zGearN * 420; }
+      if (zPipeN > 0) { pipeMesh.draw(zPipeN, cam, t); frameDrawCalls++; frameTris += zPipeN * 160; }
+      if (zPostN > 0) { postMesh.draw(zPostN, cam, t); frameDrawCalls++; frameTris += zPostN * 32; }
+      if (zRailN > 0) { railBeamMesh.draw(zRailN, cam, t); frameDrawCalls++; frameTris += zRailN * 44; }
+      if (zFntN > 0) { fountainBasinMesh.draw(zFntN, cam, t); frameDrawCalls++; frameTris += zFntN * 96; }
+      if (zMonoN > 0) { monolithMesh.draw(zMonoN, cam, t); frameDrawCalls++; frameTris += zMonoN * 44; }
+      if (zBirdN > 0) { birdMesh.draw(zBirdN, cam, t); frameDrawCalls++; frameTris += zBirdN * 4; }
+      for (let i = 0; i < skyInstMeshes.length; i++) {
+        skyInstMeshes[i].setPointLight(tmpPl1Pos, tmpPl1Col);
+      }
+      if (zShipHullN > 0) { shipHullMesh.draw(zShipHullN, cam, t); frameDrawCalls++; frameTris += zShipHullN * 240; }
+      if (zShipKeelN > 0) { shipKeelMesh.draw(zShipKeelN, cam, t); frameDrawCalls++; frameTris += zShipKeelN * 44; }
+      if (zShipDeckN > 0) { shipDeckMesh.draw(zShipDeckN, cam, t); frameDrawCalls++; frameTris += zShipDeckN * 44; }
+      if (zShipCabN > 0) { shipCabinMesh.draw(zShipCabN, cam, t); frameDrawCalls++; frameTris += zShipCabN * 44; }
+      if (zShipMastN > 0) { shipMastMesh.draw(zShipMastN, cam, t); frameDrawCalls++; frameTris += zShipMastN * 40; }
+      if (zShipYardN > 0) { shipYardMesh.draw(zShipYardN, cam, t); frameDrawCalls++; frameTris += zShipYardN * 32; }
+      if (zShipNestN > 0) { shipNestMesh.draw(zShipNestN, cam, t); frameDrawCalls++; frameTris += zShipNestN * 48; }
+      if (zShipSailN > 0) { shipSailMesh.draw(zShipSailN, cam, t); frameDrawCalls++; frameTris += zShipSailN * 320; }
+      if (zShipSailSmN > 0) { shipSailSmallMesh.draw(zShipSailSmN, cam, t); frameDrawCalls++; frameTris += zShipSailSmN * 192; }
+      if (zShipWingN > 0) { shipWingMesh.draw(zShipWingN, cam, t); frameDrawCalls++; frameTris += zShipWingN * 44; }
+      if (zShipTurbN > 0) { shipTurbineMesh.draw(zShipTurbN, cam, t); frameDrawCalls++; frameTris += zShipTurbN * 56; }
+      if (zShipPropN > 0) { shipPropMesh.draw(zShipPropN, cam, t); frameDrawCalls++; frameTris += zShipPropN * 44; }
+      if (zShipCrysN > 0) { shipCrystalMesh.draw(zShipCrysN, cam, t); frameDrawCalls++; frameTris += zShipCrysN * 8; }
+    } else if (!isFixedZone) {
       if (cachedBaseN > 0) { basePlinthMesh.draw(cachedBaseN, cam, t); frameDrawCalls++; frameTris += cachedBaseN * 44; }
       if (cachedStepN > 0) { stepBaseMesh.draw(cachedStepN, cam, t); frameDrawCalls++; frameTris += cachedStepN * 72; }
       if (cachedPilN > 0) { pillarMesh.draw(cachedPilN, cam, t); frameDrawCalls++; frameTris += cachedPilN * 512; }
@@ -2943,99 +3840,155 @@ export function createChronoRenderer(canvas) {
     if (chLidN > 0) { chestLidMesh.draw(chLidN, cam, t); frameDrawCalls++; frameTris += chLidN * 44; }
     if (crysN > 0) { crystalMesh.draw(crysN, cam, t); frameDrawCalls++; frameTris += crysN * 8; }
 
-    // 4. Articulated GPU-DQS Party Heroes (ZERO placeholders!)
+    // 4. Articulated GPU-DQS Party Heroes with Coherent 1H & 2H IK Weapon Grips (ALL Modes!)
     let bladeDrawn = false;
+    const computeCoherentAxis = (bonePositions, hx, hy, hz, yaw, scale, isRight, fallbackX, fallbackY, fallbackZ, w2H, outDir) => {
+      const handIdx = isRight ? 12 : 8;
+      const foreIdx = isRight ? 11 : 7;
+      boneWorldPosInto(bonePositions, handIdx, hx, hy, hz, yaw, scale, isRight ? tmpHand : tmpHandL);
+      boneWorldPosInto(bonePositions, foreIdx, hx, hy, hz, yaw, scale, isRight ? tmpFore : tmpForeL);
+      const hPos = isRight ? tmpHand : tmpHandL;
+      const fPos = isRight ? tmpFore : tmpForeL;
+      // 1H direction follows actual forearm motion blended with natural wrist cant
+      rotYVecInto(fallbackX, fallbackY, fallbackZ, yaw, outDir);
+      const fx = hPos[0] - fPos[0], fy = hPos[1] - fPos[1], fz = hPos[2] - fPos[2];
+      const fl = Math.hypot(fx, fy, fz) || 1;
+      outDir[0] = (fx / fl) * 0.48 + outDir[0] * 0.52;
+      outDir[1] = (fy / fl) * 0.48 + outDir[1] * 0.52;
+      outDir[2] = (fz / fl) * 0.48 + outDir[2] * 0.52;
+      norm3Into(outDir[0], outDir[1], outDir[2], outDir);
+      // 2H direction locks cleanly along the vector between BOTH palm bones!
+      if (w2H > 0.05) {
+        boneWorldPosInto(bonePositions, 12, hx, hy, hz, yaw, scale, tmpHand);
+        boneWorldPosInto(bonePositions, 8, hx, hy, hz, yaw, scale, tmpHandL);
+        tmpDir2H[0] = tmpHand[0] - tmpHandL[0];
+        tmpDir2H[1] = tmpHand[1] - tmpHandL[1];
+        tmpDir2H[2] = tmpHand[2] - tmpHandL[2];
+        const l2h = Math.hypot(tmpDir2H[0], tmpDir2H[1], tmpDir2H[2]);
+        if (l2h > 0.08) {
+          tmpDir2H[0] /= l2h; tmpDir2H[1] /= l2h; tmpDir2H[2] /= l2h;
+          outDir[0] += (tmpDir2H[0] - outDir[0]) * w2H;
+          outDir[1] += (tmpDir2H[1] - outDir[1]) * w2H;
+          outDir[2] += (tmpDir2H[2] - outDir[2]) * w2H;
+          norm3Into(outDir[0], outDir[1], outDir[2], outDir);
+        }
+      }
+      return outDir;
+    };
+
     for (let i = 0; i < heroCount; i++) {
       const hp = heroSlotsBuf[i];
       const entry = actors[hp.id];
       if (!entry) { ensureActor(hp.id); continue; }
-      const pose = drawActorEntry(entry, hp.id, hp.clip, t + hp.x * 0.25, hp.x, 0.0, hp.z, hp.yaw, 1.0, eraId, theme, summonOn, 0.0, false);
+      const animCtx = {
+        slotKey: `hero:${hp.id}`,
+        x: hp.x, z: hp.z, yaw: hp.yaw,
+        isBattle, isTitle,
+        isSprinting: Boolean(isExplore && sim.state.sprinting),
+        atkAnim: hp.hero?.atkAnim || 0,
+      };
+      const pose = drawActorEntry(entry, hp.id, hp.clip, t + i * 0.17, hp.x, 0.0, hp.z, hp.yaw, 1.0, eraId, theme, summonOn, 0.0, false, animCtx);
+      if (!pose) continue;
+      const w2H = pose.twoHandWeight || 0;
 
-      if (hp.id === 'cael' && pose) {
-        boneWorldPosInto(pose.bonePositions, 12, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, tmpHand);
+      if (hp.id === 'cael') {
         const atkBoost = hp.hero.atkAnim > 0 ? 1.0 : 0.0;
-        // Frame Gunblade slightly outward on idle/title so it never crosses Cael's face
-        rotYVecInto(0.42 + atkBoost * 0.28, 0.10 - atkBoost * 0.18, 0.88 + atkBoost * 0.10, hp.yaw, tmpDir);
-        norm3Into(tmpDir[0], tmpDir[1], tmpDir[2], tmpDir);
-        kBladeS[0] = tmpHand[0] + tmpDir[0] * 0.22; kBladeS[1] = tmpHand[1] + tmpDir[1] * 0.22; kBladeS[2] = tmpHand[2] + tmpDir[2] * 0.22;
-        kBladeE[0] = tmpHand[0] + tmpDir[0] * 1.40; kBladeE[1] = tmpHand[1] + tmpDir[1] * 1.40; kBladeE[2] = tmpHand[2] + tmpDir[2] * 1.40;
+        computeCoherentAxis(pose.bonePositions, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, true,
+          isBattle ? (0.36 + atkBoost * 0.24) : 0.26,
+          isBattle ? (0.12 - atkBoost * 0.18) : -0.46,
+          isBattle ? 0.88 : 0.72,
+          w2H, tmpDir);
+        kBladeS[0] = tmpHand[0] + tmpDir[0] * 0.14; kBladeS[1] = tmpHand[1] + tmpDir[1] * 0.14; kBladeS[2] = tmpHand[2] + tmpDir[2] * 0.14;
+        kBladeE[0] = tmpHand[0] + tmpDir[0] * 1.16; kBladeE[1] = tmpHand[1] + tmpDir[1] * 1.16; kBladeE[2] = tmpHand[2] + tmpDir[2] * 1.16;
         qXYZWFromZToDirInto(tmpDir[0], tmpDir[1], tmpDir[2], tmpQ3);
         packInst(hiltMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
-          tmpHand[0] - tmpDir[0] * 0.06, tmpHand[1] - tmpDir[1] * 0.06, tmpHand[2] - tmpDir[2] * 0.06,
+          tmpHand[0] - tmpDir[0] * 0.11, tmpHand[1] - tmpDir[1] * 0.11, tmpHand[2] - tmpDir[2] * 0.11,
           1.0, COL_HILT[0], COL_HILT[1], COL_HILT[2]);
         hiltMesh.upload(1); hiltMesh.draw(1, cam, t);
         packInst(gunbladeGuardMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
-          tmpHand[0] + tmpDir[0] * 0.11, tmpHand[1] + tmpDir[1] * 0.11, tmpHand[2] + tmpDir[2] * 0.11,
+          tmpHand[0] + tmpDir[0] * 0.06, tmpHand[1] + tmpDir[1] * 0.06, tmpHand[2] + tmpDir[2] * 0.06,
           1.0, COL_GB_GUARD[0], COL_GB_GUARD[1], COL_GB_GUARD[2]);
         gunbladeGuardMesh.upload(1); gunbladeGuardMesh.draw(1, cam, t);
         packInst(gunbladeCylMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
-          tmpHand[0] + tmpDir[0] * 0.13, tmpHand[1] + tmpDir[1] * 0.13, tmpHand[2] + tmpDir[2] * 0.13,
+          tmpHand[0] + tmpDir[0] * 0.08, tmpHand[1] + tmpDir[1] * 0.08, tmpHand[2] + tmpDir[2] * 0.08,
           1.0, COL_GB_CYL[0], COL_GB_CYL[1], COL_GB_CYL[2]);
         gunbladeCylMesh.upload(1); gunbladeCylMesh.draw(1, cam, t);
         packInst(gunbladeCoreMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
-          tmpHand[0] + tmpDir[0] * 0.21, tmpHand[1] + tmpDir[1] * 0.21, tmpHand[2] + tmpDir[2] * 0.21,
-          1.0, bladeRgb[0], bladeRgb[1], bladeRgb[2], 1.45);
+          tmpHand[0] + tmpDir[0] * 0.15, tmpHand[1] + tmpDir[1] * 0.15, tmpHand[2] + tmpDir[2] * 0.15,
+          1.0, bladeRgb[0], bladeRgb[1], bladeRgb[2], 1.15);
         gunbladeCoreMesh.upload(1); gunbladeCoreMesh.draw(1, cam, t);
         packInst(gunbladeBladeMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
-          tmpHand[0] + tmpDir[0] * 0.18, tmpHand[1] + tmpDir[1] * 0.18, tmpHand[2] + tmpDir[2] * 0.18,
+          tmpHand[0] + tmpDir[0] * 0.12, tmpHand[1] + tmpDir[1] * 0.12, tmpHand[2] + tmpDir[2] * 0.12,
           1.0, COL_GB_BLADE[0], COL_GB_BLADE[1], COL_GB_BLADE[2]);
         gunbladeBladeMesh.upload(1); gunbladeBladeMesh.draw(1, cam, t);
         frameDrawCalls += 5; frameTris += 196;
         bladeDrawn = true;
-      } else if (hp.id === 'lyra' && pose && (isBattle || isTitle)) {
-        // Lyra: Ivory-Gold Crystal Summoner Staff attached to bone 12 (rHand)
-        boneWorldPosInto(pose.bonePositions, 12, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, tmpHand);
+      } else if (hp.id === 'lyra') {
+        // Lyra: Ivory-Gold Armillary Crystal Summoner Staff (2H in idle/title/battle, 1H walk carry!)
         const atkLift = hp.hero.atkAnim > 0 ? 0.35 : 0.0;
-        rotYVecInto(0.24, 0.94 + atkLift * 0.2, 0.22 + atkLift * 0.3, hp.yaw, tmpDir);
-        norm3Into(tmpDir[0], tmpDir[1], tmpDir[2], tmpDir);
+        computeCoherentAxis(pose.bonePositions, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, true,
+          0.22, 0.92 + atkLift * 0.15, 0.24 + atkLift * 0.22,
+          w2H, tmpDir);
         qXYZWFromZToDirInto(tmpDir[0], tmpDir[1], tmpDir[2], tmpQ3);
+        const anchorOff = 0.22 - w2H * 0.14;
         packInst(lyraStaffMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
-          tmpHand[0] + tmpDir[0] * 0.28, tmpHand[1] + tmpDir[1] * 0.28, tmpHand[2] + tmpDir[2] * 0.28,
+          tmpHand[0] + tmpDir[0] * anchorOff, tmpHand[1] + tmpDir[1] * anchorOff, tmpHand[2] + tmpDir[2] * anchorOff,
           1.0, COL_LYRA_IVORY[0], COL_LYRA_IVORY[1], COL_LYRA_IVORY[2], 0.04);
         lyraStaffMesh.upload(1); lyraStaffMesh.draw(1, cam, t);
-        packInst(lyraCollarMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
-          tmpHand[0] + tmpDir[0] * 1.12, tmpHand[1] + tmpDir[1] * 1.12, tmpHand[2] + tmpDir[2] * 1.12,
-          1.0, COL_LYRA_GOLD[0], COL_LYRA_GOLD[1], COL_LYRA_GOLD[2], 0.35);
-        lyraCollarMesh.upload(1); lyraCollarMesh.draw(1, cam, t);
+        const tipD = 1.06 - w2H * 0.14;
+        const hx = tmpHand[0] + tmpDir[0] * tipD, hy = tmpHand[1] + tmpDir[1] * tipD, hz = tmpHand[2] + tmpDir[2] * tipD;
+        qAxisAngleXYZWInto(0, 1, 0, t * 0.9, tmpQ4);
+        qMulXYZWInto(tmpQ3, tmpQ4, tmpQ2);
+        packInst(lyraCollarMesh, 0, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3], hx, hy, hz,
+          1.0, COL_LYRA_GOLD[0], COL_LYRA_GOLD[1], COL_LYRA_GOLD[2], 0.14);
+        qAxisAngleXYZWInto(1, 0, 0, Math.PI * 0.5, tmpQ);
+        qMulXYZWInto(tmpQ2, tmpQ, tmpQ4);
+        packInst(lyraCollarMesh, 1, tmpQ4[0], tmpQ4[1], tmpQ4[2], tmpQ4[3], hx, hy, hz,
+          0.68, COL_LYRA_GOLD[0], COL_LYRA_GOLD[1], COL_LYRA_GOLD[2], 0.16);
+        lyraCollarMesh.upload(2); lyraCollarMesh.draw(2, cam, t);
         qAxisAngleXYZWInto(0, 1, 0, t * 2.2, tmpQ4);
         packInst(lyraOrbMesh, 0, tmpQ4[0], tmpQ4[1], tmpQ4[2], tmpQ4[3],
-          tmpHand[0] + tmpDir[0] * 1.14, tmpHand[1] + tmpDir[1] * 1.14 + Math.sin(t * 3.0) * 0.02, tmpHand[2] + tmpDir[2] * 1.14,
-          1.0 + atkLift * 0.35, COL_LYRA_ORB[0], COL_LYRA_ORB[1], COL_LYRA_ORB[2], 1.55 + atkLift * 0.9);
+          hx, hy + Math.sin(t * 3.0) * 0.015, hz,
+          1.0 + atkLift * 0.35, COL_LYRA_ORB[0], COL_LYRA_ORB[1], COL_LYRA_ORB[2], 0.85 + atkLift * 0.7);
         lyraOrbMesh.upload(1); lyraOrbMesh.draw(1, cam, t);
-        frameDrawCalls += 3; frameTris += 380;
-      } else if (hp.id === 'vivi' && pose && (isBattle || isTitle)) {
-        // Vivi: Brass-Tipped Arcane Clockwork Rod attached to bone 12 (rHand)
-        boneWorldPosInto(pose.bonePositions, 12, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, tmpHand);
+        frameDrawCalls += 3; frameTris += 520;
+      } else if (hp.id === 'vivi') {
+        // Vivi: Antique-Bronze Clockwork Arcane Rod (2H in battle, 1H carry in explore/title!)
         const castLift = hp.hero.atkAnim > 0 ? 0.42 : 0.0;
-        rotYVecInto(-0.18, 0.92 + castLift * 0.15, 0.32 + castLift * 0.35, hp.yaw, tmpDir);
-        norm3Into(tmpDir[0], tmpDir[1], tmpDir[2], tmpDir);
+        computeCoherentAxis(pose.bonePositions, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, true,
+          -0.16, 0.90 + castLift * 0.15, 0.32 + castLift * 0.25,
+          w2H, tmpDir);
         qXYZWFromZToDirInto(tmpDir[0], tmpDir[1], tmpDir[2], tmpQ3);
+        const anchorOff = 0.20 - w2H * 0.12;
         packInst(viviRodMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3],
-          tmpHand[0] + tmpDir[0] * 0.24, tmpHand[1] + tmpDir[1] * 0.24, tmpHand[2] + tmpDir[2] * 0.24,
+          tmpHand[0] + tmpDir[0] * anchorOff, tmpHand[1] + tmpDir[1] * anchorOff, tmpHand[2] + tmpDir[2] * anchorOff,
           1.0, COL_VIVI_WOOD[0], COL_VIVI_WOOD[1], COL_VIVI_WOOD[2], 0.0);
         viviRodMesh.upload(1); viviRodMesh.draw(1, cam, t);
+        const tipD = 0.94 - w2H * 0.12;
+        const vx = tmpHand[0] + tmpDir[0] * tipD, vy = tmpHand[1] + tmpDir[1] * tipD, vz = tmpHand[2] + tmpDir[2] * tipD;
         qAxisAngleXYZWInto(0, 0, 1, t * 1.4, tmpQ4);
         qMulXYZWInto(tmpQ3, tmpQ4, tmpQ2);
-        packInst(viviGearMesh, 0, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3],
-          tmpHand[0] + tmpDir[0] * 0.98, tmpHand[1] + tmpDir[1] * 0.98, tmpHand[2] + tmpDir[2] * 0.98,
-          1.0, COL_VIVI_BRASS[0], COL_VIVI_BRASS[1], COL_VIVI_BRASS[2], 0.28);
-        viviGearMesh.upload(1); viviGearMesh.draw(1, cam, t);
-        packInst(viviGemMesh, 0, tmpQ4[0], tmpQ4[1], tmpQ4[2], tmpQ4[3],
-          tmpHand[0] + tmpDir[0] * 0.98, tmpHand[1] + tmpDir[1] * 0.98, tmpHand[2] + tmpDir[2] * 0.98,
-          1.0 + castLift * 0.3, COL_VIVI_GEM[0], COL_VIVI_GEM[1], COL_VIVI_GEM[2], 1.65 + castLift * 0.8);
+        packInst(viviGearMesh, 0, tmpQ2[0], tmpQ2[1], tmpQ2[2], tmpQ2[3], vx, vy, vz,
+          1.0, COL_VIVI_BRASS[0], COL_VIVI_BRASS[1], COL_VIVI_BRASS[2], 0.14);
+        qAxisAngleXYZWInto(0, 1, 0, Math.PI * 0.5 - t * 1.8, tmpQ);
+        qMulXYZWInto(tmpQ3, tmpQ, tmpQ4);
+        packInst(viviGearMesh, 1, tmpQ4[0], tmpQ4[1], tmpQ4[2], tmpQ4[3], vx, vy, vz,
+          0.66, COL_VIVI_BRASS[0], COL_VIVI_BRASS[1], COL_VIVI_BRASS[2], 0.16);
+        viviGearMesh.upload(2); viviGearMesh.draw(2, cam, t);
+        qAxisAngleXYZWInto(0, 1, 0, t * 2.0, tmpQ4);
+        packInst(viviGemMesh, 0, tmpQ4[0], tmpQ4[1], tmpQ4[2], tmpQ4[3], vx, vy, vz,
+          1.0 + castLift * 0.3, COL_VIVI_GEM[0], COL_VIVI_GEM[1], COL_VIVI_GEM[2], 0.92 + castLift * 0.65);
         viviGemMesh.upload(1); viviGemMesh.draw(1, cam, t);
-        frameDrawCalls += 3; frameTris += 204;
-      } else if (hp.id === 'garnet' && pose && (isBattle || isTitle)) {
-        // Garnet: Twin Curved Sky-Pirate Daggers attached to bone 12 (rHand) & bone 8 (lHand)
+        frameDrawCalls += 3; frameTris += 340;
+      } else if (hp.id === 'garnet') {
+        // Garnet: Twin Curved Sky-Pirate Daggers coherently locked to BOTH forearms in all modes!
         const slash = hp.hero.atkAnim > 0 ? 1.0 : 0.0;
         const em = slash > 0 ? 0.65 : 0.04;
-        boneWorldPosInto(pose.bonePositions, 12, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, tmpHand);
-        rotYVecInto(0.38, -0.18 + slash * 0.45, 0.88, hp.yaw, tmpDir);
-        norm3Into(tmpDir[0], tmpDir[1], tmpDir[2], tmpDir);
+        computeCoherentAxis(pose.bonePositions, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, true,
+          0.38, -0.18 + slash * 0.45, 0.88, 0.0, tmpDir);
         qXYZWFromZToDirInto(tmpDir[0], tmpDir[1], tmpDir[2], tmpQ3);
-        boneWorldPosInto(pose.bonePositions, 8, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, tmpHandL);
-        rotYVecInto(-0.42, -0.14 + slash * 0.35, 0.86, hp.yaw, tmpDirL);
-        norm3Into(tmpDirL[0], tmpDirL[1], tmpDirL[2], tmpDirL);
+        computeCoherentAxis(pose.bonePositions, hp.x, entry.groundY, hp.z, hp.yaw, entry.scale, false,
+          -0.42, -0.14 + slash * 0.35, 0.86, 0.0, tmpDirL);
         qXYZWFromZToDirInto(tmpDirL[0], tmpDirL[1], tmpDirL[2], tmpQ4);
 
         packInst(daggerHiltMesh, 0, tmpQ3[0], tmpQ3[1], tmpQ3[2], tmpQ3[3], tmpHand[0], tmpHand[1], tmpHand[2], 1.0, COL_DAGGER_GRIP[0], COL_DAGGER_GRIP[1], COL_DAGGER_GRIP[2]);
@@ -3051,7 +4004,7 @@ export function createChronoRenderer(canvas) {
       }
     }
 
-    // 4b. Bespoke RigMesh-3D Zone NPCs (ZERO cone-and-sphere placeholders & ZERO duplicate party clones!)
+    // 4b. Bespoke RigMesh-3D Zone NPCs (live patrol positions & velocity-coupled walk animations!)
     if (exploreNpcs) {
       const activeIds = sim.state.activeIds || [];
       for (let i = 0; i < exploreNpcs.length; i++) {
@@ -3060,8 +4013,14 @@ export function createChronoRenderer(canvas) {
         if (activeIds.includes(actorId)) continue;
         const entry = actors[actorId];
         if (!entry) { ensureActor(actorId); continue; }
-        const yaw = Math.atan2(sim.state.playerX - npc.x, sim.state.playerZ - npc.z);
-        drawActorEntry(entry, actorId, 'idle', t + npc.x * 0.37, npc.x, 0.0, npc.z, yaw, 1.0, eraId, theme, false, 0.0, false);
+        const nRt = sim.state.npcRuntime?.[npc.id];
+        const nx = nRt ? nRt.x : npc.x;
+        const nz = nRt ? nRt.z : npc.z;
+        const nyaw = nRt ? nRt.yaw : Math.atan2(sim.state.playerX - nx, sim.state.playerZ - nz);
+        const nClip = nRt?.moving ? 'walk' : 'idle';
+        drawActorEntry(entry, actorId, nClip, t + i * 0.7, nx, 0.0, nz, nyaw, 1.0, eraId, theme, false, 0.0, false, {
+          slotKey: `npc:${npc.id || i}`, x: nx, z: nz, yaw: nyaw, isBattle: false, isTitle: false, isSprinting: false, atkAnim: 0,
+        });
       }
     }
 
@@ -3071,7 +4030,9 @@ export function createChronoRenderer(canvas) {
       const entry = actors[ep.actorId];
       if (!entry) { ensureActor(ep.actorId); continue; }
       const ruinTint = ep.actorId === 'lavos' ? ruin : 0.0;
-      drawActorEntry(entry, ep.actorId, ep.clip, t * 0.85, ep.x, ep.y, ep.z, ep.yaw, ep.scaleMul, eraId, theme, summonOn, ruinTint, true);
+      drawActorEntry(entry, ep.actorId, ep.clip, t * 0.85, ep.x, ep.y, ep.z, ep.yaw, ep.scaleMul, eraId, theme, summonOn, ruinTint, true, {
+        slotKey: `battleEnemy:${i}:${ep.actorId}`, x: ep.x, z: ep.z, yaw: ep.yaw, isBattle: true, isTitle: false, isSprinting: false, atkAnim: ep.en?.atkAnim || 0,
+      });
     }
 
     // 4d. Patrolling Exploration Field Enemy (sentinel / wraith / magitek / lavos)
@@ -3079,7 +4040,9 @@ export function createChronoRenderer(canvas) {
       const entry = actors[fieldEnemyBuf.actorId];
       if (!entry) ensureActor(fieldEnemyBuf.actorId);
       else {
-        drawActorEntry(entry, fieldEnemyBuf.actorId, fieldEnemyBuf.clip, t * 0.9, fieldEnemyBuf.x, fieldEnemyBuf.y, fieldEnemyBuf.z, fieldEnemyBuf.yaw, fieldEnemyBuf.scaleMul, eraId, theme, false, 0.0, true);
+        drawActorEntry(entry, fieldEnemyBuf.actorId, fieldEnemyBuf.clip, t * 0.9, fieldEnemyBuf.x, fieldEnemyBuf.y, fieldEnemyBuf.z, fieldEnemyBuf.yaw, fieldEnemyBuf.scaleMul, eraId, theme, false, 0.0, true, {
+          slotKey: `fieldEnemy:${fieldEnemyBuf.actorId}`, x: fieldEnemyBuf.x, z: fieldEnemyBuf.z, yaw: fieldEnemyBuf.yaw, isBattle: false, isTitle: false, isSprinting: false, atkAnim: 0,
+        });
       }
     }
 
@@ -3119,7 +4082,21 @@ export function createChronoRenderer(canvas) {
     }
 
     if (isExplore) {
-      if (!isFixedZone) {
+      for (let i = 0; i < fountainCones.length; i++) {
+        const fc = fountainCones[i];
+        coneColBuf[0] = fc[6]; coneColBuf[1] = fc[7]; coneColBuf[2] = fc[8];
+        drawLightCone(fc[0], fc[1], fc[2], fc[3], fc[4], fc[5], coneColBuf, 0.10, t);
+      }
+      if (isZoneWorld && exploreExits) {
+        for (let i = 0; i < exploreExits.length; i++) {
+          const ex = exploreExits[i];
+          if (Math.hypot(ex.x - cam.eye[0], ex.z - cam.eye[2]) < 5.5) continue;
+          const isSky = ex.kind === 'sky';
+          const eYaw = Math.atan2(cam.eye[0] - ex.x, cam.eye[2] - ex.z);
+          drawPortalDisc(ex.x, isSky ? 2.15 : 2.35, ex.z, eYaw, 1.62, isSky ? COL_SUMMON_GOLD : COL_PORTAL_A, isSky ? COL_PORTAL_A : COL_PORTAL_B, 1.0, t);
+          drawLightCone(ex.x, 9.2, ex.z, 0.35, 2.25, 9.4, isSky ? COL_SUMMON_GOLD : COL_SUMMON_CYAN, 0.14, t);
+        }
+      } else if (!isFixedZone) {
         drawPortalDisc(gx, 2.35, gz, eraId === 'inf' ? Math.PI : 0, 1.98, COL_PORTAL_A, COL_PORTAL_B, 1.0, t);
         drawLightCone(gx, 10.6, gz, 0.55, 2.65, 10.8, COL_SUMMON_CYAN, 0.14, t);
       } else if (exploreExits) {
