@@ -909,6 +909,30 @@ export const ZONES = Object.freeze({
       { id: 'exit_zp_epoch', to: 'epoch_deck', label: 'Board Epoch-Invincible', x: -24.5, z: -0.5 },
       { id: 'exit_zp_mist', to: 'mist_village', era: '600', label: 'Chrono-Gate → 600 AD', x: 0.0, z: -20.8 },
     ],
+    destructibles: [
+      // Support-graph wooden supply crate pyramid (smash bottom crate -> upper collapses!)
+      { id: 'zp_cr_a', kind: 'crate', x: -6.4, y: 0.45, z: 7.4, sx: 0.9, sy: 0.9, sz: 0.9, supports: [], rewardGil: 25 },
+      { id: 'zp_cr_b', kind: 'crate', x: -7.4, y: 0.45, z: 7.4, sx: 0.9, sy: 0.9, sz: 0.9, supports: [], rewardGil: 25 },
+      { id: 'zp_cr_top', kind: 'crate', x: -6.9, y: 1.35, z: 7.4, sx: 0.85, sy: 0.85, sz: 0.85, supports: ['zp_cr_a', 'zp_cr_b'], rewardGil: 45 },
+      // Second single-support cracked marble column stack (1 hit triggers immediate collapse!)
+      { id: 'zp_st_base', kind: 'stone', x: 6.8, y: 0.52, z: 7.6, sx: 0.95, sy: 1.05, sz: 0.95, supports: [], rewardGil: 30 },
+      { id: 'zp_st_top', kind: 'stone', x: 6.8, y: 1.56, z: 7.6, sx: 0.82, sy: 1.02, sz: 0.82, supports: ['zp_st_base'], rewardGil: 55 },
+    ],
+    // CC-BY-4.0 NVIDIA SimReady static PBR showcase props (uncompressed glTF 2.0)
+    simreadyProps: [
+      { id: 'decor_candle', x: -3.8, y: 0, z: -5.8, yaw: 0.0, targetH: 1.45 },
+      { id: 'decor_candle', x: 3.8, y: 0, z: -5.8, yaw: 0.8, targetH: 1.45 },
+      { id: 'decor_candle', x: -4.8, y: 0, z: 12.6, yaw: 0.4, targetH: 1.45 },
+      { id: 'decor_candle', x: 4.8, y: 0, z: 12.6, yaw: -0.4, targetH: 1.45 },
+      { id: 'wood_table', x: -9.6, y: 0, z: 2.2, yaw: 0.35, targetH: 0.78 },
+      { id: 'decor_candle', x: -9.6, y: 0.78, z: 2.2, yaw: 0.2, targetH: 0.56 },
+      { id: 'wood_table', x: 9.6, y: 0, z: 2.2, yaw: -0.35, targetH: 0.78 },
+      { id: 'decor_candle', x: 9.6, y: 0.78, z: 2.2, yaw: -0.2, targetH: 0.56 },
+      { id: 'wood_urn', x: -9.2, y: 0, z: 4.4, yaw: 0.6, targetH: 0.90 },
+      { id: 'wood_urn', x: -8.5, y: 0, z: 3.8, yaw: 1.9, targetH: 0.68 },
+      { id: 'wood_urn', x: 9.3, y: 0, z: 4.4, yaw: -0.8, targetH: 0.88 },
+      { id: 'crate_plywood', x: 10.4, y: 0, z: 6.2, yaw: 0.28, targetH: 0.82 },
+    ],
     encounterId: 'zeal_sentinels',
     enemyActor: 'sentinel',
     enemyPos: [12.4, -12.5],
@@ -1178,6 +1202,18 @@ export const ZONES = Object.freeze({
       { id: 'exit_mv_esper', to: 'esper_sanctuary', label: 'Cross Bridge → Esper Sanctuary', x: 0.0, z: -21.5 },
       { id: 'exit_mv_sky', to: 'sky_map', kind: 'sky', label: 'Return to Epoch-Invincible', x: -20.5, z: 18.5 },
     ],
+    destructibles: [
+      { id: 'mv_cr_base', kind: 'crate', x: 8.6, y: 0.45, z: 9.8, sx: 0.9, sy: 0.9, sz: 0.9, supports: [], rewardGil: 25 },
+      { id: 'mv_cr_top', kind: 'crate', x: 8.6, y: 1.35, z: 9.8, sx: 0.82, sy: 0.82, sz: 0.82, supports: ['mv_cr_base'], rewardGil: 50 },
+    ],
+    simreadyProps: [
+      { id: 'decor_candle', x: -3.0, y: 0, z: 2.2, yaw: 0.0, targetH: 1.42 },
+      { id: 'decor_candle', x: 3.0, y: 0, z: 2.2, yaw: 1.1, targetH: 1.42 },
+      { id: 'wood_table', x: -9.8, y: 0, z: 6.4, yaw: 0.3, targetH: 0.74 },
+      { id: 'decor_candle', x: -9.8, y: 0.74, z: 6.4, yaw: 0.4, targetH: 0.54 },
+      { id: 'wood_urn', x: -8.8, y: 0, z: 8.2, yaw: 0.5, targetH: 0.86 },
+      { id: 'wood_urn', x: 8.8, y: 0, z: 8.2, yaw: -0.7, targetH: 0.86 },
+    ],
     encounterId: 'mist_magitek',
     enemyActor: 'wraith',
     enemyPos: [7.8, -8.2],
@@ -1283,6 +1319,12 @@ export const ZONES = Object.freeze({
     exits: [
       { id: 'exit_es_midgar', to: 'midgar_slums', era: '1999', label: 'Chrono-Rift → 1999 AD', x: 0.0, z: -18.0 },
       { id: 'exit_es_mist', to: 'mist_village', label: 'Leave Cathedral', x: 0.0, z: 17.5 },
+    ],
+    simreadyProps: [
+      { id: 'decor_candle', x: -3.6, y: 0, z: -6.5, yaw: 0.0, targetH: 1.45 },
+      { id: 'decor_candle', x: 3.6, y: 0, z: -6.5, yaw: 1.2, targetH: 1.45 },
+      { id: 'wood_urn', x: -5.4, y: 0, z: 2.0, yaw: 0.4, targetH: 0.85 },
+      { id: 'wood_urn', x: 5.4, y: 0, z: 2.0, yaw: -0.4, targetH: 0.85 },
     ],
     encounterId: 'mist_magitek',
     enemyActor: 'magitek',
@@ -1439,6 +1481,22 @@ export const ZONES = Object.freeze({
       { id: 'exit_ms_core', to: 'mako_core', label: 'Enter Reactor Core 0', x: 0.0, z: -22.2 },
       { id: 'exit_ms_sky', to: 'sky_map', kind: 'sky', label: 'Ascend to Epoch-Invincible', x: -21.5, z: 19.5 },
     ],
+    destructibles: [
+      { id: 'ms_mk_a', kind: 'mako', x: -4.4, y: 0.5, z: 8.4, sx: 0.9, sy: 1.0, sz: 0.9, supports: [], rewardGil: 40 },
+      { id: 'ms_mk_top', kind: 'mako', x: -4.4, y: 1.48, z: 8.4, sx: 0.78, sy: 0.9, sz: 0.78, supports: ['ms_mk_a'], rewardGil: 65 },
+      { id: 'ms_cr_b', kind: 'crate', x: 5.8, y: 0.45, z: 6.2, sx: 0.9, sy: 0.9, sz: 0.9, supports: [], rewardGil: 30 },
+    ],
+    simreadyProps: [
+      { id: 'metal_barrier', x: -8.6, y: 0, z: 0.2, yaw: 0.0, targetH: 1.08 },
+      { id: 'metal_barrier', x: -5.2, y: 0, z: 0.2, yaw: 0.0, targetH: 1.08 },
+      { id: 'metal_barrier', x: 5.2, y: 0, z: 0.2, yaw: 0.0, targetH: 1.08 },
+      { id: 'metal_barrier', x: 8.6, y: 0, z: 0.2, yaw: 0.0, targetH: 1.08 },
+      { id: 'hvac_duct', x: -9.2, y: 0, z: -5.8, yaw: 0.12, targetH: 1.85, tint: [0.64, 0.70, 0.76] },
+      { id: 'hvac_duct', x: 9.2, y: 0, z: -5.8, yaw: -0.12, targetH: 1.85, tint: [0.64, 0.70, 0.76] },
+      { id: 'steel_table', x: -9.2, y: 0, z: 5.0, yaw: 0.4, targetH: 0.92, tint: [0.64, 0.70, 0.76] },
+      { id: 'steel_table', x: 9.2, y: 0, z: 6.6, yaw: -0.4, targetH: 0.92, tint: [0.64, 0.70, 0.76] },
+      { id: 'crate_plywood', x: 8.6, y: 0, z: 8.4, yaw: -0.2, targetH: 0.86 },
+    ],
     encounterId: 'reactor_guard',
     enemyActor: 'magitek',
     enemyPos: [10.6, -7.2],
@@ -1549,6 +1607,13 @@ export const ZONES = Object.freeze({
     exits: [
       { id: 'exit_mc_farplane', to: 'farplane_steps', era: 'inf', label: 'Temporal Rift → ∞ AD Farplane', x: 0.0, z: -16.8 },
       { id: 'exit_mc_slums', to: 'midgar_slums', label: 'Back to Sector VII', x: 0.0, z: 16.8 },
+    ],
+    simreadyProps: [
+      { id: 'metal_barrier', x: -5.2, y: 0, z: 4.2, yaw: 0.0, targetH: 1.08 },
+      { id: 'metal_barrier', x: 5.2, y: 0, z: 4.2, yaw: 0.0, targetH: 1.08 },
+      { id: 'hvac_duct', x: -8.2, y: 0, z: -4.5, yaw: 0.08, targetH: 1.9, tint: [0.64, 0.70, 0.76] },
+      { id: 'hvac_duct', x: 8.2, y: 0, z: -4.5, yaw: -0.08, targetH: 1.9, tint: [0.64, 0.70, 0.76] },
+      { id: 'steel_table', x: -7.5, y: 0, z: 5.5, yaw: 0.35, targetH: 0.92, tint: [0.64, 0.70, 0.76] },
     ],
     encounterId: 'reactor_guard',
     enemyActor: 'sentinel',
@@ -1678,6 +1743,10 @@ export const ZONES = Object.freeze({
     exits: [
       { id: 'exit_fp_altar', to: 'end_of_time', label: 'Enter Altar of Lavos-Sin', x: 0.0, z: -19.0 },
       { id: 'exit_fp_sky', to: 'sky_map', kind: 'sky', label: 'Return to Sky-Sea', x: -9.5, z: 13.5 },
+    ],
+    simreadyProps: [
+      { id: 'decor_candle', x: -4.2, y: 0, z: 2.0, yaw: 0.0, targetH: 1.55 },
+      { id: 'decor_candle', x: 4.2, y: 0, z: 2.0, yaw: 1.4, targetH: 1.55 },
     ],
     encounterId: 'lavos_sin_boss',
     enemyActor: 'wraith',
@@ -1814,6 +1883,10 @@ export function getZoneProps(zoneId) {
       { id: 'zp_crys_1', kind: 'crystal', x: -7.5, y: 0, z: -13.2, yaw: 0.3, scale: 1.1, radius: 1.2, height: 4.4, color: '#38bdf8', anim: 'float', phase: 0.4 },
       { id: 'zp_crys_2', kind: 'crystal', x: 7.5, y: 0, z: -13.2, yaw: -0.3, scale: 1.1, radius: 1.2, height: 4.4, color: '#fbbf24', anim: 'float', phase: 1.8 },
     );
+    // Organic SDF sculpted garden boulders framing Zeal outer lawn corners
+    [[-12.8, 13.8, 0.92], [12.8, 13.8, 0.88], [-15.2, -13.2, 1.05], [15.2, -13.2, 1.0]].forEach(([x, z, sc], i) => {
+      push({ id: `zp_bldr_${i}`, kind: 'boulder', x, y: 0.36, z, yaw: i * 1.4, scale: sc, radius: 1.6, height: 1.8, color: '#bfb8aa' });
+    });
     // Epoch-Invincible moored gracefully off the west terrace
     push({ id: 'zp_epoch', kind: 'airship', x: -30.5, y: 3.8, z: -1.5, yaw: 0.25, scale: 1.28, radius: 9.5, height: 8.0, anim: 'bob', phase: 0.0 });
     // Circling flock of 10 sunlit sky-gulls
@@ -2276,6 +2349,9 @@ export function getWorldMapProps() {
       } else if (pick < 0.76) {
         const col = isSE ? '#264d47' : (rx > 0.5 ? '#3c7a35' : '#2e6330');
         push({ id: `wm_tree_${gx}_${gz}`, kind: 'tree', x, y: h - 0.18, z, yaw: rx * 6.28, scale: 0.72 + rz * 0.42, radius: 1.8, height: 4.8, color: col, phase: rx * 6.28 });
+      } else if (h >= 1.8 || pick > 0.86) {
+        // Organic SDF granite boulders & cliff crags along world coastlines & foothills
+        push({ id: `wm_bldr_${gx}_${gz}`, kind: 'boulder', x, y: h - 0.12, z, yaw: rx * 6.28, scale: 0.9 + rz * 0.85, radius: 2.0, height: 2.4, color: isSE ? '#5a6368' : '#8e887e' });
       }
     }
   }

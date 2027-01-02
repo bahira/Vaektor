@@ -232,6 +232,38 @@ function createNoiseBuffer(ctx, seconds = 2.0) {
   return buffer;
 }
 
+// ---------------------------------------------------------------------------
+// Pillar 09: 3D Spatial Audio, Acoustic Zone Reverb, Occlusion & Footsteps
+// 100% native Web Audio API, 100% Node-safe (zero FFmpeg/external deps needed).
+// ---------------------------------------------------------------------------
+
+export const ACOUSTIC_ZONES = Object.freeze({
+  plaza:     { decay: 1.55, wet: 0.24, cutoff: 6800, preDelay: 0.014 },
+  mist:      { decay: 2.35, wet: 0.36, cutoff: 3800, preDelay: 0.020 },
+  cathedral: { decay: 4.10, wet: 0.56, cutoff: 5200, preDelay: 0.032 },
+  reactor:   { decay: 2.95, wet: 0.44, cutoff: 4200, preDelay: 0.018 },
+  sky:       { decay: 0.90, wet: 0.14, cutoff: 9500, preDelay: 0.008 },
+});
+
+export function isSoundOccluded(sx, sz, lx, lz, obstacles = []) {
+  if (!Array.isArray(obstacles) || obstacles.length === 0) return false;
+  const dx = lx - sx;
+  const dz = lz - sz;
+  const len2 = dx * dx + dz * dz;
+  if (len2 < 0.01) return false;
+  for (let i = 0; i < obstacles.length; i++) {
+    const o = obstacles[i];
+    const r = (o.r || 1.0) * 0.85;
+    const t = Math.max(0.05, Math.min(0.95, ((o.x - sx) * dx + (o.z - sz) * dz) / len2));
+    const px = sx + dx * t;
+    const pz = sz + dz * t;
+    const ex = px - o.x;
+    const ez = pz - o.z;
+    if (ex * ex + ez * ez < r * r) return true;
+  }
+  return false;
+}
+
 export function createChronoAudio() {
   let ctx = null;
   let master = null;
@@ -1844,6 +1876,143 @@ export function createChronoAudio() {
     sfx('fanfare');
   }
 
+  let activeAcousticZone = 'plaza';
+  const acousticBuffers = new Map();
+
+  function setAcousticEnvironment(zoneKey) {
+    const key = ACOUSTIC_ZONES[zoneKey] ? zoneKey : 'plaza';
+    activeAcousticZone = key;
+    if (!ctx || !reverb || !wetBus || !wetFilter) return false;
+    const cfg = ACOUSTIC_ZONES[key];
+    try {
+      if (!acousticBuffers.has(key)) {
+        acousticBuffers.set(key, createHallImpulse(ctx, cfg.decay, cfg.preDelay));
+      }
+      reverb.buffer = acousticBuffers.get(key);
+      if (typeof wetBus.gain.setTargetAtTime === 'function') {
+        wetBus.gain.setTargetAtTime(cfg.wet, ctx.currentTime, 0.25);
+        wetFilter.frequency.setTargetAtTime(cfg.cutoff, ctx.currentTime, 0.25);
+      } else {
+        wetBus.gain.value = cfg.wet;
+        wetFilter.frequency.value = cfg.cutoff;
+      }
+      return true;
+    } catch { return false; }
+  }
+
+  function updateListener(x = 0, y = 1.6, z = 0, yaw = Math.PI) {
+    if (!ctx || !ctx.listener) return;
+    const L = ctx.listener;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    try {
+      if (L.positionX) {
+        const now = ctx.currentTime;
+        L.positionX.setValueAtTime(x, now);
+        L.positionY.setValueAtTime(y, now);
+        L.positionZ.setValueAtTime(z, now);
+        L.forwardX.setValueAtTime(fx, now);
+        L.forwardY.setValueAtTime(0, now);
+        L.forwardZ.setValueAtTime(fz, now);
+        L.upX.setValueAtTime(0, now);
+        L.upY.setValueAtTime(1, now);
+        L.upZ.setValueAtTime(0, now);
+      } else if (typeof L.setPosition === 'function') {
+        L.setPosition(x, y, z);
+        L.setOrientation?.(fx, 0, fz, 0, 1, 0);
+      }
+    } catch { /* ignore headless AudioListener errors */ }
+  }
+
+  function playSpatialSfx(name, opts = {}) {
+    if (!ctx || muted || !dryBus) return false;
+    const x = Number.isFinite(opts.x) ? opts.x : 0;
+    const y = Number.isFinite(opts.y) ? opts.y : 1.0;
+    const z = Number.isFinite(opts.z) ? opts.z : 0;
+    const occluded = Boolean(opts.occluded);
+    const now = ctx.currentTime;
+    try {
+      const panner = typeof ctx.createPanner === 'function' ? ctx.createPanner() : null;
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.value = occluded ? 780 : 16000;
+      const wetG = ctx.createGain();
+      wetG.gain.value = occluded ? 0.12 : 0.34;
+      filt.connect(dryBus);
+      filt.connect(wetG);
+      if (reverb) wetG.connect(reverb);
+      if (panner) {
+        panner.panningModel = 'HRTF';
+        panner.distanceModel = 'inverse';
+        panner.refDistance = 2.8;
+        panner.maxDistance = 55;
+        panner.rolloffFactor = 1.15;
+        if (panner.positionX) {
+          panner.positionX.value = x;
+          panner.positionY.value = y;
+          panner.positionZ.value = z;
+        } else {
+          panner.setPosition?.(x, y, z);
+        }
+        panner.connect(filt);
+      }
+      const dest = panner || filt;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      if (name === 'break') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(165 + Math.random() * 45, now);
+        osc.frequency.exponentialRampToValueAtTime(42, now + 0.18);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.28, now + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.connect(gain); gain.connect(dest);
+        osc.start(now); osc.stop(now + 0.24);
+      } else {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(name === 'step' ? 140 : 420, now);
+        osc.frequency.exponentialRampToValueAtTime(80, now + 0.09);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.14, now + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        osc.connect(gain); gain.connect(dest);
+        osc.start(now); osc.stop(now + 0.13);
+      }
+      return true;
+    } catch { return false; }
+  }
+
+  function playFootstep(surface = 'stone', sprinting = false) {
+    if (!ctx || muted || !dryBus) return false;
+    const now = ctx.currentTime;
+    try {
+      const jit = 0.88 + Math.random() * 0.24;
+      const vol = sprinting ? 0.095 : 0.062;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const bp = ctx.createBiquadFilter();
+      if (surface === 'wood') {
+        osc.type = 'triangle'; bp.type = 'bandpass'; bp.frequency.value = 320 * jit; bp.Q.value = 2.6;
+        osc.frequency.setValueAtTime(145 * jit, now); osc.frequency.exponentialRampToValueAtTime(64, now + 0.055);
+      } else if (surface === 'grass') {
+        osc.type = 'sine'; bp.type = 'lowpass'; bp.frequency.value = 950 * jit;
+        osc.frequency.setValueAtTime(92 * jit, now); osc.frequency.exponentialRampToValueAtTime(48, now + 0.07);
+      } else if (surface === 'water') {
+        osc.type = 'sine'; bp.type = 'bandpass'; bp.frequency.value = 1480 * jit; bp.Q.value = 1.4;
+        osc.frequency.setValueAtTime(280 * jit, now); osc.frequency.exponentialRampToValueAtTime(110, now + 0.09);
+      } else {
+        osc.type = 'triangle'; bp.type = 'bandpass'; bp.frequency.value = 620 * jit; bp.Q.value = 1.8;
+        osc.frequency.setValueAtTime(190 * jit, now); osc.frequency.exponentialRampToValueAtTime(72, now + 0.048);
+      }
+      g.gain.setValueAtTime(0.0005, now);
+      g.gain.linearRampToValueAtTime(vol, now + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + 0.085);
+      osc.connect(bp); bp.connect(g); g.connect(dryBus);
+      osc.start(now); osc.stop(now + 0.095);
+      return true;
+    } catch { return false; }
+  }
+
   return {
     unlock,
     setMode,
@@ -1853,6 +2022,11 @@ export function createChronoAudio() {
     stopVoice,
     victoryFanfare,
     sfx,
+    setAcousticEnvironment,
+    getAcousticEnvironment: () => activeAcousticZone,
+    updateListener,
+    playSpatialSfx,
+    playFootstep,
     setVoiceEnabled(enabled) {
       voiceEnabled = Boolean(enabled);
       if (!voiceEnabled) stopVoice({ restoreDuck: true });

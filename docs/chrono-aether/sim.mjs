@@ -23,6 +23,12 @@ import {
 import { encodeVkp1Replay, decodeVkp1Replay } from '../engine/vkp1-codec.mjs';
 import { sha256Hex, signSe3Receipt, verifySe3Receipt } from '../engine/ed25519-receipt.mjs';
 import {
+  createDestructibleWorld,
+  hitDestructible,
+  stepDestruction,
+  getActiveDestructibleObstacles,
+} from './destruction.mjs';
+import {
   ERA_ORDER,
   ERAS,
   RUIN_PHASE_PALETTE,
@@ -595,6 +601,7 @@ export async function createChronoSim(opts = {}) {
     inspectedLandmarks: new Set(),
     npcRuntime: {},
     enemyRuntime: null,
+    destructibles: null,
     sprinting: false,
     seenCutscenes: new Set(),
     activeCutscene: null, // { id, beats, index, onComplete }
@@ -651,6 +658,9 @@ export async function createChronoSim(opts = {}) {
     flash: 0,
     flashColor: [1.0, 0.92, 0.65],
     traumaShake: 0,
+    hitStopTimer: 0,
+    openingAssault: null,
+    fieldSlashVfx: null,
     spellVortexTimer: 0,
     spellVortexColor: [1.0, 0.85, 0.35],
     lastSpellElement: null,
@@ -846,6 +856,48 @@ export async function createChronoSim(opts = {}) {
     } else {
       state.enemyRuntime = null;
     }
+    state.destructibles = createDestructibleWorld(zone?.destructibles || []);
+  }
+
+  function fieldSlash() {
+    if (state.mode !== 'explore') return { hit: false, collapsed: 0, gil: 0 };
+    const cael = getHeroById('cael');
+    if (cael) cael.atkAnim = 0.54;
+    const yaw = state.playerYaw || 0;
+    const dx = Math.sin(yaw);
+    const dz = Math.cos(yaw);
+    const zone = ZONES[state.zoneId];
+    // Crisp forward micro-lunge on Gunblade slash
+    const lunged = clampToZone(zone, state.playerX + dx * 0.52, state.playerZ + dz * 0.52);
+    state.playerX = lunged[0];
+    state.playerZ = lunged[1];
+    state.fieldSlashVfx = { timer: 0.34, maxTimer: 0.34, x: state.playerX, z: state.playerZ, yaw };
+
+    const res = hitDestructible(state.destructibles, state.playerX, state.playerZ, 3.6, dx, dz);
+    if (res.hit) {
+      state.traumaShake = Math.max(state.traumaShake || 0, res.collapsed > 0 ? 0.58 : 0.36);
+      if (res.gil > 0) {
+        state.gil = (state.gil || 0) + res.gil;
+        const msg = res.collapsed > 0 ? `COLLAPSE! +${res.gil} G` : `SMASH! +${res.gil} G`;
+        addPopup(msg, res.x ?? state.playerX, 1.9, res.z ?? state.playerZ, '#fde047', res.collapsed > 0 ? 'lg' : 'md');
+      }
+      emitEvent('destructible_hit', { ...res, zoneId: state.zoneId });
+    }
+
+    // Active Field Ambush: slashing near a patrolling enemy triggers Preemptive Strike w/ -14% HP cleave!
+    if (zone && zone.encounterId && state.enemyRuntime && !state.defeatedEncounters.has(zone.encounterId)) {
+      const eRt = state.enemyRuntime;
+      if (Math.hypot(state.playerX - eRt.x, state.playerZ - eRt.z) <= 4.2) {
+        state.hitStopTimer = 0.08;
+        state.flash = 0.72;
+        state.flashColor = [0.45, 0.92, 1.0];
+        state.traumaShake = 0.65;
+        addPopup('PREEMPTIVE AMBUSH!', eRt.x, 2.2, eRt.z, '#38bdf8', 'xl');
+        startBattle(zone.encounterId, { preemptive: true, fieldStrikeBonus: 0.14 });
+        return { ...res, enemyAmbush: true, encounterId: zone.encounterId };
+      }
+    }
+    return res;
   }
 
   function clampToZone(zone, x, z) {
@@ -859,10 +911,12 @@ export async function createChronoSim(opts = {}) {
       cx = w[0]; cz = w[1];
     }
     const obs = zone?.obstacles;
-    if (Array.isArray(obs) && obs.length > 0) {
+    const dynObs = state.destructibles ? getActiveDestructibleObstacles(state.destructibles) : [];
+    const allObs = dynObs.length > 0 ? (Array.isArray(obs) ? obs.concat(dynObs) : dynObs) : obs;
+    if (Array.isArray(allObs) && allObs.length > 0) {
       for (let pass = 0; pass < 2; pass++) {
-        for (let i = 0; i < obs.length; i++) {
-          const o = obs[i];
+        for (let i = 0; i < allObs.length; i++) {
+          const o = allObs[i];
           const minDist = (o.r || 1.0) + 0.65;
           const dx = cx - o.x;
           const dz = cz - o.z;
@@ -1438,6 +1492,9 @@ export async function createChronoSim(opts = {}) {
     ];
     initZoneRuntime(startZone);
     state.battle = null;
+    state.openingAssault = null;
+    state.hitStopTimer = 0;
+    state.fieldSlashVfx = null;
     state.ruinPhase = false;
     state.ruinMix = 0;
     state.lastSpellElement = null;
@@ -1458,6 +1515,70 @@ export async function createChronoSim(opts = {}) {
     state.stats = { turnsTaken: 0, crits: 0, partsBroken: 0, techsUsed: 0, maxHit: 0 };
     triggerAte('ate_epoch_oath');
     emitEvent('start');
+  }
+
+  // Cold-Open Action Assault ("FFVII Bombing Mission" style immediate spectacle -> preemptive battle!)
+  function startOpeningAssault() {
+    startNewChronicle();
+    state.pendingAte = null;
+    state.activeCutscene = null;
+    state.dialogue = null;
+    state.playerX = 0;
+    state.playerZ = 16.2;
+    state.playerYaw = Math.PI;
+    state.sprinting = true;
+    state.moving = true;
+    state.trail = [
+      { x: 0, z: 16.2, yaw: Math.PI },
+      { x: 0, z: 17.4, yaw: Math.PI },
+      { x: 0, z: 18.6, yaw: Math.PI },
+      { x: 0, z: 19.8, yaw: Math.PI },
+    ];
+    state.enemyRuntime = {
+      x: 0.0,
+      z: 4.2,
+      yaw: 0,
+      moving: false,
+      wpIdx: 0,
+      waitTimer: 99,
+    };
+    const cael = getHeroById('cael');
+    if (cael) cael.limit = 85;
+    state.openingAssault = {
+      active: true,
+      elapsed: 0,
+      duration: 3.1,
+      crateHit: false,
+      battleTriggered: false,
+    };
+    state.cutsceneBanner = {
+      title: 'MISSION 01 · 1000 AD · ZEAL BREACH',
+      name: 'THE SEVENFOLD BREACH',
+      color: '#fde047',
+      timer: 3.0,
+    };
+    state.flash = 0.85;
+    state.flashColor = [1.0, 0.92, 0.55];
+    state.traumaShake = 0.82;
+    state.spellVortexTimer = 3.0;
+    state.spellVortexColor = [1.0, 0.86, 0.32];
+    emitVoice('story_ch1_cael_oath', { speaker: 'Cael' });
+    emitEvent('opening_assault', { eraId: '1000', zoneId: 'zeal_plaza' });
+    return { ok: true };
+  }
+
+  function skipOpeningAssault() {
+    if (!state.openingAssault?.active) return { ok: false };
+    state.openingAssault.active = false;
+    state.openingAssault.battleTriggered = true;
+    state.sprinting = false;
+    state.moving = false;
+    state.playerX = 0;
+    state.playerZ = 8.8;
+    state.playerYaw = Math.PI;
+    startBattle('zeal_sentinels', { preemptive: true, openingAssault: true });
+    emitEvent('opening_battle_start', { skipped: true });
+    return { ok: true };
   }
 
   function shiftEra(nextEraId) {
@@ -1835,6 +1956,12 @@ export async function createChronoSim(opts = {}) {
     state.parryWindow = null;
     pendingEnemyAttack = null;
     state.battleLog = [preemptive ? `PREEMPTIVE STRIKE! ${enc.name} caught off guard!` : `${enc.name} engages!`];
+    if (battleOpts.fieldStrikeBonus > 0) {
+      state.battleLog.push(`FIELD AMBUSH! -${Math.round(battleOpts.fieldStrikeBonus * 100)}% HP opening cleave!`);
+    }
+    if (battleOpts.openingAssault) {
+      state.battleLog.push('BREACH ENGAGED! Press [1] Gunblade Trigger -> [SPACE] on the ring for 1.75× CRIT!');
+    }
     state.replayPoses = [];
     if (enc.id === 'omega_sentinel' || enc.isSuperboss) {
       emitVoice('omega_intro', { speaker: 'Omega Sentinel EX' });
@@ -1842,13 +1969,17 @@ export async function createChronoSim(opts = {}) {
       emitVoice('lavos_intro', { speaker: 'Lavos-Sin' });
     }
 
+    const fieldBonus = battleOpts.fieldStrikeBonus > 0 ? clamp(battleOpts.fieldStrikeBonus, 0, 0.4) : 0;
     const enemies = enc.enemies.map((e) => {
       const bId = resolveBestiaryId(e);
       if (state.bestiary[bId]) state.bestiary[bId].seen = true;
+      const startHp = (!enc.isBoss && fieldBonus > 0)
+        ? Math.max(1, e.maxHp - Math.round(e.maxHp * fieldBonus))
+        : e.maxHp;
       return {
         ...e,
         bestiaryId: bId,
-        hp: e.maxHp,
+        hp: startHp,
         ct: preemptive ? 62 : 28,
         slowed: false,
         defBroken: false,
@@ -1876,11 +2007,17 @@ export async function createChronoSim(opts = {}) {
       h.atkAnim = 0; h.hurtAnim = 0;
     });
 
+    if (fieldBonus > 0) {
+      const cael = getHeroById('cael');
+      if (cael) cael.limit = clamp(cael.limit + 20, 0, 100);
+    }
+
     state.battle = {
       encounterId: enc.id,
       name: enc.name,
       isBoss: Boolean(enc.isBoss),
       isSuperboss: Boolean(enc.isSuperboss || enc.id === 'omega_sentinel'),
+      isOpeningAssault: Boolean(battleOpts.openingAssault),
       preemptive,
       xp: enc.xp,
       wxp: enc.wxp,
@@ -1938,6 +2075,9 @@ export async function createChronoSim(opts = {}) {
       h.limit = 100;
     }
     state.pendingAte = null;
+    state.openingAssault = null;
+    state.hitStopTimer = 0;
+    state.fieldSlashVfx = null;
     return startBattle('lavos_sin_boss', { preemptive: false });
   }
 
@@ -2111,6 +2251,7 @@ export async function createChronoSim(opts = {}) {
         enemy.statuses.stagger = 2;
         enemy.ct += 70;
         state.traumaShake = Math.min(1.2, state.traumaShake + 0.45);
+        state.hitStopTimer = Math.max(state.hitStopTimer || 0, 0.065);
         state.flash = Math.max(state.flash, 0.55);
         state.flashColor = [1.0, 0.85, 0.25];
         addStyle(28);
@@ -2154,6 +2295,7 @@ export async function createChronoSim(opts = {}) {
         state.wingBreakBurstTimer = 1.6;
         state.brokenWingSide = part.id === 'wing_magitek' ? 'left' : part.id === 'wing_chrono' ? 'right' : 'halo';
         state.traumaShake = Math.min(1.2, state.traumaShake + 0.6);
+        state.hitStopTimer = Math.max(state.hitStopTimer || 0, 0.075);
         addStyle(32);
         logBattle(`PART BREAK! ${part.name} shattered — ${part.effect}!`);
         addPopup(`BREAK! ${part.name}`, enemy.x + (part.offset[0] || 0), 3.6, enemy.z, '#facc15', 'lg');
@@ -2486,6 +2628,7 @@ export async function createChronoSim(opts = {}) {
           };
           logBattle(`${hero.name} finishes ${sk.name} [${hitsLanded}/${totalHits} HITS]!`);
         } else if (isCrit) {
+          state.hitStopTimer = Math.max(state.hitStopTimer || 0, 0.065);
           state.flash = 0.72;
           state.flashColor = [1.0, 0.90, 0.45];
           state.cutsceneBanner = { title: 'RENZOKUKEN', name: 'TRIGGER CRITICAL!', color: '#fde047', timer: 1.0 };
@@ -2584,6 +2727,7 @@ export async function createChronoSim(opts = {}) {
       for (const id of state.activeIds) addHeroLimit(getHeroById(id), bonusLimit);
       addStyle(perfect ? 22 : 12);
       state.flash = Math.max(state.flash, perfect ? 0.65 : 0.4);
+      if (perfect) state.hitStopTimer = Math.max(state.hitStopTimer || 0, 0.07);
       state.flashColor = [0.62, 0.92, 1.0];
       const parryVoice = state.activeIds.includes('garnet') && Math.random() < 0.45 ? 'garnet_parry' : 'cael_parry';
       emitVoice(parryVoice, { speaker: parryVoice === 'garnet_parry' ? 'Garnet-Locke' : 'Cael' });
@@ -2984,6 +3128,9 @@ export async function createChronoSim(opts = {}) {
     initZoneRuntime(startZone);
     state.battle = null;
     state.parryWindow = null;
+    state.openingAssault = null;
+    state.hitStopTimer = 0;
+    state.fieldSlashVfx = null;
     pendingEnemyAttack = null;
     state.ruinPhase = false;
     state.ruinMix = 0;
@@ -3372,6 +3519,55 @@ export async function createChronoSim(opts = {}) {
       state.cutsceneBanner.timer -= dt;
       if (state.cutsceneBanner.timer <= 0) state.cutsceneBanner = null;
     }
+    if (state.fieldSlashVfx) {
+      state.fieldSlashVfx.timer -= dt;
+      if (state.fieldSlashVfx.timer <= 0) state.fieldSlashVfx = null;
+    }
+
+    // Impact micro-freeze (hit-stop) keeps shake/flash alive while freezing live gameplay motion (never VKP1 replay!)
+    if (!state.replaying && state.hitStopTimer > 0) {
+      state.hitStopTimer = Math.max(0, state.hitStopTimer - dt);
+      return;
+    }
+
+    // Cold-Open Action Assault choreography (sprinting trio -> column breach -> preemptive battle!)
+    if (state.mode === 'explore' && state.openingAssault?.active) {
+      const oa = state.openingAssault;
+      oa.elapsed += dt;
+      const u = Math.min(1, oa.elapsed / oa.duration);
+      const ease = 1 - Math.pow(1 - u, 2.2);
+      state.moving = true;
+      state.sprinting = true;
+      state.playerX = Math.sin(u * Math.PI) * -0.45;
+      state.playerZ = 16.2 - ease * 7.8;
+      state.playerYaw = Math.PI;
+      const head = state.trail[0];
+      if (!head || Math.hypot(state.playerX - head.x, state.playerZ - head.z) > 0.25) {
+        state.trail.unshift({ x: state.playerX, z: state.playerZ, yaw: Math.PI });
+        if (state.trail.length > 24) state.trail.pop();
+      }
+      if (state.destructibles) stepDestruction(state.destructibles, dt);
+      if (oa.elapsed >= 1.30 && !oa.crateHit) {
+        oa.crateHit = true;
+        const br = hitDestructible(state.destructibles, 6.8, 7.6, 2.2, 0.4, -0.9);
+        state.traumaShake = Math.max(state.traumaShake || 0, 0.78);
+        state.flash = Math.max(state.flash || 0, 0.58);
+        state.flashColor = [1.0, 0.90, 0.42];
+        addPopup('BREACH IMPACT!', 6.8, 2.2, 7.6, '#fde047', 'lg');
+        if (br.gil > 0) state.gil = (state.gil || 0) + br.gil;
+        emitEvent('opening_breach_impact', { x: 6.8, z: 7.6, ...br });
+      }
+      if (oa.elapsed >= oa.duration && !oa.battleTriggered) {
+        oa.active = false;
+        oa.battleTriggered = true;
+        state.sprinting = false;
+        state.moving = false;
+        startBattle('zeal_sentinels', { preemptive: true, openingAssault: true });
+        emitEvent('opening_battle_start', { skipped: false });
+        return { kind: 'opening_battle', encounterId: 'zeal_sentinels' };
+      }
+      return;
+    }
 
     const popups = state.popups;
     if (popups.length > 0) {
@@ -3501,6 +3697,7 @@ export async function createChronoSim(opts = {}) {
         }
       }
       state.nearbyExit = zone ? findNearbyExit(zone) : null;
+      if (state.destructibles) stepDestruction(state.destructibles, dt);
     } else {
       state.sprinting = false;
     }
@@ -3928,6 +4125,8 @@ export async function createChronoSim(opts = {}) {
     initialSwarm,
     step,
     startNewChronicle,
+    startOpeningAssault,
+    skipOpeningAssault,
     startBossShowcase,
     shiftEra,
     enterZone,
@@ -3946,6 +4145,7 @@ export async function createChronoSim(opts = {}) {
     getSkyState,
     emitVoice,
     tryInteract,
+    fieldSlash,
     startBattle,
     executeHeroAction,
     fireTriggerInput,

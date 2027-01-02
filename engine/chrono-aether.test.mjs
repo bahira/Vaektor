@@ -307,6 +307,52 @@ test('chrono-aether: true 3D world map heightfield, BVH props, airship/on-foot l
   assert.equal(forgeRes.action, 'forge');
 });
 
+test('chrono-aether 11 pillars: SDF meshes, SE(3) support-graph destruction, spatial audio occlusion & 8-zone NavMesh audit', async () => {
+  const { createDestructibleWorld, hitDestructible, stepDestruction, getActiveDestructibleObstacles } = await import('../docs/chrono-aether/destruction.mjs');
+  const { buildZoneNavMesh, findPathAStar, auditZoneNavigation } = await import('../docs/chrono-aether/navmesh.mjs');
+  const { ACOUSTIC_ZONES, isSoundOccluded, createChronoAudio } = await import('../docs/chrono-aether/audio.mjs');
+
+  // 1. SDF organic builders produce finite unit-normal meshes
+  for (const fnName of ['buildSdfCanopyMesh', 'buildSdfBoulderMesh', 'buildSdfCrystalClusterMesh']) {
+    assertValidMesh(fnName, geom[fnName]());
+  }
+
+  // 2. SE(3) support-graph destruction: shattering lower support collapses upper block & clears obstacle
+  const dw = createDestructibleWorld([
+    { id: 'base', kind: 'stone', x: 0, y: 0.5, z: 0, sx: 1, sy: 1, sz: 1, supports: [], rewardGil: 25 },
+    { id: 'top', kind: 'stone', x: 0, y: 1.5, z: 0, sx: 0.9, sy: 0.9, sz: 0.9, supports: ['base'], rewardGil: 45 },
+  ]);
+  assert.equal(getActiveDestructibleObstacles(dw).length, 1);
+  const hit = hitDestructible(dw, 0.5, 0.5, 3.0, 0, -1);
+  assert.equal(hit.hit, true);
+  assert.equal(hit.shattered, true);
+  assert.equal(hit.collapsed, 1, 'upper unsupported block must detach and collapse');
+  assert.equal(getActiveDestructibleObstacles(dw).length, 0, 'smashing support clears collision obstacle');
+  for (let i = 0; i < 60; i++) stepDestruction(dw, 0.03);
+  assert.ok(dw.debris.length > 0 && Number.isFinite(dw.debris[0].y), 'tumbling debris physics stays finite');
+
+  // 3. Spatial audio zones, wall occlusion ray-circle check & Node-safe API
+  assert.ok(ACOUSTIC_ZONES.cathedral.decay > ACOUSTIC_ZONES.sky.decay);
+  assert.equal(isSoundOccluded(-6, 0, 6, 0, [{ x: 0, z: 0, r: 2.0 }]), true, 'pillar between source and listener must occlude');
+  assert.equal(isSoundOccluded(-6, 4, 6, 4, [{ x: 0, z: 0, r: 2.0 }]), false, 'clear line-of-sight must not occlude');
+  const aud = createChronoAudio();
+  assert.equal(typeof aud.updateListener, 'function');
+  assert.equal(typeof aud.playSpatialSfx, 'function');
+  assert.equal(typeof aud.playFootstep, 'function');
+  aud.setAcousticEnvironment('cathedral');
+  assert.equal(aud.getAcousticEnvironment(), 'cathedral');
+  aud.dispose();
+
+  // 4. NavMesh A* pathfinding routes around obstacles & audits ALL 8 zones as 100% reachable!
+  const zealNav = buildZoneNavMesh(data.ZONES.zeal_plaza, [], 1.0, 0.55);
+  const pathAroundFountain = findPathAStar(zealNav, 0, 9.5, 0, -15.4);
+  assert.ok(pathAroundFountain.length >= 3, 'A* should route cleanly around central fountain');
+  for (const z of Object.values(data.ZONES)) {
+    const audit = auditZoneNavigation(z, []);
+    assert.equal(audit.ok, true, `zone ${z.id} has unreachable targets: ${JSON.stringify(audit.unreachable)}`);
+  }
+});
+
 test('chrono-aether: procedural PBR texture library generates valid RGBA8 sets', () => {
   const lib = createGameTextureLibrary();
   for (const [name, set] of Object.entries(lib)) {
@@ -790,6 +836,91 @@ test('chrono-aether: rpg-catalog, Stagger/Status/Items/Equipment/Forge/Bestiary/
   assert.equal(sim.state.gil, 1234);
   assert.equal(sim.state.newGamePlusCount, 1);
   assert.equal(sim.state.ownedEquipment.has('chronoblade_ultima'), true);
+});
+
+test('chrono-aether: NVIDIA SimReady GLB assets parse cleanly with unit normals, finite tangents, grounded bounds & CC-BY-4.0 attribution', async () => {
+  const { parseStaticGLB } = await import('../docs/chrono-aether/glb-props.mjs');
+  const srDir = path.join(REPO_ROOT, 'docs', 'assets', 'simready');
+  const expectedFiles = [
+    'crate_plywood_a04.glb',
+    'decor_candle_n01.glb',
+    'kitchenware_jug_h01.glb',
+    'furniture_table_coffee_low_a01.glb',
+    'barrier_fence_metal_a02.glb',
+    'hvac_vent_system_straight_a01.glb',
+    'table_metal_stainless_a03.glb',
+  ];
+  for (const name of expectedFiles) {
+    const buf = await fs.readFile(path.join(srDir, name));
+    assert.ok(buf.length > 100_000, `${name}: expected >100KB, got ${buf.length}`);
+    const parsed = parseStaticGLB(buf);
+    assert.ok(parsed.primitives.length >= 1, `${name}: expected >=1 primitive`);
+    assert.ok(parsed.totalTris > 500, `${name}: expected >500 tris, got ${parsed.totalTris}`);
+    assert.ok(parsed.images.length >= 2, `${name}: expected >=2 embedded images, got ${parsed.images.length}`);
+    assert.ok(Math.abs(parsed.bounds.minY) < 1e-3, `${name}: expected grounded minY~0, got ${parsed.bounds.minY}`);
+    assert.ok(parsed.bounds.height > 0.01 && parsed.bounds.width > 0.01 && parsed.bounds.depth > 0.01, `${name}: invalid bounds`);
+    for (let pi = 0; pi < parsed.primitives.length; pi++) {
+      const p = parsed.primitives[pi];
+      const vCount = p.positions.length / 3;
+      assert.equal(p.normals.length, vCount * 3, `${name}[${pi}]: normals length mismatch`);
+      assert.equal(p.tangents.length, vCount * 4, `${name}[${pi}]: tangents length mismatch`);
+      for (let i = 0; i < p.positions.length; i++) assert.ok(Number.isFinite(p.positions[i]), `${name}[${pi}]: non-finite pos`);
+      for (let i = 0; i < p.tangents.length; i++) assert.ok(Number.isFinite(p.tangents[i]), `${name}[${pi}]: non-finite tangent`);
+      for (let i = 0; i < vCount; i++) {
+        const nl = Math.hypot(p.normals[i * 3], p.normals[i * 3 + 1], p.normals[i * 3 + 2]);
+        assert.ok(Number.isFinite(nl) && Math.abs(nl - 1) < 1e-3, `${name}[${pi}]: non-unit normal len=${nl}`);
+      }
+      for (let i = 0; i < p.indices.length; i++) {
+        assert.ok(p.indices[i] >= 0 && p.indices[i] < vCount, `${name}[${pi}]: index out of range`);
+      }
+    }
+  }
+  const attr = await fs.readFile(path.join(srDir, 'ATTRIBUTION.md'), 'utf8');
+  assert.match(attr, /CC-BY-4\.0/);
+  assert.match(attr, /nvidia\/simready-assets/);
+});
+
+test('chrono-aether: cold-open action assault, breach destruction, skip & active field ambush (-14% HP)', async () => {
+  const sim = await createChronoSim({});
+  const oa = sim.startOpeningAssault();
+  assert.equal(oa.ok, true);
+  assert.equal(sim.state.openingAssault?.active, true);
+  assert.equal(sim.state.mode, 'explore');
+  assert.equal(sim.getHeroById('cael').limit, 85);
+
+  // Step through breach impact (t >= 1.3s) and verify live marble column shatter
+  for (let i = 0; i < 40; i++) sim.step(0.04, {});
+  assert.equal(sim.state.openingAssault?.crateHit, true, 'expected opening breach impact at t>=1.3s');
+  assert.ok(sim.state.destructibles.debris.length > 0, 'expected debris shards during breach');
+
+  // Finish assault (t >= 3.1s) -> preemptive opening battle!
+  for (let i = 0; i < 55; i++) sim.step(0.04, {});
+  assert.equal(sim.state.mode, 'battle');
+  assert.equal(sim.state.battle?.preemptive, true);
+  assert.equal(sim.state.battle?.isOpeningAssault, true);
+
+  // Skip path directly enters preemptive opening battle
+  sim.startOpeningAssault();
+  const sk = sim.skipOpeningAssault();
+  assert.equal(sk.ok, true);
+  assert.equal(sim.state.mode, 'battle');
+  assert.equal(sim.state.battle?.isOpeningAssault, true);
+
+  // Active field ambush with [Q] slash near patrolling enemy triggers -14% HP opening cleave
+  sim.startNewChronicle();
+  sim.enterZone('zeal_plaza');
+  const eRt = sim.state.enemyRuntime;
+  assert.ok(eRt, 'expected zeal enemyRuntime');
+  sim.state.playerX = eRt.x;
+  sim.state.playerZ = eRt.z + 2.4;
+  sim.state.playerYaw = Math.PI;
+  const fsRes = sim.fieldSlash();
+  assert.equal(fsRes.enemyAmbush, true, 'expected enemyAmbush when slashing within 4.2m');
+  assert.ok(sim.state.fieldSlashVfx?.timer > 0, 'expected crescent energy arc VFX state');
+  assert.equal(sim.state.mode, 'battle');
+  assert.equal(sim.state.battle?.preemptive, true);
+  const en0 = sim.state.battle.enemies[0];
+  assert.equal(en0.hp, en0.maxHp - Math.round(en0.maxHp * 0.14), 'expected -14% HP opening cleave');
 });
 
 test('chrono-aether: zero CDN URLs and zero Three.js imports', async () => {

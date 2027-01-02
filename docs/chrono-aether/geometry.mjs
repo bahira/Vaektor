@@ -781,3 +781,177 @@ export function buildBellMesh() {
   mb.addSphere(0, 0.1, 0, 0.26, 0.26, 0.26, 8, 10); // bronze clapper
   return mb.build();
 }
+
+// ---------------------------------------------------------------------------
+// Pillar 02: Procedural 3D Signed Distance Field (SDF) Organic Sculptor
+// Zero external dependencies (no Blender required at runtime!).
+// Projects a subdivided icosphere onto f(p) = 0 with central-diff normals.
+// ---------------------------------------------------------------------------
+
+function smin(a, b, k = 0.28) {
+  const h = Math.max(k - Math.abs(a - b), 0.0) / Math.max(k, 1e-5);
+  return Math.min(a, b) - h * h * k * 0.25;
+}
+
+function sdfNoise3(x, y, z, seed = 1) {
+  return (
+    Math.sin(x * 2.1 + seed * 1.7) * Math.cos(y * 1.9 - seed * 0.9) * Math.sin(z * 2.3 + seed * 2.1) * 0.55 +
+    Math.sin(x * 4.3 - z * 3.8 + seed * 3.1) * 0.28 +
+    Math.cos(y * 5.1 + x * 3.3 - seed * 1.4) * 0.17
+  );
+}
+
+function buildIcosphereTemplate(detail = 2) {
+  const t = (1 + Math.sqrt(5)) * 0.5;
+  const verts = [
+    [-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0],
+    [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t],
+    [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1],
+  ].map(([x, y, z]) => {
+    const l = Math.hypot(x, y, z);
+    return [x / l, y / l, z / l];
+  });
+  let tris = [
+    [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
+    [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+    [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
+    [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+  ];
+  for (let d = 0; d < detail; d++) {
+    const cache = new Map();
+    const mid = (a, b) => {
+      const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+      if (cache.has(key)) return cache.get(key);
+      const va = verts[a], vb = verts[b];
+      const mx = va[0] + vb[0], my = va[1] + vb[1], mz = va[2] + vb[2];
+      const l = Math.hypot(mx, my, mz) || 1;
+      const idx = verts.length;
+      verts.push([mx / l, my / l, mz / l]);
+      cache.set(key, idx);
+      return idx;
+    };
+    const next = [];
+    for (let i = 0; i < tris.length; i++) {
+      const [a, b, c] = tris[i];
+      const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+      next.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]);
+    }
+    tris = next;
+  }
+  return { verts, tris };
+}
+
+export function sculptSdfSurface(sdfFn, opts = {}) {
+  const detail = opts.detail ?? 2;
+  const maxR = opts.maxRadius ?? 3.2;
+  const steps = opts.steps ?? 10;
+  const eps = opts.gradEps ?? 0.025;
+  const { verts, tris } = buildIcosphereTemplate(detail);
+
+  const positions = new Float32Array(verts.length * 3);
+  const normals = new Float32Array(verts.length * 3);
+  const uvs = new Float32Array(verts.length * 2);
+
+  for (let i = 0; i < verts.length; i++) {
+    const dx = verts[i][0], dy = verts[i][1], dz = verts[i][2];
+    // March inward from maxR to bracket f(p)=0 along ray (guaranteed closed manifold!)
+    let lo = 0.08, hi = maxR;
+    let r = maxR * 0.5;
+    for (let s = 0; s < 16; s++) {
+      const tr = (s / 15) * (maxR - 0.1) + 0.1;
+      if (sdfFn(dx * tr, dy * tr, dz * tr) <= 0) lo = tr;
+    }
+    hi = Math.min(maxR, lo + (maxR / 12));
+    for (let it = 0; it < steps; it++) {
+      const m = 0.5 * (lo + hi);
+      if (sdfFn(dx * m, dy * m, dz * m) <= 0) lo = m;
+      else hi = m;
+    }
+    r = 0.5 * (lo + hi);
+    const px = dx * r, py = dy * r, pz = dz * r;
+    positions[i * 3] = px;
+    positions[i * 3 + 1] = py;
+    positions[i * 3 + 2] = pz;
+
+    const gx = sdfFn(px + eps, py, pz) - sdfFn(px - eps, py, pz);
+    const gy = sdfFn(px, py + eps, pz) - sdfFn(px, py - eps, pz);
+    const gz = sdfFn(px, py, pz + eps) - sdfFn(px, py, pz - eps);
+    const gl = Math.hypot(gx, gy, gz);
+    if (gl > 1e-6 && Number.isFinite(gl)) {
+      normals[i * 3] = gx / gl;
+      normals[i * 3 + 1] = gy / gl;
+      normals[i * 3 + 2] = gz / gl;
+    } else {
+      normals[i * 3] = dx;
+      normals[i * 3 + 1] = dy;
+      normals[i * 3 + 2] = dz;
+    }
+    uvs[i * 2] = 0.5 + Math.atan2(dz, dx) / (Math.PI * 2);
+    uvs[i * 2 + 1] = 0.5 - Math.asin(Math.max(-1, Math.min(1, dy))) / Math.PI;
+  }
+
+  const indices = new Uint16Array(tris.length * 3);
+  for (let i = 0; i < tris.length; i++) {
+    indices[i * 3] = tris[i][0];
+    indices[i * 3 + 1] = tris[i][1];
+    indices[i * 3 + 2] = tris[i][2];
+  }
+  return { positions, normals, uvs, indices };
+}
+
+export function buildSdfCanopyMesh(opts = {}) {
+  const seed = opts.seed ?? 1.0;
+  const radius = opts.radius ?? 1.18;
+  const noiseAmp = opts.noiseAmp ?? 0.20;
+  const detail = opts.detail ?? 2;
+  const lobes = [
+    [0, 0.12, 0, radius * 0.86],
+    [0.58 * radius, -0.08, 0.28 * radius, radius * 0.64],
+    [-0.54 * radius, -0.02, -0.34 * radius, radius * 0.60],
+    [0.14 * radius, 0.52 * radius, -0.22 * radius, radius * 0.56],
+    [-0.24 * radius, -0.24 * radius, 0.54 * radius, radius * 0.52],
+  ];
+  return sculptSdfSurface((x, y, z) => {
+    let d = 1e6;
+    for (let i = 0; i < lobes.length; i++) {
+      const [lx, ly, lz, lr] = lobes[i];
+      const sd = Math.hypot(x - lx, (y - ly) * 1.12, z - lz) - lr;
+      d = i === 0 ? sd : smin(d, sd, 0.42 * radius);
+    }
+    return d + sdfNoise3(x, y, z, seed) * noiseAmp;
+  }, { detail, maxRadius: radius * 2.2, steps: 9 });
+}
+
+export function buildSdfBoulderMesh(opts = {}) {
+  const seed = opts.seed ?? 7.0;
+  const radius = opts.radius ?? 1.32;
+  const flattenY = opts.flattenY ?? 0.68;
+  const cragAmp = opts.cragAmp ?? 0.24;
+  const detail = opts.detail ?? 2;
+  return sculptSdfSurface((x, y, z) => {
+    const sy = y / flattenY;
+    const base = Math.hypot(x * 0.92, sy, z * 1.06) - radius * 0.88;
+    const cut = -(y + radius * 0.48); // flattened grounded underside
+    const shelf = smin(base, Math.hypot(x - 0.55 * radius, sy + 0.15, z + 0.3 * radius) - radius * 0.56, 0.28);
+    const strata = Math.abs(Math.sin(y * 3.8 + seed)) * 0.08 * cragAmp;
+    return Math.max(shelf + sdfNoise3(x * 1.2, y * 1.4, z * 1.2, seed) * cragAmp + strata, -cut - 0.8);
+  }, { detail, maxRadius: radius * 2.1, steps: 9 });
+}
+
+export function buildSdfCrystalClusterMesh(opts = {}) {
+  const seed = opts.seed ?? 3.0;
+  const shards = opts.shards ?? 5;
+  const height = opts.height ?? 1.65;
+  const mb = new MeshBuilder();
+  for (let i = 0; i < shards; i++) {
+    const a = (i / shards) * Math.PI * 2 + seed * 0.5;
+    const tilt = i === 0 ? 0.06 : 0.26 + (i % 2) * 0.14;
+    const h = i === 0 ? height : height * (0.52 + ((i * 37) % 10) * 0.032);
+    const r = i === 0 ? 0.26 : 0.17;
+    const ox = i === 0 ? 0 : Math.cos(a) * 0.28;
+    const oz = i === 0 ? 0 : Math.sin(a) * 0.28;
+    mb.addCylinder(ox, h * 0.42, oz, r * 0.18, r, h, 6, true, 'y');
+    mb.addOcta(ox + Math.sin(tilt) * Math.cos(a) * 0.06, h * 0.85, oz + Math.sin(tilt) * Math.sin(a) * 0.06, r * 0.34, h * 0.22, r * 0.34);
+  }
+  return mb.build();
+}

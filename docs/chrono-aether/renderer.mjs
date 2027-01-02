@@ -36,10 +36,13 @@ import {
   sampleArticulatedPose,
   solveTwoBoneArmIK,
   groundRigStanceFoot,
+  stepSpringBones,
+  solveFootSlopeIK,
   loadHoloStackXl,
 } from '../engine/img-to-vaektor.mjs';
 import { evaluateRig } from '../engine/skeletal-rig.mjs';
 import { buildQuantizedBVH, cullBVHFrustum } from '../engine/frustum-cull.mjs';
+import { loadStaticGLB } from './glb-props.mjs';
 import {
   PANO_VERT, PANO_FRAG,
   SANCTUARY_FLOOR_VERT, SANCTUARY_FLOOR_FRAG,
@@ -81,6 +84,8 @@ import {
   buildStoneBridgeMesh,
   buildSkyWhaleMesh,
   buildBellMesh,
+  buildSdfCanopyMesh,
+  buildSdfBoulderMesh,
 } from './geometry.mjs';
 
 function qWXYZFromYawInto(yaw, out) {
@@ -929,18 +934,21 @@ export function createChronoRenderer(canvas) {
   const haloRingMesh = createInstancedMesh(gl, geoTorusRing(1.85, 0.048, 48, 10), 48, { ...ARCH_BASE, detailMode: 5, metalness: 0.35, roughness: 0.18 });
   // Living Zone World Architecture, Multi-Story Townhouses, Cathedral, Clocktower, Refineries & Wildlife
   const archLintelMesh = createInstancedMesh(gl, geoChamferBox(5.6, 0.62, 1.28, 0.08), 24, { ...ARCH_BASE, detailMode: 6, metalness: 0.12, roughness: 0.48 });
-  const treeTrunkMesh = createInstancedMesh(gl, geoCylinderY(0.18, 0.34, 2.8, 10, true, 0), 256, { ...ARCH_BASE, detailMode: 0, metalness: 0.02, roughness: 0.86 });
-  const treeCanopyMesh = createInstancedMesh(gl, geoSphere(1.25, 8, 10), 640, { ...ARCH_BASE, detailMode: 0, metalness: 0.0, roughness: 0.84 });
-  const houseBodyMesh = createInstancedMesh(gl, geoChamferBox(3.6, 3.0, 3.4, 0.08), 96, { ...ARCH_BASE, detailMode: 1, metalness: 0.04, roughness: 0.72 });
-  const houseRoofMesh = createInstancedMesh(gl, geoCylinderY(0.22, 2.95, 2.15, 4, true, 0), 64, { ...ARCH_BASE, detailMode: 0, metalness: 0.08, roughness: 0.62 });
+  const treeTrunkMesh = createInstancedMesh(gl, geoCylinderY(0.18, 0.34, 2.8, 10, true, 0), 256, { ...ARCH_BASE, detailMode: 8, metalness: 0.02, roughness: 0.86 });
+  const treeCanopyMesh = createInstancedMesh(gl, buildSdfCanopyMesh({ seed: 1.4, radius: 1.18, detail: 2 }), 640, { ...ARCH_BASE, detailMode: 0, metalness: 0.0, roughness: 0.92 });
+  const sdfBoulderMesh = createInstancedMesh(gl, buildSdfBoulderMesh({ seed: 7.2, radius: 1.32, detail: 2 }), 128, { ...ARCH_BASE, detailMode: 7, metalness: 0.04, roughness: 0.78 });
+  const crateDebrisMesh = createInstancedMesh(gl, geoChamferBox(1.0, 1.0, 1.0, 0.06), 192, { ...ARCH_BASE, detailMode: 8, metalness: 0.06, roughness: 0.76 });
+  const stoneDebrisMesh = createInstancedMesh(gl, geoChamferBox(1.0, 1.0, 1.0, 0.05), 192, { ...ARCH_BASE, detailMode: 7, metalness: 0.08, roughness: 0.68 });
+  const houseBodyMesh = createInstancedMesh(gl, geoChamferBox(3.6, 3.0, 3.4, 0.08), 96, { ...ARCH_BASE, detailMode: 7, metalness: 0.04, roughness: 0.74 });
+  const houseRoofMesh = createInstancedMesh(gl, geoCylinderY(0.22, 2.95, 2.15, 4, true, 0), 64, { ...ARCH_BASE, detailMode: 8, metalness: 0.06, roughness: 0.64 });
   const houseWinMesh = createInstancedMesh(gl, geoChamferBox(0.56, 0.68, 0.10, 0.02), 180, { ...ARCH_BASE, detailMode: 5, metalness: 0.06, roughness: 0.12 });
-  const gableRoofMesh = createInstancedMesh(gl, buildGableRoofMesh(4.6, 1.9, 4.4), 48, { ...ARCH_BASE, detailMode: 0, metalness: 0.06, roughness: 0.64 });
-  const pedimentMesh = createInstancedMesh(gl, buildPedimentMesh(6.8, 1.5, 1.4), 12, { ...ARCH_BASE, detailMode: 6, metalness: 0.08, roughness: 0.50 });
+  const gableRoofMesh = createInstancedMesh(gl, buildGableRoofMesh(4.6, 1.9, 4.4), 48, { ...ARCH_BASE, detailMode: 8, metalness: 0.06, roughness: 0.66 });
+  const pedimentMesh = createInstancedMesh(gl, buildPedimentMesh(6.8, 1.5, 1.4), 12, { ...ARCH_BASE, detailMode: 7, metalness: 0.06, roughness: 0.56 });
   const ribbedDomeMesh = createInstancedMesh(gl, buildRibbedDomeMesh(3.2, 2.6, 18), 8, { ...ARCH_BASE, detailMode: 1, metalness: 0.72, roughness: 0.24 });
-  const staircaseMesh = createInstancedMesh(gl, buildStaircaseMesh(4.8, 1.2, 2.6, 6), 12, { ...ARCH_BASE, detailMode: 6, metalness: 0.06, roughness: 0.60 });
+  const staircaseMesh = createInstancedMesh(gl, buildStaircaseMesh(4.8, 1.2, 2.6, 6), 12, { ...ARCH_BASE, detailMode: 7, metalness: 0.04, roughness: 0.68 });
   const awningMesh = createInstancedMesh(gl, buildAwningMesh(2.6, 0.65, 1.4), 24, { ...ARCH_BASE, detailMode: 0, metalness: 0.04, roughness: 0.78 });
-  const windmillBladeMesh = createInstancedMesh(gl, buildWindmillBladeMesh(3.2), 16, { ...ARCH_BASE, detailMode: 0, metalness: 0.08, roughness: 0.74 });
-  const stoneBridgeMesh = createInstancedMesh(gl, buildStoneBridgeMesh(7.6, 4.8, 0.9), 8, { ...ARCH_BASE, detailMode: 6, metalness: 0.06, roughness: 0.64 });
+  const windmillBladeMesh = createInstancedMesh(gl, buildWindmillBladeMesh(3.2), 16, { ...ARCH_BASE, detailMode: 8, metalness: 0.06, roughness: 0.76 });
+  const stoneBridgeMesh = createInstancedMesh(gl, buildStoneBridgeMesh(7.6, 4.8, 0.9), 8, { ...ARCH_BASE, detailMode: 7, metalness: 0.04, roughness: 0.66 });
   const skyWhaleMesh = createInstancedMesh(gl, buildSkyWhaleMesh(), 4, { ...ARCH_BASE, detailMode: 0, metalness: 0.08, roughness: 0.62 });
   const bellMesh = createInstancedMesh(gl, buildBellMesh(), 6, { ...ARCH_BASE, detailMode: 0, metalness: 0.86, roughness: 0.26 });
   const citizenBodyMesh = createInstancedMesh(gl, geoCylinderY(0.24, 0.34, 0.98, 10, true, 0), 32, { ...ARCH_BASE, detailMode: 0, metalness: 0.04, roughness: 0.78 });
@@ -953,7 +961,7 @@ export function createChronoRenderer(canvas) {
   const postMesh = createInstancedMesh(gl, geoCylinderY(0.09, 0.12, 1.15, 8, true, 0), 160, { ...ARCH_BASE, detailMode: 0, metalness: 0.34, roughness: 0.48 });
   const railBeamMesh = createInstancedMesh(gl, geoChamferBox(3.4, 0.11, 0.14, 0.02), 160, { ...ARCH_BASE, detailMode: 0, metalness: 0.42, roughness: 0.42 });
   const fountainBasinMesh = createInstancedMesh(gl, geoCylinderY(2.65, 2.25, 0.58, 24, true, 0), 12, { ...ARCH_BASE, detailMode: 6, metalness: 0.14, roughness: 0.40 });
-  const monolithMesh = createInstancedMesh(gl, geoChamferBox(1.35, 3.6, 0.82, 0.08), 80, { ...ARCH_BASE, detailMode: 6, metalness: 0.28, roughness: 0.34 });
+  const monolithMesh = createInstancedMesh(gl, geoChamferBox(1.35, 3.6, 0.82, 0.08), 80, { ...ARCH_BASE, detailMode: 7, metalness: 0.22, roughness: 0.42 });
   const birdMesh = createInstancedMesh(gl, geoBirdWing(0.55, 0.22), 64, { ...ARCH_BASE, detailMode: 5, metalness: 0.05, roughness: 0.55 });
   const hiltMesh = createInstancedMesh(gl, geoCylinder(0.022, 0.028, 0.28, 12, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.80, roughness: 0.34 });
   const gunbladeCylMesh = createInstancedMesh(gl, geoCylinder(0.044, 0.044, 0.11, 12, true, 0.0), 2, { ...ARCH_BASE, detailMode: 0, metalness: 0.90, roughness: 0.22 });
@@ -983,9 +991,9 @@ export function createChronoRenderer(canvas) {
     fillCol: [0.60, 0.82, 1.18], fillDir: [-0.46, 0.36, 0.62],
     fogCol: [0.84, 0.88, 0.96], fogDensity: 0.0038,
   };
-  const shipHullMesh = createInstancedMesh(gl, geoAirshipHull(6.6, 2.25, 1.18, 12, 10), 10, { ...SHIP_BASE, detailMode: 1, metalness: 0.10, roughness: 0.54 });
-  const shipKeelMesh = createInstancedMesh(gl, geoChamferBox(0.92, 0.42, 6.8, 0.14), 16, { ...SHIP_BASE, detailMode: 1, metalness: 0.14, roughness: 0.60 });
-  const shipDeckMesh = createInstancedMesh(gl, geoChamferBox(1.86, 0.14, 5.1, 0.04), 16, { ...SHIP_BASE, detailMode: 1, metalness: 0.06, roughness: 0.64 });
+  const shipHullMesh = createInstancedMesh(gl, geoAirshipHull(6.6, 2.25, 1.18, 12, 10), 10, { ...SHIP_BASE, detailMode: 8, metalness: 0.08, roughness: 0.56 });
+  const shipKeelMesh = createInstancedMesh(gl, geoChamferBox(0.92, 0.42, 6.8, 0.14), 16, { ...SHIP_BASE, detailMode: 8, metalness: 0.12, roughness: 0.62 });
+  const shipDeckMesh = createInstancedMesh(gl, geoChamferBox(1.86, 0.14, 5.1, 0.04), 16, { ...SHIP_BASE, detailMode: 8, metalness: 0.06, roughness: 0.66 });
   const shipCabinMesh = createInstancedMesh(gl, geoChamferBox(1.56, 0.92, 1.92, 0.10), 16, { ...SHIP_BASE, detailMode: 1, metalness: 0.12, roughness: 0.50 });
   const shipMastMesh = createInstancedMesh(gl, geoCylinderY(0.065, 0.115, 4.35, 10, true, 0), 24, { ...SHIP_BASE, detailMode: 0, metalness: 0.22, roughness: 0.52 });
   const shipYardMesh = createInstancedMesh(gl, geoCylinder(0.045, 0.045, 3.85, 8, true, 0), 24, { ...SHIP_BASE, detailMode: 0, metalness: 0.26, roughness: 0.48 });
@@ -1003,11 +1011,11 @@ export function createChronoRenderer(canvas) {
   const islandRockMesh = createInstancedMesh(gl, geoOctaCore(3.8), 16, { ...SHIP_BASE, detailMode: 0, metalness: 0.06, roughness: 0.84 });
   const islandTopMesh = createInstancedMesh(gl, geoCylinderY(4.4, 3.5, 1.15, 12, true, 0), 12, { ...SHIP_BASE, detailMode: 0, metalness: 0.04, roughness: 0.78 });
   const islandSpireMesh = createInstancedMesh(gl, geoCylinderY(0.28, 1.05, 3.6, 10, true, 0), 16, { ...SHIP_BASE, detailMode: 0, metalness: 0.24, roughness: 0.48 });
-  const islandTowerMesh = createInstancedMesh(gl, geoChamferBox(1.42, 4.4, 1.42, 0.08), 16, { ...SHIP_BASE, detailMode: 0, metalness: 0.10, roughness: 0.72 });
+  const islandTowerMesh = createInstancedMesh(gl, geoChamferBox(1.42, 4.4, 1.42, 0.08), 16, { ...SHIP_BASE, detailMode: 7, metalness: 0.08, roughness: 0.72 });
 
   const staticArchMeshes = [pillarMesh, basePlinthMesh, stepBaseMesh, capitalRingMesh, plinthMesh, brazierBowlMesh];
   const zonePropMeshes = [
-    archLintelMesh, treeTrunkMesh, treeCanopyMesh, houseBodyMesh, houseRoofMesh, houseWinMesh,
+    archLintelMesh, treeTrunkMesh, treeCanopyMesh, sdfBoulderMesh, crateDebrisMesh, stoneDebrisMesh, houseBodyMesh, houseRoofMesh, houseWinMesh,
     gableRoofMesh, pedimentMesh, ribbedDomeMesh, staircaseMesh, awningMesh, windmillBladeMesh,
     stoneBridgeMesh, skyWhaleMesh, bellMesh, citizenBodyMesh, citizenHeadMesh, citizenLegMesh,
     bannerPoleMesh, bannerClothMesh, gearMesh, pipeMesh, postMesh, railBeamMesh, fountainBasinMesh, monolithMesh, birdMesh,
@@ -1061,6 +1069,7 @@ export function createChronoRenderer(canvas) {
   };
   const GROUND_STYLE_MAP = Object.freeze({ zeal: 0, deck: 1, mist: 2, cathedral: 3, slums: 4, reactor: 5, farplane: 6, altar: 7 });
   let camFollowX = 0, camFollowZ = 9.5, camFollowZoneId = '';
+  let camBattleX = 3.6, camBattleY = 2.25, camBattleZ = 7.2, camBattleActive = false;
 
   // Camera state
   const cam = {
@@ -1449,7 +1458,7 @@ export function createChronoRenderer(canvas) {
   const zoneBgPromises = new Map();
   const actors = {};
   const actorPromises = new Map();
-  const cullStats = { visibleProps: 0, totalProps: 0, culledNodes: 0, testedNodes: 0 };
+  const cullStats = { visibleProps: 0, totalProps: 0, culledNodes: 0, testedNodes: 0, lodReduced: 0 };
 
   function getActiveZone(sim) {
     if (!sim || !sim.state) return null;
@@ -1621,6 +1630,100 @@ export function createChronoRenderer(canvas) {
     return p;
   }
 
+  const simreadyMeshes = {};
+  const simreadyPromises = new Map();
+  const SIMREADY_PROP_DEFS = [
+    { id: 'crate_plywood', url: './assets/simready/crate_plywood_a04.glb' },
+    { id: 'decor_candle', url: './assets/simready/decor_candle_n01.glb' },
+    { id: 'wood_urn', url: './assets/simready/kitchenware_jug_h01.glb' },
+    { id: 'wood_table', url: './assets/simready/furniture_table_coffee_low_a01.glb' },
+    { id: 'metal_barrier', url: './assets/simready/barrier_fence_metal_a02.glb' },
+    { id: 'hvac_duct', url: './assets/simready/hvac_vent_system_straight_a01.glb' },
+    { id: 'steel_table', url: './assets/simready/table_metal_stainless_a03.glb' },
+  ];
+  const SIMREADY_DEF_MAP = Object.fromEntries(SIMREADY_PROP_DEFS.map((d) => [d.id, d]));
+  const srPose7 = new Float32Array([1, 0, 0, 0, 0, 0, 0]);
+  const srScale3 = new Float32Array([1, 1, 1]);
+  const srLightState = {
+    tint: new Float32Array([1, 1, 1]),
+    emissive: new Float32Array([0, 0, 0]),
+    emissiveScale: 0,
+    ambientSky: new Float32Array([0.62, 0.70, 0.84]),
+    ambientGround: new Float32Array([0.34, 0.30, 0.25]),
+    ambientStrength: 0.92,
+    keyPos: new Float32Array([6, 12, 10]),
+    keyCol: new Float32Array([2.2, 2.0, 1.75]),
+    fillPos: new Float32Array([-8, 7, 6]),
+    fillCol: new Float32Array([0.85, 0.96, 1.18]),
+    rimCol: new Float32Array([0.18, 0.22, 0.28]),
+    normalScale: 0.92,
+    wrapDiffuse: 0.16,
+    albedoPreserve: 0.08,
+  };
+
+  function ensureSimReadyProp(id) {
+    if (simreadyMeshes[id]) return Promise.resolve(simreadyMeshes[id]);
+    if (simreadyPromises.has(id)) return simreadyPromises.get(id);
+    const def = SIMREADY_DEF_MAP[id];
+    if (!def) return Promise.resolve(null);
+    const p = (async () => {
+      try {
+        const uploaded = await loadStaticGLB(gl, def.url);
+        if (disposed) { uploaded.dispose(); return null; }
+        simreadyMeshes[id] = uploaded;
+        return uploaded;
+      } catch (err) {
+        console.warn(`[CHRONO-AETHER] Failed to load SimReady prop ${id}:`, err);
+        return null;
+      }
+    })();
+    simreadyPromises.set(id, p);
+    return p;
+  }
+
+  function drawSimReadyProp(entry, pose7, scale3, eraId, theme, tint, emR = 0, emG = 0, emB = 0) {
+    if (!entry) return;
+    if (tint) { srLightState.tint[0] = tint[0]; srLightState.tint[1] = tint[1]; srLightState.tint[2] = tint[2]; }
+    else { srLightState.tint[0] = 1; srLightState.tint[1] = 1; srLightState.tint[2] = 1; }
+    srLightState.emissive[0] = emR; srLightState.emissive[1] = emG; srLightState.emissive[2] = emB;
+    const tx = pose7[4], ty = pose7[5], tz = pose7[6];
+    if (eraId === '1000') {
+      srLightState.keyPos[0] = tx - 5.5; srLightState.keyPos[1] = ty + 8.5; srLightState.keyPos[2] = tz + 6.5;
+      srLightState.keyCol[0] = 2.65; srLightState.keyCol[1] = 2.40; srLightState.keyCol[2] = 2.00;
+      srLightState.ambientSky[0] = 0.72; srLightState.ambientSky[1] = 0.78; srLightState.ambientSky[2] = 0.90;
+      srLightState.ambientGround[0] = 0.42; srLightState.ambientGround[1] = 0.36; srLightState.ambientGround[2] = 0.28;
+      srLightState.ambientStrength = 1.05;
+    } else if (eraId === '600') {
+      srLightState.keyPos[0] = tx - 4.0; srLightState.keyPos[1] = ty + 8.0; srLightState.keyPos[2] = tz + 5.8;
+      srLightState.keyCol[0] = 2.10; srLightState.keyCol[1] = 2.18; srLightState.keyCol[2] = 2.35;
+      srLightState.ambientSky[0] = 0.62; srLightState.ambientSky[1] = 0.68; srLightState.ambientSky[2] = 0.84;
+      srLightState.ambientGround[0] = 0.30; srLightState.ambientGround[1] = 0.30; srLightState.ambientGround[2] = 0.36;
+      srLightState.ambientStrength = 1.0;
+    } else if (eraId === '1999') {
+      srLightState.keyPos[0] = tx + 3.5; srLightState.keyPos[1] = ty + 7.5; srLightState.keyPos[2] = tz + 5.5;
+      srLightState.keyCol[0] = 1.55; srLightState.keyCol[1] = 1.85; srLightState.keyCol[2] = 1.82;
+      srLightState.ambientSky[0] = 0.36; srLightState.ambientSky[1] = 0.50; srLightState.ambientSky[2] = 0.54;
+      srLightState.ambientGround[0] = 0.16; srLightState.ambientGround[1] = 0.22; srLightState.ambientGround[2] = 0.24;
+      srLightState.ambientStrength = 0.68;
+    } else {
+      srLightState.keyPos[0] = tx - 4.5; srLightState.keyPos[1] = ty + 8.0; srLightState.keyPos[2] = tz + 6.0;
+      srLightState.keyCol[0] = 2.30; srLightState.keyCol[1] = 2.08; srLightState.keyCol[2] = 2.55;
+      srLightState.ambientSky[0] = 0.62; srLightState.ambientSky[1] = 0.58; srLightState.ambientSky[2] = 0.84;
+      srLightState.ambientGround[0] = 0.30; srLightState.ambientGround[1] = 0.24; srLightState.ambientGround[2] = 0.38;
+      srLightState.ambientStrength = 0.98;
+    }
+    srLightState.fillPos[0] = tx + 6.0; srLightState.fillPos[1] = ty + 5.0; srLightState.fillPos[2] = tz - 4.5;
+    srLightState.fillCol[0] = 0.85 + theme.accent[0] * 0.25;
+    srLightState.fillCol[1] = 0.95 + theme.accent[1] * 0.25;
+    srLightState.fillCol[2] = 1.15 + theme.accent[2] * 0.25;
+    srLightState.rimCol[0] = theme.accent[0] * 0.28;
+    srLightState.rimCol[1] = theme.accent[1] * 0.28;
+    srLightState.rimCol[2] = theme.accent[2] * 0.28;
+    entry.draw(cam, pose7, scale3, srLightState);
+    frameDrawCalls += entry.primCount;
+    frameTris += entry.totalTris;
+  }
+
   function scheduleBackgroundQueue(queue) {
     if (disposed || !queue.length) return;
     const task = queue.shift();
@@ -1674,7 +1777,19 @@ export function createChronoRenderer(canvas) {
     assetsReady = true;
     onProgress('READY');
 
-    // Queue remaining scenes, era panoramas & RigMesh-3D cast in silky 28ms background slices
+    // Kick off all 7 CC-BY-4.0 SimReady GLB props concurrently (single shared shader program!)
+    const bootPropIds = new Set((ZONES[bootZone]?.simreadyProps || []).map((p) => p.id));
+    if (ZONES[bootZone]?.destructibles?.some((d) => d.kind === 'crate')) bootPropIds.add('crate_plywood');
+    const prioritizedPropIds = [...bootPropIds];
+    for (const def of SIMREADY_PROP_DEFS) {
+      if (!bootPropIds.has(def.id)) prioritizedPropIds.push(def.id);
+    }
+    setTimeout(() => {
+      if (disposed) return;
+      for (const id of prioritizedPropIds) ensureSimReadyProp(id);
+    }, 16);
+
+    // Queue remaining scenes, era panoramas & RigMesh-3D cast in 28ms background slices
     const bgQueue = [];
     for (const zId of Object.keys(ZONES)) {
       if (!zoneBgTex[zId] && ZONES[zId].bgUrl) bgQueue.push({ kind: 'zone', id: zId });
@@ -1736,6 +1851,8 @@ export function createChronoRenderer(canvas) {
       quality: qualityKey,
       actorsLoaded: Object.keys(actors).length,
       actorsTotal: CHAR_DEFS.length,
+      simreadyLoaded: Object.keys(simreadyMeshes).length,
+      simreadyTotal: SIMREADY_PROP_DEFS.length,
       workerActive: Boolean(rigWorkerActive && rigWorkers.some((w) => !w.dead)),
       actorsRigMsAvg: rigCount > 0 ? Math.round((rigTotalMs / rigCount) * 10) / 10 : 0,
     };
@@ -1760,6 +1877,11 @@ export function createChronoRenderer(canvas) {
         prevZ: 0,
         prevYaw: 0,
         lastT: 0,
+        springState: {
+          headPitch: 0, headPitchV: 0, headRoll: 0, headRollV: 0,
+          capePitch: 0, capePitchV: 0, capeRoll: 0, capeRollV: 0,
+          wingLag: 0, wingLagV: 0,
+        },
       };
       actorAnimStates.set(slotKey, st);
     }
@@ -2009,6 +2131,29 @@ export function createChronoRenderer(canvas) {
     // Stance-foot grounding keeps the lowest planted foot firmly on the floor across every stride!
     if (entry.def.skeletonType === 'humanoid' && actorId !== 'wraith') {
       groundRigStanceFoot(entry.rig, bt, entry.evalScratch);
+      // Slope / terrain / arched-bridge foot-adaptation IK (Pillar 05)
+      if (animCtx && typeof animCtx.leftH === 'number' && typeof animCtx.rightH === 'number' && typeof animCtx.centerH === 'number') {
+        solveFootSlopeIK(entry.rig, bt, entry.evalScratch, animCtx.leftH, animCtx.rightH, animCtx.centerH);
+      }
+    }
+
+    // Spring-bone secondary motion (Pillar 05: delayed hair/cape/wing sway from velocity & turn rate!)
+    if (st.springState) {
+      const vx = dt > 0.001 ? ((wx - st.prevX) / dt) : 0;
+      const vz = dt > 0.001 ? ((wz - st.prevZ) / dt) : 0;
+      const yr = dt > 0.001 ? (dYaw / dt) : 0;
+      const sp = stepSpringBones(st.springState, isSprinting ? 4.5 : (clip === 'walk' ? 2.2 : 0.2), isSprinting ? 4.5 : 0.0, yr, dt, {
+        windX: Math.sin(t * 1.15) * 0.45,
+        windZ: Math.cos(t * 0.92) * 0.35,
+      });
+      if (entry.def.skeletonType === 'humanoid') {
+        addBoneRot(bt, 1, sp.capePitch * 0.22, 0, sp.capeRoll * 0.22, n);
+        addBoneRot(bt, 2, sp.capePitch * 0.35, 0, sp.capeRoll * 0.30, n);
+        addBoneRot(bt, 3, sp.headPitch * 0.45, 0, sp.headRoll * 0.50, n);
+      } else if (entry.def.skeletonType === 'winged' && n >= 26) {
+        addBoneRot(bt, 22, 0, 0, sp.wingLag * 0.65, n);
+        addBoneRot(bt, 25, 0, 0, -sp.wingLag * 0.65, n);
+      }
     }
 
     const ev = evaluateRig(entry.rig.skeleton, bt, entry.evalScratch);
@@ -2105,24 +2250,68 @@ export function createChronoRenderer(canvas) {
       tmpEye[0] = cp[4]; tmpEye[1] = Math.max(0.8, cp[5]); tmpEye[2] = cp[6];
       tmpTarget[0] = cp[4] + fx * 9.0; tmpTarget[1] = Math.max(0.5, cp[5] + fy * 9.0); tmpTarget[2] = cp[6] + fz * 9.0;
     } else if (isTitle) {
-      tmpEye[0] = Math.sin(t * 0.16) * 1.4; tmpEye[1] = 2.28; tmpEye[2] = 8.4;
-      tmpTarget[0] = 0; tmpTarget[1] = 1.38; tmpTarget[2] = -0.8;
+      camBattleActive = false;
+      const sweep = Math.sin(t * 0.26);
+      tmpEye[0] = sweep * 4.2;
+      tmpEye[1] = 2.05 + Math.sin(t * 0.35) * 0.32;
+      tmpEye[2] = 6.8 + Math.cos(t * 0.26) * 1.4;
+      tmpTarget[0] = 0; tmpTarget[1] = 1.42; tmpTarget[2] = -0.6;
+      fovDeg = 42 + Math.sin(t * 0.3) * 2;
     } else if (isBattle) {
       if (summonOn) {
         const sp = 1.0 - clamp(sim.state.summonTimer / 3.2, 0, 1);
         tmpEye[0] = Math.sin(sp * Math.PI) * 1.45; tmpEye[1] = 2.15; tmpEye[2] = 10.6;
         tmpTarget[0] = 0; tmpTarget[1] = 2.45; tmpTarget[2] = -2.0;
+        camBattleActive = false;
       } else {
-        // Dramatic off-axis 3/4 JRPG battle camera showing heroes squared up to the boss!
-        tmpEye[0] = 3.6 + Math.sin(t * 0.28) * 0.35; tmpEye[1] = 2.25; tmpEye[2] = 7.2;
+        // Dynamic hero-turn + attack/trigger dolly-zoom battle camera
+        const b = sim.state.battle;
+        const activeId = b?.turnActor?.side === 'hero' ? b.turnActor.id : null;
+        let goalX = 3.6, goalY = 2.25, goalZ = 7.2;
+        if (activeId === 'cael') { goalX = -2.8; goalY = 2.05; goalZ = 6.9; }
+        else if (activeId === 'lyra') { goalX = 3.5; goalY = 2.30; goalZ = 7.1; }
+        else if (activeId === 'vivi') { goalX = 2.8; goalY = 1.90; goalZ = 6.7; }
+        else if (activeId === 'garnet') { goalX = -2.4; goalY = 2.15; goalZ = 6.6; }
+        let anyAtk = false;
+        if (sim.state.heroes) {
+          for (let i = 0; i < sim.state.heroes.length; i++) {
+            if (sim.state.heroes[i].atkAnim > 0.05) { anyAtk = true; break; }
+          }
+        }
+        const zoomIn = Boolean(b?.triggerWindow || anyAtk);
+        if (zoomIn) { goalZ -= 1.45; fovDeg = 38; }
+        if (!camBattleActive) {
+          camBattleX = goalX; camBattleY = goalY; camBattleZ = goalZ;
+          camBattleActive = true;
+        } else {
+          camBattleX += (goalX - camBattleX) * 0.10;
+          camBattleY += (goalY - camBattleY) * 0.10;
+          camBattleZ += (goalZ - camBattleZ) * 0.10;
+        }
+        tmpEye[0] = camBattleX + Math.sin(t * 0.28) * 0.22;
+        tmpEye[1] = camBattleY;
+        tmpEye[2] = camBattleZ;
         tmpTarget[0] = -0.2; tmpTarget[1] = 1.65; tmpTarget[2] = -1.2;
       }
+    } else if (isExplore && sim.state.openingAssault?.active) {
+      // Dramatic FFVII-style cold-open crane dive down behind the sprinting heroes!
+      camBattleActive = false;
+      const oa = sim.state.openingAssault;
+      const u = clamp(oa.elapsed / Math.max(0.01, oa.duration), 0, 1);
+      const ease = 1 - Math.pow(1 - u, 2.1);
+      tmpEye[0] = 6.2 + (-2.2 - 6.2) * ease;
+      tmpEye[1] = 10.2 + (2.7 - 10.2) * ease;
+      tmpEye[2] = 22.0 + ((sim.state.playerZ + 5.8) - 22.0) * ease;
+      tmpTarget[0] = 0; tmpTarget[1] = 1.55; tmpTarget[2] = 4.2;
+      fovDeg = 54 - ease * 8;
     } else if (fixedCam) {
+      camBattleActive = false;
       // Calibrated FFVII/VIII/IX/X fixed-camera pre-rendered scene view
       tmpEye[0] = fixedCam.eye[0]; tmpEye[1] = fixedCam.eye[1]; tmpEye[2] = fixedCam.eye[2];
       tmpTarget[0] = fixedCam.target[0]; tmpTarget[1] = fixedCam.target[1]; tmpTarget[2] = fixedCam.target[2];
       fovDeg = fixedCam.fov || 44;
     } else {
+      camBattleActive = false;
       // Smooth 3rd-person follow camera across all 8 vast living 3D zones
       const zid = zone ? zone.id : '';
       if (zid !== camFollowZoneId) {
@@ -2134,13 +2323,14 @@ export function createChronoRenderer(canvas) {
         camFollowZ += (sim.state.playerZ - camFollowZ) * 0.14;
       }
       const isDeck = zid === 'epoch_deck';
+      const spr = Boolean(sim.state.sprinting);
       tmpEye[0] = camFollowX * (isDeck ? 0.80 : 0.96);
-      tmpEye[1] = isDeck ? 4.2 : 4.8;
+      tmpEye[1] = (isDeck ? 4.2 : 4.8) - (spr ? 0.35 : 0.0);
       tmpEye[2] = camFollowZ + 9.4;
       tmpTarget[0] = camFollowX;
       tmpTarget[1] = 1.45;
       tmpTarget[2] = camFollowZ - 2.6;
-      fovDeg = isDeck ? 48 : 45;
+      fovDeg = isDeck ? 48 : (spr ? 51 : 45);
     }
 
     cam.eye[0] = tmpEye[0] + sx; cam.eye[1] = tmpEye[1] + sy; cam.eye[2] = tmpEye[2];
@@ -2582,8 +2772,10 @@ export function createChronoRenderer(canvas) {
       }
     }
 
-    // 3b. BVH Frustum-Culled Overworld Biome Props (forests, cottages, windmills, pipes, monoliths, birds)
+    // 3b. BVH Frustum-Culled Overworld Biome Props with Distance LOD (Pillar 08) & SDF Boulders (Pillar 02)
     const wmCulled = cullBVHFrustum(worldMapBvhCache.bvh, cam.viewProj);
+    let wmBldrN = 0;
+    let wmLodCount = 0;
     cullStats.totalProps = wmCulled.totalItems;
     cullStats.visibleProps = wmCulled.visibleIndices.length;
     cullStats.culledNodes = wmCulled.culledNodes;
@@ -2593,11 +2785,20 @@ export function createChronoRenderer(canvas) {
       const p = wmProps[wmCulled.visibleIndices[k]];
       if (!p) continue;
       const sc = p.scale || 1.0;
-      if (p.kind === 'tree' && wmTrunkN < 240 && wmCanopyN + 2 <= 620) {
+      const cdx = p.x - cam.eye[0], cdz = p.z - cam.eye[2];
+      const farLod = (cdx * cdx + cdz * cdz) > 3025.0; // >55m -> LOD1 single canopy lobe
+      if (farLod) wmLodCount++;
+      if (p.kind === 'tree' && wmTrunkN < 240 && wmCanopyN + (farLod ? 1 : 2) <= 620) {
         hexToLinearRgbInto(p.color || '#3c7a35', tmpIslandCol);
         packInst(treeTrunkMesh, wmTrunkN++, 0, 0, 0, 1, p.x, p.y + 1.2 * sc, p.z, sc * 0.9, 0.36, 0.22, 0.12, 0.06);
         packInst(treeCanopyMesh, wmCanopyN++, 0, 0, 0, 1, p.x, p.y + 2.8 * sc, p.z, sc * 1.15, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 0.14);
-        packInst(treeCanopyMesh, wmCanopyN++, 0, 0, 0, 1, p.x + 0.4 * sc, p.y + 3.65 * sc, p.z, sc * 0.78, tmpIslandCol[0] * 1.18, tmpIslandCol[1] * 1.18, tmpIslandCol[2] * 1.04, 0.18);
+        if (!farLod) {
+          packInst(treeCanopyMesh, wmCanopyN++, 0, 0, 0, 1, p.x + 0.4 * sc, p.y + 3.65 * sc, p.z, sc * 0.78, tmpIslandCol[0] * 1.18, tmpIslandCol[1] * 1.18, tmpIslandCol[2] * 1.04, 0.18);
+        }
+      } else if (p.kind === 'boulder' && wmBldrN < 124) {
+        hexToLinearRgbInto(p.color || '#8e887e', tmpIslandCol);
+        qAxisAngleXYZWInto(0, 1, 0, p.yaw || 0, tmpQ);
+        packInst(sdfBoulderMesh, wmBldrN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, p.y + 0.45 * sc, p.z, sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 0.04);
       } else if (p.kind === 'house' && wmHouseN < 90 && wmRoofN < 44) {
         hexToLinearRgbInto(p.color || '#efe6d5', tmpIslandCol);
         qAxisAngleXYZWInto(0, 1, 0, p.yaw || 0, tmpQ);
@@ -2725,8 +2926,10 @@ export function createChronoRenderer(canvas) {
     if (gemN > 0) brazierGemMesh.upload(gemN);
     if (haloN > 0) haloRingMesh.upload(haloN);
     if (crysN > 0) crystalMesh.upload(crysN);
+    cullStats.lodReduced = wmLodCount;
     if (wmTrunkN > 0) treeTrunkMesh.upload(wmTrunkN);
     if (wmCanopyN > 0) treeCanopyMesh.upload(wmCanopyN);
+    if (wmBldrN > 0) sdfBoulderMesh.upload(wmBldrN);
     if (wmHouseN > 0) houseBodyMesh.upload(wmHouseN);
     if (wmRoofN > 0) gableRoofMesh.upload(wmRoofN);
     if (wmPipeN > 0) pipeMesh.upload(wmPipeN);
@@ -2773,6 +2976,7 @@ export function createChronoRenderer(canvas) {
     if (crysN > 0) { crystalMesh.draw(crysN, cam, t); frameDrawCalls++; frameTris += crysN * 8; }
     if (wmTrunkN > 0) { treeTrunkMesh.draw(wmTrunkN, cam, t); frameDrawCalls++; frameTris += wmTrunkN * 40; }
     if (wmCanopyN > 0) { treeCanopyMesh.draw(wmCanopyN, cam, t); frameDrawCalls++; frameTris += wmCanopyN * 160; }
+    if (wmBldrN > 0) { sdfBoulderMesh.draw(wmBldrN, cam, t); frameDrawCalls++; frameTris += wmBldrN * 320; }
     if (wmHouseN > 0) { houseBodyMesh.draw(wmHouseN, cam, t); frameDrawCalls++; frameTris += wmHouseN * 44; }
     if (wmRoofN > 0) { gableRoofMesh.draw(wmRoofN, cam, t); frameDrawCalls++; frameTris += wmRoofN * 36; }
     if (wmPipeN > 0) { pipeMesh.draw(wmPipeN, cam, t); frameDrawCalls++; frameTris += wmPipeN * 160; }
@@ -2797,15 +3001,19 @@ export function createChronoRenderer(canvas) {
         const px = shipX - Math.sin(shipYaw) * off + (hi === 1 ? Math.cos(shipYaw) * 0.72 : hi === 2 ? -Math.cos(shipYaw) * 0.72 : 0);
         const pz = shipZ - Math.cos(shipYaw) * off + (hi === 1 ? -Math.sin(shipYaw) * 0.72 : hi === 2 ? Math.sin(shipYaw) * 0.72 : 0);
         const py = Math.max(0.18, sampleWorldHeight(px, pz));
+        const rx = Math.cos(shipYaw) * 0.28, rz = -Math.sin(shipYaw) * 0.28;
         drawActorEntry(entry, hid, walkClip, t + hi * 0.4, px, py, pz, shipYaw, 1.0, '1000', footTheme, false, 0.0, false, {
-          stateKey: `wm_${hid}`,
-          worldX: px,
-          worldZ: pz,
+          slotKey: `wm_${hid}`,
+          x: px,
+          z: pz,
           yaw: shipYaw,
           isBattle: false,
           isTitle: false,
-          sprinting: Boolean(sim.state.sprinting),
+          isSprinting: Boolean(sim.state.sprinting),
           moving: Boolean(sim.state.moving),
+          leftH: sampleWorldHeight(px - rx, pz - rz),
+          rightH: sampleWorldHeight(px + rx, pz + rz),
+          centerH: py,
         });
       }
     }
@@ -3292,7 +3500,8 @@ export function createChronoRenderer(canvas) {
     cullStats.testedNodes = culled.testedNodes;
 
     let zPilN = 0, zBaseN = 0, zStepN = 0, zCapN = 0, zPlinN = 0, zBowlN = 0;
-    let zArchN = 0, zTrunkN = 0, zCanopyN = 0, zHouseN = 0, zRoofN = 0, zWinN = 0;
+    let zArchN = 0, zTrunkN = 0, zCanopyN = 0, zBldrN = 0, zHouseN = 0, zRoofN = 0, zWinN = 0;
+    let zCrateDebN = 0, zStoneDebN = 0;
     let zGableN = 0, zPedN = 0, zDomeN = 0, zStairN = 0, zAwnN = 0, zMillN = 0, zBridgeN = 0;
     let zCitBodyN = 0, zCitHeadN = 0, zCitLegN = 0;
     let zBanPoleN = 0, zBanClothN = 0, zGearN = 0, zPipeN = 0, zPostN = 0, zRailN = 0;
@@ -3346,6 +3555,10 @@ export function createChronoRenderer(canvas) {
           packInst(postMesh, zPostN++, 0, 0, 0, 1, p.x, 0.95 * sc, p.z, sc * 1.65, COL_BRONZE_BOWL[0] * 0.65, COL_BRONZE_BOWL[1] * 0.65, COL_BRONZE_BOWL[2] * 0.65);
           packInst(brazierBowlMesh, zBowlN++, 0, 0, 0, 1, p.x, 1.98 * sc, p.z, sc, COL_BRONZE_BOWL[0], COL_BRONZE_BOWL[1], COL_BRONZE_BOWL[2]);
           packInst(brazierGemMesh, gemN++, 0, 0, 0, 1, p.x, 2.22 * sc + bob, p.z, (0.76 + flk * 0.24) * sc, eraId === '1999' ? 0.55 : 1.0, eraId === '1999' ? 0.96 : 0.48 * flk, eraId === '1999' ? 0.42 : 0.10, 1.75 * flk);
+        } else if (p.kind === 'boulder' && zBldrN < 124) {
+          hexToLinearRgbInto(p.color || '#bfb8aa', tmpIslandCol);
+          qAxisAngleXYZWInto(0, 1, 0, p.yaw || 0, tmpQ);
+          packInst(sdfBoulderMesh, zBldrN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, p.y, p.z, sc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], 0.02);
         } else if (p.kind === 'tree' && zTrunkN < 48 && zCanopyN + 4 <= 128) {
           hexToLinearRgbInto(p.color || '#48823c', tmpIslandCol);
           const sway = Math.sin(t * 1.4 + ph) * 0.045;
@@ -3604,6 +3817,38 @@ export function createChronoRenderer(canvas) {
       if (zArchN > 0) archLintelMesh.upload(zArchN);
       if (zTrunkN > 0) treeTrunkMesh.upload(zTrunkN);
       if (zCanopyN > 0) treeCanopyMesh.upload(zCanopyN);
+      if (zBldrN > 0) sdfBoulderMesh.upload(zBldrN);
+
+      // Pillar 07: Render intact destructible blocks, tumbling falling blocks & debris shards!
+      const dWorld = sim.state.destructibles;
+      if (dWorld) {
+        for (let i = 0; i < dWorld.blocks.length; i++) {
+          const b = dWorld.blocks[i];
+          if (!b.intact) continue;
+          hexToLinearRgbInto(b.color || '#8b5a2b', tmpIslandCol);
+          const em = b.kind === 'mako' ? 0.55 : 0.02;
+          const bsc = (b.sx + b.sy + b.sz) / 3.0;
+          if (b.kind === 'crate' && zCrateDebN < 190) {
+            if (!simreadyMeshes.crate_plywood) {
+              packInst(crateDebrisMesh, zCrateDebN++, b.q[0], b.q[1], b.q[2], b.q[3], b.x, b.y, b.z, bsc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], em);
+            }
+          } else if (zStoneDebN < 190) {
+            packInst(stoneDebrisMesh, zStoneDebN++, b.q[0], b.q[1], b.q[2], b.q[3], b.x, b.y, b.z, bsc, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], em);
+          }
+        }
+        for (let i = 0; i < dWorld.debris.length; i++) {
+          const f = dWorld.debris[i];
+          hexToLinearRgbInto(f.color || '#8b5a2b', tmpIslandCol);
+          const em = f.kind === 'mako' ? 0.65 : 0.02;
+          if (f.kind === 'crate' && zCrateDebN < 190) {
+            packInst(crateDebrisMesh, zCrateDebN++, f.q[0], f.q[1], f.q[2], f.q[3], f.x, f.y, f.z, f.scale, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], em);
+          } else if (zStoneDebN < 190) {
+            packInst(stoneDebrisMesh, zStoneDebN++, f.q[0], f.q[1], f.q[2], f.q[3], f.x, f.y, f.z, f.scale, tmpIslandCol[0], tmpIslandCol[1], tmpIslandCol[2], em);
+          }
+        }
+        if (zCrateDebN > 0) crateDebrisMesh.upload(zCrateDebN);
+        if (zStoneDebN > 0) stoneDebrisMesh.upload(zStoneDebN);
+      }
       if (zHouseN > 0) houseBodyMesh.upload(zHouseN);
       if (zRoofN > 0) houseRoofMesh.upload(zRoofN);
       if (zWinN > 0) houseWinMesh.upload(zWinN);
@@ -3788,6 +4033,9 @@ export function createChronoRenderer(canvas) {
       if (zArchN > 0) { archLintelMesh.draw(zArchN, cam, t); frameDrawCalls++; frameTris += zArchN * 44; }
       if (zTrunkN > 0) { treeTrunkMesh.draw(zTrunkN, cam, t); frameDrawCalls++; frameTris += zTrunkN * 40; }
       if (zCanopyN > 0) { treeCanopyMesh.draw(zCanopyN, cam, t); frameDrawCalls++; frameTris += zCanopyN * 240; }
+      if (zBldrN > 0) { sdfBoulderMesh.draw(zBldrN, cam, t); frameDrawCalls++; frameTris += zBldrN * 320; }
+      if (zCrateDebN > 0) { crateDebrisMesh.draw(zCrateDebN, cam, t); frameDrawCalls++; frameTris += zCrateDebN * 44; }
+      if (zStoneDebN > 0) { stoneDebrisMesh.draw(zStoneDebN, cam, t); frameDrawCalls++; frameTris += zStoneDebN * 44; }
       if (zHouseN > 0) { houseBodyMesh.draw(zHouseN, cam, t); frameDrawCalls++; frameTris += zHouseN * 44; }
       if (zRoofN > 0) { houseRoofMesh.draw(zRoofN, cam, t); frameDrawCalls++; frameTris += zRoofN * 16; }
       if (zWinN > 0) { houseWinMesh.draw(zWinN, cam, t); frameDrawCalls++; frameTris += zWinN * 44; }
@@ -3826,6 +4074,51 @@ export function createChronoRenderer(canvas) {
       if (zShipTurbN > 0) { shipTurbineMesh.draw(zShipTurbN, cam, t); frameDrawCalls++; frameTris += zShipTurbN * 56; }
       if (zShipPropN > 0) { shipPropMesh.draw(zShipPropN, cam, t); frameDrawCalls++; frameTris += zShipPropN * 44; }
       if (zShipCrysN > 0) { shipCrystalMesh.draw(zShipCrysN, cam, t); frameDrawCalls++; frameTris += zShipCrysN * 8; }
+
+      // CC-BY-4.0 NVIDIA SimReady static PBR props + destructible wooden crates upgraded to real glTF 2.0
+      if (zone) {
+        const srCrate = simreadyMeshes.crate_plywood;
+        const dW = sim.state.destructibles;
+        if (srCrate && dW) {
+          const cb = srCrate.bounds;
+          const bw = Math.max(cb.width, 1e-4), bh = Math.max(cb.height, 1e-4), bd = Math.max(cb.depth, 1e-4);
+          for (let i = 0; i < dW.blocks.length; i++) {
+            const b = dW.blocks[i];
+            if (!b.intact || b.kind !== 'crate') continue;
+            // Convert [qx,qy,qz,qw] -> [qw,qx,qy,qz] and rotate grounded bottom offset around COM
+            const qx = b.q[0], qy = b.q[1], qz = b.q[2], qw = b.q[3];
+            const hy = -0.5 * b.sy;
+            const tx0 = -2.0 * (qz * hy);
+            const ty0 = 0.0;
+            const tz0 = 2.0 * (qx * hy);
+            const ox = qw * tx0 + (qy * tz0 - qz * ty0);
+            const oy = hy + qw * ty0 + (qz * tx0 - qx * tz0);
+            const oz = qw * tz0 + (qx * ty0 - qy * tx0);
+            srPose7[0] = qw; srPose7[1] = qx; srPose7[2] = qy; srPose7[3] = qz;
+            srPose7[4] = b.x + ox; srPose7[5] = b.y + oy; srPose7[6] = b.z + oz;
+            srScale3[0] = b.sx / bw; srScale3[1] = b.sy / bh; srScale3[2] = b.sz / bd;
+            drawSimReadyProp(srCrate, srPose7, srScale3, eraId, theme, null);
+          }
+        }
+        const props = zone.simreadyProps;
+        if (props && props.length > 0) {
+          for (let i = 0; i < props.length; i++) {
+            const p = props[i];
+            const entry = simreadyMeshes[p.id];
+            if (!entry) continue;
+            const yaw = p.yaw || 0;
+            const half = yaw * 0.5;
+            srPose7[0] = Math.cos(half); srPose7[1] = 0; srPose7[2] = Math.sin(half); srPose7[3] = 0;
+            srPose7[4] = p.x; srPose7[5] = p.y || 0; srPose7[6] = p.z;
+            const s = (p.targetH || 1.0) / Math.max(entry.bounds.height, 1e-4);
+            srScale3[0] = s * (p.sx || 1);
+            srScale3[1] = s * (p.sy || 1);
+            srScale3[2] = s * (p.sz || 1);
+            const isCandle = p.id === 'decor_candle';
+            drawSimReadyProp(entry, srPose7, srScale3, eraId, theme, p.tint || null, isCandle ? 0.08 : 0, isCandle ? 0.05 : 0, isCandle ? 0.02 : 0);
+          }
+        }
+      }
     } else if (!isFixedZone) {
       if (cachedBaseN > 0) { basePlinthMesh.draw(cachedBaseN, cam, t); frameDrawCalls++; frameTris += cachedBaseN * 44; }
       if (cachedStepN > 0) { stepBaseMesh.draw(cachedStepN, cam, t); frameDrawCalls++; frameTris += cachedStepN * 72; }
@@ -4154,6 +4447,36 @@ export function createChronoRenderer(canvas) {
       hasPrevBlade = true;
     }
 
+    // 6b. 3D Sweeping Cyan-Gold Crescent Energy Arc VFX during active [Q] Field Slash!
+    const fsv = sim.state.fieldSlashVfx;
+    if (fsv && fsv.timer > 0) {
+      const k = clamp(fsv.timer / Math.max(0.01, fsv.maxTimer || 0.34), 0, 1);
+      const rIn = 1.45;
+      const rOut = 2.45 + (1 - k) * 0.35;
+      const segs = 3;
+      const a0 = fsv.yaw - 1.13; // -65 deg
+      const a1 = fsv.yaw + 1.13; // +65 deg
+      const arcCol = [0.35, 0.92, 1.0];
+      const coreGold = [1.0, 0.88, 0.35];
+      for (let s = 0; s < segs; s++) {
+        const u0 = s / segs;
+        const u1 = (s + 1) / segs;
+        const ang0 = a0 + (a1 - a0) * u0;
+        const ang1 = a0 + (a1 - a0) * u1;
+        const y0 = 0.95 + u0 * 0.30;
+        const y1 = 0.95 + u1 * 0.30;
+        drawSaberQuad(
+          fsv.x + Math.sin(ang0) * rIn,  y0, fsv.z + Math.cos(ang0) * rIn,
+          fsv.x + Math.sin(ang0) * rOut, y0 + 0.14, fsv.z + Math.cos(ang0) * rOut,
+          fsv.x + Math.sin(ang1) * rOut, y1 + 0.14, fsv.z + Math.cos(ang1) * rOut,
+          fsv.x + Math.sin(ang1) * rIn,  y1, fsv.z + Math.cos(ang1) * rIn,
+          arcCol, coreGold, 1.25 * k, true, t,
+        );
+      }
+      frameDrawCalls += segs;
+      frameTris += segs * 2;
+    }
+
     // 7. Elemental Spell Vortex, Megaflare Beams & Wing-Break Spark Bursts
     let needLines = false;
     if (vortexActive) {
@@ -4429,6 +4752,10 @@ export function createChronoRenderer(canvas) {
     }
     rigWorkers = [];
     rigWorkerActive = false;
+    for (const k of Object.keys(simreadyMeshes)) {
+      try { simreadyMeshes[k].dispose(); } catch { /* ignore */ }
+      delete simreadyMeshes[k];
+    }
     canvas.removeEventListener('pointerdown', onPointerDown);
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerup', onPointerUp);

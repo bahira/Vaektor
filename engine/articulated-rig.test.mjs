@@ -1097,3 +1097,28 @@ test('solveTwoBoneArmIK hits left/right 2H targets accurately and groundRigStanc
   }
 });
 
+test('stepSpringBones settles smoothly without NaN and solveFootSlopeIK adapts uneven slopes', async () => {
+  const { stepSpringBones, solveFootSlopeIK } = await import('./img-to-vaektor/articulated-rig.mjs');
+  // 1. Spring bones respond to velocity/turn rate and settle stably
+  const sp = { headPitch: 0, headPitchV: 0, headRoll: 0, headRollV: 0, capePitch: 0, capePitchV: 0, capeRoll: 0, capeRollV: 0, wingLag: 0, wingLagV: 0 };
+  for (let i = 0; i < 40; i++) stepSpringBones(sp, 6.0, 4.0, 2.2, 0.016);
+  assert.ok(Number.isFinite(sp.capePitch) && sp.capePitch > 0.05, `expected forward motion cape lag, got ${sp.capePitch}`);
+  assert.ok(Number.isFinite(sp.capeRoll) && Math.abs(sp.capeRoll) > 0.02, `expected turning cape roll, got ${sp.capeRoll}`);
+  for (let i = 0; i < 160; i++) stepSpringBones(sp, 0, 0, 0, 0.016);
+  assert.ok(Math.abs(sp.capePitch) < 0.02 && Math.abs(sp.headRoll) < 0.02, `expected spring settle to rest, got ${JSON.stringify(sp)}`);
+
+  // 2. Slope Foot IK lowers pelvis and lifts higher-side foot on asymmetric slope
+  const rig = imgToVaektor(makeAPoseHumanoid(48, 64), { mode: 'articulated', resolution: 48 }).rig;
+  const sk = rig.skeleton;
+  const evalScratch = {};
+  const tw = sampleArticulatedPose(rig, 'idle', 0).twists.slice();
+  const baseEv = evaluateRig(sk, tw, evalScratch);
+  const baseLeftY = baseEv.worldPoses[15 * 7 + 5];
+  const baseRightY = baseEv.worldPoses[18 * 7 + 5];
+  const res = solveFootSlopeIK(rig, tw, evalScratch, 0.25, -0.05, 0.0);
+  assert.equal(res.applied, true);
+  assert.ok(res.pelvisDrop < 0, 'expected pelvis drop for lower right foot');
+  const slopeEv = evaluateRig(sk, tw, evalScratch);
+  assert.ok(slopeEv.worldPoses[15 * 7 + 5] - slopeEv.worldPoses[18 * 7 + 5] > (baseLeftY - baseRightY) + 0.04, 'expected left foot lifted relative to right foot on slope');
+});
+

@@ -1636,6 +1636,39 @@ export function createInstancedMesh(gl, geo, maxInstances, opts = {}) {
         albedo *= (0.97 + 0.05 * fine);
         rough = clamp(rough + (fine - 0.5) * 0.10 - vein * 0.06, 0.24, 0.78);
         N = perturbNormal(N, vPosW, vein * 0.08 + fine * 0.04, 0.035 * aaFade);
+      #elif DETAIL_MODE == 7
+        // Weathered ashlar stone & plaster: coursed mortar seams, ground dampness, dust & edge wear (zero plastic!)
+        vec3 sp = vLocalPos * vec3(1.45, 2.35, 1.45);
+        float courseRow = floor(sp.y);
+        float courseU = sp.x + sp.z + mod(courseRow, 2.0) * 0.5;
+        float mortarY = smoothstep(0.04, 0.11, min(fract(sp.y), 1.0 - fract(sp.y)));
+        float mortarX = smoothstep(0.035, 0.095, min(fract(courseU), 1.0 - fract(courseU)));
+        float mortar = min(mortarX, mortarY);
+        float blockVar = 0.86 + 0.24 * h31(vec3(floor(courseU), courseRow, 2.0));
+        float dirt = vnoise3(vLocalPos * 3.1 + vec3(1.7, 0.3, -2.1));
+        float grit = vnoise3(vLocalPos * 13.5);
+        float dampBase = smoothstep(-0.35, -1.35, vLocalPos.y) * (0.45 + 0.55 * dirt);
+        float edgeWear = clamp(1.0 - abs(dot(N, vec3(0.0, 1.0, 0.0))), 0.0, 1.0) * smoothstep(0.55, 0.88, dirt) * 0.14;
+        albedo *= blockVar * (0.68 + 0.32 * mortar) * (0.88 + 0.18 * grit);
+        albedo = mix(albedo, albedo * vec3(0.58, 0.62, 0.50), dampBase * 0.58);
+        albedo = mix(albedo, albedo * 1.18 + vec3(0.04), edgeWear);
+        rough = clamp(0.46 + (1.0 - mortar) * 0.26 + (1.0 - grit) * 0.14 + dampBase * 0.16 - edgeWear * 0.22, 0.34, 0.92);
+        N = perturbNormal(N, vPosW, mortar * 0.42 + grit * 0.14 + dirt * 0.08, 0.14 * aaFade);
+      #elif DETAIL_MODE == 8
+        // Aged cedar roof shingles & weathered timber planks: staggered courses, grain streaks & valley moss
+        vec3 wp = vLocalPos * vec3(2.8, 3.6, 2.8);
+        float rowId = floor(wp.y + wp.z * 0.5);
+        float shU = wp.x * 1.25 + wp.z * 1.25 + mod(rowId, 2.0) * 0.5;
+        float lip = smoothstep(0.0, 0.16, fract(wp.y + wp.z * 0.5));
+        float gap = smoothstep(0.03, 0.09, min(fract(shU), 1.0 - fract(shU)));
+        float shingle = mix(0.62, 1.0, lip * gap);
+        float grain = vnoise3(vec3(wp.x * 6.5, wp.y * 1.4, wp.z * 6.5));
+        float mossNoise = smoothstep(0.58, 0.82, vnoise3(vLocalPos * 2.4 + vec3(-3.2, 1.1, 2.7)));
+        float sunBleach = smoothstep(0.2, 1.4, vLocalPos.y) * 0.12;
+        albedo *= shingle * (0.84 + 0.28 * grain) + sunBleach;
+        albedo = mix(albedo, vec3(0.11, 0.22, 0.09), mossNoise * (1.0 - lip * 0.5) * 0.38);
+        rough = clamp(0.42 + (1.0 - grain) * 0.28 + mossNoise * 0.22 + (1.0 - gap) * 0.16, 0.36, 0.90);
+        N = perturbNormal(N, vPosW, shingle * 0.38 + grain * 0.16, 0.16 * aaFade);
       #else
         // Silky brushed aerospace titanium / alloy
         float brush = vnoise3(vec3(vLocalPos.x * 6.0, vLocalPos.y * 22.0, vLocalPos.z * 6.0));

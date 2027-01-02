@@ -4018,6 +4018,88 @@ export function groundRigStanceFoot(rig, twists, evalScratch) {
 }
 
 /**
+ * Critically-damped 2nd-order spring-bone physics for secondary motion of capes, hair,
+ * scarves & wing tips. Zero allocations; mutates `springState` in place safely.
+ */
+export function stepSpringBones(springState, velX = 0, velZ = 0, yawRate = 0, dt = 0.016, opts = null) {
+  if (!springState || typeof springState !== 'object') {
+    return { headPitch: 0, headRoll: 0, capePitch: 0, capeRoll: 0, wingLag: 0 };
+  }
+  const d = clamp(Number.isFinite(dt) ? dt : 0.016, 0.001, 0.05);
+  const stiffness = opts?.stiffness ?? 68.0;
+  const damping = opts?.damping ?? 11.5;
+  const windX = opts?.windX ?? 0;
+  const windZ = opts?.windZ ?? 0;
+  const maxAng = opts?.maxAngle ?? 0.42;
+
+  const vx = Number.isFinite(velX) ? velX : 0;
+  const vz = Number.isFinite(velZ) ? velZ : 0;
+  const yr = Number.isFinite(yawRate) ? yawRate : 0;
+  const speed = Math.hypot(vx, vz);
+
+  const tgtCapePitch = clamp(speed * 0.036 + windZ * 0.055, -maxAng, maxAng);
+  const tgtCapeRoll = clamp(-yr * 0.085 + vx * 0.014 + windX * 0.055, -maxAng, maxAng);
+  const tgtHeadPitch = clamp(speed * 0.012, -0.18, 0.18);
+  const tgtHeadRoll = clamp(-yr * 0.042, -0.22, 0.22);
+  const tgtWingLag = clamp(speed * 0.025 + Math.abs(yr) * 0.04, -0.35, 0.35);
+
+  const step1D = (keyP, keyV, target, kMul, cMul) => {
+    const p = Number.isFinite(springState[keyP]) ? springState[keyP] : 0;
+    const v = Number.isFinite(springState[keyV]) ? springState[keyV] : 0;
+    const acc = (target - p) * stiffness * kMul - v * damping * cMul;
+    const nv = v + acc * d;
+    const np = clamp(p + nv * d, -maxAng, maxAng);
+    springState[keyP] = np;
+    springState[keyV] = Math.abs(np) >= maxAng ? 0 : nv;
+    return np;
+  };
+
+  springState.headPitch = step1D('headPitch', 'headPitchV', tgtHeadPitch, 1.35, 1.15);
+  springState.headRoll = step1D('headRoll', 'headRollV', tgtHeadRoll, 1.35, 1.15);
+  springState.capePitch = step1D('capePitch', 'capePitchV', tgtCapePitch, 0.85, 0.88);
+  springState.capeRoll = step1D('capeRoll', 'capeRollV', tgtCapeRoll, 0.85, 0.88);
+  springState.wingLag = step1D('wingLag', 'wingLagV', tgtWingLag, 0.72, 0.82);
+  return springState;
+}
+
+/**
+ * Slope / stair / arched-bridge foot-adaptation IK for humanoid rigs.
+ * Adjusts pelvis height so the lower foot stays planted and flexes the higher leg
+ * (hip=13/16, knee=14/17, ankle=15/18) to step naturally onto uneven ground.
+ */
+export function solveFootSlopeIK(rig, twists, evalScratch, leftH = 0, rightH = 0, centerH = 0) {
+  const sk = rig?.skeleton;
+  const n = sk?.count ?? 0;
+  if (!sk || !twists || n < 19) return { applied: false, leftDelta: 0, rightDelta: 0, pelvisDrop: 0 };
+  if ((rig.skeletonType || 'humanoid') === 'quadruped') {
+    return { applied: false, leftDelta: 0, rightDelta: 0, pelvisDrop: 0 };
+  }
+
+  const lD = clamp((Number.isFinite(leftH) ? leftH : centerH) - centerH, -0.36, 0.36);
+  const rD = clamp((Number.isFinite(rightH) ? rightH : centerH) - centerH, -0.36, 0.36);
+  const minD = Math.min(lD, rD);
+  const pelvisDrop = minD < 0 ? minD * 0.45 : -Math.abs(lD - rD) * 0.14;
+  twists[1] += pelvisDrop;
+
+  const liftL = Math.max(0, lD - minD);
+  const liftR = Math.max(0, rD - minD);
+  if (liftL > 0.015) {
+    const k = clamp(liftL * 2.4, 0, 0.78);
+    twists[13 * 6 + 3] -= k * 0.62;
+    twists[14 * 6 + 3] += k * 1.15;
+    twists[15 * 6 + 3] -= k * 0.50;
+  }
+  if (liftR > 0.015) {
+    const k = clamp(liftR * 2.4, 0, 0.78);
+    twists[16 * 6 + 3] -= k * 0.62;
+    twists[17 * 6 + 3] += k * 1.15;
+    twists[18 * 6 + 3] -= k * 0.50;
+  }
+  if (evalScratch) evaluateRig(sk, twists, evalScratch);
+  return { applied: liftL > 0.015 || liftR > 0.015 || Math.abs(pelvisDrop) > 0.005, leftDelta: lD, rightDelta: rD, pelvisDrop };
+}
+
+/**
  * Evaluates a procedural SE(3) pose on humanoid, winged, mech, or quadruped rigs using native evaluateRig().
  * Supports live slider overrides: { headYaw, rArmRaise, lArmRaise, torsoTwist, legStride }
  * and optional reusable zero-alloc scratch: { twists: Float64Array(n*6), bonePositions: Float32Array(n*3) }.

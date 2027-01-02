@@ -299,6 +299,8 @@ export {
   sampleArticulatedPose,
   solveTwoBoneArmIK,
   groundRigStanceFoot,
+  stepSpringBones,
+  solveFootSlopeIK,
   bakeClipKeyframes,
   parseMinimalGLB,
   autoRigMesh3D,

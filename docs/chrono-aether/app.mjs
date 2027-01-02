@@ -7,7 +7,9 @@
 
 import { createChronoSim } from './sim.mjs';
 import { createChronoRenderer } from './renderer.mjs';
-import { createChronoAudio } from './audio.mjs';
+import { createChronoAudio, isSoundOccluded } from './audio.mjs';
+import { buildZoneNavMesh, findPathAStar } from './navmesh.mjs';
+import { getActiveDestructibleObstacles } from './destruction.mjs';
 import { getReturnUrl, recordGameEvent, postPortalEvent } from '../engine/portal-bridge.mjs';
 import * as storyData from './story-data.mjs';
 import {
@@ -277,6 +279,7 @@ async function boot() {
 
   function resolveDesiredMusicMode(st) {
     if (st.mode === 'title') return 'title';
+    if (st.openingAssault?.active) return 'battle';
     if (st.mode === 'sky_map') return 'sky';
     if (st.mode === 'victory') return 'victory';
     if (st.mode === 'battle') {
@@ -408,11 +411,43 @@ async function boot() {
     safeSfx('battleTransition');
   }
 
+  let navCacheKey = '';
+  let navCache = null;
+  let navPath = [];
+  let footstepDist = 0;
+  let lastStepX = 0;
+  let lastStepZ = 0;
+  let lastStepZone = '';
+
+  function getActiveNavMesh(zone) {
+    if (!zone) return null;
+    const dVer = sim.state.destructibles?.version ?? 0;
+    const key = `${zone.id}:${dVer}`;
+    if (navCache && navCacheKey === key) return navCache;
+    navCacheKey = key;
+    const dynObs = sim.state.destructibles ? getActiveDestructibleObstacles(sim.state.destructibles) : [];
+    navCache = buildZoneNavMesh(zone, dynObs, 1.0, 0.72);
+    return navCache;
+  }
+
+  function resolveAcousticZoneKey(st) {
+    if (st.mode === 'sky_map') return 'sky';
+    const z = st.zoneId ? ZONES[st.zoneId] : null;
+    if (z?.groundStyle === 'cathedral' || z?.groundStyle === 'farplane' || z?.groundStyle === 'altar') return 'cathedral';
+    if (z?.groundStyle === 'reactor' || z?.groundStyle === 'slums') return 'reactor';
+    if (z?.groundStyle === 'mist') return 'mist';
+    if (z?.groundStyle === 'deck') return 'sky';
+    return 'plaza';
+  }
+
   function syncMusic() {
     const desired = resolveDesiredMusicMode(sim.state);
     if (desired && desired !== lastMusicMode) {
       lastMusicMode = desired;
       setMusicModeSafe(desired);
+    }
+    if (typeof audio.setAcousticEnvironment === 'function') {
+      audio.setAcousticEnvironment(resolveAcousticZoneKey(sim.state));
     }
   }
 
@@ -769,7 +804,21 @@ async function boot() {
     }
     const pt = screenToFloorXZ(e.clientX, e.clientY);
     if (pt) {
-      moveTarget = pt;
+      const zone = sim.state.zoneId ? ZONES[sim.state.zoneId] : null;
+      const nav = getActiveNavMesh(zone);
+      if (nav) {
+        const wps = findPathAStar(nav, sim.state.playerX, sim.state.playerZ, pt.x, pt.z);
+        if (wps.length > 0) {
+          navPath = wps.map(([wx, wz]) => ({ x: wx, z: wz }));
+          moveTarget = navPath[0];
+        } else {
+          navPath = [];
+          moveTarget = pt;
+        }
+      } else {
+        navPath = [];
+        moveTarget = pt;
+      }
       safeSfx('cursor');
     }
   });
@@ -954,6 +1003,18 @@ async function boot() {
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
       moveTarget = null;
     }
+    // Title Screen Enter/Space quick launch into Cold-Open Action Breach!
+    if (sim.state.mode === 'title' && renderer.isReady() && (e.code === 'Enter' || e.code === 'Space')) {
+      e.preventDefault();
+      launchOpeningBreach();
+      return;
+    }
+    // Skip cold-open assault cleanly with Escape
+    if (sim.state.openingAssault?.active && e.code === 'Escape') {
+      e.preventDefault();
+      skipOpeningBreach();
+      return;
+    }
     // Dialogue beat advancement takes top priority
     const activeDlg = getActiveDialogueState(sim.state);
     if (activeDlg && !partyMenuOpen && !questMenuOpen && !shopMenuOpen && (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyE')) {
@@ -1020,6 +1081,25 @@ async function boot() {
       else if (shopMenuOpen) toggleShopMenu(false);
       else if (questMenuOpen) toggleQuestMenu(false);
       else if (partyMenuOpen) togglePartyMenu(false);
+    }
+    // Battle Command Keyboard Shortcuts [1]–[6]
+    if (sim.state.mode === 'battle' && !partyMenuOpen && !questMenuOpen && !shopMenuOpen && !itemDrawerOpen && !sim.state.battle?.triggerWindow && !getActiveParryWindow(sim.state) && sim.state.battle?.turnActor?.side === 'hero') {
+      const m = /^(?:Digit|Numpad)([1-6])$/.exec(e.code);
+      if (m) {
+        const idx = Number(m[1]) - 1;
+        const btns = $('commandDeck')?.querySelectorAll('.cmd-btn');
+        const target = btns && btns[idx];
+        if (target && !target.disabled) {
+          e.preventDefault();
+          target.click();
+          return;
+        }
+      }
+    }
+    if (e.code === 'KeyQ' && sim.state.mode === 'explore' && !partyMenuOpen && !questMenuOpen && !shopMenuOpen && !activeDlg) {
+      e.preventDefault();
+      runFieldSlash();
+      return;
     }
     if (e.code === 'KeyI') {
       $('telemetryDrawer').classList.toggle('open');
@@ -1114,6 +1194,8 @@ async function boot() {
   });
   $('btnCloseParty').addEventListener('click', () => togglePartyMenu(false));
   $('btnInteract').addEventListener('click', () => { audio.unlock(); handleInteract(); });
+  $('btnFieldSlash')?.addEventListener('click', () => { runFieldSlash(); });
+  $('btnSkipIntro')?.addEventListener('click', () => { skipOpeningBreach(); });
   $('promptPill').addEventListener('click', () => { audio.unlock(); handleInteract(); });
 
   // Save / Load Chronicle in Party modal header
@@ -1164,17 +1246,70 @@ async function boot() {
     }
   }
 
-  $('btnNewGame').addEventListener('click', () => {
-    audio.unlock(); safeSfx('confirm');
+  function runFieldSlash() {
+    if (sim.state.mode !== 'explore' || sim.state.openingAssault?.active) return;
+    audio.unlock();
+    if (typeof sim.fieldSlash !== 'function') return;
+    const res = sim.fieldSlash();
+    if (res.enemyAmbush) {
+      triggerBattleFx();
+      safeSfx('gunblade');
+      showToast('PREEMPTIVE AMBUSH! (-14% Enemy HP)');
+      syncMusic();
+      renderUI();
+      return;
+    }
+    if (res.hit) {
+      const z = sim.state.zoneId ? ZONES[sim.state.zoneId] : null;
+      const occ = isSoundOccluded(res.x ?? sim.state.playerX, res.z ?? sim.state.playerZ, sim.state.playerX, sim.state.playerZ, z?.obstacles || []);
+      audio.playSpatialSfx?.('break', { x: res.x ?? sim.state.playerX, y: 1.0, z: res.z ?? sim.state.playerZ, occluded: occ });
+      navCacheKey = ''; // Force dynamic NavMesh rebuild!
+      if (res.collapsed > 0) showToast(`Structure collapsed! (+${res.gil} G)`);
+    } else {
+      safeSfx('slash');
+    }
+  }
+
+  function launchOpeningBreach() {
+    audio.unlock(); safeSfx('era'); safeSfx('gunblade');
+    victoryAudioPlayed = false;
+    prevPartsBroken = 0; prevSummonActive = false; prevPreemptiveShown = false; moveTarget = null;
+    resetBattleHudSigs();
+    stopReplayIfActive();
+    if (typeof sim.startOpeningAssault === 'function') {
+      sim.startOpeningAssault();
+    } else {
+      sim.startNewChronicle();
+    }
+    $('titleOverlay').classList.add('hidden');
+    setMusicModeSafe('battle');
+    emitPortal('play', { score: 100 });
+    renderUI();
+  }
+
+  function skipOpeningBreach() {
+    if (!sim.state.openingAssault?.active) return;
+    audio.unlock();
+    if (typeof sim.skipOpeningAssault === 'function') sim.skipOpeningAssault();
+    triggerBattleFx();
+    syncMusic();
+    renderUI();
+  }
+
+  $('btnNewGame').addEventListener('click', () => { launchOpeningBreach(); });
+
+  $('btnWorldMapQuick')?.addEventListener('click', () => {
+    audio.unlock(); safeSfx('era');
     victoryAudioPlayed = false;
     prevPartsBroken = 0; prevSummonActive = false; prevPreemptiveShown = false; moveTarget = null;
     resetBattleHudSigs();
     stopReplayIfActive();
     sim.startNewChronicle();
-    if (typeof sim.startCutscene === 'function') sim.startCutscene('ch1_zeal_opening');
+    sim.state.activeCutscene = null;
+    sim.state.pendingAte = null;
+    sim.enterSkyMap('zeal_plaza');
     $('titleOverlay').classList.add('hidden');
     syncMusic();
-    emitPortal('play', { score: 100 });
     renderUI();
   });
 
@@ -2322,10 +2457,11 @@ async function boot() {
     const canUseItems = typeof sim.useItem === 'function';
     const canScan = typeof sim.scanEnemy === 'function';
 
-    const skillBtns = hero.skills.map((sk) => {
+    const skillBtns = hero.skills.map((sk, idx) => {
       const disabled = (sk.mp > hero.mp) || (sk.limitCost && hero.limit < sk.limitCost);
       const cls = sk.limitCost ? 'cmd-btn limit' : 'cmd-btn';
-      return `<button class="${cls}" ${disabled ? 'disabled' : ''} data-act="skill" data-sk="${sk.id}" data-kind="${sk.kind || ''}" data-ct="${sk.ctCost || 1}" data-delay="${sk.delayAmt || 0}" title="${sk.desc}">${sk.name}${sk.mp ? ` <small>${sk.mp}</small>` : sk.limitCost ? ' <small>LB</small>' : ''}</button>`;
+      const kBadge = idx < 6 ? `<span class="cmd-key">${idx + 1}</span>` : '';
+      return `<button class="${cls}" ${disabled ? 'disabled' : ''} data-act="skill" data-sk="${sk.id}" data-kind="${sk.kind || ''}" data-ct="${sk.ctCost || 1}" data-delay="${sk.delayAmt || 0}" title="${sk.desc}">${kBadge}${sk.name}${sk.mp ? ` <small>${sk.mp}</small>` : sk.limitCost ? ' <small>LB</small>' : ''}</button>`;
     }).join('');
 
     cmd.innerHTML = `
@@ -2333,9 +2469,9 @@ async function boot() {
       <div class="cmd-grid">
         ${skillBtns}
         <button class="cmd-btn magic" ${hero.mp < (mat0?.mp || 10) ? 'disabled' : ''} data-act="materia" data-haste="${mat0?.haste ? '1' : '0'}" data-ct="${mat1?.id === 'swift_cast' ? 0.7 : 1.0}" title="${mat0?.desc}">
-          ${mat0?.spell || 'Magic'} <small>${mat1?.name === 'All' ? 'ALL' : mat0?.mp}</small>
+          <span class="cmd-key">5</span>${mat0?.spell || 'Magic'} <small>${mat1?.name === 'All' ? 'ALL' : mat0?.mp}</small>
         </button>
-        <button class="cmd-btn item ${itemDrawerOpen ? 'open' : ''}" ${!canUseItems ? 'disabled' : ''} data-act="items" data-ct="0.65" title="Use healing, MP, cure, or buff items">ITEMS <small>${totalItems}</small></button>
+        <button class="cmd-btn item ${itemDrawerOpen ? 'open' : ''}" ${!canUseItems ? 'disabled' : ''} data-act="items" data-ct="0.65" title="Use healing, MP, cure, or buff items"><span class="cmd-key">6</span>ITEMS <small>${totalItems}</small></button>
         <button class="cmd-btn scan" ${!canScan ? 'disabled' : ''} data-act="scan" data-ct="0.4" title="Analyze enemy weaknesses, drops & lore">SCAN</button>
         <button class="cmd-btn draw" data-act="draw" data-ct="0.85">Draw Stock</button>
         ${dualTech ? `<button class="cmd-btn tech" data-act="dual" data-tech="${dualTech.id}" data-delay="${dualTech.delayAmt || 0}" data-ct="1.0" title="${dualTech.desc}">Dual: ${dualTech.name}</button>` : ''}
@@ -2992,7 +3128,9 @@ async function boot() {
 
     // CinemaScope Attack Banner + Letterbox Bars (signature-gated)
     const ban = $('cutsceneBanner');
-    const scopeOn = Boolean(st.cutsceneBanner || st.cutsceneTrack || st.summonTimer > 0);
+    const isOpening = Boolean(st.openingAssault?.active);
+    $('btnSkipIntro')?.classList.toggle('hidden', !isOpening);
+    const scopeOn = Boolean(isOpening || st.mode === 'title' || st.cutsceneBanner || st.cutsceneTrack || st.summonTimer > 0);
     const banSig = `${scopeOn ? 1 : 0}|${st.cutsceneBanner?.title || ''}|${st.cutsceneBanner?.name || ''}|${st.cutsceneBanner?.color || ''}`;
     if (banSig !== lastBannerSig) {
       lastBannerSig = banSig;
@@ -3051,8 +3189,13 @@ async function boot() {
     syncReplayUi();
     syncCameraModeUi();
 
-    // Synchronize Studio-Mastered OST & living zone weather for EVERY mode/zone cleanly!
-    if (st.mode !== lastMode) lastMode = st.mode;
+    // Synchronize Studio-Mastered OST, Shatter Transition & living zone weather cleanly!
+    if (st.mode !== lastMode) {
+      if (lastMode !== 'battle' && st.mode === 'battle') {
+        triggerBattleFx();
+      }
+      lastMode = st.mode;
+    }
     syncMusic();
     syncWeather();
   }
@@ -3098,8 +3241,14 @@ async function boot() {
         const dx = moveTarget.x - sim.state.playerX;
         const dz = moveTarget.z - sim.state.playerZ;
         const dist = Math.hypot(dx, dz);
-        if (dist < 0.45) {
-          moveTarget = null;
+        if (dist < 0.52) {
+          if (navPath.length > 1) {
+            navPath.shift();
+            moveTarget = navPath[0];
+          } else {
+            navPath = [];
+            moveTarget = null;
+          }
         } else {
           moveX = dx / dist;
           moveZ = dz / dist;
@@ -3109,6 +3258,28 @@ async function boot() {
 
     const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
     lastSwarm = sim.step(dt, { moveX, moveZ, sprint });
+
+    // Pillar 09: Sync 3D spatial listener + surface-aware footsteps!
+    const stNow = sim.state;
+    if (typeof audio.updateListener === 'function') {
+      if (stNow.mode === 'sky_map') audio.updateListener(stNow.shipX, stNow.shipAlt || 4.8, stNow.shipZ, stNow.shipYaw || 0);
+      else audio.updateListener(stNow.playerX, 1.6, stNow.playerZ, stNow.playerYaw || 0);
+    }
+    if (stNow.mode === 'explore' && stNow.moving && typeof audio.playFootstep === 'function') {
+      if (stNow.zoneId !== lastStepZone) {
+        lastStepZone = stNow.zoneId; lastStepX = stNow.playerX; lastStepZ = stNow.playerZ; footstepDist = 0;
+      } else {
+        const stepD = Math.hypot(stNow.playerX - lastStepX, stNow.playerZ - lastStepZ);
+        lastStepX = stNow.playerX; lastStepZ = stNow.playerZ;
+        if (stepD < 2.0) footstepDist += stepD;
+        if (footstepDist >= (sprint ? 1.55 : 1.25)) {
+          footstepDist = 0;
+          const gs = ZONES[stNow.zoneId]?.groundStyle;
+          const surf = gs === 'deck' ? 'wood' : gs === 'cathedral' ? 'water' : gs === 'zeal' && Math.abs(stNow.playerX) > 9.5 ? 'grass' : 'stone';
+          audio.playFootstep(surf, sprint);
+        }
+      }
+    }
     renderer.render(sim, lastSwarm);
 
     // FFVIII Gunblade Trigger Ring + Multi-Step Renzokuken Counter animation
