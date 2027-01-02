@@ -101,6 +101,7 @@
     .sp-title { font-size: 9.5px; font-weight: 900; letter-spacing: 0.14em; color: #fde047; margin-bottom: 1px; }
     .sp-sep { height: 1px; background: rgba(148, 163, 184, 0.25); margin: 2px 0; }
     .grade-pills { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; width: 100%; }
+    .mood-pills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; width: 100%; }
     .grade-pill {
       min-width: 0; height: 29px; padding: 0 4px; border-radius: 5px;
       border: 1px solid rgba(203, 213, 225, 0.45);
@@ -1342,6 +1343,14 @@
       <button class="grade-pill" data-grade="astral" type="button" aria-pressed="false">Astral</button>
     </div>
     <div class="sp-sep"></div>
+    <div class="sp-title">ATMOSPHERE</div>
+    <div id="atmosMoodRow" class="mood-pills" role="group" aria-label="Atmosphere Mood">
+      <button class="grade-pill active" data-mood="storm-gold" type="button" aria-pressed="true">Storm Gold</button>
+      <button class="grade-pill" data-mood="cyber-rain" type="button" aria-pressed="false">Cyber Rain</button>
+      <button class="grade-pill" data-mood="solar-foundry" type="button" aria-pressed="false">Solar Foundry</button>
+      <button class="grade-pill" data-mood="astral-void" type="button" aria-pressed="false">Astral Void</button>
+    </div>
+    <div class="sp-sep"></div>
     <div class="sp-title">EXPORT HERO BVH</div>
     <div id="bvhExportRow" class="bvh-export-row">
       <select id="bvhClipSelect" class="ff-select sp-select" aria-label="Hero BVH Clip">
@@ -1398,6 +1407,13 @@
       <button class="grade-pill active" data-grade="agx" type="button" aria-pressed="true">AgX Filmic</button>
       <button class="grade-pill" data-grade="aces" type="button" aria-pressed="false">Classic ACES</button>
       <button class="grade-pill" data-grade="astral" type="button" aria-pressed="false">Astral</button>
+    </div>
+    <div class="ms-sec-lbl">Atmosphere</div>
+    <div id="msAtmosMoodRow" class="mood-pills" role="group" aria-label="Atmosphere Mood">
+      <button class="grade-pill active" data-mood="storm-gold" type="button" aria-pressed="true">Storm Gold</button>
+      <button class="grade-pill" data-mood="cyber-rain" type="button" aria-pressed="false">Cyber Rain</button>
+      <button class="grade-pill" data-mood="solar-foundry" type="button" aria-pressed="false">Solar Foundry</button>
+      <button class="grade-pill" data-mood="astral-void" type="button" aria-pressed="false">Astral Void</button>
     </div>
     <div class="ms-sec-lbl">Export Hero BVH</div>
     <div id="msBvhExportRow" class="bvh-export-row">
@@ -1459,6 +1475,7 @@
         <span class="td-k">Surface · Light</span><span id="tdSurfaceLight" class="td-v">marble · —K</span>
         <span class="td-k">Music · Spring</span><span id="tdMusicSpring" class="td-v">18% · SE(3)</span>
         <span class="td-k">Color Grade</span><span id="tdColorGrade" class="td-v">AgX</span>
+        <span class="td-k">Atmosphere</span><span id="tdAtmosMood" class="td-v">Storm Gold</span>
       </div>
     </div>
   </aside>

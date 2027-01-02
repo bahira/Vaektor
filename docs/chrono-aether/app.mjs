@@ -465,6 +465,51 @@ async function boot() {
   }
   applyColorGrade(currentColorGrade, { persist: false, silent: true });
 
+  const VALID_MOODS = ['storm-gold', 'cyber-rain', 'solar-foundry', 'astral-void'];
+  const MOOD_KEY = 'chronoAether.atmosMood';
+  const MOOD_LABELS = {
+    'storm-gold': 'Storm Gold',
+    'cyber-rain': 'Cyber Rain',
+    'solar-foundry': 'Solar Foundry',
+    'astral-void': 'Astral Void',
+  };
+  function loadSavedAtmosMood() {
+    try {
+      const raw = window.localStorage?.getItem(MOOD_KEY);
+      return VALID_MOODS.includes(raw) ? raw : 'storm-gold';
+    } catch {
+      return 'storm-gold';
+    }
+  }
+  function saveAtmosMood(id) {
+    try {
+      window.localStorage?.setItem(MOOD_KEY, id);
+    } catch { /* ignore blocked storage */ }
+  }
+  let currentAtmosMood = loadSavedAtmosMood();
+  function applyAtmosMood(id, { persist = true, silent = false } = {}) {
+    const next = VALID_MOODS.includes(id) ? id : 'storm-gold';
+    currentAtmosMood = next;
+    if (typeof renderer.setAtmosphereMood === 'function') {
+      try { renderer.setAtmosphereMood(next); } catch { /* ignore */ }
+    }
+    document.querySelectorAll('#atmosMoodRow [data-mood], #msAtmosMoodRow [data-mood]').forEach((btn) => {
+      const on = btn.dataset.mood === next;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const tdAm = $('tdAtmosMood');
+    if (tdAm) tdAm.textContent = MOOD_LABELS[next] || next;
+    if (persist) saveAtmosMood(next);
+    if (!silent) {
+      audio.unlock();
+      playFoleySafe('ui_tick', { gain: 0.5 });
+      showToast(`Atmosphere: ${MOOD_LABELS[next] || next}`, 1500);
+    }
+    return next;
+  }
+  applyAtmosMood(currentAtmosMood, { persist: false, silent: true });
+
   function exportHeroBvhFile(clipName = 'victory_flourish') {
     const clip = VALID_BVH_CLIPS.includes(clipName) ? clipName : 'victory_flourish';
     if (typeof renderer.exportHeroBvh !== 'function') {
@@ -1338,6 +1383,16 @@ async function boot() {
     const btn = e.target.closest('[data-grade]');
     if (!btn) return;
     applyColorGrade(btn.dataset.grade);
+  });
+  $('atmosMoodRow')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-mood]');
+    if (!btn) return;
+    applyAtmosMood(btn.dataset.mood);
+  });
+  $('msAtmosMoodRow')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-mood]');
+    if (!btn) return;
+    applyAtmosMood(btn.dataset.mood);
   });
   $('bvhClipSelect')?.addEventListener('change', (e) => {
     const msSel = $('msBvhClipSelect');
@@ -2832,6 +2887,7 @@ async function boot() {
   const elTdSurfaceLight = $('tdSurfaceLight');
   const elTdMusicSpring = $('tdMusicSpring');
   const elTdColorGrade = $('tdColorGrade');
+  const elTdAtmosMood = $('tdAtmosMood');
 
   function hideAllDiegetic() {
     if (diegeticActiveCount === 0) return;
@@ -3759,7 +3815,8 @@ async function boot() {
       const springOn = tel ? Boolean(tel.cameraSpringActive) : true;
       const musicSpringText = `${Math.round(Math.max(0, Math.min(1, mi)) * 100)}% · ${springOn ? 'SE(3)' : 'OFF'}`;
       const cgShort = GRADE_SHORT_LABELS[currentColorGrade] || currentColorGrade;
-      const tSig = `${vText}|${wText}|${sText}|${cText}|${nText}|${sim.state.eraId}|${stText}|${fpsText}|${fmText}|${drText}|${qText}|${actText}|${rigText}|${ngText}|${chronoOn ? 1 : 0}${physOn ? 1 : 0}${craftOn ? 1 : 0}|${cachedMotionScoreText}|${surfLightText}|${musicSpringText}|${cgShort}`;
+      const moodLabel = MOOD_LABELS[currentAtmosMood] || currentAtmosMood;
+      const tSig = `${vText}|${wText}|${sText}|${cText}|${nText}|${sim.state.eraId}|${stText}|${fpsText}|${fmText}|${drText}|${qText}|${actText}|${rigText}|${ngText}|${chronoOn ? 1 : 0}${physOn ? 1 : 0}${craftOn ? 1 : 0}|${cachedMotionScoreText}|${surfLightText}|${musicSpringText}|${cgShort}|${moodLabel}`;
       if (tSig !== lastTelemetrySig) {
         lastTelemetrySig = tSig;
         elTdVaektor.textContent = vText;
@@ -3786,6 +3843,7 @@ async function boot() {
         if (elTdSurfaceLight) elTdSurfaceLight.textContent = surfLightText;
         if (elTdMusicSpring) elTdMusicSpring.textContent = musicSpringText;
         if (elTdColorGrade) elTdColorGrade.textContent = cgShort;
+        if (elTdAtmosMood) elTdAtmosMood.textContent = moodLabel;
       }
       if (sim.state.mode === 'battle' || sim.state.mode === 'explore' || sim.state.mode === 'sky_map' || sim.state.mode === 'victory') renderUI();
     }
@@ -3818,6 +3876,9 @@ async function boot() {
     getMotionAudit: () => (typeof renderer.getMotionAudit === 'function' ? renderer.getMotionAudit() : null),
     exportHeroBvh: (clip = 'victory_flourish') => (typeof renderer.exportHeroBvh === 'function' ? renderer.exportHeroBvh(clip) : ''),
     setColorGrade: (mode) => applyColorGrade(mode),
+    setAtmosphereMood: (id) => applyAtmosMood(id),
+    getAtmosphereMood: () => currentAtmosMood,
+    enterWorldMap() { $('titleOverlay').classList.add('hidden'); sim.enterSkyMap('zeal_plaza'); syncMusic(); renderUI(); },
     getFxState: () => (typeof renderer.getFxState === 'function' ? renderer.getFxState() : null),
     triggerHitstopDemo: (ms = 90, kind = 'parry') => { if (typeof sim.triggerHitstop === 'function') sim.triggerHitstop(ms, kind, 0.28); },
     runVisualOracle() { return typeof renderer.runVisualOracle === 'function' ? renderer.runVisualOracle(sim, lastSwarm) : null; },

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as geom from '../docs/chrono-aether/geometry.mjs';
+import * as heliosWorld from '../docs/chrono-aether/helios-world.mjs';
 import * as shaders from '../docs/chrono-aether/shaders.mjs';
 import * as data from '../docs/chrono-aether/story-data.mjs';
 import { createGameTextureLibrary } from '../docs/chrono-aether/textures.mjs';
@@ -1592,6 +1593,7 @@ test('chrono-aether upgrade: static hygiene across upgraded modules and HTML', a
     'audio.mjs',
     'sim.mjs',
     'app.mjs',
+    'helios-world.mjs',
   ];
   for (const name of mjsTargets) {
     const src = await fs.readFile(path.join(GAME_DIR, name), 'utf8');
@@ -1606,4 +1608,55 @@ test('chrono-aether upgrade: static hygiene across upgraded modules and HTML', a
   assert.doesNotMatch(htmlSrc, /https?:\/\/(?!www\.w3\.org\/2000\/svg)/i, 'chrono-aether.html: must have zero external URLs');
   assert.doesNotMatch(htmlSrc, /<script[^>]+three/i, 'chrono-aether.html: must not load Three.js');
   assert.doesNotMatch(htmlSrc, /three\.min\.js/i, 'chrono-aether.html: must not reference three.min.js');
+  for (const id of ['atmosMoodRow', 'msAtmosMoodRow', 'tdAtmosMood']) {
+    assert.ok(htmlSrc.includes(`id="${id}"`), `chrono-aether.html missing #${id}`);
+  }
+});
+
+test('chrono-aether helios-ix: hard-surface geometry sets and shaders are valid and non-degenerate', () => {
+  const cath = heliosWorld.buildFoundryCathedralSet();
+  for (const part of ['shell', 'titanium', 'gold', 'lights']) {
+    assert.ok(cath[part], `cathedral missing ${part}`);
+    assertValidMesh(`cathedral.${part}`, cath[part]);
+    assert.ok(cath[part].indices instanceof Uint16Array, `cathedral.${part} indices must be Uint16Array`);
+  }
+  const ped = heliosWorld.buildChronoCorePedestal({ scale: 1.0 });
+  let pedMaxR = 0;
+  for (const [k, g] of Object.entries(ped)) {
+    assertValidMesh(`pedestal.${k}`, g);
+    assert.ok(g.indices instanceof Uint16Array, `pedestal.${k} indices must be Uint16Array`);
+    for (let i = 0; i < g.positions.length; i += 3) {
+      const r = Math.hypot(g.positions[i], g.positions[i + 2]);
+      if (r > pedMaxR) pedMaxR = r;
+    }
+  }
+  assert.ok(pedMaxR <= 3.1, `pedestal outer radius must be <= 3.1m, got ${pedMaxR.toFixed(3)}`);
+
+  const core = heliosWorld.buildChronoCoreAssembly();
+  const mega = heliosWorld.buildWorldMegastructureSet();
+  for (const [groupName, group] of Object.entries({ cath, ped, core, mega })) {
+    for (const [k, g] of Object.entries(group)) {
+      let deg = 0;
+      for (let i = 0; i < g.indices.length; i += 3) {
+        const a = g.indices[i], b = g.indices[i + 1], c = g.indices[i + 2];
+        const ax = g.positions[a * 3], ay = g.positions[a * 3 + 1], az = g.positions[a * 3 + 2];
+        const bx = g.positions[b * 3] - ax, by = g.positions[b * 3 + 1] - ay, bz = g.positions[b * 3 + 2] - az;
+        const cx = g.positions[c * 3] - ax, cy = g.positions[c * 3 + 1] - ay, cz = g.positions[c * 3 + 2] - az;
+        const area2 = Math.hypot(by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx);
+        if (area2 < 1e-8) deg++;
+      }
+      assert.equal(deg, 0, `${groupName}.${k} has ${deg} degenerate triangles`);
+    }
+  }
+
+  for (const name of [
+    'HELIOS_SKY_VERT', 'HELIOS_SKY_FRAG',
+    'HELIOS_PBR_VERT', 'HELIOS_PBR_FRAG',
+    'HELIOS_MIST_VERT', 'HELIOS_MIST_FRAG',
+  ]) {
+    const src = shaders[name];
+    assert.equal(typeof src, 'string', `missing shader export ${name}`);
+    assert.ok(src.startsWith('#version 300 es'), `${name} missing #version 300 es`);
+    assert.equal(/pow\([^)]*,\s*2(\.0+)?\s*\)/.test(src), false, `${name} contains pow(..., 2.0)`);
+  }
 });

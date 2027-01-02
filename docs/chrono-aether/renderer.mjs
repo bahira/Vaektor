@@ -57,7 +57,16 @@ import {
   WEATHER_VERT, WEATHER_FRAG,
   WORLD_TERRAIN_VERT, WORLD_TERRAIN_FRAG,
   WORLD_OCEAN_VERT, WORLD_OCEAN_FRAG,
+  HELIOS_SKY_VERT, HELIOS_SKY_FRAG,
+  HELIOS_PBR_VERT, HELIOS_PBR_FRAG,
+  HELIOS_MIST_VERT, HELIOS_MIST_FRAG,
 } from './shaders.mjs';
+import {
+  buildFoundryCathedralSet,
+  buildChronoCorePedestal,
+  buildChronoCoreAssembly,
+  buildWorldMegastructureSet,
+} from './helios-world.mjs';
 import {
   ERAS,
   ZONES,
@@ -733,11 +742,70 @@ const BG_URLS = {
 };
 
 const FLOOR_THEME = {
-  '1000': { base: [0.42, 0.39, 0.34], accent: [0.88, 0.70, 0.32], wet: 0.72 },
-  '600':  { base: [0.22, 0.23, 0.27], accent: [0.34, 0.76, 0.66], wet: 0.82 },
-  '1999': { base: [0.18, 0.20, 0.22], accent: [0.28, 0.80, 0.62], wet: 0.86 },
-  'inf':  { base: [0.12, 0.11, 0.15], accent: [0.92, 0.72, 0.30], wet: 0.88 },
+  '1000': { base: [0.068, 0.076, 0.098], accent: [0.96, 0.68, 0.24], wet: 0.92 },
+  '600':  { base: [0.060, 0.072, 0.098], accent: [0.22, 0.86, 0.92], wet: 0.94 },
+  '1999': { base: [0.056, 0.068, 0.088], accent: [0.20, 0.94, 0.72], wet: 0.94 },
+  'inf':  { base: [0.048, 0.050, 0.078], accent: [1.00, 0.72, 0.22], wet: 0.95 },
 };
+
+const ATMOS_MOODS = Object.freeze({
+  'storm-gold': Object.freeze({
+    id: 0,
+    label: 'Storm Gold',
+    zenith: new Float32Array([0.005, 0.010, 0.024]),
+    horizon: new Float32Array([0.030, 0.048, 0.084]),
+    keyCol: new Float32Array([2.25, 1.55, 0.90]),
+    coreCol: new Float32Array([1.00, 0.56, 0.12]),
+    fogCol: new Float32Array([0.014, 0.024, 0.048]),
+    fogDensity: 0.015,
+    rain: 0.82,
+    storm: 0.85,
+    exposure: 1.02,
+    lightDir: new Float32Array([0.58, 0.48, 0.66]),
+  }),
+  'cyber-rain': Object.freeze({
+    id: 1,
+    label: 'Cyber Rain',
+    zenith: new Float32Array([0.004, 0.012, 0.030]),
+    horizon: new Float32Array([0.020, 0.064, 0.112]),
+    keyCol: new Float32Array([1.55, 1.98, 2.38]),
+    coreCol: new Float32Array([0.16, 0.88, 1.00]),
+    fogCol: new Float32Array([0.010, 0.028, 0.058]),
+    fogDensity: 0.017,
+    rain: 1.0,
+    storm: 0.95,
+    exposure: 1.04,
+    lightDir: new Float32Array([-0.45, 0.52, 0.72]),
+  }),
+  'solar-foundry': Object.freeze({
+    id: 2,
+    label: 'Solar Foundry',
+    zenith: new Float32Array([0.026, 0.018, 0.028]),
+    horizon: new Float32Array([0.145, 0.072, 0.048]),
+    keyCol: new Float32Array([2.65, 1.72, 0.88]),
+    coreCol: new Float32Array([1.00, 0.68, 0.20]),
+    fogCol: new Float32Array([0.052, 0.032, 0.034]),
+    fogDensity: 0.015,
+    rain: 0.24,
+    storm: 0.30,
+    exposure: 1.05,
+    lightDir: new Float32Array([0.72, 0.38, 0.58]),
+  }),
+  'astral-void': Object.freeze({
+    id: 3,
+    label: 'Astral Void',
+    zenith: new Float32Array([0.004, 0.006, 0.020]),
+    horizon: new Float32Array([0.030, 0.034, 0.076]),
+    keyCol: new Float32Array([1.78, 1.88, 2.38]),
+    coreCol: new Float32Array([0.42, 0.72, 1.00]),
+    fogCol: new Float32Array([0.014, 0.018, 0.044]),
+    fogDensity: 0.013,
+    rain: 0.14,
+    storm: 0.18,
+    exposure: 1.08,
+    lightDir: new Float32Array([0.28, 0.68, 0.68]),
+  }),
+});
 
 const DRAW_SPELL_COLORS = {
   haste: [0.78, 0.42, 1.0],
@@ -890,7 +958,174 @@ export function createChronoRenderer(canvas) {
   const pWorldOcean = compileProg(gl, WORLD_OCEAN_VERT, WORLD_OCEAN_FRAG, 'worldOcean');
   const pTransition = compileProg(gl, TRANSITION_VERT, TRANSITION_FRAG, 'transition');
   const pWeather = compileProg(gl, WEATHER_VERT, WEATHER_FRAG, 'weather');
+  const pHeliosSky = compileProg(gl, HELIOS_SKY_VERT, HELIOS_SKY_FRAG, 'heliosSky');
+  const pHeliosPbr = compileProg(gl, HELIOS_PBR_VERT, HELIOS_PBR_FRAG, 'heliosPbr');
+  const pHeliosMist = compileProg(gl, HELIOS_MIST_VERT, HELIOS_MIST_FRAG, 'heliosMist');
   const emptyVao = gl.createVertexArray();
+
+  // Helios-IX Atmosphere Mood & Zero-Alloc Static Hard-Surface VAOs
+  let atmosMoodKey = 'storm-gold';
+  function setAtmosphereMood(id) {
+    const k = typeof id === 'string' ? id.toLowerCase() : 'storm-gold';
+    atmosMoodKey = Object.prototype.hasOwnProperty.call(ATMOS_MOODS, k) ? k : 'storm-gold';
+    return atmosMoodKey;
+  }
+  function getAtmosphereMood() {
+    return atmosMoodKey;
+  }
+
+  const heliosVaos = [];
+  function buildStaticPbrVao(geo) {
+    const vCount = Math.floor(geo.positions.length / 3);
+    const inter = new Float32Array(vCount * 8);
+    for (let i = 0; i < vCount; i++) {
+      const o = i * 8, p = i * 3, u = i * 2;
+      inter[o] = geo.positions[p];
+      inter[o + 1] = geo.positions[p + 1];
+      inter[o + 2] = geo.positions[p + 2];
+      inter[o + 3] = geo.normals[p];
+      inter[o + 4] = geo.normals[p + 1];
+      inter[o + 5] = geo.normals[p + 2];
+      inter[o + 6] = geo.uvs[u];
+      inter[o + 7] = geo.uvs[u + 1];
+    }
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, inter, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+    const ebo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, geo.indices, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    const entry = {
+      vao,
+      vbo,
+      ebo,
+      count: geo.indices.length,
+      tris: Math.floor(geo.indices.length / 3),
+      type: geo.indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT,
+      dispose() {
+        try { gl.deleteVertexArray(vao); } catch { /* ignore */ }
+        try { gl.deleteBuffer(vbo); } catch { /* ignore */ }
+        try { gl.deleteBuffer(ebo); } catch { /* ignore */ }
+      },
+    };
+    heliosVaos.push(entry);
+    return entry;
+  }
+
+  const cathRaw = buildFoundryCathedralSet({ spanX: 14.5, zMin: -20.5, zMax: 14.5, archCount: 6, openFront: true });
+  const cathedralVaos = {
+    shell: buildStaticPbrVao(cathRaw.shell),
+    titanium: buildStaticPbrVao(cathRaw.titanium),
+    gold: buildStaticPbrVao(cathRaw.gold),
+    lights: buildStaticPbrVao(cathRaw.lights),
+  };
+  const pedRaw = buildChronoCorePedestal({ scale: 1.0 });
+  const pedestalVaos = {
+    steel: buildStaticPbrVao(pedRaw.steel),
+    titanium: buildStaticPbrVao(pedRaw.titanium),
+    gold: buildStaticPbrVao(pedRaw.gold),
+    glow: buildStaticPbrVao(pedRaw.glow),
+  };
+  const coreRaw = buildChronoCoreAssembly();
+  const coreAssemblyVaos = {
+    coreInner: buildStaticPbrVao(coreRaw.coreInner),
+    coreShell: buildStaticPbrVao(coreRaw.coreShell),
+    gimbalRingA: buildStaticPbrVao(coreRaw.gimbalRingA),
+    gimbalRingB: buildStaticPbrVao(coreRaw.gimbalRingB),
+    gimbalRingC: buildStaticPbrVao(coreRaw.gimbalRingC),
+  };
+  const megaRaw = buildWorldMegastructureSet();
+  const worldMegaVaos = {
+    spireSteel: buildStaticPbrVao(megaRaw.spireSteel),
+    spireGlow: buildStaticPbrVao(megaRaw.spireGlow),
+    orbitalArch: buildStaticPbrVao(megaRaw.orbitalArch),
+  };
+
+  const heliosModelBuf = new Float32Array(16);
+  const heliosNormMatBuf = new Float32Array(9);
+  const heliosCorePosBuf = new Float32Array([0.0, 2.95, -6.2]);
+  const heliosTintWhite = new Float32Array([1.0, 1.0, 1.0]);
+  const heliosTintTitanium = new Float32Array([0.92, 0.96, 1.04]);
+  const heliosTintGold = new Float32Array([1.04, 0.96, 0.86]);
+
+  function setHeliosTransform(px, py, pz, rx, ry, rz, s) {
+    const cx = Math.cos(rx), sx = Math.sin(rx);
+    const cy = Math.cos(ry), sy = Math.sin(ry);
+    const cz = Math.cos(rz), sz = Math.sin(rz);
+    // R = Ry * Rx * Rz (column-major)
+    const r00 = cy * cz + sy * sx * sz;
+    const r10 = cx * sz;
+    const r20 = -sy * cz + cy * sx * sz;
+    const r01 = -cy * sz + sy * sx * cz;
+    const r11 = cx * cz;
+    const r21 = sy * sz + cy * sx * cz;
+    const r02 = sy * cx;
+    const r12 = -sx;
+    const r22 = cy * cx;
+    heliosModelBuf[0] = r00 * s; heliosModelBuf[1] = r10 * s; heliosModelBuf[2] = r20 * s; heliosModelBuf[3] = 0;
+    heliosModelBuf[4] = r01 * s; heliosModelBuf[5] = r11 * s; heliosModelBuf[6] = r21 * s; heliosModelBuf[7] = 0;
+    heliosModelBuf[8] = r02 * s; heliosModelBuf[9] = r12 * s; heliosModelBuf[10] = r22 * s; heliosModelBuf[11] = 0;
+    heliosModelBuf[12] = px;     heliosModelBuf[13] = py;     heliosModelBuf[14] = pz;      heliosModelBuf[15] = 1;
+    heliosNormMatBuf[0] = r00; heliosNormMatBuf[1] = r10; heliosNormMatBuf[2] = r20;
+    heliosNormMatBuf[3] = r01; heliosNormMatBuf[4] = r11; heliosNormMatBuf[5] = r21;
+    heliosNormMatBuf[6] = r02; heliosNormMatBuf[7] = r12; heliosNormMatBuf[8] = r22;
+  }
+
+  function beginHeliosPbrPass(mood, t, coreSurge, fogScale = 1.0) {
+    gl.useProgram(pHeliosPbr.prog);
+    if (pHeliosPbr.u.uViewProj) gl.uniformMatrix4fv(pHeliosPbr.u.uViewProj, false, cam.viewProj);
+    if (pHeliosPbr.u.uTime) gl.uniform1f(pHeliosPbr.u.uTime, t);
+    if (pHeliosPbr.u.uCamPos) gl.uniform3fv(pHeliosPbr.u.uCamPos, cam.eye);
+    if (pHeliosPbr.u.uLightDir) gl.uniform3fv(pHeliosPbr.u.uLightDir, mood.lightDir);
+    if (pHeliosPbr.u.uKeyCol) gl.uniform3fv(pHeliosPbr.u.uKeyCol, mood.keyCol);
+    if (pHeliosPbr.u.uSkyZenith) gl.uniform3fv(pHeliosPbr.u.uSkyZenith, mood.zenith);
+    if (pHeliosPbr.u.uSkyHorizon) gl.uniform3fv(pHeliosPbr.u.uSkyHorizon, mood.horizon);
+    if (pHeliosPbr.u.uFogCol) gl.uniform3fv(pHeliosPbr.u.uFogCol, mood.fogCol);
+    if (pHeliosPbr.u.uFogDensity) gl.uniform1f(pHeliosPbr.u.uFogDensity, mood.fogDensity * fogScale);
+    if (pHeliosPbr.u.uCorePos) gl.uniform3fv(pHeliosPbr.u.uCorePos, heliosCorePosBuf);
+    if (pHeliosPbr.u.uCoreCol) gl.uniform3fv(pHeliosPbr.u.uCoreCol, mood.coreCol);
+    if (pHeliosPbr.u.uCoreSurge) gl.uniform1f(pHeliosPbr.u.uCoreSurge, coreSurge);
+  }
+
+  function drawHeliosMesh(entry, matId, tintBuf) {
+    if (pHeliosPbr.u.uModel) gl.uniformMatrix4fv(pHeliosPbr.u.uModel, false, heliosModelBuf);
+    if (pHeliosPbr.u.uNormalMat) gl.uniformMatrix3fv(pHeliosPbr.u.uNormalMat, false, heliosNormMatBuf);
+    if (pHeliosPbr.u.uMatId) gl.uniform1i(pHeliosPbr.u.uMatId, matId);
+    if (pHeliosPbr.u.uTint) gl.uniform3fv(pHeliosPbr.u.uTint, tintBuf || heliosTintWhite);
+    gl.bindVertexArray(entry.vao);
+    gl.drawElements(gl.TRIANGLES, entry.count, entry.type, 0);
+    frameDrawCalls++;
+    frameTris += entry.tris;
+  }
+
+  function drawHeliosMistPlumes(mood, t, count = 26) {
+    if (qualityKey === 'perf' || count <= 0) return;
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+    gl.useProgram(pHeliosMist.prog);
+    if (pHeliosMist.u.uViewProj) gl.uniformMatrix4fv(pHeliosMist.u.uViewProj, false, cam.viewProj);
+    if (pHeliosMist.u.uCamRight) gl.uniform3fv(pHeliosMist.u.uCamRight, camRightBuf);
+    if (pHeliosMist.u.uCamUp) gl.uniform3fv(pHeliosMist.u.uCamUp, camUpBuf);
+    if (pHeliosMist.u.uCorePos) gl.uniform3fv(pHeliosMist.u.uCorePos, heliosCorePosBuf);
+    if (pHeliosMist.u.uTime) gl.uniform1f(pHeliosMist.u.uTime, t);
+    if (pHeliosMist.u.uCoreCol) gl.uniform3fv(pHeliosMist.u.uCoreCol, mood.coreCol);
+    if (pHeliosMist.u.uSkyHorizon) gl.uniform3fv(pHeliosMist.u.uSkyHorizon, mood.horizon);
+    gl.bindVertexArray(emptyVao);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
+    frameDrawCalls++;
+    frameTris += count * 2;
+    gl.enable(gl.CULL_FACE);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+  }
 
   // Floor quad VAO spanning vast ±42m living town zones + classic sanctuary terrace
   const floorGeo = new Float32Array([
@@ -3005,7 +3240,8 @@ export function createChronoRenderer(canvas) {
     const renderShipZ = isFootMode ? (sim.state.parkedShipZ ?? shipZ) : shipZ;
     const shipPitch = isFootMode ? 0.0 : Math.sin(t * 0.92) * 0.035;
 
-    // 1. Endless golden-azure cloud ocean sky dome
+    const mood = ATMOS_MOODS[atmosMoodKey] || ATMOS_MOODS['storm-gold'];
+    // 1. Endless Helios-IX twilight storm sky dome & planet crescent
     gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE);
     gl.useProgram(pSkySea.prog);
     if (pSkySea.u.uTime) gl.uniform1f(pSkySea.u.uTime, t);
@@ -3016,28 +3252,39 @@ export function createChronoRenderer(canvas) {
     }
     if (pSkySea.u.uCamPos) gl.uniform3fv(pSkySea.u.uCamPos, cam.eye);
     if (pSkySea.u.uInvViewProj) gl.uniformMatrix4fv(pSkySea.u.uInvViewProj, false, cam.invViewProj);
+    if (pSkySea.u.uMoodId) gl.uniform1f(pSkySea.u.uMoodId, mood.id);
+    if (pSkySea.u.uCoreCol) gl.uniform3fv(pSkySea.u.uCoreCol, mood.coreCol);
+    if (pSkySea.u.uSkyHorizon) gl.uniform3fv(pSkySea.u.uSkyHorizon, mood.horizon);
+    if (pSkySea.u.uKeyCol) gl.uniform3fv(pSkySea.u.uKeyCol, mood.keyCol);
+    if (pSkySea.u.uHeliosAmt) gl.uniform1f(pSkySea.u.uHeliosAmt, 1.0);
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     frameDrawCalls++; frameTris += 1;
 
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.enable(gl.CULL_FACE);
 
-    // 1b. REAL 3D World Map Continents Heightfield Terrain (240m x 240m)
+    // 1b. REAL 3D World Map Continents Heightfield Terrain (240m x 240m) — Dark Obsidian/Zeal Leylines
     gl.useProgram(pWorldTerrain.prog);
     if (pWorldTerrain.u.uViewProj) gl.uniformMatrix4fv(pWorldTerrain.u.uViewProj, false, cam.viewProj);
     if (pWorldTerrain.u.uCamPos) gl.uniform3fv(pWorldTerrain.u.uCamPos, cam.eye);
     if (pWorldTerrain.u.uTime) gl.uniform1f(pWorldTerrain.u.uTime, t);
+    if (pWorldTerrain.u.uCoreCol) gl.uniform3fv(pWorldTerrain.u.uCoreCol, mood.coreCol);
+    if (pWorldTerrain.u.uFogColor) gl.uniform3fv(pWorldTerrain.u.uFogColor, mood.fogCol);
+    if (pWorldTerrain.u.uKeyCol) gl.uniform3fv(pWorldTerrain.u.uKeyCol, mood.keyCol);
     gl.bindVertexArray(worldTerrainVao);
     gl.drawElements(gl.TRIANGLES, worldTerrainIdxCount, worldTerrainIdxType, 0);
     frameDrawCalls++; frameTris += Math.floor(worldTerrainIdxCount / 3);
 
-    // 1c. Animated Translucent World Ocean at y = 0.0
+    // 1c. Animated Mirror-Obsidian World Ocean at y = 0.0
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false); gl.disable(gl.CULL_FACE);
     gl.useProgram(pWorldOcean.prog);
     if (pWorldOcean.u.uViewProj) gl.uniformMatrix4fv(pWorldOcean.u.uViewProj, false, cam.viewProj);
     if (pWorldOcean.u.uCamPos) gl.uniform3fv(pWorldOcean.u.uCamPos, cam.eye);
     if (pWorldOcean.u.uTime) gl.uniform1f(pWorldOcean.u.uTime, t);
+    if (pWorldOcean.u.uCoreCol) gl.uniform3fv(pWorldOcean.u.uCoreCol, mood.coreCol);
+    if (pWorldOcean.u.uFogColor) gl.uniform3fv(pWorldOcean.u.uFogColor, mood.fogCol);
+    if (pWorldOcean.u.uKeyCol) gl.uniform3fv(pWorldOcean.u.uKeyCol, mood.keyCol);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, rippleTex);
     if (pWorldOcean.u.uRippleTex) gl.uniform1i(pWorldOcean.u.uRippleTex, 2);
@@ -3047,6 +3294,25 @@ export function createChronoRenderer(canvas) {
     gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
     frameDrawCalls++; frameTris += 2;
     gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.disable(gl.BLEND);
+
+    // 1d. Monumental Helios-IX Orbital Beacon Spires & Horizon Ring Arches over the World Map
+    heliosCorePosBuf[0] = 0.0; heliosCorePosBuf[1] = 28.0; heliosCorePosBuf[2] = -18.0;
+    beginHeliosPbrPass(mood, t, 0.25, 0.35);
+    gl.enable(gl.CULL_FACE);
+    for (let i = 0; i < SKY_ISLANDS.length; i++) {
+      const isl = SKY_ISLANDS[i];
+      const sOffX = isl.x + (i % 2 === 0 ? -5.8 : 5.8);
+      const sOffZ = isl.z - 5.2;
+      const sy = Math.max(0.0, sampleWorldHeight(sOffX, sOffZ)) - 0.5;
+      setHeliosTransform(sOffX, sy, sOffZ, 0, i * 1.1, 0, 0.92);
+      drawHeliosMesh(worldMegaVaos.spireSteel, 1, heliosTintWhite);
+      drawHeliosMesh(worldMegaVaos.spireGlow, 3, heliosTintWhite);
+    }
+    setHeliosTransform(-10.0, -8.0, -88.0, 0.08, 0.12, 0.0, 1.72);
+    drawHeliosMesh(worldMegaVaos.orbitalArch, 1, heliosTintTitanium);
+    setHeliosTransform(18.0, -10.0, 82.0, -0.06, Math.PI * 0.58, 0.0, 1.56);
+    drawHeliosMesh(worldMegaVaos.orbitalArch, 1, heliosTintTitanium);
+    gl.bindVertexArray(null);
 
     // 2. Build ship orientation quaternion & local-to-world packer
     qAxisAngleXYZWInto(0, 1, 0, shipYaw, tmpQYaw);
@@ -3471,7 +3737,7 @@ export function createChronoRenderer(canvas) {
     postEndOpts.ao.enabled = qCfg.ao;
     postEndOpts.fog.enabled = false;
     postEndOpts.dof.enabled = false;
-    postEndOpts.exposure = clamp(1.04 + hsSkyPulse * (skyImp === 'parry' || skyImp === 'stagger' ? 0.10 : 0.05), 0.90, 1.32);
+    postEndOpts.exposure = clamp(mood.exposure + 0.02 + hsSkyPulse * (skyImp === 'parry' || skyImp === 'stagger' ? 0.10 : 0.05), 0.90, 1.32);
     postEndOpts.bloomTight = qCfg.bloomTight * 0.9;
     postEndOpts.bloomWide = qCfg.bloomWide * 0.85;
     postEndOpts.ca = 0.0006 + hsSkyPulse * (skyImp === 'parry' ? 0.0020 : 0.0012);
@@ -3555,6 +3821,26 @@ export function createChronoRenderer(canvas) {
     const palette = sim.getActivePalette();
     const theme = FLOOR_THEME[eraId] || FLOOR_THEME['1000'];
     const ruin = sim.state.ruinMix || 0;
+    const mood = ATMOS_MOODS[atmosMoodKey] || ATMOS_MOODS['storm-gold'];
+    const isEpochDeck = isExplore && Boolean(zone && zone.skyMode === 'sky_sea');
+    const isHeliosScene = !isFixedZone && !isEpochDeck;
+    const hsActive = sim.state?.hitstopRemaining || 0;
+    const coreSurge = clamp(
+      (sim.state.summonTimer > 0 ? 0.95 : 0.0)
+      + ((sim.state.spellVortexTimer || 0) > 0 ? 0.65 : 0.0)
+      + (hsActive > 0 ? 0.72 : 0.0)
+      + ((sim.state.wingBreakBurstTimer || 0) > 0 ? 0.85 : 0.0)
+      + (sim.state.flash || 0) * 0.6,
+      0.0, 1.35
+    );
+    const hasHeliosCore = isHeliosScene;
+    const coreBaseX = 0.0;
+    const coreBaseZ = isTitle ? -6.6 : (isBattle ? -8.6 : (zone?.id === 'zeal_plaza' ? -1.0 : -10.0));
+    const corePedScale = isTitle ? 0.94 : (isBattle ? 0.96 : 1.0);
+    const coreCenterY = isTitle ? 3.18 : (isBattle ? 3.25 : (zone?.id === 'zeal_plaza' ? 3.15 : 3.20));
+    heliosCorePosBuf[0] = coreBaseX;
+    heliosCorePosBuf[1] = coreCenterY;
+    heliosCorePosBuf[2] = coreBaseZ;
 
     // On-demand lazy streaming whenever zone scene / era / ruin isn't cached yet
     if (zone && zone.bgUrl && !zoneBgTex[zone.id]) ensureZoneBg(zone.id);
@@ -3570,8 +3856,8 @@ export function createChronoRenderer(canvas) {
     const activeBgB = bgTex.ruin || bgTex.inf || activeBgA;
     const bgMix = (!isFixedZone && eraId === 'inf' && bgTex.ruin) ? ruin : 0.0;
 
-    // 1. Live Sky-Sea Ocean (on epoch_deck) OR Panoramic Painted Era Cyclorama
-    if (isExplore && zone && zone.skyMode === 'sky_sea') {
+    // 1. Helios-IX Orbital Planet Sky Dome (all main scenes) OR Mood-Synced Sky-Sea (epoch_deck) OR Pre-Rendered Bg (fixed zones)
+    if (isEpochDeck) {
       gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE);
       gl.useProgram(pSkySea.prog);
       if (pSkySea.u.uTime) gl.uniform1f(pSkySea.u.uTime, t);
@@ -3582,6 +3868,26 @@ export function createChronoRenderer(canvas) {
       }
       if (pSkySea.u.uCamPos) gl.uniform3fv(pSkySea.u.uCamPos, cam.eye);
       if (pSkySea.u.uInvViewProj) gl.uniformMatrix4fv(pSkySea.u.uInvViewProj, false, cam.invViewProj);
+      if (pSkySea.u.uMoodId) gl.uniform1f(pSkySea.u.uMoodId, mood.id);
+      if (pSkySea.u.uCoreCol) gl.uniform3fv(pSkySea.u.uCoreCol, mood.coreCol);
+      if (pSkySea.u.uSkyHorizon) gl.uniform3fv(pSkySea.u.uSkyHorizon, mood.horizon);
+      if (pSkySea.u.uKeyCol) gl.uniform3fv(pSkySea.u.uKeyCol, mood.keyCol);
+      if (pSkySea.u.uHeliosAmt) gl.uniform1f(pSkySea.u.uHeliosAmt, 1.0);
+      gl.bindVertexArray(emptyVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      frameDrawCalls++; frameTris += 1;
+    } else if (isHeliosScene) {
+      gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+      gl.useProgram(pHeliosSky.prog);
+      if (pHeliosSky.u.uInvViewProj) gl.uniformMatrix4fv(pHeliosSky.u.uInvViewProj, false, cam.invViewProj);
+      if (pHeliosSky.u.uTime) gl.uniform1f(pHeliosSky.u.uTime, t);
+      if (pHeliosSky.u.uSkyZenith) gl.uniform3fv(pHeliosSky.u.uSkyZenith, mood.zenith);
+      if (pHeliosSky.u.uSkyHorizon) gl.uniform3fv(pHeliosSky.u.uSkyHorizon, mood.horizon);
+      if (pHeliosSky.u.uLightDir) gl.uniform3fv(pHeliosSky.u.uLightDir, mood.lightDir);
+      if (pHeliosSky.u.uKeyCol) gl.uniform3fv(pHeliosSky.u.uKeyCol, mood.keyCol);
+      if (pHeliosSky.u.uCoreCol) gl.uniform3fv(pHeliosSky.u.uCoreCol, mood.coreCol);
+      if (pHeliosSky.u.uStormAmt) gl.uniform1f(pHeliosSky.u.uStormAmt, mood.storm);
+      if (pHeliosSky.u.uMoodId) gl.uniform1f(pHeliosSky.u.uMoodId, mood.id);
       gl.bindVertexArray(emptyVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       frameDrawCalls++; frameTris += 1;
@@ -3899,8 +4205,8 @@ export function createChronoRenderer(canvas) {
       if (pFloor.u.uCamPos) gl.uniform3fv(pFloor.u.uCamPos, cam.eye);
       if (pFloor.u.uBaseColor) gl.uniform3fv(pFloor.u.uBaseColor, theme.base);
       if (pFloor.u.uAccentColor) gl.uniform3fv(pFloor.u.uAccentColor, theme.accent);
-      if (pFloor.u.uFogColor) gl.uniform3fv(pFloor.u.uFogColor, palette.fogColor);
-      if (pFloor.u.uFogDensity) gl.uniform1f(pFloor.u.uFogDensity, palette.fogDensity * (isExplore ? 0.92 : 1.35));
+      if (pFloor.u.uFogColor) gl.uniform3fv(pFloor.u.uFogColor, isHeliosScene ? mood.fogCol : palette.fogColor);
+      if (pFloor.u.uFogDensity) gl.uniform1f(pFloor.u.uFogDensity, isHeliosScene ? (mood.fogDensity * 1.15) : (palette.fogDensity * (isExplore ? 0.92 : 1.35)));
       if (pFloor.u.uTime) gl.uniform1f(pFloor.u.uTime, t);
       if (pFloor.u.uRuinMix) gl.uniform1f(pFloor.u.uRuinMix, ruin);
       if (pFloor.u.uWetness) gl.uniform1f(pFloor.u.uWetness, theme.wet);
@@ -3922,10 +4228,15 @@ export function createChronoRenderer(canvas) {
         if (pFloor.u.uBgTexB) gl.uniform1i(pFloor.u.uBgTexB, 1);
       }
       if (pFloor.u.uBgMix) gl.uniform1f(pFloor.u.uBgMix, bgMix);
-      if (pFloor.u.uBgExposure) gl.uniform1f(pFloor.u.uBgExposure, panoExposure);
+      if (pFloor.u.uBgExposure) gl.uniform1f(pFloor.u.uBgExposure, isHeliosScene ? 0.14 : panoExposure);
       if (pFloor.u.uBgParallaxX) gl.uniform1f(pFloor.u.uBgParallaxX, panoParallaxX);
       if (pFloor.u.uBgParallaxY) gl.uniform1f(pFloor.u.uBgParallaxY, panoParallaxY);
       if (pFloor.u.uScreenSize) gl.uniform2fv(pFloor.u.uScreenSize, screenSizeBuf);
+      if (pFloor.u.uRainStrength) gl.uniform1f(pFloor.u.uRainStrength, isHeliosScene ? mood.rain : (weatherMode === 'rain' ? 0.85 : 0.0));
+      if (pFloor.u.uCorePos) gl.uniform3fv(pFloor.u.uCorePos, heliosCorePosBuf);
+      if (pFloor.u.uCoreCol) gl.uniform3fv(pFloor.u.uCoreCol, mood.coreCol);
+      if (pFloor.u.uCoreSurge) gl.uniform1f(pFloor.u.uCoreSurge, coreSurge);
+      if (pFloor.u.uHeliosAmt) gl.uniform1f(pFloor.u.uHeliosAmt, isHeliosScene ? 1.0 : 0.0);
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, rippleTex);
       if (pFloor.u.uRippleTex) gl.uniform1i(pFloor.u.uRippleTex, 2);
@@ -3958,21 +4269,23 @@ export function createChronoRenderer(canvas) {
     const fountainCones = [];
 
     if (!isZoneWorld) {
-      const archKey = `${eraId}:${isExplore ? 1 : 0}`;
-      if (archKey !== uploadedArchKey) {
-        uploadStaticArchitecture(eraId, isExplore, gx, gz, theme);
-      }
-      for (let i = 0; i < RING_COORDS.length; i++) {
-        const [px, pz] = RING_COORDS[i];
-        const flk = 0.84 + 0.11 * Math.sin(t * 13.7 + px * 3.1) + 0.05 * Math.sin(t * 29.3 + pz * 2.3);
-        const bob = Math.sin(t * 7.2 + px) * 0.035;
-        packInst(brazierGemMesh, gemN++, 0, 0, 0, 1, px, 5.48 + bob, pz, 0.86 + flk * 0.22, 1.0, 0.44 * flk, 0.08, 1.75 * flk);
+      if (!isHeliosScene) {
+        const archKey = `${eraId}:${isExplore ? 1 : 0}`;
+        if (archKey !== uploadedArchKey) {
+          uploadStaticArchitecture(eraId, isExplore, gx, gz, theme);
+        }
+        for (let i = 0; i < RING_COORDS.length; i++) {
+          const [px, pz] = RING_COORDS[i];
+          const flk = 0.84 + 0.11 * Math.sin(t * 13.7 + px * 3.1) + 0.05 * Math.sin(t * 29.3 + pz * 2.3);
+          const bob = Math.sin(t * 7.2 + px) * 0.035;
+          packInst(brazierGemMesh, gemN++, 0, 0, 0, 1, px, 5.48 + bob, pz, 0.86 + flk * 0.22, 1.0, 0.44 * flk, 0.08, 1.75 * flk);
+        }
       }
     } else {
       uploadedArchKey = '';
-      const stoneRgb = eraId === 'inf' ? COL_COL_INF : eraId === '1999' ? COL_COL_1999 : COL_COL_LIGHT;
-      const winCol = eraId === '1999' ? [0.22, 0.96, 0.64] : COL_AMBER_WIN;
-      const roofCol = zone.id === 'mist_village' ? [0.16, 0.20, 0.28] : eraId === '1999' ? [0.20, 0.24, 0.26] : [0.58, 0.34, 0.18];
+      const stoneRgb = isHeliosScene ? [0.13, 0.15, 0.20] : (eraId === 'inf' ? COL_COL_INF : eraId === '1999' ? COL_COL_1999 : COL_COL_LIGHT);
+      const winCol = (isHeliosScene && mood.id === 1) ? [0.18, 0.90, 1.0] : (eraId === '1999' ? [0.22, 0.96, 0.64] : COL_AMBER_WIN);
+      const roofCol = isHeliosScene ? [0.075, 0.088, 0.125] : (zone.id === 'mist_village' ? [0.16, 0.20, 0.28] : eraId === '1999' ? [0.20, 0.24, 0.26] : [0.58, 0.34, 0.18]);
       const vis = culled.visibleIndices;
       const zProps = cache.props;
 
@@ -4158,6 +4471,7 @@ export function createChronoRenderer(canvas) {
           packInst(postMesh, zPostN++, 0, 0, 0, 1, p.x + tmpArcB[0], 0.56 * sc, p.z + tmpArcB[2], sc, stoneRgb[0] * 0.85, stoneRgb[1] * 0.85, stoneRgb[2] * 0.85);
           packInst(railBeamMesh, zRailN++, tmpQ[0], tmpQ[1], tmpQ[2], tmpQ[3], p.x, 1.04 * sc, p.z, sc, stoneRgb[0] * 0.96, stoneRgb[1] * 0.94, stoneRgb[2] * 0.88);
         } else if (p.kind === 'fountain' && zFntN + 2 <= 12 && haloN < 40) {
+          if (isHeliosScene && p.id === 'zp_fountain') continue;
           hexToLinearRgbInto(p.color || '#38bdf8', tmpIslandCol);
           packInst(fountainBasinMesh, zFntN++, 0, 0, 0, 1, p.x, 0.24 * sc, p.z, sc, stoneRgb[0] * 0.78, stoneRgb[1] * 0.74, stoneRgb[2] * 0.68);
           packInst(fountainBasinMesh, zFntN++, 0, 0, 0, 1, p.x, 0.44 * sc, p.z, sc * 0.80, tmpIslandCol[0] * 0.72, tmpIslandCol[1] * 0.86, tmpIslandCol[2] * 0.94, 0.18);
@@ -4572,13 +4886,49 @@ export function createChronoRenderer(canvas) {
           }
         }
       }
-    } else if (!isFixedZone) {
+    } else if (!isFixedZone && !isHeliosScene) {
       if (cachedBaseN > 0) { basePlinthMesh.draw(cachedBaseN, cam, t); frameDrawCalls++; frameTris += cachedBaseN * 44; }
       if (cachedStepN > 0) { stepBaseMesh.draw(cachedStepN, cam, t); frameDrawCalls++; frameTris += cachedStepN * 72; }
       if (cachedPilN > 0) { pillarMesh.draw(cachedPilN, cam, t); frameDrawCalls++; frameTris += cachedPilN * 512; }
       if (cachedCapN > 0) { capitalRingMesh.draw(cachedCapN, cam, t); frameDrawCalls++; frameTris += cachedCapN * 72; }
       if (cachedPlinN > 0) { plinthMesh.draw(cachedPlinN, cam, t); frameDrawCalls++; frameTris += cachedPlinN * 44; }
       if (cachedBowlN > 0) { brazierBowlMesh.draw(cachedBowlN, cam, t); frameDrawCalls++; frameTris += cachedBowlN * 72; }
+    }
+    if (isHeliosScene) {
+      const cathScale = isExplore ? 1.42 : 1.0;
+      const cathZOff = isExplore ? -2.0 : 0.0;
+      gl.enable(gl.CULL_FACE);
+      beginHeliosPbrPass(mood, t, coreSurge, isExplore ? 0.78 : 0.92);
+      // Monumental ribbed Cathedral-Foundry nave, overhead catwalks & rear 12-sided orbital bulkhead aperture
+      setHeliosTransform(0.0, 0.0, cathZOff, 0, 0, 0, cathScale);
+      drawHeliosMesh(cathedralVaos.shell, 1, heliosTintWhite);
+      drawHeliosMesh(cathedralVaos.titanium, 0, heliosTintTitanium);
+      drawHeliosMesh(cathedralVaos.gold, 2, heliosTintGold);
+      drawHeliosMesh(cathedralVaos.lights, 5, heliosTintWhite);
+      // Recessed Chrono-Core emitter well & bollards
+      if (hasHeliosCore) {
+        const coreScale = isTitle ? 0.86 : (isBattle ? 0.92 : (zone?.id === 'zeal_plaza' ? 0.90 : 0.92));
+        const spinMul = 1.0 + coreSurge * 1.45;
+        const bob = Math.sin(t * 1.35) * 0.09;
+        setHeliosTransform(coreBaseX, 0.0, coreBaseZ, 0, 0, 0, corePedScale);
+        drawHeliosMesh(pedestalVaos.steel, 1, heliosTintWhite);
+        drawHeliosMesh(pedestalVaos.titanium, 0, heliosTintTitanium);
+        drawHeliosMesh(pedestalVaos.gold, 2, heliosTintGold);
+        drawHeliosMesh(pedestalVaos.glow, 5, heliosTintWhite);
+        // Inner swirling blackbody plasma Chrono-Core + plasma containment lattice
+        setHeliosTransform(coreBaseX, coreCenterY + bob, coreBaseZ, t * 0.22 * spinMul, t * 0.42 * spinMul, 0, coreScale);
+        drawHeliosMesh(coreAssemblyVaos.coreInner, 4, heliosTintWhite);
+        setHeliosTransform(coreBaseX, coreCenterY + bob, coreBaseZ, -t * 0.16 * spinMul, -t * 0.28 * spinMul, t * 0.11 * spinMul, coreScale);
+        drawHeliosMesh(coreAssemblyVaos.coreShell, 4, heliosTintWhite);
+        // 3 counter-rotating gyroscopic stabilizer rings
+        setHeliosTransform(coreBaseX, coreCenterY + bob, coreBaseZ, 0.48 + t * 0.56 * spinMul, t * 0.34 * spinMul, 0.18, coreScale);
+        drawHeliosMesh(coreAssemblyVaos.gimbalRingA, 0, heliosTintTitanium);
+        setHeliosTransform(coreBaseX, coreCenterY + bob, coreBaseZ, -0.36 + t * 0.18 * spinMul, -t * 0.42 * spinMul, 0.62 - t * 0.38 * spinMul, coreScale);
+        drawHeliosMesh(coreAssemblyVaos.gimbalRingB, 2, heliosTintGold);
+        setHeliosTransform(coreBaseX, coreCenterY + bob, coreBaseZ, 0.22 - t * 0.24 * spinMul, t * 0.20 * spinMul, -0.44 + t * 0.26 * spinMul, coreScale);
+        drawHeliosMesh(coreAssemblyVaos.gimbalRingC, 1, heliosTintWhite);
+      }
+      gl.bindVertexArray(null);
     }
     if (haloN > 0) { haloRingMesh.draw(haloN, cam, t); frameDrawCalls++; frameTris += haloN * 960; }
     if (gemN > 0) { brazierGemMesh.draw(gemN, cam, t); frameDrawCalls++; frameTris += gemN * 280; }
@@ -5043,11 +5393,11 @@ export function createChronoRenderer(canvas) {
         gl.uniform3fv(pSwarm.u.uCamRight, camRightBuf);
         gl.uniform3fv(pSwarm.u.uCamUp, camUpBuf);
         gl.uniform3fv(pSwarm.u.uCamPos, cam.eye);
-        gl.uniform1f(pSwarm.u.uSizeMul, (vortexActive || summonOn) ? 0.24 : (isFixedZone ? 0.085 : 0.15));
+        gl.uniform1f(pSwarm.u.uSizeMul, (vortexActive || summonOn) ? 0.105 : (isFixedZone ? 0.044 : 0.056));
         gl.uniform3fv(pSwarm.u.uColorA, summonOn ? COL_SUMMON_CYAN : (vortexActive ? scorchColorBuf : palette.pyreflyColor));
         gl.uniform3fv(pSwarm.u.uColorB, summonOn ? COL_SUMMON_GOLD : (vortexActive && elFx ? elFx.secondary : palette.pyreflyAlt));
         gl.uniform1f(pSwarm.u.uTime, t);
-        gl.uniform1f(pSwarm.u.uBoost, (vortexActive || summonOn) ? 1.55 : 0.82);
+        gl.uniform1f(pSwarm.u.uBoost, (vortexActive || summonOn) ? 1.25 : 0.54);
         gl.bindBuffer(gl.ARRAY_BUFFER, swarmInstBuf);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, swarmOut.subarray(0, count * 8));
         gl.bindVertexArray(swarmVao);
@@ -5080,8 +5430,13 @@ export function createChronoRenderer(canvas) {
       gl.depthMask(true); gl.disable(gl.BLEND);
     }
 
+    // 9b. Volumetric Helios-IX floor mist swirling softly around the Chrono-Core
+    if (isHeliosScene) {
+      drawHeliosMistPlumes(mood, t, qualityKey === 'ultra' ? 28 : 16);
+    }
+
     // 10. Adaptive Quality 35mm Filmic PostFX Resolve (agx / aces / astral + era Kelvin harmony + hitstop pulse)
-    const lCol = summonOn ? COL_SUMMON_CYAN : coneColBuf;
+    const lCol = summonOn ? COL_SUMMON_CYAN : (isHeliosScene ? mood.coreCol : coneColBuf);
     const hsRem = sim.state?.hitstopRemaining || 0;
     const hsPulse = hsRem > 0 ? clamp(hsRem / 0.14, 0, 1) : 0;
     const impactKind = sim.state?.lastImpactKind || 'none';
@@ -5089,18 +5444,26 @@ export function createChronoRenderer(canvas) {
     postEndOpts.ao.enabled = qCfg.ao && !isFixedZone;
     postEndOpts.fog.enabled = qCfg.fog && !isFixedZone;
     postEndOpts.fog.lightColor[0] = lCol[0]; postEndOpts.fog.lightColor[1] = lCol[1]; postEndOpts.fog.lightColor[2] = lCol[2];
-    postEndOpts.fog.color[0] = palette.fogColor[0] * 0.82 + eraLightCache.horR * 0.18;
-    postEndOpts.fog.color[1] = palette.fogColor[1] * 0.82 + eraLightCache.horG * 0.18;
-    postEndOpts.fog.color[2] = palette.fogColor[2] * 0.82 + eraLightCache.horB * 0.18;
-    postEndOpts.fog.density = (eraId === '1000' ? 0.008 : 0.015) * 0.78 + eraLightCache.fogDensity * 0.16;
-    postEndOpts.fog.shafts = summonOn ? 0.40 : 0.24;
+    if (isHeliosScene) {
+      postEndOpts.fog.color[0] = mood.fogCol[0];
+      postEndOpts.fog.color[1] = mood.fogCol[1];
+      postEndOpts.fog.color[2] = mood.fogCol[2];
+      postEndOpts.fog.density = mood.fogDensity * 0.45;
+      postEndOpts.fog.shafts = summonOn ? 0.42 : 0.28;
+    } else {
+      postEndOpts.fog.color[0] = palette.fogColor[0] * 0.82 + eraLightCache.horR * 0.18;
+      postEndOpts.fog.color[1] = palette.fogColor[1] * 0.82 + eraLightCache.horG * 0.18;
+      postEndOpts.fog.color[2] = palette.fogColor[2] * 0.82 + eraLightCache.horB * 0.18;
+      postEndOpts.fog.density = (eraId === '1000' ? 0.008 : 0.015) * 0.78 + eraLightCache.fogDensity * 0.16;
+      postEndOpts.fog.shafts = summonOn ? 0.40 : 0.24;
+    }
     postEndOpts.fog.time = t;
     postEndOpts.dof.enabled = qCfg.dof && (isTitle || isBattle) && cameraMode === 'director';
     postEndOpts.dof.focusDist = summonOn ? 10.6 : 8.5;
     postEndOpts.dof.aperture = isTitle ? 0.22 : 0.45;
     postEndOpts.dof.maxBlur = 0.65;
-    const baseExp = isFixedZone ? 1.02 : (eraId === '1000' ? 1.05 : 1.10);
-    const eraExpShift = clamp((eraLightCache.exposure - 0.87) * 0.16, -0.06, 0.06);
+    const baseExp = isFixedZone ? 1.02 : (isHeliosScene ? mood.exposure : (eraId === '1000' ? 1.05 : 1.10));
+    const eraExpShift = isHeliosScene ? 0.0 : clamp((eraLightCache.exposure - 0.87) * 0.16, -0.06, 0.06);
     const hsExpBoost = hsPulse * (impactKind === 'parry' || impactKind === 'stagger' ? 0.12 : 0.06);
     postEndOpts.exposure = clamp(baseExp + eraExpShift + hsExpBoost, 0.90, 1.32);
     postEndOpts.bloomTight = isFixedZone ? qCfg.bloomTight * 0.72 : qCfg.bloomTight;
@@ -5287,6 +5650,10 @@ export function createChronoRenderer(canvas) {
       try { simreadyMeshes[k].dispose(); } catch { /* ignore */ }
       delete simreadyMeshes[k];
     }
+    for (let i = 0; i < heliosVaos.length; i++) {
+      try { heliosVaos[i].dispose(); } catch { /* ignore */ }
+    }
+    heliosVaos.length = 0;
     if (rippleTex) {
       try { gl.deleteTexture(rippleTex); } catch { /* ignore */ }
       rippleTex = null;
@@ -5325,10 +5692,12 @@ export function createChronoRenderer(canvas) {
     setWeatherMode,
     setColorGrade,
     getColorGrade,
+    setAtmosphereMood,
+    getAtmosphereMood,
     triggerBattleTransition,
     getMotionAudit: () => motionDirector.getAuditSummary(),
     exportHeroBvh: (clipName = 'victory_flourish', opts = {}) => motionDirector.exportClipBVH(clipName, opts),
-    getFxState: () => ({ ...fxSim.getFxState(), colorGrade: colorGradeMode }),
+    getFxState: () => ({ ...fxSim.getFxState(), colorGrade: colorGradeMode, atmosphereMood: atmosMoodKey, heliosActive: true }),
     getPerfStats,
     getCullStats: () => ({ ...cullStats }),
     getActorSummary: () => Object.fromEntries(Object.entries(actors).map(([k, v]) => [k, { dualView: v.dualView, bones: v.rig.boneCount, tris: v.tris }])),
